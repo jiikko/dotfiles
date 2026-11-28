@@ -116,6 +116,11 @@ codex 往復より速いので Claude が直接やってよい (`subagent-model-
   - 読む側を sol にするのは、設計の反証と敵対レビューの見落としは後工程で拾えず、1 本あたりの質が結果を左右するため。
     書く側は astra-mid にする (ユーザー指示 2026-10-26。それまでは luna-max)。書く run は長く codex の 5h 枠を食うので、
     長い run を起こす前に枠を見る (`[2]` の上振れの節の obaket 1003)
+    - 1 本あたりの 5h 枠の消費の実測 (2026-11-28 obaket 1610・1602・1613。`ratelimit -source codex` の run の前後の差。
+      同じ時間に別の run が重なった回は幅の上側に入っている): 書く run (astra-mid。production 20〜150 行 + テスト) は 1 本で 15〜45%、
+      読む run (sol-high の D3・実装後の敵対) は 1 本で 3〜11%。小タスク軽量パスの 3 本 (D3 2 本 + opus で代えた 1 本・実装 3 本・実装後の敵対 4 本) で
+      枠を 2 つ使った (1 つ目は、2 本目の実装とその実装後の敵対の後に 99%)。**小タスクを続けて回すなら、1 つの枠に載るのは 2 本まで**と見積もり、
+      3 本目の実装は枠が戻る時刻に予約する (`subagent-model-tiering.md` の「リセット後に回す」)
     ([`subagent-model-tiering.md`](../../rules/subagent-model-tiering.md) の「重いモデルは短い高価値な run へ」)。
     2026-08-26 に裁定役の 3 フェーズだけ sol-mid にして消費が重く同日中に廃止した経緯があるので、
     **sol の run を並べる前に codex の 5h 枠を見る** (`ratelimit -source codex -check`)。
