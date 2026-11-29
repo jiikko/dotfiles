@@ -1,7 +1,7 @@
 {
   "name": "bg-watchdog",
   "version": "0.1.0",
-  "description": "背景タスク (run_in_background の Bash / Agent) の完了を待ったまま一定時間動きがないセッションを、toast・status line・tmux のベルと通知で知らせる。設定で agent を起こして状態を確かめさせることもできる",
+  "description": "背景タスク (run_in_background の Bash / Agent) の完了を待ったまま一定時間動きがないセッションを、toast・status line・tmux の状態表示と読み上げで知らせる。設定で agent を起こして状態を確かめさせることもできる",
   "author": { "name": "jiikko" },
   "types": "./types/index.d.ts",
   "userConfig": {

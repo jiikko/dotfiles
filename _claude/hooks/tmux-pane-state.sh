@@ -6,23 +6,21 @@
 #             (PostToolUse は bash を起こさないよう settings から直接そちらを呼ぶ)
 #             + @claude_bg を落とす (Claude が動いている = bg 待機ではない)
 #   input   : "🔔 input" を表示   (Notification — permission 承認待ち・質問への回答待ち)
-#             + ペインが画面に見えていなければ macOS 通知 (音あり)
-#             + tmux ベル (window-status のシアン反転)
-#             ただし次のどちらかなら状態を変えず通知もベルも出さない:
+#             + ペインが画面に見えていなければ say で「入力待ち」と読む
+#             ただし次のどちらかなら状態を変えず読み上げもしない:
 #             (a) stdin (hook JSON) の notification_type が入力不要の種別
 #                 (auth_success / agent_completed 等)
 #             (b) @claude_bg が立っている = bg 待機中 (下記)
 #   idle    : "✓ idle" を表示     (Stop = 応答完了)
-#             + ペインが画面に見えていなければ macOS 通知 (音なし)
-#             + tmux ベル (bg タスクが残っているときは鳴らさない — 下記)
+#             + ペインが画面に見えていなければ say で「応答完了」と読む (bg タスクが残っているときは読まない — 下記)
 #             ただし stdin (hook JSON) の background_tasks に実行中タスクが残っている
 #             場合 (バックグラウンド Bash / subagent / codex レビュー待ち等) は、
-#             入力待ちではないので "⚙ working (bg)" を表示して通知もしない。
+#             入力待ちではないので "⚙ working (bg)" を表示して読み上げもしない。
 #             タスク完了で再開すると PostToolUse / 次の Stop が状態を上書きする。
 #             表示側 (_tmux.conf / tmux_agent_panel.sh / tmux_agent_jump.sh) は
 #             "*working*" の部分一致で色分けするため、このラベルも working 色になる
 #   start   : "✓ idle" を表示     (SessionStart — 起動直後なので通知しない)
-#   bg-stuck <文>: "🔔 input (bg 停滞)" を表示 + ベル + 見えていなければ macOS 通知 (音あり)
+#   bg-stuck <文>: "🔔 input (bg 停滞)" を表示 + 見えていなければ say で読む (<文> は読まない。絵文字と長文は読み上げに向かない)
 #             mod bg-watchdog (_claude/mods/bg-watchdog) が、背景タスクの完了待ちのまま動かないと判断したときに呼ぶ。
 #             settings の hook からは呼ばない。@claude_bg は触らない (bg はまだ走っている)。
 #             名前に input を含めるのは、表示側の *input* の照合 (赤・🔔) に載せるため。tmux-mark-seen.sh の
@@ -30,15 +28,15 @@
 #   clear   : 状態を消す          (SessionEnd — Claude 終了後は通常シェルへ戻す)
 #
 # @claude_bg (pane option) = 「直近の Stop 時点で bg タスクが in-flight だった」
-# = Claude が bg の完了待ちで止まっている。input 分岐がこれを読んでベルを抑制する。
+# = Claude が bg の完了待ちで止まっている。input 分岐がこれを読んで読み上げを抑制する。
 # 🚨 Notification hook の stdin には background_tasks が無い (claude 2.1.263 の
 # バイナリ内スキーマ: Notification = 共通ベース + {message, title?, notification_type}。
 # background_tasks は Stop / SubagentStop 限定) ので、Stop が書いたものを input が
 # 読む形でしか bg の有無を渡せない。
 # 落とすのは working (UserPromptSubmit / PostToolUse) — Claude が動いているなら
 # 待機ではない。この意味づけにより「bg 完了 → Claude 再開 → permission 承認待ち」は
-# 再開時の PostToolUse が @claude_bg を落とすのでちゃんと鳴る。逆に「bg を起こした
-# のと同じターン内の承認待ち」も鳴る (bg があっても人が答えないと前へ進まないため)。
+# 再開時の PostToolUse が @claude_bg を落とすので読み上げる。逆に「bg を起こした
+# のと同じターン内の承認待ち」も読み上げる (bg があっても人が答えないと前へ進まないため)。
 # 状態は pane 単位のユーザーオプション @claude_state に書き込む。未設定なら
 # pane-border-format 側の #{?@claude_state,...,} が空に展開されるため、
 # Claude を起動していないペイン (通常シェル等) には一切影響しない。
@@ -46,16 +44,14 @@
 # 🚨 その「何もしない」は今は通知の欠落を意味する: 内蔵通知を settings.json の
 # preferredNotifChannel=notifications_disabled で切っており (これはユーザー設定なので
 # 全プロジェクト・全起動に効く。ベルだけでなく OSC 9 / 99 / 777 も止まる)、代わりに
-# 鳴らすのがこのフックだから。tmux 外の claude はベルも OSC 通知も出ない。
-# フックには制御端末が無く /dev/tty へ書けないので (実測 2026-09-05)、この経路の
-# 代替はここには置けない。tmux 外でも通知が要るなら内蔵チャネルを戻すしかない。
+# 知らせるのがこのフックだから。tmux 外の claude は何も知らせない。
 #
-# 通知条件 = 「画面で状態表示が見えていないとき」だけ:
+# 読み上げの条件 = 「画面で状態表示が見えていないとき」だけ:
 # - そのペインのウィンドウがどのクライアントでも前面でない (window_active_clients=0)
 # NOTE: 「ターミナル自体が非アクティブ (@term_unfocused)」は条件にしない。
 # 供給元の client-focus-in/out フックを誤判定のため削除した (_tmux.conf 側の
 # NOTE 参照、2026-06-10) のに伴い本条件も撤去。ターミナルが背面でも claude
-# ウィンドウが tmux 内で前面なら通知は出ない (許容)
+# ウィンドウが tmux 内で前面なら読み上げない (許容)
 set -uo pipefail
 unset CDPATH
 
@@ -104,48 +100,26 @@ bg_waiting() {
 }
 
 # そのペインのウィンドウが、どのクライアントでも前面でないとき真。
-# 判定不能 (tmux が答えない) は「見えている」に倒す — 通知もベルも「見ていないときの
-# 代替手段」なので、判定できないまま鳴らすと画面を見ている最中に割り込む側に転ぶ。
+# 判定不能 (tmux が答えない) は「見えている」に倒す — 読み上げは「見ていないときの
+# 代替手段」なので、判定できないまま読むと画面を見ている最中に割り込む側に転ぶ。
 pane_hidden() {
   local visible
   visible=$(tmux display -p -t "$TMUX_PANE" '#{window_active_clients}' 2>/dev/null) || return 1
   [ "${visible:-1}" = "0" ]
 }
 
-notify_if_hidden() {
-  local message="$1" sound="${2:-}"
-  command -v terminal-notifier >/dev/null 2>&1 || return 0
-  local target
-  if pane_hidden; then
-    target=$(tmux display -p -t "$TMUX_PANE" '#{session_name}:#{window_index}' 2>/dev/null)
-    # -group で同一ペインの通知を上書き (通知センターに溜めない)。
-    # バックグラウンド起動で hook の応答を遅らせない
-    terminal-notifier -title "Claude Code (${target:-tmux})" -message "$message" \
-      -group "tmux-claude-$TMUX_PANE" ${sound:+-sound "$sound"} >/dev/null 2>&1 &
-  fi
-}
-
-# tmux の bell フラグ (window-status のシアン反転 = 見るまで残る印) を立てる。
-# 🚨 hook の stdout は Claude Code が捕まえるので printf '\a' では端末へ届かない。
-# ペインの pane_tty へ直接書くと tmux が出力として読み、window_bell_flag=1 になる
-# (隔離サーバ -L で実測 2026-09-05)。
-#
-# 🚨 見えているウィンドウで鳴らさないのは flag の問題ではない。flag は tmux が即座に
-# 落とすが、_tmux.conf の `set-hook -g alert-bell` は落ちる前に発火し、800ms の
-# display-message が被さる (pty で client を attach
-# して実測 2026-09-05: flag=0 なのに alert-bell は 1 回発火)。見ている最中の応答完了
-# ごとにステータス行が覆われるので、notify_if_hidden と同じ可視性ガードを課す。
-#
-# 🚨 Claude Code 内蔵のベル (preferredNotifChannel) は必ず切っておくこと
-# (_claude/settings.json で notifications_disabled)。内蔵ベルは Stop / Notification
-# で無条件に鳴り、bg タスク実行中かどうかを区別しないため、これと二重に鳴ると
-# 本ルーチンで絞った意味が消える
-ring_bell() {
-  local tty
+# 見えていないペインの状態を声で知らせる (say)。
+# 🚨 ベル (pane_tty への \a) と macOS 通知 (terminal-notifier) に戻さない。ベルは _tmux.conf の
+# alert-bell の帯を出し、bell-action any で Terminal.app にも届く。別 window で IME の変換中に鳴ると、
+# 変換中の文字が乱れた (2026-11-29 にユーザーが確認)。say は端末に何も書かない。
+# window 名の記号 (🔔 / ✓ / ⚙) は @claude_state から出るので、ベルが無くても残る。
+# どの window かは声で言う (ベルの「見るまで残るシアン反転」の代わりは置かない。ユーザー決定 2026-11-29)。
+# 読み上げは背景で起こして hook の応答を遅らせない。PANE_STATE_SAY はテストが say を差し替える口
+say_if_hidden() {
+  local message="$1" target
   pane_hidden || return 0
-  tty=$(tmux display -p -t "$TMUX_PANE" '#{pane_tty}' 2>/dev/null) || return 0
-  [ -n "$tty" ] && [ -w "$tty" ] || return 0
-  printf '\a' > "$tty" 2>/dev/null || :
+  target=$(tmux display -p -t "$TMUX_PANE" '#{session_name} の #{window_index}' 2>/dev/null) || target=""
+  "${PANE_STATE_SAY:-say}" -v Kyoko "${target:+${target}、}${message}" </dev/null >/dev/null 2>&1 &
 }
 
 case "${1:-}" in
@@ -177,12 +151,12 @@ case "${1:-}" in
       quota_auto_resume_fired|quota_auto_resume_stale) : ;;
       *)
         # bg 待機中 (Claude は bg タスクの完了を待って止まっている) は、入力待ちの
-        # 催促が来ても人がやることは無いので鳴らさず表示も変えない
-        # (@claude_state は "⚙ working (bg:N)" のまま = ベルマークを出さない)
+        # 催促が来ても人がやることは無いので読み上げず表示も変えない
+        # (@claude_state は "⚙ working (bg:N)" のまま = 🔔 を出さない)
         if bg_waiting; then
           :
         else
-          set_state "🔔 input"; ring_bell; notify_if_hidden "🔔 入力待ち (承認 or 回答が必要)" "default"
+          set_state "🔔 input"; say_if_hidden "入力待ち"
         fi
         ;;
     esac
@@ -209,13 +183,12 @@ case "${1:-}" in
       set_state "⚙ working (bg:$pending)" "$pending"
     else
       set_state "✓ idle" 0
-      ring_bell
-      notify_if_hidden "✓ 応答完了"
+      say_if_hidden "応答完了"
     fi
     ;;
   start)   set_state "✓ idle" 0 ;;
   bg-stuck)
-    set_state "🔔 input (bg 停滞)"; ring_bell; notify_if_hidden "${2:-🚨 背景タスクの完了待ちのまま動きがない}" "default"
+    set_state "🔔 input (bg 停滞)"; say_if_hidden "背景タスクの完了待ちのまま止まっています"
     ;;
   clear)   tmux set -p -u -t "$TMUX_PANE" @claude_state \; \
                 set -p -u -t "$TMUX_PANE" @claude_state_since \; \

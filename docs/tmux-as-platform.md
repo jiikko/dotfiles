@@ -165,7 +165,7 @@ set-hook -g window-linked "run-shell -b '~/bin/debounced_save.sh'"  # スクリ�
 tmux set -p -t "$TMUX_PANE" @claude_state '⚙ working'   # 表示は format 側が解釈
 ```
 
-【この repo の実例】`/Users/koji/dotfiles/_claude/hooks/tmux-pane-state.sh`（working/input/idle/clear を `@claude_state` に書く + `window_active_clients=0` なら terminal-notifier 通知）と `_tmux.conf` の window-status-format / pane-border-format（`#{P:...}` で window 内全 pane のアイコンを並べる）。
+【この repo の実例】`/Users/koji/dotfiles/_claude/hooks/tmux-pane-state.sh`（working/input/idle/clear を `@claude_state` に書く + `window_active_clients=0` なら `say` で読み上げる）と `_tmux.conf` の window-status-format / pane-border-format（`#{P:...}` で window 内全 pane のアイコンを並べる）。
 
 #### 競合する状態更新を if-shell -F で atomic にする
 
@@ -320,20 +320,20 @@ set -g pane-active-border-style fg=colour46,bg=colour46
 
 【バージョン注意】window-style/window-active-style は古くからある。`cursor-style` / `cursor-colour` は 3.4+。nvim 等が自前で背景を塗るアプリ内では反映されず、素のプロンプトのペインで最も反映が目立つ。
 
-#### 非表示ペインの状態遷移で macOS 通知
+#### 非表示ペインの状態遷移を読み上げる
 
-【何ができるか】画面で見えていないペインの状態が input(承認待ち)/idle(完了) に遷移したとき通知を出す。`window_active_clients=0` のときだけ通知。
+【何ができるか】画面で見えていないペインの状態が input(承認待ち)/idle(完了) に遷移したとき `say` で読み上げる。`window_active_clients=0` のときだけ。ベルと macOS 通知は使わない (ベルは alert-bell の帯と端末へのベルを出し、別 window で IME の変換中の文字を乱す)。
 
-【使う tmux 機能】hook 内から `tmux set -p -t $TMUX_PANE @claude_state`、`tmux display -p '#{window_active_clients}'` で可視判定、terminal-notifier の `-group` でペイン単位に上書き。
+【使う tmux 機能】hook 内から `tmux set -p -t $TMUX_PANE @claude_state`、`tmux display -p '#{window_active_clients}'` で可視判定。
 
 【最小例】
 ```bash
 tmux set -p -t "$TMUX_PANE" @claude_state '🔔 input'
 v=$(tmux display -p -t "$TMUX_PANE" '#{window_active_clients}')
-[ "$v" = 0 ] && terminal-notifier -message '入力待ち' -group "tmux-$TMUX_PANE"
+[ "$v" = 0 ] && say -v Kyoko '入力待ち' </dev/null >/dev/null 2>&1 &
 ```
 
-【この repo の実例】`/Users/koji/dotfiles/_claude/hooks/tmux-pane-state.sh` の `set_state()` と `notify_if_hidden()`。
+【この repo の実例】`/Users/koji/dotfiles/_claude/hooks/tmux-pane-state.sh` の `set_state()` と `say_if_hidden()`。
 
 【バージョン注意】`window_active_clients` は 3.0+。3.5a で動作確認済み。
 
@@ -396,7 +396,7 @@ set -g status-right "#{?client_prefix,#{p39:@keyguide},#{p39:@nothing}}"
 | history 解放確認 | `prefix + M-c` | display-popup + gum confirm / list-panes -a / clear-history | `_tmux.conf` bind M-c |
 | resurrect debounce 保存 | window/pane 構成変化フック | set-hook / run-shell -b / @flag ガード / mkdir lock | `scripts/tmux_resurrect_debounced_save.sh` |
 | 保存の直列化 wrapper | continuum/debounce/手動 C-s | 単一 lock / @resurrect-save-script-path 上書き | `scripts/tmux_resurrect_save.sh` |
-| Claude 状態バッジ書込 | Claude Code hook | set -p @claude_state / window_active_clients で通知判定 | `_claude/hooks/tmux-pane-state.sh` (ツール呼び出しごとの working は `_claude/hooks/tmux-pane-working.sh`) |
+| Claude 状態バッジ書込 | Claude Code hook | set -p @claude_state / window_active_clients で読み上げの判定 | `_claude/hooks/tmux-pane-state.sh` (ツール呼び出しごとの working は `_claude/hooks/tmux-pane-working.sh`) |
 | 🔔→🔕 既読降格 | after-select-window フック | if-shell -F で atomic な条件付き set | `_claude/hooks/tmux-mark-seen.sh` |
 | 状態アイコン表示 | status / border の format | window-status-format / pane-border-format / #{P:...} | `_tmux.conf` |
 | zoom 色強調 | format | #{?window_zoomed_flag,...} 背景反転 | `_tmux.conf` |

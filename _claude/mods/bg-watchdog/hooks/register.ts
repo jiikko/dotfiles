@@ -79,7 +79,7 @@ async function check($: EngineInterface, thresholdMs: number, wake: boolean): Pr
   // 記録してから status を出すまでの間に動きがあると、touch は消す前の status を見ずに通り過ぎる。出した後に読み直して消す
   const after = (await read($, watch)) ?? EMPTY
   if (after.alertedAt !== nowMs) $.ui.status(undefined)
-  // tmux のペイン表示・ベル・macOS の通知は settings の hook と同じ script に任せる (見えていないペインのときだけ鳴らす判定もそちら)
+  // tmux のペイン表示と読み上げは settings の hook と同じ script に任せる (見えていないペインのときだけ読む判定もそちら)
   try {
     await $.process.run([`${$.plugin.root}/../../hooks/tmux-pane-state.sh`, 'bg-stuck', text], { timeoutMs: 10_000 })
   } catch {
