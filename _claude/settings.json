@@ -8,6 +8,7 @@
   },
   "env": {
     "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/_claude/mods",
+    "CLAUDE_CODE_SHELL": "/opt/homebrew/bin/bash",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
     "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
   },
