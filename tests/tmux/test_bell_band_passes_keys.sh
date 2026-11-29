@@ -60,9 +60,12 @@ def wait(cond, limit):
         time.sleep(0.02)
     return False
 
+# 🚨 pty の子には TERM を与える。CI runner は TERM 未設定で、その pty の `tmux attach` は何も出さずに即終了する
+child_env = dict(os.environ)
+child_env.setdefault("TERM", "xterm-256color")
 pid, fd = pty.fork()
 if pid == 0:
-    os.execvp(tmux, [tmux, "-L", sock, "attach", "-t", "s:{start}"])
+    os.execvpe(tmux, [tmux, "-L", sock, "attach", "-t", "s:{start}"], child_env)
 # クライアントの描画を読み捨てる。読まないと pty のバッファが埋まり、クライアントが書き込みで止まる
 def drain():
     try:
