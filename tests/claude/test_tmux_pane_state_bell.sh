@@ -191,8 +191,7 @@ expect_bell start   '{}' 0 'start はベルなし'
 printf 'Test 8: 見えているウィンドウ → 鳴らさない (alert-bell のトーストを出さない)\n'
 # 🚨 クライアントを attach しないと構造的に観測できないケース。window_bell_flag は
 # 可視ウィンドウでは tmux が即座に落とすので「flag=0」を見ても合格に見えるが、
-# _tmux.conf の alert-bell は落ちる前に発火して 800ms のトースト (-N なのでキー入力でも
-# 消えない) を出す。判定は「flag が立ったか」ではなく「alert-bell が発火したか」で行う。
+# _tmux.conf の alert-bell は落ちる前に発火して 800ms のトーストを出す。判定は「flag が立ったか」ではなく「alert-bell が発火したか」で行う。
 MARK=$(mktemp -t pane-state-bell)
 # alert-bell はどのウィンドウで鳴ったかを window_id 付きで記録する。
 # 🚨 「hook を呼んで 1 秒待って MARK が空なら合格」にしない (否定 assert が負荷で偽の緑になる —

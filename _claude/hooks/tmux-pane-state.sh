@@ -132,7 +132,7 @@ notify_if_hidden() {
 #
 # 🚨 見えているウィンドウで鳴らさないのは flag の問題ではない。flag は tmux が即座に
 # 落とすが、_tmux.conf の `set-hook -g alert-bell` は落ちる前に発火し、800ms の
-# display-message (-N なのでキー入力でも消えない) が被さる (pty で client を attach
+# display-message が被さる (pty で client を attach
 # して実測 2026-09-05: flag=0 なのに alert-bell は 1 回発火)。見ている最中の応答完了
 # ごとにステータス行が覆われるので、notify_if_hidden と同じ可視性ガードを課す。
 #
