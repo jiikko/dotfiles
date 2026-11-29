@@ -27,3 +27,10 @@ drain の有無でテスト結果が変わらなかった)。その場合は
 ## 本文から移した実例 (2026-10-30。常時読み込みの字数を減らすため、rule の本文の括弧書きから移した)
 
 - retro 809: 書いた本人が配線し、テストは緑のまま本番で 1 度も走らなかった
+
+## pty の driver の `TERM` と読み捨て (retro 1124, 2026-11-29)
+
+`tests/tmux/test_bell_band_passes_keys.sh` を書いたとき、同じ repo の `tests/claude/test_tmux_pane_state_bell.sh` の pty の部分に
+「pty の子には TERM を必ず与える」の注意が既にあったのに、読まずに一から書いた。下書きでは master 側の出力も読まず、
+本物の `_tmux.conf` の描画で pty のバッファが埋まってテストが 2 分固まった。読み捨てを足して commit したが、`TERM` は渡さないまま push し、
+`TERM` が未設定の CI の runner でだけ「pty のクライアントが attach しない」で落ちた (Tests run 46260542713)。

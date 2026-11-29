@@ -47,5 +47,7 @@
 
 ## 進捗
 
-- [ ] 1: `verify-interactive-prompt-with-pty-driver.md` に追記
-- [ ] 2: `_claude/issue-rules.md` に追記
+- [x] 1: `verify-interactive-prompt-with-pty-driver.md` の発動点に「端末アプリを pty で起こすテストを書くとき」を足し、ルール節に `TERM` と読み捨ての項を追記。起源は rationale へ
+  (commit「docs(rules): pty の driver は子に TERM を与えて出力を読み続ける、と人に試してもらう前に発火の状態を読む、を足す」)
+- [x] 2: `_claude/issue-rules.md` の `human` の節の「前提の状態を確認の前に読ませ」の項に併合 (同じ commit)
+- 3〜6: 却下 (理由は上)。残課題なし
