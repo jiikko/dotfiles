@@ -56,6 +56,48 @@ func TestRootReadFailureStops(t *testing.T) {
 	}
 }
 
+// readRootNames は一覧を読めない・辿れない根で止める (session の plan は checkSelf が先に止めるので、ここで直接確かめる)
+func TestReadRootNamesStops(t *testing.T) {
+	for _, mode := range unreadableModes {
+		t.Run(fmt.Sprintf("%o", mode), func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, "x"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			unreadable(t, dir, mode)
+			if _, err := readRootNames("テストの根", dir); err == nil || !isStop(err) || !strings.Contains(err.Error(), "テストの根 の根を読めない") {
+				t.Fatalf("止まらなかった: %v", err)
+			}
+		})
+	}
+}
+
+// prefs-shapes と sweep も、根を読めなければ 0 件にせず止める (readDirSorted を通らない経路を残さない)
+func TestPrefsShapesAndSweepRootUnreadableStop(t *testing.T) {
+	for _, mode := range unreadableModes {
+		t.Run(fmt.Sprintf("prefs-shapes/%o", mode), func(t *testing.T) {
+			f := newFixture(t)
+			if err := os.WriteFile(filepath.Join(f.prefs, "test.favorites.11111111-2222-3333-4444-555555555555.plist"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			unreadable(t, f.prefs, mode)
+			rc, out, errOut := f.runCLI("prefs-shapes")
+			if rc != exitStopped || !strings.Contains(errOut, "Preferences の根を読めない") {
+				t.Fatalf("rc=%d\n%s\n%s", rc, out, errOut)
+			}
+		})
+		t.Run(fmt.Sprintf("sweep/%o", mode), func(t *testing.T) {
+			f := newFixture(t)
+			f.oldTmp("TemporaryDirectory.abc123", 30)
+			unreadable(t, f.tmpdir, mode)
+			rc, out, errOut := f.runCLI("sweep")
+			if rc != exitStopped || !strings.Contains(errOut, "TMPDIR の根を読めない") {
+				t.Fatalf("rc=%d\n%s\n%s", rc, out, errOut)
+			}
+		})
+	}
+}
+
 // 根でない 1 つの project の dir を読めないときは、その dir を「読めない」で残し、他の判定は続ける
 func TestProjectDirUnreadableIsKept(t *testing.T) {
 	for _, mode := range unreadableModes {

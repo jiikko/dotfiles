@@ -122,12 +122,11 @@ func sweep(ctx context.Context, d deps, days int) (sweepResult, error) {
 	cut := now.Add(-time.Duration(days) * 24 * time.Hour)
 	guard := sweepGuard(r.tmpdir, d.inner)
 	keep := func(p, why string) { res.kept = append(res.kept, kept{path: p, reason: why}) }
-	names, err := os.ReadDir(r.tmpdir)
+	names, err := readRootNames("TMPDIR", r.tmpdir)
 	if err != nil {
-		return res, stopf("TMPDIR の一覧を読めない: %v", err)
+		return res, err
 	}
-	for _, de := range names {
-		name := de.Name()
+	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return res, stopf("止められた: %v", err)
 		}

@@ -282,7 +282,7 @@ func TestSweepStopsWhenTmpdirUnreadable(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(f.tmpdir, 0o700) })
 	rc, out, errOut := f.runCLI("sweep")
-	if rc != exitStopped || !strings.Contains(errOut, "一覧を読めない") {
+	if rc != exitStopped || !strings.Contains(errOut, "TMPDIR の根を読めない") {
 		t.Fatalf("rc=%d\n%s\n%s", rc, out, errOut)
 	}
 	_ = os.Chmod(f.tmpdir, 0o700)

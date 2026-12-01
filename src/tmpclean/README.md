@@ -35,7 +35,9 @@ tmpclean sweep [-days 3] [-json]
   外れていると、中の持ち主は無いように見える)・info.plist が symlink / dir / 読めない (その hash の info.plist の無い兄弟も残す)
 - 残す: 形の違う dir (`ModuleCache.noindex` など)・symlink・持ち主が在る・持ち主が分からない・開かれている。残した理由は持ち主の状態で分けて出す
   (`持ち主が在る` / `持ち主が分からない`、info.plist の無い dir は同じ hash の持ち主が在る / 分からない / 同じ hash の info.plist も無い)。
-  理由ごとの容量と大きい順のパスは `plan -kept-detail` で出す (残したものを全部歩くので、指定したときだけ)。1 件ずつ、移す直前に `lsof +D` と持ち主を取り直す
+  理由ごとの容量と大きい順のパスは `plan -kept-detail` で出す (残したものを全部歩くので、指定したときだけ)。
+  apply の移す直前の読み直しで根を読めなければ、移せなかったもの (rc=1) に数える。根が読めても、その entry の info.plist を読めない・plutil が失敗したときは
+  持ち主が分からないとして残す (rc=0。plan の判定と同じ扱い)。読み直しの途中で根そのものが消えたときも rc=1 になる (移しすぎはしない)1 件ずつ、移す直前に `lsof +D` と持ち主を取り直す
   (同じ apply の中で先に移した info.plist の hash は、持ち主が消えていたものとして数える。`lsof +D` は 2.5 万ファイルの DerivedData で 0.5 秒。2026-11-03 実測)。
   apply は plan の種類も今の候補の種類と照合する。移し先は `~/.Trash/tmpclean-<日時>-<ID>/derived-data/<名前>`
 - 検出しないもの: Xcode の設定で DerivedData の場所を変えている (既定の場所だけを見る) / 同じ hash で info.plist を持つ entry が 1 つも無い dir
