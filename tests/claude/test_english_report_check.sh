@@ -56,6 +56,8 @@ expect pass "短い応答は判定しない" "$(msg 'Pushed it. Waiting for the 
 
 # 日本語の字に空白なしで続けた識別子・パスも除く (空白で区切った語だけを除くと、短い日本語の報告が英語に見える)
 expect pass "日本語に続けて書いた識別子は数えない" "$(msg 'src/glogx/internal/app/cleanup_latch.goとsrc/glogx/internal/view/render_header.goを直し、_claude/hooks/lib/english_report_check.pyも合わせました。')"
+# 英単語でできた識別子 (URL・ファイル名) も除く。機能語を含むので、除かないと英語に見える
+expect pass "日本語に続けて書いた英単語の URL は数えない" "$(msg '手順はhttps://example.com/docs/how-to-push-it-to-the-main-branch-and-then-wait-for-the-ci.htmlにあります。')"
 # 英語の用語が並ぶだけの短い日本語の報告は、字の割合が低くても機能語が無いので止めない
 expect pass "英語の用語が並ぶだけの日本語の報告は止めない" "$(msg 'make test は green。Lint, Tests, Bench, unused の CI も全部 success でした。push 済みです。')"
 # インラインコードの中の英文は数えない
