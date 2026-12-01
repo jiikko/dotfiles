@@ -30,4 +30,5 @@ issue 1086 (slack-bbs の取得を差分で取る) を、計測 → `R` の確�
 
 ## 残課題
 
-- [ ] 3 の rule への追記をするか (ユーザーの判断待ち)
+- [x] 3 の rule への追記をするか: ユーザーの「片付けて」(2026-12-01) を受けて足した。`.claude/rules/use-ci-log-for-ci-inspection.md` の rc=4 の行の直後
+  (commit `rule(ci-log): まとめて push したら先端の commit を名指す`)
