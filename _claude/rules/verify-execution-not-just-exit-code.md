@@ -114,7 +114,7 @@
 - 報告の前に「私が動かしたファイルは、ユーザーの環境で実際に読まれるファイルか」を問う。実体パスから起動されるもの
   (hook / bind が指すスクリプト / PATH 上のコマンド) は push しただけでは反映されない
   (dotfiles の正本は `.claude/rules/worktree-per-session.md`)。`status -sb` の `behind N` や mtime でバージョンを見る
-- **テストが cwd の repo の git の状態 (branch・upstream・`@{push}`・設定) を読む経路は、既定で差し替える**。worktree (detached)・CI の checkout
+- **テストが cwd の repo の git の状態 (branch・upstream・`@{push}`・設定) を読む経路は、テストの側で必ず差し替える**。worktree (detached)・CI の checkout
   (branch が origin と並ぶ)・開発機の本体で同じテストの結果が変わり、どこか 1 か所でしか赤くならない
   - **人の global の設定と、挙動を止める環境変数からも切り離す**。設定は `GIT_CONFIG_GLOBAL` で外し (`excludesfile` など)、環境変数は `env -u` で落とす (`PYTHONDONTWRITEBYTECODE` など)。
     実装をわざと壊してもテストが緑なら、テストの見落としと読む前に、手元の環境がその挙動を既に止めていないかを疑う

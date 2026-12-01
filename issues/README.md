@@ -31,7 +31,7 @@ scripts/issue_next_number.sh
 ## 着手: `scripts/issue_claim.sh <NNN>`
 
 claim (`next/` の目印 + 本文冒頭の担当者バナー + その 2 つだけの commit + 即 push) を 1 コマンドで行う (issue 764)。
-`origin/<既定のブランチ>` から一時 worktree を切って行い、手元の checkout は触らない (作業の前に rebase / pull で取り込む)。
+`origin/HEAD` が指すブランチから一時 worktree を切って行い、手元の checkout は触らない (作業の前に rebase / pull で取り込む)。
 目印とバナーは glogx の viewer の `n` と同じ本体 (`bin/issue-claim` = `src/glogx/cmd/issue-claim`) が置く。規約の正本は
 `_claude/issue-rules.d/claim-issue-in-next-and-push.md`。
 

@@ -83,7 +83,7 @@ rc=0 が保証するのは「`--expect` の検査が落ちた」**まで**で、
 🚨 **共有 working tree で変異を当てない — 並行の相手は事前には見えない**
 (`parallel-write-agents-need-worktree-isolation.md` は
 自分が起こした並行だけを対象にする)。他人の変異が自分の pathspec commit に入る / 変異中のファイルを読んだ
-レビューが実在しないコードを前提にする。**既定は worktree**。共有 tree で当てるなら変異中は一切 commit しない。
+レビューが実在しないコードを前提にする。**理由が無ければ worktree で当てる**。共有 tree で当てるなら変異中は一切 commit しない。
 
 ## 変異は「production の機構を戻す」形にする
 
