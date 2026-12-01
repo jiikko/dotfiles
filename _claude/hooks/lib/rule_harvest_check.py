@@ -5,8 +5,8 @@
 (2026-11-20 ユーザー指示。vlc-multi-video-player の issue 580 の仕組みは、聞かれるまで rule にしていなかった)。
 何を rule にするか・既存の rule との比較・5 つの観点のレビューは skill rule-harvest の手順で、この hook は出口で促すだけ。
 同じ block で、rule-harvest の前に skill refresh-on-session (session) も促す (2026-12-01 ユーザー指示: タスクの粒度の作業が終わるたびに差分を見直す)。
-別の Stop hook に分けない: 片方の block の続きの turn は stop_hook_active なので、もう片方が黙る。順は見直しが先
-(見直しで直した commit の後で rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
+別の Stop hook に分けない: 同じ commit の判定を 2 本持つことになり、2 本が同じ Stop で止めたときの順も決められない
+(複数の block の reason がどう届くかは未実測)。順は見直しが先 (見直しで直した後の差分から rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
