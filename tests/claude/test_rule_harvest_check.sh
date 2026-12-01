@@ -87,17 +87,25 @@ check "stop_hook_active で印を書いた sha は、次の turn でも止めな
 check "CLAUDE_RULE_HARVEST=off で黙る" "" "$(CLAUDE_RULE_HARVEST=off reason s4 "$t1")"
 check "3 の対照: 印の無いセッションは止める" "$impl" "$(reason s5 "$t1")"
 
-# 4. md だけ・issues だけ・submodule の参照だけの commit では止めない
-t4=$( { line "git commit -m d" "[master $mdonly] docs: md だけ"
-        line "git commit -m i" "[master $issuesonly] issue: issues だけ"
+# 4. issues だけ・submodule の参照だけの commit では止めない
+t4=$( { line "git commit -m i" "[master $issuesonly] issue: issues だけ"
         line "git commit -m s" "[master $gitlink] chore: submodule の参照だけ"; } | transcript t4)
-check "md・issues・submodule の参照だけなら黙る" "" "$(reason s6 "$t4")"
-# 4 の対照: 同じ transcript に実装の commit が 1 つ混ざれば、それだけを挙げる
+check "issues・submodule の参照だけなら黙る" "" "$(reason s6 "$t4")"
+# 4a. md だけの commit は見直しだけを促す (rule-harvest は促さない)
+t4a=$(line "git commit -m d" "[master $mdonly] docs: md だけ" | transcript t4a)
+got=$(reason s20 "$t4a")
+check "md だけの commit で見直しを促す" "refresh-on-session" "$got"
+check "md だけの commit を見直しの対象に挙げる" "md だけの commit .*見直しだけ" "$got"
+check "md だけの commit を挙げる" "$mdonly" "$got"
+check "md だけの commit では rule-harvest を促さない" "^__ABSENT__$" "$(grep -q 'skill rule-harvest' <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
+check "CLAUDE_REFRESH_ON_SESSION=off なら md だけの commit で黙る" "" "$(CLAUDE_REFRESH_ON_SESSION=off reason s21 "$t4a")"
+# 4 の対照: 同じ transcript に実装の commit が混ざれば、実装の commit を rule-harvest に、md だけの commit を見直しだけに分けて挙げる
 t4b=$( { line "git commit -m d" "[master $mdonly] docs: md だけ"
          line "git commit -m x" "[master $impl] feat: 実装を変える"; } | transcript t4b)
 got=$(reason s7 "$t4b")
-check "混ざった実装の commit だけを挙げる" "$impl" "$got"
-check "md だけの commit は挙げない" "" "$(grep -F "$mdonly" <<<"$got" || true)"
+check "混ざった実装の commit を rule-harvest に挙げる" "実装・仕組みを変えた commit:
+- repo $impl" "$(sed -n '/実装・仕組みを変えた commit:/,+1p' <<<"$got")"
+check "md だけの commit は見直しだけの側に挙げる" "^- repo $mdonly" "$(sed -n '/md だけの commit/,+1p' <<<"$got" | tail -1)"
 
 # 4c. issues という名前の dir の下でも、md でないコードは数える (外すのは md で、dir の名前では外さない)
 t4c=$(line "git commit -m n" "[master $nested] feat: issues という名前の dir の下のコード" | transcript t4c)
@@ -107,7 +115,8 @@ check "Sources/issues/ の下のコードは数える" "$nested" "$(reason s13 "
 t4d=$(line "git commit -m c" "[master $ctl] feat: 制御文字" | transcript t4d)
 check "件名に \\x01 がある実装の commit も数える" "$ctl" "$(reason s14 "$t4d")"
 t4e=$(line "git commit -m j" "[master $jadoc] docs: 日本語名の md だけ" | transcript t4e)
-check "日本語名の md だけの commit は数えない" "" "$(git -C "$repo" config core.quotepath true; reason s15 "$t4e")"
+got=$(git -C "$repo" config core.quotepath true; reason s15 "$t4e")
+check "日本語名の md だけの commit は見直しだけに数える" "^__ABSENT__ $jadoc$" "$(grep -q 'skill rule-harvest' <<<"$got" && echo __PRESENT__ || echo __ABSENT__) $(grep -o "$jadoc" <<<"$got" | head -1)"
 
 # 4f. -q で打った commit (出力に [branch sha] の行が無い) も、打った時刻の窓の reflog から拾う。窓の外の commit は拾わない
 ts0=$(date -u +%Y-%m-%dT%H:%M:%SZ); echo q >>"$repo/src/a.go"; quiet=$(commit "feat: -q で打った実装"); ts1=$(date -u +%Y-%m-%dT%H:%M:%SZ)

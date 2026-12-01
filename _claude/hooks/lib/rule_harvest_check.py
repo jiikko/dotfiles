@@ -1,18 +1,20 @@
-"""Stop hook の本体: このセッションで実装・仕組みを変えた commit があれば、1 回だけ止めて skill rule-harvest を促す。
+"""Stop hook の本体: このセッションの commit を 1 回だけ止めて、skill refresh-on-session (md だけの commit も) と、実装の commit なら skill rule-harvest を促す。
 
 なぜ: 実装に埋め込んだ決定 (状態の網羅の仕組み・待ちの契約・ユーザー決定) は、次にその領域を変える人が知らないとデグレする。
 コンパイラ・lint・テストが止めない部分は rule に書かないと残らないが、作業を終えた時点では書く動機が無い
 (2026-11-20 ユーザー指示。vlc-multi-video-player の issue 580 の仕組みは、聞かれるまで rule にしていなかった)。
 何を rule にするか・既存の rule との比較・5 つの観点のレビューは skill rule-harvest の手順で、この hook は出口で促すだけ。
-同じ block で、rule-harvest の前に skill refresh-on-session (session) も促す (2026-12-01 ユーザー指示: タスクの粒度の作業が終わるたびに差分を見直す)。
+同じ block で、rule-harvest の前に skill refresh-on-session (session) も促す (2026-12-01 ユーザー指示: タスクの粒度の作業が終わるたびに差分を見直す。
+md だけの commit も見直す。ただし rule-harvest は促さない: rule を足す commit で rule-harvest を止め直さないため)。
 別の Stop hook に分けない: 同じ commit の判定を 2 本持つことになり、2 本が同じ Stop で止めたときの順も決められない
 (複数の block の reason がどう届くかは未実測)。順は見直しが先 (見直しで直した後の差分から rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
 (`-q` や出力のリダイレクトで `[branch sha]` の行が出ない commit が大半なので。2026-11-20 に直近 40 の transcript で数えると 248 件中 191 件が `-q`)。
-そのうち、変えたファイルが md (issue・rule・skill・文書)・tmp/ の下・submodule の参照 (mode 160000) だけの commit は数えない
-(rule を足す commit 自身で止め直さないため。issue の目印の symlink も .md の名前。dir の名前で issues を外すと、`Sources/issues/` のようなコードも外す)。merge は 1 つ目の親との差で見る。
+そのうち、変えたファイルが md (issue・rule・skill・文書)・tmp/ の下・submodule の参照 (mode 160000) だけの commit は実装の commit に数えない
+(rule を足す commit 自身で止め直さないため。issue の目印の symlink も .md の名前。dir の名前で issues を外すと、`Sources/issues/` のようなコードも外す)。
+その中で、repo の直下の issues/ の外の md を変えた commit は、見直しだけの commit に数える (issues/ の直下は claim・進捗の commit で毎回止まるので外す)。merge は 1 つ目の親との差で見る。
 commit の repo が分からない sha (worktree を消した等) は、中身を見られないので数える (止める側に倒す。手間は「候補なし」の 1 行)。
 
 検出しないもの (承知の上): サブエージェント・workflow・別の道具 (bin/bump-submodule・issue_done.sh) が作った commit、未 commit の変更、
@@ -20,7 +22,7 @@ commit の repo が分からない sha (worktree を消した等) は、中身�
 `-q` で打ち、その dir を `cd $VAR` のように変数で指した commit と、reflog ごと消えた worktree で `-q` で打った commit。
 
 止める: 新しい sha が 1 つでもあれば {"decision":"block","reason":...}。同じ sha では 1 セッション 1 回 (印は session_marks)。
-止めない: 環境変数 CLAUDE_RULE_HARVEST=off (無人で回す session で止めたいとき)。stop_hook_active (block からの続き) では印だけを書く:
+止めない: 環境変数 CLAUDE_RULE_HARVEST=off (無人で回す session で止めたいとき。見直しの段も止める)。stop_hook_active (block からの続き) では印だけを書く:
 この skill の続きで足した lint・テストの commit を、次の turn にもう一度報告しないため (続きで作った実装の commit は報告されない。受け入れた。
 ほかの Stop hook (issue-progress-check) の block の続きで作った commit も同じく報告されない)。
 印は判定を終えて出力した後に書く (10 秒の上限で切られたとき、報告していない sha に印が残らない)。
@@ -45,6 +47,7 @@ COMMIT_LINE = re.compile(r"^\[[^\]\n]*?\s([0-9a-f]{7,40})\]\s", re.M)
 REFLOG_SLACK = 2  # 秒。transcript の時刻と reflog の時刻 (秒の単位) の丸めの差
 DIR_IN_CMD = re.compile(r"(?:\bcd|\bgit\s+-C|\bwt\s+-C)\s+[\"']?(~?/[^\s\"';&|)]+)")
 MAX_LISTED = 10
+IMPL, DOC = "impl", "doc"
 
 
 def result_text(content):
@@ -168,8 +171,13 @@ def is_doc_path(path):
     return path.endswith(".md") or path.split("/")[0] == "tmp"
 
 
+def is_review_doc_path(path):
+    # issues/ の直下だけを外す (claim・進捗の commit で毎回止めないため)。`Sources/issues/` のような下の dir は外さない
+    return path.endswith(".md") and path.split("/")[0] != "issues"
+
+
 def summaries(rep, fulls):
-    """完全な sha → (subject, 実装を変えたか)。1 回の git log で引く"""
+    """完全な sha → (subject, 種類)。種類は IMPL / DOC (見直しだけの md) / None (数えない)。1 回の git log で引く"""
     # 区切りは NUL (件名に入りえない)。件名に入りうる字で区切ると、件名の途中で commit が分かれて実装の commit を数え損ねる
     out = git(rep, ["log", "--no-walk=unsorted", "--raw", "--no-renames", "--diff-merges=first-parent", "--format=%x00%H%x00%s", *fulls])
     result = {}
@@ -178,16 +186,51 @@ def summaries(rep, fulls):
     tokens = out.split("\x00")[1:]
     for full, rest in zip(tokens[0::2], tokens[1::2]):
         subject, _, body = rest.partition("\n")
-        impl = False
+        kind = None
         for line in body.splitlines():
             if not line.startswith(":"):
                 continue
             meta, _, path = line.partition("\t")
-            if "160000" in meta[1:].split()[:2] or is_doc_path(path):
+            if "160000" in meta[1:].split()[:2]:
                 continue
-            impl = True
-        result[full] = (subject, impl)
+            if not is_doc_path(path):
+                kind = IMPL
+            elif kind is None and is_review_doc_path(path):
+                kind = DOC
+        result[full] = (subject, kind)
     return result
+
+
+def listed(rows):
+    out = rows[:MAX_LISTED]
+    if len(rows) > MAX_LISTED:
+        out.append("- ほか %d 件" % (len(rows) - MAX_LISTED))
+    return "\n".join(out)
+
+
+def block_reason(lines, docs, refresh):
+    """lines: 実装を変えた commit の行 (見直し + rule-harvest)。docs: md だけの commit の行 (見直しだけ)"""
+    parts = ["このセッションで commit がある (Stop hook rule-harvest-check)。"]
+    if refresh:
+        parts.append(
+            "1. 先に skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
+            "(直すものが無ければ「見直しの指摘なし」と 1 行述べる)。"
+        )
+    if lines:
+        parts.append(
+            ("2. 次に" if refresh else "")
+            + "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
+            "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
+            "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える。\n"
+            "実装・仕組みを変えた commit:\n" + listed(lines) + "\n"
+        )
+    if docs:
+        parts.append("\nmd だけの commit (見直しだけ。rule-harvest は実装の commit だけ):\n" + listed(docs) + "\n")
+    parts.append(
+        "\nこの hook は commit の有無と変えたファイルの種類しか見ない (issues/ 直下の md・tmp/ の下・submodule の参照だけの commit は数えない。"
+        "サブエージェントや別の道具が作った commit と、未 commit の変更は数えない)。"
+    )
+    return "".join(parts)
 
 
 def main():
@@ -234,7 +277,7 @@ def main():
             unresolved.append(sha)
         else:
             resolved.setdefault(hit, []).append((sha, found_in[hit][sha]))
-    lines, marks, done = [], [], set()
+    lines, docs, marks, done = [], [], [], set()
     for common, pairs in resolved.items():
         rep = repos[common]
         info = summaries(rep, [full for _, full in pairs])
@@ -244,34 +287,20 @@ def main():
                 continue  # 報告済み。印を書き足さない (書き足すと印のファイルが Stop のたびに伸び、上限で他の session の印を押し出す)
             done.add(full)  # 出力の短い sha と reflog の完全な sha は同じ commit を指しうる
             marks.append(full)
-            subject, impl = info.get(full, ("", True))
-            if not impl:
-                continue
-            lines.append("- %s %s %s" % (os.path.basename(top), full[:9], subject))
+            subject, kind = info.get(full, ("", IMPL))
+            row = "- %s %s %s" % (os.path.basename(top), full[:9], subject)
+            if kind == IMPL:
+                lines.append(row)
+            elif kind == DOC:
+                docs.append(row)
     for sha in unresolved:
         marks.append(sha)
         lines.append("- %s (repo を特定できなかった。中身は git show で確かめる)" % sha[:9])
-    if lines and data.get("stop_hook_active") is not True:
-        listed = lines[:MAX_LISTED]
-        if len(lines) > MAX_LISTED:
-            listed.append("- ほか %d 件" % (len(lines) - MAX_LISTED))
-        refresh = os.environ.get("CLAUDE_REFRESH_ON_SESSION", "").lower() not in ("off", "0", "false")
-        reason = (
-            "このセッションで実装・仕組みを変えた commit がある (Stop hook rule-harvest-check)。"
-            + (
-                "1. 先に skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
-                "(直すものが無ければ「見直しの指摘なし」と 1 行述べる)。2. 次に"
-                if refresh
-                else ""
-            )
-            + "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
-            "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
-            "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える:\n"
-            + "\n".join(listed)
-            + "\n\nこの hook は commit の有無と変えたファイルの種類しか見ない (md・issues・submodule の参照だけの commit は数えない。"
-            "サブエージェントや別の道具が作った commit と、未 commit の変更は数えない)。"
-        )
-        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+    refresh = os.environ.get("CLAUDE_REFRESH_ON_SESSION", "").lower() not in ("off", "0", "false")
+    if not refresh:
+        docs = []
+    if (lines or docs) and data.get("stop_hook_active") is not True:
+        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh)}, ensure_ascii=False))
         sys.stdout.flush()
     for m in dict.fromkeys(marks):
         session_marks.put(marks_path, session, KIND, m)
