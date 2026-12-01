@@ -9,10 +9,10 @@
 #
 # 使い方:
 #   check-cdpath-capture [--min N] [--exclude <glob>]... [<repo>]
-#     <repo> (既定: cwd の repo) の git が知っているファイル (追跡しているもの + ignore されていない未追跡) のうち、
+#     <repo> (省くと cwd の repo) の git が知っているファイル (追跡しているもの + ignore されていない未追跡) のうち、
 #     shell script (*.sh / *.bash / *.zsh / *.bats、または 1 行目が sh・bash・zsh・dash・ksh の shebang) を全部見る。
 #     work tree で消したファイルは飛ばす。symlink は飛ばす (実体は別の名前で一覧に載る)。
-#     見つけた数が N (既定 1) 未満なら、対象を探せていないとして落とす。
+#     見つけた数が N (省くと 1) 未満なら、対象を探せていないとして落とす。
 #     --exclude は repo からの相対パスに bash の glob で当てて外す (`vendor/*` のような他人のコード。`*` は / も跨ぐ)。何本でも渡せる。
 #     どのファイルにも当たらない --exclude は落とす (書き損じ・消えたディレクトリの除外が黙って残るため)。
 #   CHECK_CDPATH_FILES に改行区切りの一覧を渡すと、探さずにそれだけを見る (dotfiles の scripts/check_cdpath_before_cd_capture.sh が使う)。

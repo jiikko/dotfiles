@@ -13,7 +13,7 @@
 #   ci-log -a         対象 run の全 job ログ (成功も含む。run-id 指定時のみ意味を持つ)
 #   ci-log -l         直近の run 一覧を出すだけ (対象 id を選ぶ用)
 #   ci-log -i <workflow> [<commit>]
-#                     その commit (既定 HEAD) の、その workflow の run の ID だけを stdout に出す。待つときは
+#                     その commit (省くと HEAD) の、その workflow の run の ID だけを stdout に出す。待つときは
 #                     `id=$(ci-log -i Tests); rc=$?` で受けてから `gh run watch --exit-status "$id"` で待つ。`gh run watch "$(ci-log …)"`
 #                     と引数の中で展開すると ci-log の rc が捨てられ、空の ID で 404 になる。「最新の run」で選ぶと別の commit の
 #                     run を拾う。--exit-status が無いと run が失敗しても watch は rc=0 で終わる。
@@ -94,7 +94,7 @@ if $list_only; then
   exit 0
 fi
 
-# run-id 明示時: その run だけを見る。-a なら全 job、既定は失敗 job のみ。
+# run-id 明示時: その run だけを見る。-a なら全 job、付けなければ失敗 job のみ。
 if [ -n "$run_id" ]; then
   echo "== run $run_id ==" >&2
   gh run view "$run_id" 2>/dev/null | sed -n '/JOBS/,$p' >&2 || true
@@ -116,7 +116,7 @@ if [ -n "$run_id" ]; then
   exit 0
 fi
 
-# 既定: HEAD コミットに紐づく run 群を集め、失敗したものすべての失敗ログを出す (1 push = 複数 workflow を網羅)。
+# 引数なし: HEAD コミットに紐づく run 群を集め、失敗したものすべての失敗ログを出す (1 push = 複数 workflow を網羅)。
 # --commit で HEAD の run に絞る (件数の上限で HEAD の run が一覧から漏れない)。headSha の照合も残す
 head_sha=$(git rev-parse HEAD 2>/dev/null || echo "")
 [ -n "$head_sha" ] || { echo "git リポジトリではありません" >&2; exit 1; }

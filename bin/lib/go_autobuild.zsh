@@ -40,8 +40,8 @@
 # --async なしは同期ビルド (従来どおり stderr に進捗を出す)。
 #
 # GO_AUTOBUILD_SYNC=1 で --async を打ち消して同期ビルドにする (「今すぐ新版が欲しい」用)。
-# GO_AUTOBUILD_LOCK_TIMEOUT (秒, 既定 1800) を超えた lock は死んでいるものとして奪う。
-# GO_AUTOBUILD_FAILED_TTL (秒, 既定 600) を超えた失敗記録は無視して再挑戦する (下記)。
+# GO_AUTOBUILD_LOCK_TIMEOUT (秒, 未設定なら 1800) を超えた lock は死んでいるものとして奪う。
+# GO_AUTOBUILD_FAILED_TTL (秒, 未設定なら 600) を超えた失敗記録は無視して再挑戦する (下記)。
 # SDKROOT が未設定なら、go build の間だけ選択中の開発ディレクトリの macOS SDK を渡す
 # (_go_autobuild_toolchain_sdk。Xcode と CLT の版ずれで cgo のリンクが全滅するのを防ぐ)。
 #
@@ -462,8 +462,8 @@ _go_autobuild_hold_if_tty() {
 }
 
 # 選択中の開発ディレクトリ (xcode-select) の macOS SDK を REPLY で返す。取れなければ 1。
-# cgo のリンクは「リンカ = 選択中の開発ディレクトリの ld」「SDK = xcrun の既定」で決まり、両者は
-# 別の場所から来うる。xcrun の既定 SDK は OS に合う CLT 側を選ぶことがあり、Xcode が OS より
+# cgo のリンクは「リンカ = 選択中の開発ディレクトリの ld」「SDK = SDKROOT を渡さないときに xcrun が選ぶもの」で決まり、両者は
+# 別の場所から来うる。xcrun が選ぶ SDK は OS に合う CLT 側を選ぶことがあり、Xcode が OS より
 # 古いと、古い ld が新しい SDK の .tbd を読めずに全リンクが落ちる (実測 2026-09-27: macOS 27 /
 # CLT 27 / Xcode 26.4 で `unknown architecture arm64e.x1-macos` → `tapi error: malformed file`。
 # glogx は 9/6 の版に 3 週間固定された)。`--sdk macosx` なら SDK も選択中の開発ディレクトリから
@@ -517,14 +517,14 @@ _go_autobuild_build() {  # $1=src_dir $2=name $3=quiet(0/1) $4=lock dir $5=自�
   fi
   : ${local_go:=unknown}
   # 呼び出し側が SDKROOT を渡していればそれを尊重する (_go_autobuild_toolchain_sdk の doc)。
-  # 取れなければ触らない (空の SDKROOT を export すると clang の既定とも違う挙動になる)。
+  # 取れなければ触らない (空の SDKROOT を export すると SDKROOT が無いときの clang とも違う挙動になる)。
   local sdk_note="${SDKROOT:+ / sdk=${SDKROOT:t} (呼び出し側)}"
   if [[ -z "${SDKROOT-}" ]] && _go_autobuild_toolchain_sdk; then
     local -x SDKROOT="$REPLY"
     sdk_note=" / sdk=${REPLY:t}"
   fi
   print -u2 -- "$name: building... (go=${local_go:-unknown} / go.mod=${required_go:-?}${sdk_note})"
-  # GOTOOLCHAIN は既定 (auto) のまま。local に固定すると go.mod の要求版に足りない環境で
+  # GOTOOLCHAIN は設定せず auto のまま。local に固定すると go.mod の要求版に足りない環境で
   # 「go.mod requires go >= X」で失敗して手動対応が必要になる。auto なら toolchain (~90MB) を
   # DL して通るので、初回だけ遅い代わりに人手が要らない。
   # 警告は「手元 go が go.mod の要求より古い」ときだけ。前置き一致で判定すると
@@ -687,7 +687,7 @@ _go_autobuild_spawn() {  # $1=src_dir $2=name
     # 🚨 ここに TERM 対策を足さない: popup / pane を閉じる経路が送るのは pty 切断による HUP で、
     # TERM を送る主体は現状いない。居ない相手向けの防御コードは、効くかどうかも確かめられない。
     #
-    # 🚨 zsh はサブシェルとバックグラウンドジョブで trap を既定へ戻すので、この下でどちらかを
+    # 🚨 zsh はサブシェルとバックグラウンドジョブで trap を外した状態 (シグナルの通常の動作) へ戻すので、この下でどちらかを
     # 掘ると ignore がそこで切れる (.claude/rules/zsh-trap-not-inherited.md)。
     trap '' HUP TERM INT
     _go_autobuild_self_pid
@@ -806,7 +806,7 @@ go_autobuild_exec() {
     # autobuildStaleBinary)。env で伝えるとこの分岐を通った瞬間しか伝わらず、TTL 超過での
     # 再挑戦・shim を経ない起動・別セッションの失敗を取りこぼす。
   else
-    # 🚨 指紋はこの分岐でしか読まれない。外側で取ると --async (既定の経路) と初回ビルドでも
+    # 🚨 指紋はこの分岐でしか読まれない。外側で取ると --async (オプションを付けないときの経路) と初回ビルドでも
     # 毎起動 3.83ms 払い、そのまま捨てることになる (go_autobuild_spawn_if_stale と
     # _go_autobuild_build はどちらも自分で取り直す。前者は判定の正本、後者は go build の直前の鮮度)。
     # ここに閉じ込めるのは節約だけが理由ではない: 外側に置くと「取れなかった空の指紋」が

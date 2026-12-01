@@ -69,7 +69,7 @@ list の列:
   MiB      inuse × 1KB
   diff     前の行との差。記録の間隔がそろっていないと比べにくいので、時刻の差と一緒に読む
   claude   claude / claude.exe のプロセス数 (Chrome 拡張の常駐も 1 本と数える)
-  tmux     今の (無ければ既定の) tmux サーバに attach しているクライアント数
+  tmux     今の (無ければ -L を付けないときの) tmux サーバに attach しているクライアント数
            claude / tmux は数えられなかったとき "-"。古い版で記録した行も "-"
 
 snapshot の JSON (1 行。値が出せないものは null):
@@ -132,7 +132,7 @@ count_claude() {
   awk '{ n = $0; sub(/.*\//, "", n) } n == "claude" || n == "claude.exe" { c++ } END { print c + 0 }' <<<"$out"
 }
 
-# 今いる (無ければ既定の) tmux サーバに attach しているクライアント数。サーバが無い・tmux が無いときは "-"。
+# 今いる (無ければ -L を付けないときの) tmux サーバに attach しているクライアント数。サーバが無い・tmux が無いときは "-"。
 # 空でない行を数える (here-string は空の出力にも改行を足すので、NR だとクライアント 0 を 1 と数える)。
 # サーバが固まって返らないと、その回の record は終わらない (timeout は無い。定期実行を足すならそこで上限を持つ)
 count_tmux_clients() {

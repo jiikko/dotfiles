@@ -20,11 +20,11 @@
 #     -J           JSONL events + meta.json を保存し、未完了の rc=0 を失敗扱いにする
 #     -S FILE      ro の構造化応答に --output-schema FILE を使う (review は不可)
 #     -C dir       このディレクトリへ cd してから起動する (worktree / 別 checkout のレビュー用)
-#     -o outdir    出力先 (既定: ./tmp/codex-run/<stamp>-<label>)。既存ディレクトリは codex-fanout が拒否する
-#     -l label     出力ファイル名に使うラベル (既定: mode 名)
-#     -m model     既定 gpt-6.2-sol (読む run の組。codex-drive SKILL.md のモデル表)
-#     -e effort    既定 high
-#     -t sec       1 本あたりの秒数上限 (既定は codex-fanout の CODEX_FANOUT_TIMEOUT)
+#     -o outdir    出力先 (指定しなければ ./tmp/codex-run/<stamp>-<label>)。既存ディレクトリは codex-fanout が拒否する
+#     -l label     出力ファイル名に使うラベル (指定しなければ mode 名)
+#     -m model     指定しなければ gpt-6.2-sol (読む run の組。codex-drive SKILL.md のモデル表)
+#     -e effort    指定しなければ high
+#     -t sec       1 本あたりの秒数上限 (指定しなければ codex-fanout の CODEX_FANOUT_TIMEOUT)
 #
 # 出力 (outdir): <label>.out.md (最終応答) / <label>.log (stdout+stderr 全文) /
 #                 runs.tsv (label / rc / started_at / elapsed_s / out / log / cause の台帳。列の正本は codex-fanout のヘッダ)

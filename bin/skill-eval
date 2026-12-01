@@ -3,12 +3,12 @@
 #
 # 使い方:
 #   bin/skill-eval [options] [skill...]
-#     skill を省くと、--base (既定 origin/master) から変わった skill を対象にする
+#     skill を省くと、--base (省くと origin/master) から変わった skill を対象にする
 #     (_claude/skills/<skill>/ か _claude/skill-evals/<skill>/ の差分。未 commit・未追跡も含む)
 #
-#   --base REF           変更の比較先 (既定 origin/master)
-#   --runs N             各ケースの回数を上書き (既定は各 prompt.md の runs、無ければ 3)
-#   --max-cost-usd USD   skill ごとの費用の上限 (既定 1)。超えたら打ち切り、その skill は rc 2
+#   --base REF           変更の比較先 (省くと origin/master)
+#   --runs N             各ケースの回数を上書き (省くと各 prompt.md の runs、無ければ 3)
+#   --max-cost-usd USD   skill ごとの費用の上限 (省くと 1)。超えたら打ち切り、その skill は rc 2
 #   --case GLOB          ケース名で絞る (`claude plugin eval --case` へそのまま渡す)
 #   --force              Claude の 5h 枠の確認 (`ratelimit -source claude -check`) を飛ばす
 #   --dry-run            対象の skill とケース数を出すだけ。Claude を呼ばない

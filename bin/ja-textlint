@@ -145,7 +145,7 @@ if [ "$have_textlint" -eq 1 ]; then
   fi
 else
   # textlint の依存が無いので引数を textlint と同じには読めない。rc は 3 に決まっているので、オプションの無い形 (ファイルだけ) のときだけ、
-  # textlint の既定の plugin (text と markdown) の拡張子で選んで指摘は出す。.textlintignore は見ない
+  # textlint に最初から入っている plugin (text と markdown) の拡張子で選んで指摘は出す。.textlintignore は見ない
   for a in "$@"; do
     case "$a" in
       -*) echo "ja-textlint: textlint が無いので引数を読めず、ja-writing lint は掛けない ($a)" >&2; exit "$trc" ;;

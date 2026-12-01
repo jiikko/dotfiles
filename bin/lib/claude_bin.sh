@@ -13,7 +13,7 @@
 #   shim を `nodenv which claude` で辿る方法 (src/pro-con/dispatcher/claude.go) も、今の版に無ければ失敗して
 #   後ろの本物に落ちないので使えない。実際に起動して確かめるのが唯一の判定になる。
 #
-# --version には時間の上限を付ける (既定 10 秒、環境変数 CLAUDE_BIN_VERSION_TIMEOUT で変えられる)。終わらない候補が
+# --version には時間の上限を付ける (10 秒。環境変数 CLAUDE_BIN_VERSION_TIMEOUT で変えられる)。終わらない候補が
 # 1 つあるだけで make test や skill-eval が止まったままになるため。上限を超えた候補は子孫ごと止めて「応答なし」として次へ進む。
 # 上限付きの実行は runtimeout (bin/lib/runtimeout.sh)。解決できない (go が無い・ビルドが落ちた) なら rc=2 で止める
 # (上限なしで起動すると、終わらない候補 1 つで呼び出し元が止まったままになる)。
@@ -27,8 +27,8 @@ _CLAUDE_BIN_ROOT="$(CDPATH='' cd "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pw
 # _claude_bin_version_ok <候補>: 0 = 上限内に --version が成功 / 1 = 失敗 / 124 = 上限を超えたので止めた
 _claude_bin_version_ok() {
   local limit="${CLAUDE_BIN_VERSION_TIMEOUT:-10}" rc=0
-  # 0 (と先頭が 0 のもの) も既定値に寄せる (runtimeout の 0 は「上限なし」で、終わらない候補 1 つで呼び出し元が止まったままになる)
-  # 数字でない値と 7 桁を超える値も既定値に寄せる (罠の中身は bin/lib/uint.sh。runtimeout は 9223372036 秒を超える値を
+  # 0 (と先頭が 0 のもの) も 10 秒に寄せる (runtimeout の 0 は「上限なし」で、終わらない候補 1 つで呼び出し元が止まったままになる)
+  # 数字でない値と 7 桁を超える値も 10 秒に寄せる (罠の中身は bin/lib/uint.sh。runtimeout は 9223372036 秒を超える値を
   # 誤用 rc=125 で拒み、全候補が「失敗」に見える。7 桁 ≈ 115 日はそれより十分小さい)
   uint_ok "$limit" 7 || limit=10
   case "$limit" in 0*) limit=10 ;; esac

@@ -75,10 +75,10 @@ w_model=$(sed -n 's/.*CODEX_FANOUT_MERGER_MODEL:-\([^}]*\)}.*/\1/p' "$DRIVER" | 
 w_effort=$(sed -n 's/.*CODEX_FANOUT_MERGER_EFFORT:-\([^}]*\)}.*/\1/p' "$DRIVER" | head -1 || true)
 need "$w_model" "$DRIVER の merger の既定モデル (:- 既定)"
 need "$w_effort" "$DRIVER の merger の既定 effort (:- 既定)"
-doc=$(sed -n 's/.*CODEX_FANOUT_MERGER_MODEL .*既定 \([A-Za-z0-9.-]*\).*/\1/p' "$DRIVER" | head -1 || true)
+doc=$(sed -n 's/.*CODEX_FANOUT_MERGER_MODEL .*指定しなければ \([A-Za-z0-9.-]*\).*/\1/p' "$DRIVER" | head -1 || true)
 need "$doc" "$DRIVER の usage コメントの既定モデル"
 same "$doc" "$w_model" "bin/codex-fanout の usage コメントの既定モデル"
-doc=$(sed -n 's/.*CODEX_FANOUT_MERGER_EFFORT .*既定 \([a-z]*\).*/\1/p' "$DRIVER" | head -1 || true)
+doc=$(sed -n 's/.*CODEX_FANOUT_MERGER_EFFORT .*指定しなければ \([a-z]*\).*/\1/p' "$DRIVER" | head -1 || true)
 need "$doc" "$DRIVER の usage コメントの既定 effort"
 same "$doc" "$w_effort" "bin/codex-fanout の usage コメントの既定 effort"
 
@@ -87,10 +87,10 @@ r_model=$(sed -n 's/^work_dir=.* model="\([^"]*\)".*/\1/p' "$RUNNER" | head -1 |
 r_effort=$(sed -n 's/^work_dir=.* effort="\([^"]*\)".*/\1/p' "$RUNNER" | head -1 || true)
 need "$r_model" "$RUNNER の既定モデル (model=\"...\")"
 need "$r_effort" "$RUNNER の既定 effort (effort=\"...\")"
-doc=$(sed -n 's/^#  *-m model  *既定 \([A-Za-z0-9.-]*\).*/\1/p' "$RUNNER" | head -1 || true)
+doc=$(sed -n 's/^#  *-m model  *指定しなければ \([A-Za-z0-9.-]*\).*/\1/p' "$RUNNER" | head -1 || true)
 need "$doc" "$RUNNER の usage コメントの既定モデル"
 same "$doc" "$r_model" "bin/codex-run の usage コメントの既定モデル"
-doc=$(sed -n 's/^#  *-e effort  *既定 \([a-z]*\).*/\1/p' "$RUNNER" | head -1 || true)
+doc=$(sed -n 's/^#  *-e effort  *指定しなければ \([a-z]*\).*/\1/p' "$RUNNER" | head -1 || true)
 need "$doc" "$RUNNER の usage コメントの既定 effort"
 same "$doc" "$r_effort" "bin/codex-run の usage コメントの既定 effort"
 
