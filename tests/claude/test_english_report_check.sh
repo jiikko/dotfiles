@@ -21,8 +21,9 @@ fails=0
 # $1=期待 (block / pass) $2=名前 $3=stdin の JSON
 expect() {
   local out err rc=0
-  # hang guard: 2 乗の正規表現の退行は 6 万字の入力で 10〜90 秒かかった (直した後は 0.03 秒)。合否は時間でなく rc=124 (時間切れ) で見る
-  out=$(printf '%s' "$3" | "$RUNTIMEOUT" 5 "$HOOK" 2>"$WORK/err") || rc=$?
+  # hang guard: 2 乗の退行は 6 万字の入力で 4〜90 秒かかった (直した後は 0.03 秒以下)。合否は時間でなく rc=124 (時間切れ) で見る。
+  # 上限を 5 秒にしない: fence を正規表現で除く退行 (6 万字で 4 秒) が収まって緑になる
+  out=$(printf '%s' "$3" | "$RUNTIMEOUT" 2 "$HOOK" 2>"$WORK/err") || rc=$?
   err=$(cat "$WORK/err")
   if [ "$rc" -ne 0 ]; then echo "✗ $2: rc=$rc"; fails=$((fails+1)); return; fi
   local got=pass
@@ -76,6 +77,9 @@ expect pass "割合 0.13 で機能語の無い応答は止めない" "$(msg '結
 expect pass "A案・I案・No案 は機能語に数えない" "$(msg 'リモートを確かめました。A案 matches remote; I案 fails on CI. No案 also passes lint checks here today.')"
 expect pass "Aさん・Iターン (かなが続く) は機能語に数えない" "$(msg 'リモートを確かめました。Aさん matches remote; Iターン fails on CI. Noタッチ also passes lint checks here today.')"
 expect pass "A 案 (空白を挟む) は機能語に数えない" "$(msg 'A 案 と B 案 を比べました。A 案 は Lint, Tests, Bench, unused, Issues, dupscan gate が success、B 案 は Tests が failure です。A 案 にします。')"
+# fence は開きと同じ字の行でしか閉じない (``` の中の ~~~ の行で閉じると、後ろの英文を本文として数える)
+MIXED_FENCE=$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' 'ログを貼ります。' '```' '~~~' "$EN" '```' '上のログのとおり、push は通っています。本体の checkout も追い付いています。')
+expect pass "backtick の fence は ~~~ の行では閉じない" "$(msg "$MIXED_FENCE")"
 # 閉じない fence の後ろは全部コードとして除く
 expect pass "閉じない fence の後ろの英文は数えない" "$(msg "$(printf '%s\n%s\n%s\n' '次のログを貼ります。テストの出力です。' '```' "$EN")")"
 # 長い記号の連なり・長い backtick の行でも、時間の上限 (expect の hang guard) に届かない
