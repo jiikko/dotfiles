@@ -74,6 +74,19 @@ watchdog が撮った表は、trigger log の `server-busy` の行の `clients=`
 同じ client の `client_written` (7 列目) の 2 回目 - 1 回目が大きい client が描き直されている。`client_discarded` (8 列目) の増えは遅い端末で捨てた量。最後の列 `server_pid` が見出しの `pid=` と違う行は、撮っている間に同じ socket へ立った別のサーバのもの。`client_size` と `window_size` (5・6 列目) の組と `window_index` で、小さい client が大きい window を見ていないかを見る。
 `# sample=N ... status=timeout` はその回の list-clients が上限 (30 秒) で返らなかったこと、`# skipped reason=...` は runtimeout が使えず撮らなかったこと (client 0 本ではない)。`# done` が無いファイルは撮影が途中で止まった (背景の撮影が外から kill された等。`status=failed rc=137` は KILL の残り) ので、行が無くても client 0 本と読まない。
 
+## 再現実験 (2026-12-01、隔離サーバ・tmux 3.7c)
+
+条件: `-L` の隔離サーバに本番の status 系の設定 (status-interval 1・status-format・window-size latest) を写し、外側の client A (241x77) を pty の driver で起こし、
+その popup の中で client a が scratch の window 7 を見る。window 7 の pane で画面を書き換え続けるスクリプトを動かし、必要なら 2 組目 (B と、その popup の中の b) を後から attach した。
+1 区間 5 秒で `client_written` / `client_discarded` の増え方を測った。証拠は本体 checkout の `tmp/1126-repro-2026-12-01/v/runs/*.log` (ignore されている)。
+
+- 発生源を止めると、どの条件でもサーバの CPU は 1% 未満に戻った (v0〜v6 の `stopped1〜3`)。今回の「止まらない」形は出ていない
+- 大きい client が後から同じ window を見ると、小さい client への書き込みが増える: 書き換えが画面に散る形で a は 3.0 → 325.8 KB/s (約 100 倍。v4 と v5)、1 行を反転し続ける形で 3.1 → 48.8 KB/s (v3)。
+  ただし CPU は 7〜15% で、100% には届かなかった
+- 外側の client A が遅い端末 (帯域を絞った読み手) だと、書けない分は `client_discarded` に積まれ、書き込みは減る (v1: A の書き込み 525 KB/s・捨てた量 14 MB/s)。捨てた量は `client_written` に出ないので、表に `client_discarded` を入れた
+- A 自身が見ている window の方が大きい形でも A への書き込みは続くが (約 500 KB/s・CPU 4〜6%。v7〜v9)、popup の中の client を detach しても変わらなかった (v9)
+- 本番で見た 100% と「止まらない」を作るには、ここに無い条件 (本番の pane の中身・client の数・端末の速さ) が要る。次に起きたときの `.clients` で絞る
+
 ## 関連ファイル
 
 - `scripts/tmux_server_watchdog.sh` (busy の検知と撮影。`capture_busy`)
@@ -85,5 +98,9 @@ watchdog が撮った表は、trigger log の `server-busy` の行の `clients=`
 
 - [x] 2026-12-01 ttys002 の popup の中の client を detach して負荷を止めた
 - [x] 2026-12-01 反証レビュー (1 体): P1 1 件 (ttys009 の popup が開いた時刻の誤り。ログの時刻ではなく `.ps` の経過時間で直した)・P2 3 件・P3 を本文に反映
-- [x] 1. watchdog の撮影に client の表 (`.clients`) を足した。2026-12-01 実装・テスト・変異検証済み。敵対的レビューは main agent が通す
-- [ ] 2. 隔離サーバでの再現 (未着手)
+- [x] 1. watchdog の撮影に client の表 (`.clients`) を足した (commit「watchdog が busy を撮るとき client の表 (.clients) も撮る」)。
+  敵対的レビュー (opus 2 本: 壊す・素通り) の指摘 4 件 (別のサーバの行が見分けられない → `server_pid` 列 / `# done` の無いファイルの読み方 / 間隔を外す退行が緑 / runtimeout が無いと (10b) が知らせずに飛ぶ) は再現して直した (commit「watchdog の .clients に server_pid 列と撮影間隔・飛ばしの検査を足す」)。
+  再現しなかった指摘: 消された `.clients` への追記の TOCTOU (窓は数 µs で作れなかった)。`#{pid}` が本物の tmux 3.7c の list-clients で展開されることは隔離サーバで確かめた (2026-12-02)。
+  反映は `~/dotfiles` へ pull した後に起動した watchdog から (動いている watchdog は古いまま)
+- [x] 2. 隔離サーバでの再現を試した (2026-12-01)。「発生源が止まった後も描き直しが続く」は再現しなかった (下の「再現実験」)
+- [ ] 次に起きたら `.clients` を読み、増え方の大きい client と大きさの組から仮説を作り直す
