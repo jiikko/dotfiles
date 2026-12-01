@@ -76,10 +76,17 @@ expect pass "割合 0.13 で機能語の無い応答は止めない" "$(msg '結
 # 直後に (空白を挟んで) 日本語の字が続く A・I・No は機能語に数えない (日本語の報告で機能語の数を水増しすると、字の割合が閾値の近い報告を止める)
 expect pass "A案・I案・No案 は機能語に数えない" "$(msg 'リモートを確かめました。A案 matches remote; I案 fails on CI. No案 also passes lint checks here today.')"
 expect pass "Aさん・Iターン (かなが続く) は機能語に数えない" "$(msg 'リモートを確かめました。Aさん matches remote; Iターン fails on CI. Noタッチ also passes lint checks here today.')"
+expect block "冠詞の後ろに日本語の語を置いた英語の報告は止める" "$(msg 'Fixed the 新着 tab, the 既読 marker, the 一覧 view, plus the 詳細 pane. Pushed; CI green.')"
 expect pass "A 案 (空白を挟む) は機能語に数えない" "$(msg 'A 案 と B 案 を比べました。A 案 は Lint, Tests, Bench, unused, Issues, dupscan gate が success、B 案 は Tests が failure です。A 案 にします。')"
 # fence は開きと同じ字の行でしか閉じない (``` の中の ~~~ の行で閉じると、後ろの英文を本文として数える)
 MIXED_FENCE=$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' 'ログを貼ります。' '```' '~~~' "$EN" '```' '上のログのとおり、push は通っています。本体の checkout も追い付いています。')
 expect pass "backtick の fence は ~~~ の行では閉じない" "$(msg "$MIXED_FENCE")"
+# info string の付いた行 (```bash) は閉じにしない
+INFO_LINE=$(printf '%s\n%s\n%s\n%s\n%s\n%s\n' 'ログを貼ります。' '```' '```bash' "$EN" '```' '上のログのとおり、push は通っています。本体の checkout も追い付いています。')
+expect pass "info string の付いた行では fence は閉じない" "$(msg "$INFO_LINE")"
+# 行の頭のインラインコード (3 つの backtick で囲んだ語) は fence の開きにしない (開きと読むと、後ろの本物の fence と組が食い違う)
+INLINE_HEAD=$(printf '%s\n%s\n%s\n%s\n%s\n' '```make test``` を回しました。結果は次のとおりです:' '```' "$EN" '```' '以上で、失敗は TestFoo の 1 件だけです。原因は初期化の漏れなので直します。')
+expect pass "行の頭の 3 つの backtick のインラインコードは fence にしない" "$(msg "$INLINE_HEAD")"
 # 閉じない fence の後ろは全部コードとして除く
 expect pass "閉じない fence の後ろの英文は数えない" "$(msg "$(printf '%s\n%s\n%s\n' '次のログを貼ります。テストの出力です。' '```' "$EN")")"
 # 長い記号の連なり・長い backtick の行でも、時間の上限 (expect の hang guard) に届かない

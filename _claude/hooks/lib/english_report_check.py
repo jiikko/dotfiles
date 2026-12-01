@@ -13,8 +13,8 @@ J + A が MIN_LETTERS 以上 (「Done.」のような短い応答は見ない)�
 
 検出しないもの (承知の上): 日本語と英語が半々に混ざった応答、コードブロックの中だけで英語を書いた応答、
 サブエージェントの応答 (SubagentStop には掛けない)、閉じない fence の後ろに書いた英文 (fence の後ろを全部コードとして除く)。
-止めてしまうもの (承知の上): `>` を付けずに英語の文を貼った日本語の報告・英語の文を頼まれた応答・日本語の字が 1 字も無い応答 (英語の項目だけの表・
-英語以外の言語の応答・繰り返しの壊れた出力)。1 回だけ止まり、続きは stop_hook_active で通る。
+止めてしまうもの (承知の上): `>` を付けずに英語の文を貼った日本語の報告・英語の文を頼まれた応答・日本語の字がほとんど無い応答 (英語の項目だけの表・
+日本語の見出し 1 行に英語の一覧や fence に入れないログが続く報告・英語以外の言語の応答・繰り返しの壊れた出力)。1 回だけ止まり、続きは stop_hook_active で通る。
 ハーネスが合成した応答 (API エラーの定型文) は、stdin の last_assistant_message では見分けられない (その後に Stop が発火するかは未確認)。
 止めない: stop_hook_active (block からの続き。続きが英語のままでも止め直さない)、環境変数 CLAUDE_ENGLISH_REPORT_CHECK=off。
 🚨 どの失敗も Stop を止めない (exit 0)。本文を取れないときは warn を stderr に出す (Claude Code の hook のログに残る)。
@@ -47,13 +47,16 @@ IDENT_TOKEN = re.compile(
 _JA_CHARS = r"\u3041-\u309f\u30a0-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f"
 JA = re.compile(r"[" + _JA_CHARS + r"]")
 LATIN = re.compile(r"[A-Za-z]")
-# 直後に (空白を挟んで) 日本語の字が続く語は数えない: 日本語の報告の「A 案」「I の値」「No 3」を機能語と数えると、日本語の報告を止める
+# 直後に日本語の字が続く語 (A案・Iさん) は数えない。空白を挟む形 (A 案) は LABEL_BEFORE_JA で引く
 FUNCTION_WORDS = re.compile(
     r"(?<![A-Za-z])(?:the|a|an|to|of|and|or|but|is|are|was|were|be|been|it|its|this|that|these|those|"
     r"in|on|for|with|from|by|as|at|not|no|so|if|then|I|I'm|I've|I'll|we|you|they|have|has|had|will|would|"
-    r"can|could|should|there|which|what|when|now|still|also|just|all|only)(?![A-Za-z']|[ \t]*[" + _JA_CHARS + r"])",
+    r"can|could|should|there|which|what|when|now|still|also|just|all|only)(?![A-Za-z']|[" + _JA_CHARS + r"])",
     re.I,
 )
+# 日本語の報告の「A 案」「I の値」「No 3 件」の A・I・No (大文字で書いた記号)。機能語の数から引く。
+# 空白を挟む形を全部の機能語で除かない: 「the 新着 tab」のように日本語の語を混ぜた英語の報告の冠詞まで消え、英語を素通しする
+LABEL_BEFORE_JA = re.compile(r"(?<![A-Za-z])(?:A|I|No)[ \t]+[" + _JA_CHARS + r"]")
 
 
 def strip_fences(text):
@@ -66,7 +69,8 @@ def strip_fences(text):
     for line in text.split("\n"):
         m = FENCE_MARK.match(line)
         if opened is None:
-            if m:
+            # backtick の fence の info string は backtick を含まない (CommonMark)。含む行は行の頭のインラインコード (```make test```)
+            if m and not (m.group(1)[0] == "`" and "`" in line[m.end():]):
                 opened = m.group(1)
             else:
                 out.append(line)
@@ -88,7 +92,8 @@ def strip_non_prose(text):
 def measure(text):
     """(J, A, 機能語の数) を返す。"""
     prose = strip_non_prose(text[:MAX_CHARS])
-    return len(JA.findall(prose)), len(LATIN.findall(prose)), len(FUNCTION_WORDS.findall(prose))
+    fw = len(FUNCTION_WORDS.findall(prose)) - len(LABEL_BEFORE_JA.findall(prose))
+    return len(JA.findall(prose)), len(LATIN.findall(prose)), fw
 
 
 def judge(text):
