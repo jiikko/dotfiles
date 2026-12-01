@@ -89,7 +89,7 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
 | 使用中 | lsof の全体の写し (100 件未満なら失敗とみなす) と、移す直前の 1 件の取り直し (stdout・stderr・rc の 3 つで判定。判定不能は残す) |
 | 古さ | 自身と中の全部 (ファイルも dir も) が N 日より前。走査に失敗したら残す。`$TMPDIR` では socket / FIFO を含むもの・`com.apple.*`・rename を拒む属性 (immutable・append・SIP の restricted / nounlink) が付いたもの・symlink も残す |
 | plan を信用しない | apply は候補を作り直して plan との交わりだけを移す。dev/ino が変わったものは残す |
-| 根を読めなければ止める | 種類の根 (scratchpad・`$TMPDIR`・DerivedData・Preferences) の一覧を読めなければ、0 件にせず止める (2)。根の中の 1 つの project の dir を読めないときは、その dir を「読めない」で残して続ける。session を選ばなければ scratchpad の根は見ない (r.session が空なので、検査点も session の深さを通さない) |
+| 根を読めなければ止める | 種類の根 (scratchpad・`$TMPDIR`・DerivedData・Preferences) の一覧を読めなければ、0 件にせず止める (2)。根の中の 1 つの project の dir を読めないときは、その dir を「読めない」で残して続ける。session・tmpdir を選ばなければ、その根は見ない・検査点に入れない (r.session・r.tmpdir が空なので、検査点はその深さを通さない)。count は `/private/tmp` (他の dir の数) を読めなくても止める |
 | 検査点 | `safefs.TrashMove` に渡す Guard が、根の配下の決まった深さ (session = 根/project/セッション、tmpdir・derived-data = 根の直下、prefs = 根の直下の選んだ形の通常のファイル) 以外と今回の移し先の外を拒否する。ゴミ箱の経路の symlink は何も作る前に断る |
 
 ## 検出しないもの

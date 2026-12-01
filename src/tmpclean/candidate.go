@@ -170,7 +170,7 @@ func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
 			return world{}, err
 		}
 		if w.prefsRoot != "" {
-			if w.prefsNames, err = readPrefsNames(w.prefsRoot); err != nil {
+			if w.prefsNames, err = readRootNames("Preferences", w.prefsRoot); err != nil {
 				return world{}, err
 			}
 		}

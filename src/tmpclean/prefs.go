@@ -76,9 +76,6 @@ func resolvePrefsRoot(d deps) (string, error) {
 	return d.prefsRoot, nil
 }
 
-// readPrefsNames は根の直下の名前を読む。読めなければ止める (0 件に丸めると、権限の誤りが「候補なし」の成功に見える)。
-func readPrefsNames(root string) ([]string, error) { return readRootNames("Preferences", root) }
-
 // prefsScope は prefs で移してよいもの (根の直下の、選んだ形の名前の通常のファイル)。候補の選定と検査点が同じこれを使う。
 type prefsScope struct {
 	root   string
@@ -192,7 +189,7 @@ func prefsShapes(d deps, days int) (PrefsReport, error) {
 	if root == "" {
 		return rep, nil
 	}
-	names, err := readPrefsNames(root)
+	names, err := readRootNames("Preferences", root)
 	if err != nil {
 		return PrefsReport{}, err
 	}
