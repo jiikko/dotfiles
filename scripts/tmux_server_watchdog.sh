@@ -151,6 +151,9 @@ TT_BUSY_COOLDOWN="${TT_BUSY_COOLDOWN:-600}"
 TT_BUSY_KEEP="${TT_BUSY_KEEP:-10}"
 TT_BUSY_SAMPLE_SECS="${TT_BUSY_SAMPLE_SECS:-5}"
 TT_SAMPLE_CMD="${TT_SAMPLE_CMD:-/usr/bin/sample}"
+# client の表 (.clients) を撮る間隔と、list-clients 1 回の上限 (秒)。上限の根拠は capture_clients の前
+TT_BUSY_CLIENTS_GAP="${TT_BUSY_CLIENTS_GAP:-3}"
+TT_BUSY_CLIENTS_TIMEOUT="${TT_BUSY_CLIENTS_TIMEOUT:-30}"
 # 🚨 数の環境変数をそのまま算術に通さない。bash は算術エラー (10m・先頭が 0 の 08 は 8 進数として読んで
 #   value too great for base) で今の while ループごと捨てて次のコマンドへ進むので、生きているサーバに
 #   死亡処理が走り、偽の server-death を書いて watchdog が消える。
@@ -200,6 +203,8 @@ watchdog_uint_env TT_BUSY_KEEP 1 1000 10    # 0 を許すと今撮った .ps ま
 # 同じ取り残しは、cooldown が sample の秒数より短く連続して撮るときにも起きる (古い組を消した後に、走っている
 # sample が .sample を書く)。cooldown を短くするのはテストだけなので、ここでは塞がない
 watchdog_uint_env TT_BUSY_SAMPLE_SECS 1 60 5
+watchdog_uint_env TT_BUSY_CLIENTS_GAP 0 60 3
+watchdog_uint_env TT_BUSY_CLIENTS_TIMEOUT 1 300 30
 
 # 1/100 秒単位の今の時刻。date +%s の 1 秒刻みだと 5 秒の窓で比が ±20% ぶれるので、
 # bash 5 の EPOCHREALTIME があれば使う (小数点はロケールで , になる)。
@@ -225,6 +230,52 @@ start_busy_window() {
   now_cs; busy_win_start="$REPLY"
   server_cpu_cs; busy_win_cpu="$REPLY"
 }
+# client の表 (1 client 1 行・タブ区切り) を GAP 秒あけて 2 回撮る。どの client が描き直されているかは、
+# client_written の増え方 (書き込みの量) と client_discarded の増え方 (遅い端末で捨てた量) の差、client の大きさと
+# 表示している window の大きさの組で分かる。差は読む側が出す: 生の 2 回分をそのまま書く。
+# 🚨 背景で起こして待たない。list-clients もサーバに並ぶので、固まっている間は返らない (本番で 15 秒以上返らなかった)。
+#   上限 (30 秒) は、固まりが自然に解ける 20〜30 秒の終わり近くで返る回を拾い、返らない回は切る長さ。
+#   2 回で最大 GAP + 2 * 上限 = 約 63 秒で、cooldown (600 秒) より十分短い。
+# 🚨 上限切れ・失敗は status=timeout / status=failed として行に残す。出力が空の回は status=ok rows=0 と区別される。
+# 🚨 撮る相手は引数の socket だけ (-S)。環境の TMUX と default socket に頼ると、watchdog が見ているのと別のサーバを撮りうる。
+# 🚨 runtimeout が無い・壊れているときは撮らない (上限なしの list-clients は、返らないままプロセスが溜まる)。撮らなかった理由はファイルに書く。
+CLIENTS_COLUMNS='client_tty client_pid client_session window_index client_size window_size client_written client_discarded client_flags'
+CLIENTS_FORMAT=$'#{client_tty}\t#{client_pid}\t#{client_session}\t#{window_index}\t#{client_width}x#{client_height}\t#{window_width}x#{window_height}\t#{client_written}\t#{client_discarded}\t#{client_flags}'
+clients_sample() {  # $1=書き先 $2=番号
+  local out rc=0 at status
+  at="$(date +%s)"
+  out="$("$HEALTH_RUNTIMEOUT" -k 1 "$TT_BUSY_CLIENTS_TIMEOUT" tmux -S "$SOCKET_PATH" list-clients -F "$CLIENTS_FORMAT" 2>/dev/null)" || rc=$?
+  case "$rc" in
+    0) if [ -n "$out" ]; then status="ok rows=$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; else status="ok rows=0"; fi ;;
+    124) status=timeout; out="" ;;
+    *) status="failed rc=$rc"; out="" ;;
+  esac
+  # 🚨 世代の整理が消した後に追記しない (>> は消えたファイルを作り直し、古い組が取り残される)
+  [ -e "$1" ] || return 0
+  printf '# sample=%s epoch=%s status=%s\n' "$2" "$at" "$status" >> "$1"
+  [ -z "$out" ] || printf '%s\n' "$out" >> "$1"
+}
+capture_clients() {  # $1=書き先
+  {
+    printf '# tt-server-busy clients pid=%s socket=%s gap=%ss timeout=%ss raw: 2 samples, diff = sample 2 - sample 1\n' \
+      "$SERVER_PID" "$SOCKET_PATH" "$TT_BUSY_CLIENTS_GAP" "$TT_BUSY_CLIENTS_TIMEOUT"
+    printf '# columns (tab separated): %s\n' "$CLIENTS_COLUMNS"
+  } > "$1" 2>/dev/null || return 0
+  if [ -z "$HEALTH_RUNTIMEOUT" ]; then
+    printf '# skipped reason=%s\n' "$health_unbounded_reason" >> "$1"; return 0
+  fi
+  case "$SOCKET_PATH" in
+    /*) ;;
+    *) printf '# skipped reason=no-socket-path\n' >> "$1"; return 0 ;;
+  esac
+  (
+    unset TMUX TMUX_PANE
+    clients_sample "$1" 1
+    sleep "$TT_BUSY_CLIENTS_GAP"
+    clients_sample "$1" 2
+    [ ! -e "$1" ] || printf '# done\n' >> "$1"
+  ) >/dev/null 2>&1 &
+}
 capture_busy() {  # $1=窓の CPU 使用率 (%) $2=最後の窓の長さ (秒)
   local stamp base now
   now="$(date +%s)"
@@ -232,11 +283,12 @@ capture_busy() {  # $1=窓の CPU 使用率 (%) $2=最後の窓の長さ (秒)
   base="$TT_PSLOG_DIR/tt-server-busy-$stamp-$SERVER_PID"
   "$TT_SAMPLE_CMD" "$SERVER_PID" "$TT_BUSY_SAMPLE_SECS" -file "$base.sample" >/dev/null 2>&1 &
   ps -Ao pid,ppid,stat,etime,%cpu,rss,command -ww > "$base.ps" 2>/dev/null
+  capture_clients "$base.clients"
   # sample の成否は待たないので分からない。sample= のファイルが無ければ sample が失敗している
-  tt_trigger_log "server-busy pid=$SERVER_PID cpu=$1% windows=$busy_streak window=$2s sample=$base.sample ps=$base.ps epoch=$now"
+  tt_trigger_log "server-busy pid=$SERVER_PID cpu=$1% windows=$busy_streak window=$2s sample=$base.sample ps=$base.ps clients=$base.clients epoch=$now"
   # shellcheck disable=SC2012 # mtime 降順が要件で、対象は自前命名 (空白なし) のファイルのみ
   ls -1t "$TT_PSLOG_DIR"/tt-server-busy-*.ps 2>/dev/null | tail -n +"$((TT_BUSY_KEEP + 1))" \
-    | while IFS= read -r f; do rm -f "$f" "${f%.ps}.sample" 2>/dev/null; done
+    | while IFS= read -r f; do rm -f "$f" "${f%.ps}.sample" "${f%.ps}.clients" 2>/dev/null; done
 }
 check_busy() {
   local now cpu dt pct

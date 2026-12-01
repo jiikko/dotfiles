@@ -292,10 +292,10 @@ for sh in "${BASHES[@]}"; do
   spawn_busy; BUSY="$REPLY_PID"
   busy_env "$sh" "$BUSY" & WD=$!
   wait_log "[$ver] CPU を使い切るサーバで server-busy 行が書かれない" busy_line_present "$BUSY"
-  grep -qE "${TT_TAB}server-busy pid=$BUSY cpu=[0-9]+% windows=2 window=[0-9]+s sample=[^ ]+\.sample ps=[^ ]+\.ps epoch=[0-9]+$" "$LOG" \
+  grep -qE "${TT_TAB}server-busy pid=$BUSY cpu=[0-9]+% windows=2 window=[0-9]+s sample=[^ ]+\.sample ps=[^ ]+\.ps clients=[^ ]+\.clients epoch=[0-9]+$" "$LOG" \
     || { printf '✗ [%s] server-busy 行の書式が想定と違う:\n' "$ver"; cat "$LOG"; exit 1; }
   sample_path="$(sed -n "s/.*server-busy pid=$BUSY .* sample=\([^ ]*\) ps=.*/\1/p" "$LOG" | head -1)"
-  ps_path="$(sed -n "s/.*server-busy pid=$BUSY .* ps=\([^ ]*\) epoch=.*/\1/p" "$LOG" | head -1)"
+  ps_path="$(sed -n "s/.*server-busy pid=$BUSY .* ps=\([^ ]*\) clients=.*/\1/p" "$LOG" | head -1)"
   wait_log "[$ver] sample の出力 ($sample_path) が書かれない" file_written "$sample_path"
   grep -q "sampled pid=$BUSY secs=1" "$sample_path" \
     || { printf '✗ [%s] sample にサーバの pid と秒数が渡っていない:\n' "$ver"; cat "$sample_path"; exit 1; }
@@ -344,12 +344,130 @@ wait_log "世代管理: 3 回撮らない" three_lines "$BUSY"
 kill "$BUSY" 2>/dev/null
 wait_for_death_line "$BUSY" "世代管理"
 wait "$WD" 2>/dev/null || true
+# 背景の表の追記が全部終わってから数える (消えた組への追記が作り直したファイルを、取り残しとして数えるため)
+last_clients="$(sed -n "s/.*server-busy pid=$BUSY .* clients=\([^ ]*\) epoch=.*/\1/p" "$LOG" | tail -1)"
+[ "$HAVE_RUNTIMEOUT" = 1 ] && wait_log "世代管理: 最後の client の表 ($last_clients) が最後まで書かれない" grep -q '^# done$' "$last_clients"
 n_ps="$(find "$BUSY_DIR" -name 'tt-server-busy-*.ps' | wc -l | tr -d ' ')"
 n_sample="$(find "$BUSY_DIR" -name 'tt-server-busy-*.sample' | wc -l | tr -d ' ')"
-# .ps は撮るたびに同期で消すので、ちょうど KEEP 個。.sample は最後の sample が書き終わったかで 0〜1 個ずれる
-[ "$n_ps" -eq 1 ] && [ "$n_sample" -le 2 ] \
-  || { printf '✗ 古い組を消していない (.ps %s 個 / .sample %s 個):\n' "$n_ps" "$n_sample"; ls -l "$BUSY_DIR"; exit 1; }
-printf '✓ 古い組は .ps と .sample の両方を消す (残り .ps %s / .sample %s)\n' "$n_ps" "$n_sample"
+n_clients="$(find "$BUSY_DIR" -name 'tt-server-busy-*.clients' | wc -l | tr -d ' ')"
+# .ps は撮るたびに同期で消すので、ちょうど KEEP 個。.sample は最後の sample が書き終わったかで 0〜1 個ずれる。
+# .clients は背景の追記が終わるのを待ってから数えるので、ちょうど KEEP 個
+[ "$n_ps" -eq 1 ] && [ "$n_sample" -le 2 ] && [ "$n_clients" -eq 1 ] \
+  || { printf '✗ 古い組を消していない (.ps %s 個 / .sample %s 個 / .clients %s 個):\n' "$n_ps" "$n_sample" "$n_clients"; ls -l "$BUSY_DIR"; exit 1; }
+printf '✓ 古い組は .ps と .sample の両方を消す (残り .ps %s / .sample %s / .clients %s)\n' "$n_ps" "$n_sample" "$n_clients"
+
+# --- (10b) 固まりの最中に client の表 (.clients) を撮る ---------------------------
+# fake の tmux は list-clients にだけ応える。LC_MODE=ok は 2 回で client_written が増える表を返し、hang は返らず、
+# fail は rc=1 で落ちる。gate の問い合わせ (display-message) には default socket を返す。
+mkdir -p "$TMP_DIR/bin_lc"
+cat > "$TMP_DIR/bin_lc/tmux" <<'EOS2'
+#!/bin/sh
+case " $* " in
+  *" list-clients "*) ;;
+  *) printf '%s\n' "${STUB_SOCKET_PATH:-}"; exit 0 ;;
+esac
+echo "$*" >> "$LC_ARGS"
+case "$LC_MODE" in
+  hang) exec sleep 60 ;;  # sleep-ok: stub: 固まったサーバに並んだ list-clients が返らない
+  fail) exit 1 ;;
+esac
+echo x >> "$LC_COUNT"
+n="$(wc -l < "$LC_COUNT" | tr -d ' ')"
+printf '/dev/ttys002\t100\tmain\t1\t241x77\t241x77\t%s\t0\t\n' "$((n * 1000))"
+printf '/dev/ttys036\t200\tscratch\t7\t190x55\t238x62\t%s\t%s\tattached\n' "$n" "$((n * 2))"
+EOS2
+chmod +x "$TMP_DIR/bin_lc/tmux"
+lc_env() {  # $1=LC_MODE、残り=追加の env。固まりの上限と間隔を短くする
+  local mode="$1"; shift
+  busy_env /bin/bash "$BUSY" LC_MODE="$mode" LC_ARGS="$TMP_DIR/lc.args" LC_COUNT="$TMP_DIR/lc.count" \
+    TT_BUSY_CLIENTS_GAP=1 TT_BUSY_CLIENTS_TIMEOUT=1 PATH="$TMP_DIR/bin_lc:$STUB_PATH" "$@"
+}
+clients_path() { sed -n "s/.*server-busy pid=$BUSY .* clients=\([^ ]*\) epoch=.*/\1/p" "$LOG" | head -1; }
+clients_done() { grep -q '^# done$' "$1" 2>/dev/null; }
+reset_lc() { reset_busy; rm -f "$TMP_DIR/lc.args" "$TMP_DIR/lc.count"; }
+
+if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
+  # (a) 撮れる: 2 回分の表が生で残り、watchdog が見ている socket (-S) だけを引く
+  reset_lc
+  spawn_busy; BUSY="$REPLY_PID"
+  lc_env ok & WD=$!
+  wait_log "client の表: server-busy 行が書かれない" busy_line_present "$BUSY"
+  cpath="$(clients_path)"
+  wait_log "client の表 ($cpath) が最後まで書かれない" clients_done "$cpath"
+  kill "$BUSY" 2>/dev/null
+  wait_for_death_line "$BUSY" "client の表"
+  wait "$WD" 2>/dev/null || true
+  grep -qE '^# tt-server-busy clients pid=[0-9]+ socket=/fake/socket gap=1s timeout=1s ' "$cpath" \
+    || { printf '✗ 表の見出しが想定と違う:\n'; cat "$cpath"; exit 1; }
+  grep -q '^# columns .*client_written client_discarded client_flags$' "$cpath" \
+    || { printf '✗ 列の見出しが無い:\n'; cat "$cpath"; exit 1; }
+  grep -qE '^# sample=1 epoch=[0-9]+ status=ok rows=2$' "$cpath" && grep -qE '^# sample=2 epoch=[0-9]+ status=ok rows=2$' "$cpath" \
+    || { printf '✗ 2 回分の status が無い:\n'; cat "$cpath"; exit 1; }
+  # 2 回目の client_written (7 列目) が 1 回目より増えている = 2 回撮って、別々の値が書かれている
+  w1="$(awk -F'\t' '$1 == "/dev/ttys002" { print $7; exit }' "$cpath")"
+  w2="$(awk -F'\t' '$1 == "/dev/ttys002" { v = $7 } END { print v }' "$cpath")"
+  [ "$w1" = 1000 ] && [ "$w2" = 2000 ] || { printf '✗ client_written が 2 回分並んでいない (%s / %s):\n' "$w1" "$w2"; cat "$cpath"; exit 1; }
+  awk -F'\t' '/^#/ { next } NF != 9 { bad = 1 } END { exit bad }' "$cpath" \
+    || { printf '✗ 行がタブ区切りの 9 列でない:\n'; cat "$cpath"; exit 1; }
+  grep -q -- '-S /fake/socket list-clients -F ' "$TMP_DIR/lc.args" \
+    || { printf '✗ list-clients を引数の socket (-S) で引いていない:\n'; cat "$TMP_DIR/lc.args"; exit 1; }
+  grep -q 'client_discarded' "$TMP_DIR/lc.args" \
+    || { printf '✗ client_discarded を format に入れていない:\n'; cat "$TMP_DIR/lc.args"; exit 1; }
+  printf '✓ busy を撮るとき、socket を名指しした list-clients の表を 2 回分、生のまま残す\n'
+
+  # (b) 返らない list-clients は上限で切り、時間切れとして残す。待たないので死の看取りは止まらない
+  reset_lc
+  spawn_busy; BUSY="$REPLY_PID"
+  lc_env hang & WD=$!
+  wait_log "固まった client の表: server-busy 行が書かれない" busy_line_present "$BUSY"
+  cpath="$(clients_path)"
+  kill "$BUSY" 2>/dev/null
+  wait_for_death_line "$BUSY" "list-clients が返らない間も看取る"
+  # 撮影は 1 秒の上限が 2 回と間隔で 4 秒以上かかる。看取りがその前に済んでいれば、撮影を待っていない
+  ! clients_done "$cpath" || { printf '✗ 撮影が終わるまで死の看取りが待たされた:\n'; cat "$cpath"; exit 1; }
+  wait "$WD" 2>/dev/null || true
+  wait_log "固まった client の表 ($cpath) が最後まで書かれない" clients_done "$cpath"
+  grep -qE '^# sample=1 epoch=[0-9]+ status=timeout$' "$cpath" && grep -qE '^# sample=2 epoch=[0-9]+ status=timeout$' "$cpath" \
+    || { printf '✗ 上限切れが「時間切れ」として残っていない:\n'; cat "$cpath"; exit 1; }
+  ! grep -q 'status=ok' "$cpath" || { printf '✗ 返らなかった回を ok に読んだ:\n'; cat "$cpath"; exit 1; }
+  printf '✓ 返らない list-clients は上限で切って時間切れと残し、看取りを止めない\n'
+
+  # (b2) 失敗する list-clients は失敗として残す (空の表を「client 0 本」と読ませない)
+  reset_lc
+  spawn_busy; BUSY="$REPLY_PID"
+  lc_env fail & WD=$!
+  wait_log "失敗する client の表: server-busy 行が書かれない" busy_line_present "$BUSY"
+  cpath="$(clients_path)"
+  wait_log "失敗する client の表 ($cpath) が最後まで書かれない" clients_done "$cpath"
+  kill "$BUSY" 2>/dev/null
+  wait_for_death_line "$BUSY" "list-clients が失敗しても看取る"
+  wait "$WD" 2>/dev/null || true
+  grep -qE '^# sample=1 epoch=[0-9]+ status=failed rc=1$' "$cpath" \
+    || { printf '✗ 失敗が status=failed rc=1 で残っていない:\n'; cat "$cpath"; exit 1; }
+  printf '✓ list-clients の失敗は rc つきで残す\n'
+fi
+
+# (c) runtimeout が無い・壊れていれば撮らず、撮らなかった理由を表のファイルに残す (上限なしの list-clients を起こさない)
+for case_ in "no-runtimeout:$TMP_DIR/nonexistent-runtimeout" "runtimeout-broken:$TMP_DIR/bin/broken_runtimeout.sh"; do
+  reason="${case_%%:*}"; rt="${case_#*:}"
+  [ -x "$rt" ] || [ "$reason" = no-runtimeout ] || { cat > "$TMP_DIR/bin/broken_runtimeout.sh" <<'EOS2'
+#!/bin/sh
+exit 126
+EOS2
+    chmod +x "$TMP_DIR/bin/broken_runtimeout.sh"; }
+  reset_lc
+  spawn_busy; BUSY="$REPLY_PID"
+  lc_env ok TT_RUNTIMEOUT_BIN="$rt" & WD=$!
+  wait_log "[$reason] server-busy 行が書かれない" busy_line_present "$BUSY"
+  cpath="$(clients_path)"
+  kill "$BUSY" 2>/dev/null
+  wait_for_death_line "$BUSY" "[$reason] 撮らなくても看取る"
+  wait "$WD" 2>/dev/null || true
+  grep -qx "# skipped reason=$reason" "$cpath" \
+    || { printf '✗ [%s] 撮らなかった理由が表に残っていない:\n' "$reason"; cat "$cpath"; exit 1; }
+  [ ! -e "$TMP_DIR/lc.args" ] || { printf '✗ [%s] 上限なしで list-clients を起こした:\n' "$reason"; cat "$TMP_DIR/lc.args"; exit 1; }
+  printf '✓ [%s] runtimeout が使えなければ list-clients を起こさず、理由を残す\n' "$reason"
+done
 
 # --- (11) ループが固まりの間ずっと塞がれたら、撮らずに「塞がれた間に忙しかった」とだけ残す ----
 # ループを塞ぐものが解けた後に撮っても固まりの後のスタックしか写らず、cooldown を立てると 10 分以内の次の

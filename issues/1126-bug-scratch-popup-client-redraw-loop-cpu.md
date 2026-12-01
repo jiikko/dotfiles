@@ -70,6 +70,10 @@ client ごとの書き込みの増え方 (`list-clients -F '#{client_tty} #{clie
 
 起きたときの止め方: `list-clients -F '#{client_tty} #{client_written}'` を数秒あけて 2 回撮り、増え方の大きい client を探す。その上の popup の中の client を `detach-client -t <中の tty>` で閉じる (サーバも session も殺さない)。
 
+watchdog が撮った表は、trigger log の `server-busy` の行の `clients=` のファイル (`~/.cache/tt-server-busy-*.clients`)。タブ区切りで、2 回分 (3 秒あけ) がそのまま入っている。
+同じ client の `client_written` (7 列目) の 2 回目 - 1 回目が大きい client が描き直されている。`client_discarded` (8 列目) の増えは遅い端末で捨てた量。`client_size` と `window_size` (5・6 列目) の組と `window_index` で、小さい client が大きい window を見ていないかを見る。
+`# sample=N ... status=timeout` はその回の list-clients が上限 (30 秒) で返らなかったこと、`# skipped reason=...` は runtimeout が使えず撮らなかったこと (client 0 本ではない)。
+
 ## 関連ファイル
 
 - `scripts/tmux_server_watchdog.sh` (busy の検知と撮影。`capture_busy`)
@@ -81,5 +85,5 @@ client ごとの書き込みの増え方 (`list-clients -F '#{client_tty} #{clie
 
 - [x] 2026-12-01 ttys002 の popup の中の client を detach して負荷を止めた
 - [x] 2026-12-01 反証レビュー (1 体): P1 1 件 (ttys009 の popup が開いた時刻の誤り。ログの時刻ではなく `.ps` の経過時間で直した)・P2 3 件・P3 を本文に反映
-- [ ] 1. watchdog の撮影に client ごとの書き込みを足す (未着手)
+- [x] 1. watchdog の撮影に client の表 (`.clients`) を足した。2026-12-01 実装・テスト・変異検証済み。敵対的レビューは main agent が通す
 - [ ] 2. 隔離サーバでの再現 (未着手)
