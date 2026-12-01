@@ -10,6 +10,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HOOK="$ROOT_DIR/_claude/hooks/english-report-check.sh"
 if ! command -v python3 >/dev/null 2>&1; then echo "SKIP: python3 が無い環境"; exit 77; fi
 command -v jq >/dev/null 2>&1 || { echo "✗ jq が無い" >&2; exit 1; }
+# shellcheck source=bin/lib/runtimeout.sh
+source "$ROOT_DIR/bin/lib/runtimeout.sh"
+runtimeout_resolve "$ROOT_DIR"
 unset CLAUDE_ENGLISH_REPORT_CHECK
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/english-report.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
@@ -18,7 +21,8 @@ fails=0
 # $1=期待 (block / pass) $2=名前 $3=stdin の JSON
 expect() {
   local out err rc=0
-  out=$(printf '%s' "$3" | "$HOOK" 2>"$WORK/err") || rc=$?
+  # hang guard: 2 乗の正規表現の退行は 6 万字の入力で 10〜90 秒かかった (直した後は 0.03 秒)。合否は時間でなく rc=124 (時間切れ) で見る
+  out=$(printf '%s' "$3" | "$RUNTIMEOUT" 5 "$HOOK" 2>"$WORK/err") || rc=$?
   err=$(cat "$WORK/err")
   if [ "$rc" -ne 0 ]; then echo "✗ $2: rc=$rc"; fails=$((fails+1)); return; fi
   local got=pass
@@ -56,6 +60,22 @@ expect pass "短い応答は判定しない" "$(msg 'Pushed it. Waiting for the 
 
 # 日本語の字に空白なしで続けた識別子・パスも除く (空白で区切った語だけを除くと、短い日本語の報告が英語に見える)
 expect pass "日本語に続けて書いた識別子は数えない" "$(msg 'src/glogx/internal/app/cleanup_latch.goとsrc/glogx/internal/view/render_header.goを直し、_claude/hooks/lib/english_report_check.pyも合わせました。')"
+# 閾値 (0.3) の両側: 0.24 は止め、0.33 は止めない
+expect block "日本語の字の割合 0.24 の応答は止める" "$(msg 'リモートのブランチを確かめました。結果です。I checked the remote branch and it points at the same commit, so it went through.')"
+expect pass "日本語の字の割合 0.33 の応答は止めない" "$(msg 'リモートのブランチを確かめ、本体の作業場所も追い付かせました。I checked the remote and it points at the same commit, so it went through.')"
+# 機能語の数 (3) の両側。大文字で始まる機能語も数える
+expect pass "日本語の字がある応答で機能語が 2 語なら止めない" "$(msg 'リモートのブランチを確かめました。Remote branch matches local commit; push succeeded and CI passed now.')"
+expect block "日本語の字がある応答で機能語が 3 語なら止める" "$(msg 'リモートのブランチを確かめました。Remote branch matches the local commit; push succeeded and CI passed now.')"
+expect block "大文字で始まる機能語も数える" "$(msg 'リモートのブランチを確かめました。The Remote Branch Matches Local. It Pushed Fine. The CI Passed Quickly.')"
+# 日本語の字が無い応答は、機能語の少ない電報調でも止める
+expect block "日本語の字が無い電報調の英語は止める" "$(msg 'Fixed hook regex. Added tests. Updated docs. Ran lint. Pushed changes. Verified CI. All green now.')"
+# 日本語の字が続く A・I・No は機能語に数えない (日本語の報告で機能語の数を水増しすると、字の割合が閾値の近い報告を止める)
+expect pass "A案・I案・No案 は機能語に数えない" "$(msg 'リモートを確かめました。A案 matches remote; I案 fails on CI. No案 also passes lint checks here today.')"
+# 閉じない fence の後ろは全部コードとして除く
+expect pass "閉じない fence の後ろの英文は数えない" "$(msg "$(printf '%s\n%s\n%s\n' '次のログを貼ります。テストの出力です。' '```' "$EN")")"
+# 長い記号の連なり・長い backtick の行でも、時間の上限 (expect の hang guard) に届かない
+expect pass "長い記号の連なりで時間切れにならない" "$(msg "$(printf '%60000s' '' | tr ' ' '=')")"
+expect pass "長い backtick の行で時間切れにならない" "$(msg "$(printf '%60000s' '' | tr ' ' '`')")"
 # 英単語でできた識別子 (URL・ファイル名) も除く。機能語を含むので、除かないと英語に見える
 expect pass "日本語に続けて書いた英単語の URL は数えない" "$(msg '手順はhttps://example.com/docs/how-to-push-it-to-the-main-branch-and-then-wait-for-the-ci.htmlにあります。')"
 # 英語の用語が並ぶだけの短い日本語の報告は、字の割合が低くても機能語が無いので止めない
@@ -84,14 +104,14 @@ expect block "transcript の最後の行の text が英語なら止める" "$(on
   jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"thinking", thinking:"..."}]}}'
 } >>"$tp"
 expect pass "最後の行に text が無ければ前のターンの英語を拾わない" "$(on_transcript)"
-# 合成の応答 (<synthetic>) は飛ばして、その前の行を読む。dict でない行・message が dict でない行でも落ちない
+# 最後の行が合成の応答 (<synthetic>) なら、それも前の行も読まずに見送る。dict でない行・message が dict でない行でも落ちない
 {
-  jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"text", text:"確認しました。ローカルと同じ commit を指しているので、push は通っています。本体の checkout も追い付いています。"}]}}'
+  jq -cn --arg m "$EN" '{type:"assistant", message:{model:"claude", content:[{type:"text", text:$m}]}}'
   jq -cn --arg m "API Error: the server is overloaded and it will be back soon, so please try again in a moment." '{type:"assistant", message:{model:"<synthetic>", content:[{type:"text", text:$m}]}}'
   echo '"assistant"'
   echo '{"type":"assistant","message":"assistant"}'
 } >>"$tp"
-expect pass "合成の応答と壊れた行を飛ばして、その前の日本語を読む" "$(on_transcript)"
+expect pass "最後の行が合成の応答なら、それも前の行の英語も読まない" "$(on_transcript)"
 
 # 本文を取れないときは止めずに warn を出す
 printf '%s' '{"stop_hook_active":false,"transcript_path":"/nonexistent/x.jsonl"}' | "$HOOK" >"$WORK/out" 2>"$WORK/err"

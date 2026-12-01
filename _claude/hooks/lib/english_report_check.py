@@ -5,7 +5,7 @@ system prompt の言語の指示と auto memory reports-in-japanese を置いた
 
 判定: 本文からコードブロック・インラインコード・引用 (`>` の行)・識別子らしい語 (パス・URL・ファイル名・フラグ・snake_case・camelCase) を除き、
 残りの日本語の字 (かな・漢字) を J、ASCII の英字を A とする。次を全部満たすと英語とみなして止める:
-J + A が MIN_LETTERS 以上 (「Done.」のような短い応答は見ない)、J / (J + A) が THRESHOLD 未満、英語の機能語 (the・to・and…) が MIN_FUNCTION_WORDS 語以上。
+J + A が MIN_LETTERS 以上 (「Done.」のような短い応答は見ない)、J / (J + A) が THRESHOLD 未満、J > 0 なら英語の機能語 (the・to・and…) が MIN_FUNCTION_WORDS 語以上。
 閾値の出典は issue 1122 の「計測」節 (本物の transcript の日本語の報告と、英語に崩れた報告で測った)。
 識別子を除くのは、識別子の多い日本語の報告が英語に見えるのを防ぐため (除かないと日本語の報告 8 件が 0.11〜0.30 に落ちた)。
 機能語の条件は、英語の用語 (Lint・Tests・success) が並ぶだけの短い日本語の報告を止めないため (字の割合だけでは 0.17〜0.24 になる)。
@@ -25,17 +25,19 @@ import sys
 THRESHOLD = 0.3
 MIN_LETTERS = 40
 MIN_FUNCTION_WORDS = 3
-# 本物の応答の最長は 24833 字 (2026-12-01)。FENCE は閉じない fence が並ぶと 2 乗になるので、10 秒の上限に届かないよう先頭だけを見る
+# 本物の応答の最長は 24833 字 (2026-12-01)。正規表現が想定の外の入力で長くかかっても 10 秒の上限に届かないよう、先頭だけを見る。
+# fence の開きは連なりの最後で切る (`(?!`)`): 切らないと、閉じの無い長い backtick の行で開きの長さを 1 字ずつ試し直し、6 万字で 7.8 秒かかった
 MAX_CHARS = 60000
 
-FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\1[`~]*[ \t]*$", re.S | re.M)
-UNCLOSED_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,}).*\Z", re.S | re.M)
+FENCE = re.compile(r"^[ \t]*(`{3,}(?!`)|~{3,}(?!~)).*?^[ \t]*\1[`~]*[ \t]*$", re.S | re.M)
+UNCLOSED_FENCE = re.compile(r"^[ \t]*(`{3,}(?!`)|~{3,}(?!~)).*\Z", re.S | re.M)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 QUOTE_LINE = re.compile(r"^[ \t]*>.*$", re.M)
-# 語の切れ目は「直前が ASCII の英数字でない」。空白で区切らないと、日本語の字に続けて書いた識別子 (`a.goを直した`) が残る
+# 語の始まりは「直前が空白・日本語の字・文頭」。空白だけを切れ目にすると、日本語の字に続けて書いた識別子 (`a.goを直した`) が残る。
+# 「直前が ASCII の英数字でない」にしない: 記号の連なり (`====`) のどの位置からでも始まり、長さの 2 乗の時間がかかる (6 万字で 10 秒の上限を超えた)
 _NON_WORD = r"[^\s\u3000-\u30ff\u4e00-\u9fff\uff00-\uffef]"
 IDENT_TOKEN = re.compile(
-    r"(?<![A-Za-z0-9])" + _NON_WORD + r"*"
+    r"(?<!" + _NON_WORD + r")" + _NON_WORD + r"*"
     r"(?:[/_.:=@#\\<>{}$|+][A-Za-z]|[0-9][A-Za-z]|[A-Za-z][0-9]|[a-z][A-Z]|(?<![A-Za-z0-9])-)"
     + _NON_WORD + r"*"
 )
@@ -44,7 +46,7 @@ LATIN = re.compile(r"[A-Za-z]")
 FUNCTION_WORDS = re.compile(
     r"(?<![A-Za-z])(?:the|a|an|to|of|and|or|but|is|are|was|were|be|been|it|its|this|that|these|those|"
     r"in|on|for|with|from|by|as|at|not|no|so|if|then|I|I'm|I've|I'll|we|you|they|have|has|had|will|would|"
-    r"can|could|should|there|which|what|when|now|still|also|just|all|only)(?![A-Za-z'])",
+    r"can|could|should|there|which|what|when|now|still|also|just|all|only)(?![A-Za-z'\u3040-\u30ff\u4e00-\u9fff])",
     re.I,
 )
 
@@ -66,7 +68,10 @@ def measure(text):
 
 def is_english(text):
     j, a, fw = measure(text)
-    if j + a < MIN_LETTERS or fw < MIN_FUNCTION_WORDS:
+    if j + a < MIN_LETTERS:
+        return False
+    # 機能語の条件は日本語の字があるときだけ見る。日本語の字が無い応答は、機能語の少ない電報調 (「Fixed regex. Added tests.」) でも英語
+    if j > 0 and fw < MIN_FUNCTION_WORDS:
         return False
     return j / (j + a) < THRESHOLD
 
@@ -74,7 +79,7 @@ def is_english(text):
 def last_text_from_transcript(path):
     """transcript の最後の assistant の行の text を返す。その行に text が無ければ "" (このターンには本文が無い)。
 
-    読めない・assistant の行が無いときは None。ハーネスが合成した応答 (<synthetic>) の行は飛ばす。
+    読めない・assistant の行が無いときは None。最後の行がハーネスの合成した応答 (<synthetic>) なら "" (判定しない)。
     最後の行だけを見る: 前の行まで遡ると、thinking だけで終わったターンで前のターンの text を拾う。
     """
     last = None
@@ -90,7 +95,11 @@ def last_text_from_transcript(path):
                 if not isinstance(d, dict) or d.get("type") != "assistant":
                     continue
                 message = d.get("message")
-                if not isinstance(message, dict) or message.get("model") == "<synthetic>":
+                if not isinstance(message, dict):
+                    continue
+                if message.get("model") == "<synthetic>":
+                    # 合成の応答 (上限・API エラーの定型文) は書き手の応答ではない。遡ると前のターンの text を拾うので、本文が無いのと同じに扱う
+                    last = ""
                     continue
                 content = message.get("content")
                 if not isinstance(content, list):
