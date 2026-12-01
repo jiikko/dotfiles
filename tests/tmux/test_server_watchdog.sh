@@ -23,7 +23,7 @@ trap cleanup EXIT
 
 CALLS="$TMP_DIR/calls.log"; : > "$CALLS"; export CALLS
 # watchdog は health の上限に、作ってある src/runtimeout/runtimeout をそのまま使う (自分ではビルドしない)。
-# 新しい checkout には無いので、ここで作っておく。作れなければ (13) だけを飛ばす
+# 新しい checkout には無いので、ここで作っておく。作れなければ (13) と (10b) の client の表の検査を飛ばす (どちらも 🚨 を出す)
 # shellcheck source=bin/lib/runtimeout.sh
 . "$ROOT_DIR/bin/lib/runtimeout.sh"
 HAVE_RUNTIMEOUT=1
@@ -372,6 +372,8 @@ case "$LC_MODE" in
   fail) exit 1 ;;
 esac
 echo x >> "$LC_COUNT"
+# 呼ばれた時刻をミリ秒で残す。date +%s の秒では、間隔を外した退行が秒の境界をまたぐと差 1 になって緑のまま通る
+perl -MTime::HiRes=time -e 'printf "%.3f\n", time' >> "$LC_TIMES"
 n="$(wc -l < "$LC_COUNT" | tr -d ' ')"
 printf '/dev/ttys002\t100\tmain\t1\t241x77\t241x77\t%s\t0\t\t4242\n' "$((n * 1000))"
 printf '/dev/ttys036\t200\tscratch\t7\t190x55\t238x62\t%s\t%s\tattached\t4242\n' "$n" "$((n * 2))"
@@ -379,12 +381,12 @@ EOS2
 chmod +x "$TMP_DIR/bin_lc/tmux"
 lc_env() {  # $1=LC_MODE、残り=追加の env。固まりの上限と間隔を短くする
   local mode="$1"; shift
-  busy_env /bin/bash "$BUSY" LC_MODE="$mode" LC_ARGS="$TMP_DIR/lc.args" LC_COUNT="$TMP_DIR/lc.count" \
+  busy_env /bin/bash "$BUSY" LC_MODE="$mode" LC_ARGS="$TMP_DIR/lc.args" LC_COUNT="$TMP_DIR/lc.count" LC_TIMES="$TMP_DIR/lc.times" \
     TT_BUSY_CLIENTS_GAP=1 TT_BUSY_CLIENTS_TIMEOUT=1 PATH="$TMP_DIR/bin_lc:$STUB_PATH" "$@"
 }
 clients_path() { sed -n "s/.*server-busy pid=$BUSY .* clients=\([^ ]*\) epoch=.*/\1/p" "$LOG" | head -1; }
 clients_done() { grep -q '^# done$' "$1" 2>/dev/null; }
-reset_lc() { reset_busy; rm -f "$TMP_DIR/lc.args" "$TMP_DIR/lc.count"; }
+reset_lc() { reset_busy; rm -f "$TMP_DIR/lc.args" "$TMP_DIR/lc.count" "$TMP_DIR/lc.times"; }
 
 if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   # (a) 撮れる: 2 回分の表が生で残り、watchdog が見ている socket (-S) だけを引く
@@ -413,10 +415,23 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
     || { printf '✗ list-clients を引数の socket (-S) で引いていない:\n'; cat "$TMP_DIR/lc.args"; exit 1; }
   grep -qF '#{pid}' "$TMP_DIR/lc.args" \
     || { printf '✗ server の pid (#{pid}) を format に入れていない (別のサーバの行と見分けられない):\n'; cat "$TMP_DIR/lc.args"; exit 1; }
-  # 2 回の間隔 (GAP=1) が空いている = 描き直している client を 7・8 列目の差で名指せる
-  e1="$(sed -n 's/^# sample=1 epoch=\([0-9]*\) .*/\1/p' "$cpath")"; e2="$(sed -n 's/^# sample=2 epoch=\([0-9]*\) .*/\1/p' "$cpath")"
-  [ -n "$e1" ] && [ -n "$e2" ] && [ "$((e2 - e1))" -ge 1 ] \
-    || { printf '✗ 2 回の撮影の間隔が GAP (1 秒) 以上空いていない (%s -> %s):\n' "$e1" "$e2"; cat "$cpath"; exit 1; }
+  # 2 回の list-clients の間隔が GAP (1 秒) 空いている = 描き直している client を 7・8 列目の差で名指せる
+  awk 'NR == 1 { t1 = $1 } NR == 2 { t2 = $1 } END { exit !(NR == 2 && t2 - t1 >= 0.9) }' "$TMP_DIR/lc.times" \
+    || { printf '✗ 2 回の撮影の間隔が GAP (1 秒) 空いていない:\n'; cat "$TMP_DIR/lc.times"; exit 1; }
+  # 列の見出しと format が、数と位置で対応している (入れ替わると server_pid を client の pid と読み違える)
+  fmt="$(sed -n '1s/.* -F //p' "$TMP_DIR/lc.args")"
+  cols="$(sed -n 's/^# columns (tab separated): //p' "$cpath")"
+  printf '%s\n' "$fmt" | awk -F'\t' -v cols="$cols" '{
+      n = split(cols, c, " ")
+      if (NF != n) { print "列の数: format " NF " / 見出し " n; exit 1 }
+      for (i = 1; i <= n; i++) {
+        want = "#{" c[i] "}"
+        if (c[i] == "client_size") want = "#{client_width}x#{client_height}"
+        if (c[i] == "window_size") want = "#{window_width}x#{window_height}"
+        if (c[i] == "server_pid") want = "#{pid}"
+        if ($i != want) { print i " 列目: 見出し " c[i] " / format " $i; exit 1 }
+      } }' \
+    || { printf '✗ 列の見出しと format が対応していない:\n'; exit 1; }
   grep -q 'client_discarded' "$TMP_DIR/lc.args" \
     || { printf '✗ client_discarded を format に入れていない:\n'; cat "$TMP_DIR/lc.args"; exit 1; }
   printf '✓ busy を撮るとき、socket を名指しした list-clients の表を 2 回分、生のまま残す\n'

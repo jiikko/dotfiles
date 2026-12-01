@@ -72,7 +72,7 @@ client ごとの書き込みの増え方 (`list-clients -F '#{client_tty} #{clie
 
 watchdog が撮った表は、trigger log の `server-busy` の行の `clients=` のファイル (`~/.cache/tt-server-busy-*.clients`)。タブ区切りで、2 回分 (3 秒あけ) がそのまま入っている。
 同じ client の `client_written` (7 列目) の 2 回目 - 1 回目が大きい client が描き直されている。`client_discarded` (8 列目) の増えは遅い端末で捨てた量。最後の列 `server_pid` が見出しの `pid=` と違う行は、撮っている間に同じ socket へ立った別のサーバのもの。`client_size` と `window_size` (5・6 列目) の組と `window_index` で、小さい client が大きい window を見ていないかを見る。
-`# sample=N ... status=timeout` はその回の list-clients が上限 (30 秒) で返らなかったこと、`# skipped reason=...` は runtimeout が使えず撮らなかったこと (client 0 本ではない)。`# done` が無いファイルは撮影が途中で止まった (背景の撮影が外から kill された等。`status=failed rc=137` は KILL の残り) ので、行が無くても client 0 本と読まない。
+`# sample=N ... status=timeout` はその回の list-clients が上限 (30 秒) で返らなかったこと、`# skipped reason=...` は runtimeout が使えず撮らなかったこと (client 0 本ではない)。撮影は `server-busy` 行の epoch から最大約 65 秒続く。それより後に読んで `# done` が無いファイルは撮影が途中で止まった (背景の撮影が外から kill された等) ので、行が無くても client 0 本と読まない。上限切れは KILL まで進んでも `status=timeout` になり、`status=failed rc=137` は list-clients か runtimeout が外から KILL された回 (撮影の残りは続くので `# done` は付く)。
 
 ## 再現実験 (2026-12-01、隔離サーバ・tmux 3.7c)
 
