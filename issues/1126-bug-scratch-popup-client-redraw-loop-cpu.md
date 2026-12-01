@@ -1,5 +1,7 @@
 # 1126 (bug): scratch の popup を開いた client が描き直され続け、tmux サーバが CPU 100% になった
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-01〜）
+
 起票日: 2026-12-01
 
 ## 概要
