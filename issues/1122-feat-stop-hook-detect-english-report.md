@@ -89,3 +89,18 @@ memory は読むかどうかが書き手に任されるので、Stop hook で最
 - [x] 本物の transcript で最終の判定を測り直した: 「日本語にして」の直前の 29 件は全部止まる。日本語の報告で止まるのは `court` を繰り返す壊れた出力の 1 件だけ
 - [x] root の `make test` rc=0 (新しいテストも走って ok)。push して `~/dotfiles` に取り込んだ
 - [x] headless の新しいセッション (haiku) で、英語だけで答えるよう頼んだ応答を hook が止め、続きで「英語で答えるよう頼まれていたため、英文はそのまま残します。」の 1 行が足されたことを transcript で確かめた
+- [x] opus の敵対的レビュー 4 周目 (P1 なし。本物の transcript の end_turn の応答 6086 件で、直す前後の判定の食い違いは 0 件)。合成の入力で再現した 2 件を直した
+  (commit `fix(claude-hooks): english-report-check の 4 周目の敵対的レビューの指摘を直す (1122)`):
+  - 空白を挟む機能語の例外を全部の語に当てたので、「the 新着 tab」のような英語の報告を素通しした → 例外は大文字の A・I・No だけ
+  - 行の頭の「```make test```」を fence の開きと読んだ → backtick の fence の info string に backtick を含む行は開きにしない (CommonMark)
+  - 受けた (lib の docstring に書いた): 日本語の見出し 1 行に英語の一覧が続く報告は止まる。0.1 の両側のテストは 0.09 / 0.13 で、0.1 に近い値への変異は捕まえない。
+    6 万字を超える入力のテストは無い (fence の除去をループにしたので、上限を外しても 60 万字で 0.27 秒)
+- [x] 変異 30 本を全部 red で確認 (上の 27 本に、A・I・No の引き算を外す / 空白の例外を全部の語に戻す / 行の頭のインラインコードの判定を外す / info string の行で閉じる、を足した)
+- 5 周目の敵対的レビューは回していない: 4 周目は P1 が無く、指摘は合成の入力でしか起きない形で、本物の transcript での判定の食い違いが 0 件だったため。
+  再開の trigger: この hook が日本語の報告を止めた・英語の報告を通した実例が出たら、その応答を入力にしてテストを足し、直した差分にもう 1 周回す
+
+## 結果 (2026-12-01)
+
+- 入った: Stop hook `_claude/hooks/english-report-check.sh` (本体 `_claude/hooks/lib/english_report_check.py`、テスト `tests/claude/test_english_report_check.sh`)
+- 判定: コード・引用・識別子を除いた本文で、字 40 以上・日本語の字の割合 0.3 未満・(割合 0.1 以上なら) 英語の機能語 3 語以上のとき止める。理由の文で日本語の書き直しを求める
+- auto memory `reports-in-japanese` に、この hook を参照する行を足した
