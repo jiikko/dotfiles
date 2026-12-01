@@ -25,7 +25,7 @@ hook が注入する。README には写さない。
    ```
 
    `copied` が出たことを確かめる
-4. **AskUserQuestion で 2 つを 1 回に聞く** (repo ごとに運用が違うので既定を決めない)
+4. **AskUserQuestion で 2 つを 1 回に聞く** (repo ごとに運用が違うので、聞かずに決めない)
    - **claim (`next/`) を使うか**。claim の規約 (`issue-rules.d/claim-issue-in-next-and-push.md`) と hook は、`issues/next/`
      (か `issues/epic/<name>/next/`) が実在する repo でだけ適用される
      - 「使う」: `mkdir "$root/issues/next" && touch "$root/issues/next/.keep"` (空のディレクトリは git に載らず、別の checkout では opt-in が消える)。

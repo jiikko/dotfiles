@@ -93,7 +93,7 @@ review_out="$d/review.$stamp.md"
 
 カスタム指示がある場合は、テンプレートの末尾に追記する。
 
-敵対的モードの effort の既定は `high`。`xhigh` / `max` が常に劣るとは断定しない。
+敵対的モードの effort は、指定が無ければ `high`。`xhigh` / `max` が常に劣るとは断定しない。
 未解決の不変条件に合う攻め口・実験を先に選び、effort を変えるときは codex-drive のモデル表にある比較手順を使う。
 
 **例外**: 呼び出し側の skill が effort を指定していれば従う。完了は本数でなく、対象差分・重要な不変条件・採用指摘・未確認範囲を照合して判断する。1 本で足りる場合も「指摘なし」を正しさの証明にせず、未解決の重要項目があれば別 lens・実験を追加する。
@@ -165,7 +165,7 @@ rm -f "$review_out"
 
 - **削除はグロブ禁止・完全一致パスのみ**。`"$d"/*.md` / `./tmp/codex-*.log` のような **glob を `rm` に渡さない**（`$d` は同じ session のサブエージェントと共有され、並行する他のレビューのファイルを巻き込んで消す事故になる）。消すのは `$d/review.$stamp.md`（`$stamp` は `date +%Y%m%d-%H%M%S.$$` で **PID 込み = セッション一意**）の **その 1 本だけ**
 - **🚨 Bash ツールは呼び出しごとに別シェルで、シェル変数 `$review_out` は次の呼び出しに引き継がれない**。安全なのは次のどちらか:
-  1. **review 実行 → 出力 read → `rm -f "$review_out"` を 1 回の Bash 呼び出しにまとめる**（`$review_out` がスコープ内に残る。これを既定とする）
+  1. **review 実行 → 出力 read → `rm -f "$review_out"` を 1 回の Bash 呼び出しにまとめる**（`$review_out` がスコープ内に残る。特に理由が無ければこの形にする）
   2. 別呼び出しで消すなら、`$review_out` の **リテラル絶対パスをこの会話に控えてから、その完全一致パスを直接 `rm -f`** する。**固定名のマーカーファイル（例: `./tmp/.last_review_path`）に退避しない**（並行セッションが同名で上書きし合い、誤ったパスを消す）
 - stderr を別ファイルに採る場合も **同じ `$stamp` を含む一意名**にし、削除はその完全一致パスのみ（`*.log` glob 禁止）
 - 削除対象は今回の実行で作った 1 ファイル（＋一意名の stderr ログ）のみ
@@ -202,7 +202,7 @@ rm -f "$review_out"
 - 指摘を機械集約する場合は `codex-run -J -S <schema.json> ro <prompt-file>` を使う。
   schema の見本は `templates/findings.schema.json`。プロンプトで対象 SHA/差分・各指摘の ID・原典/コード根拠・
   発火条件・確認状態 (`confirmed` / `unverified`) と未検証範囲を指定する。
-  `exec review` の既定の出力形式とは混ぜず、構造化を必要とする場合は通常の read-only exec を選ぶ。
+  `exec review` が出す素の出力形式とは混ぜず、構造化を必要とする場合は通常の read-only exec を選ぶ。
 - schema 適合は形式の確認であり、主張の真偽やレビューの網羅性を保証しない。集約時は全指摘 ID の
   採用・重複・保留・却下を対応表に残し、失敗 run を「指摘なし」としない。
 
@@ -218,7 +218,7 @@ Codex はリポジトリ内のコンテキストをある程度拾えるが、�
 - **全ての `command codex exec` 呼び出しに `</dev/null` を必ず付ける**。Claude Code の Bash ツールの stdin は非TTYのパイプ（書き込み側が開いたまま EOF が来ない）なので、prompt を引数で渡しても codex が「Reading additional input from stdin...」で stdin の EOF を待ち続け、コマンドがタイムアウトまでハングする。`</dev/null` で stdin を即 EOF にすると解消する（[openai/codex#20919](https://github.com/openai/codex/issues/20919)）。selector モード・プロンプトモードのどちらでも必要。codex 側が stdin チェックにタイムアウトを実装する等で修正されたら本対処は不要になる
 - 常に `--ephemeral -o "$review_out"` を付与する。通常の exec/fallback の sandbox は `-s read-only` を明示する（`--full-auto` は使わず権限を明示する。互換フラグの有無は CLI のバージョンに依存するので、過去の引数エラーを全バージョンに一般化しない）
 - `codex exec` fallback を使う時は `-s read-only` を付ける
-- **モデルと effort は `-m gpt-6.2-sol -c model_reasoning_effort="high"` で明示する**。省略すると `~/.codex/config.toml` の既定 (対話 TUI 側の都合で変わる) を拾い、実行ごとにモデルが変わる。🚨 **effort も省かない** — モデルだけ指定すると effort は config.toml の値になる (対話の都合で変わるので、組を固定するのはここ)。codex-drive の「読む run」と同じ組に揃える (ユーザー決定 2026-10-02 で sol、2026-10-03 で effort を medium から high へ、2026-11-19 に 6.1 から 6.2 へ。それまでは `gpt-6-luna`)。high は運用上の既定。特定ベンチマークの優劣や API の価格を個別レビューの精度・5h 枠に一般化しない。effort を変えるときの比較方法は codex-drive のモデル表を参照
+- **モデルと effort は `-m gpt-6.2-sol -c model_reasoning_effort="high"` で明示する**。省略すると `~/.codex/config.toml` の値 (対話 TUI 側の都合で変わる) を拾い、実行ごとにモデルが変わる。🚨 **effort も省かない** — モデルだけ指定すると effort は config.toml の値になる (対話の都合で変わるので、組を固定するのはここ)。codex-drive の「読む run」と同じ組に揃える (ユーザー決定 2026-10-02 で sol、2026-10-03 で effort を medium から high へ、2026-11-19 に 6.1 から 6.2 へ。それまでは `gpt-6-luna`)。運用では high を使う。特定ベンチマークの優劣や API の価格を個別レビューの精度・5h 枠に一般化しない。effort を変えるときの比較方法は codex-drive のモデル表を参照
 - レビュー結果はそのままユーザーに見せる（要約しすぎない）
 - `/tmp` は使わず、出力ファイルは必ず `skill-tmpdir codex-review` の dir に置く
 - `codex exec review` と `codex exec -s read-only` はレビュー用途として使い、コードを変更しない

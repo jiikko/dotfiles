@@ -3,9 +3,9 @@
 ## ルール
 
 - **この repo で GitHub Actions の失敗を調べるときは `bin/ci-log` を使う**。`gh run list` → 失敗 run の id 特定 → `gh run view <id> --log-failed` を手で叩き分けない
-- 既定 (`ci-log` 引数なし) は **HEAD コミットに紐づく全 run のうち失敗したものすべて**の失敗ログを出す。1 回の push で複数 workflow (Lint / Bench / Tests / src_* 等) が同時に落ちても取りこぼさない
+- 引数なしの `ci-log` は **HEAD コミットに紐づく全 run のうち失敗したものすべて**の失敗ログを出す。1 回の push で複数 workflow (Lint / Bench / Tests / src_* 等) が同時に落ちても取りこぼさない
 - 主なオプション: `ci-log <run-id>` = 指定 run の失敗ログ / `ci-log -a <run-id>` = 全 job ログ (成功含む) / `ci-log -l` = run 一覧
-- **CI の完了を待つときは、待つ run を `ci-log -i <workflow> [<commit>]` で名指しする** (その commit の run の ID を、headSha を照合して返す。既定は HEAD)。
+- **CI の完了を待つときは、待つ run を `ci-log -i <workflow> [<commit>]` で名指しする** (その commit の run の ID を、headSha を照合して返す。commit を省くと HEAD)。
   `id=$(ci-log -i Tests); rc=$?` で rc を受けてから `gh run watch --exit-status "$id"` で待つ
   (`gh run watch "$(ci-log -i Tests)"` と引数の中で展開すると rc が捨てられる。`--exit-status` が無いと run が失敗しても rc=0 で終わる)。
   `gh run list --limit 1` のように「最新」で選ぶと、別の commit の run を拾うことがある (2026-10-02 に 2026-09-04 の run の success を拾いかけた。issue 634)。

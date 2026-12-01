@@ -97,7 +97,7 @@ Workflow({
     target: "タスク説明（investigate）または ファイル/ディレクトリパス（review/ultra）",
     language: "swift" | "electron" | "node" | "go" | "rails" | "css" | "generic",  // 対象から判定
     extraAgents: [ ... ],   // 任意: agents.md の検出ルールで判定した条件付き専門家
-    maxRounds: 3,           // ultra のみ（既定 3）
+    maxRounds: 3,           // ultra のみ（指定しなければ 3）
   }
 })
 ```

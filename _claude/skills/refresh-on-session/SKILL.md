@@ -20,7 +20,7 @@ description: このブランチ、またはこのセッションで書いた差�
 ## 引数
 
 ```
-/refresh-on-session              # 既定: ブランチに未 merge の commit があれば branch、無ければ session
+/refresh-on-session              # 引数なし: ブランチに未 merge の commit があれば branch、無ければ session
 /refresh-on-session branch       # 基点ブランチとの merge-base から作業ツリーまで
 /refresh-on-session session      # このセッションで触ったファイルの差分だけ
 /refresh-on-session branch base=origin/release
@@ -121,7 +121,7 @@ git log --oneline "$mb"..HEAD
 | 種類 | 例 |
 |---|---|
 | 改名 | 関数・型・変数・ファイル・設定キー・CLI の flag・画面の文言 (旧名 → 新名) |
-| 契約の変更 | 引数・戻り値・エラーの種類・既定値・値の意味・単位・enum の値の追加と削除 |
+| 契約の変更 | 引数・戻り値・エラーの種類・省略したときの値・値の意味・単位・enum の値の追加と削除 |
 | 挙動の変更 | 条件・順序・副作用・対象の範囲が変わった関数 |
 | 新しく入れた語 | 差分で初めて出てきた名詞 (識別子・コメント・文書・ログ・UI の文言) |
 
@@ -186,7 +186,7 @@ git grep -n -i -w -e '<旧名・揺れの候補>'                  # repo 全体
 - 挙動・契約を変えた関数の **doc コメントと、本体の中のコメント** が今の挙動を説明しているか
 - 改名・削除した名前を参照している**コメント**が無いか (3-1 の grep の結果からコメント行を拾う)
 - 変えた挙動を説明している **README・CLAUDE.md・docs・skill・runbook・API 定義の説明文** が無いか。
-  探すのは文言ではなく**旧い値そのもの** (旧いエラーコード・旧い flag・旧い既定値) で grep する
+  探すのは文言ではなく**旧い値そのもの** (旧いエラーコード・旧い flag・旧い省略時の値) で grep する
 - **テスト名・テストの説明**が、今の assert と違うことを言っていないか
 - 差分で足したコメントが、コードを読めば分かることの言い直しや作業の経緯になっていないか
   (`~/.claude/rules/comment-no-restate-enforced.md`。repo のコメントの規約があればそちらに従う)

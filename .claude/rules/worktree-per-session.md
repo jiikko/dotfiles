@@ -1,4 +1,4 @@
-# この repo ではセッションごとに worktree を作って作業する (共有 working tree を既定にしない)
+# この repo ではセッションごとに worktree を作って作業する (共有 working tree で始めない)
 
 ## ルール
 
@@ -84,7 +84,7 @@
 - pathspec commit の規律は「混入」は防ぐが、**pull / rebase / push がブランチ単位**である
   ことは防げない
 
-worktree を既定にすると、これらは**構造的に**起きない (index も working tree も分かれ、
+最初から worktree で作業すると、これらは**構造的に**起きない (index も working tree も分かれ、
 push は `HEAD:master` で自分の commit だけを載せられる)。
 
 ## やらないこと

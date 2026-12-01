@@ -46,7 +46,7 @@ description: 四国めたんとずんだもん (VOICEVOX の声と立ち絵) の
 
 イメージは `voicevox/voicevox_engine:cpu-latest` (arm64 向けもあり)。初回は取得に数分かかる。
 別ホストのエンジンを使うときは `--engine URL` か環境変数 `VOICEVOX_URL` (`up` / `down` は手元のエンジン専用)。
-非公式の Web API は台本を外部へ送るので既定では使わない。
+非公式の Web API は台本を外部へ送るので、指定されない限り使わない。
 
 ### 利用規約 (作る前にユーザーへ確認する)
 
@@ -64,7 +64,7 @@ S=<この skill の base directory>
 DV=zundamon-kaisetsu    # dotfiles の bin/ のコマンド (Go 製。ソースは dotfiles の src/zundamon-kaisetsu)。圧縮に ffmpeg か afconvert
 ```
 
-`zundamon-kaisetsu` は、この skill のディレクトリ (テンプレートと立ち絵の既定の置き場) を `bin/zundamon-kaisetsu` から
+`zundamon-kaisetsu` は、この skill のディレクトリ (テンプレートと立ち絵を、指定が無いときに探す置き場) を `bin/zundamon-kaisetsu` から
 環境変数 `ZUNDAMON_KAISETSU_SKILL_DIR` で受け取る。PATH 上の古いバイナリを直接起動すると止まるので、必ず `bin/` の入口を通す。
 
 初めて使う環境の準備 (エンジン・立ち絵の入手) は `README.md` の Setup にある。
@@ -173,7 +173,7 @@ DV=zundamon-kaisetsu    # dotfiles の bin/ のコマンド (Go 製。ソース�
       図は画像そのものも見せる (小さい図・複雑すぎる図はここで外すか描き直す)。
       台本そのものは `$DV view script.json` の一覧 (チャプター・話者 (表情)・字幕と、図解を出す・段を進める・消す行。合成は要らない) をファイルに書いて、そのパスを渡す
 4. **合成**: `$DV synth script.json`
-   - 初回 (キャッシュが無い) は 1 行あたり 1.5 秒ほどかかり、90 行で Bash ツールの既定の上限 (2 分) を超える (実測: 87 行で超えた。1 回の計測)。
+   - 初回 (キャッシュが無い) は 1 行あたり 1.5 秒ほどかかり、90 行で Bash ツールの、timeout を渡さないときの上限 (2 分) を超える (実測: 87 行で超えた。1 回の計測)。
      timeout を長く取るか、背景で走らせて完了を待つ
    - セリフごとの wav と `audio_query` の結果が `script.work/` に入る。ファイル名は合成入力 (文・声・話速等) のハッシュなので、
      台本を直して再実行すると、行の挿入・削除・並べ替えを含めて**変わった行だけ**合成し直す
@@ -216,7 +216,7 @@ DV=zundamon-kaisetsu    # dotfiles の bin/ のコマンド (Go 製。ソース�
       に当たる)。足すなら、その語を含む派生語も一緒に足して守る (`cache` には `cached`・`caches`、`queue` には `enqueue`・`dequeue`・`queues`)
 6. **組み立て**: `$DV build script.json -o out --format html|mp4|both` (拡張子は形式に合わせて付く)
    - mp4 を書いたら、mp4 に入らないクレジット (声・立ち絵・台本の `credits`) を 1 行ずつ標準出力に出す。概要欄に貼るようユーザーに渡す
-   - `--bitrate 96k` で音質を上げられる (既定 64k)。mp4 は 1280x720 (720p) 固定
+   - `--bitrate 96k` で音質を上げられる (指定しなければ 64k)。mp4 は 1280x720 (720p) 固定
    - 「字幕が速くて読み切れないおそれのある行」があると、build は音声の圧縮と書き出し (mp4 の撮影) の前に止まる (rc=1)。
      その行を分けて synth → build し直すか、行の `pause_after` で次の行までの間を足して build し直す (`pause_after` は合成の鍵に
      入らないので synth は要らない)。分かったうえでそのまま書き出すなら `--allow-fast-captions`
@@ -248,7 +248,7 @@ DV=zundamon-kaisetsu    # dotfiles の bin/ のコマンド (Go 製。ソース�
 
 ## 立ち絵と表情
 
-キャラクターは **四国めたん (`metan`、左) とずんだもん (`zundamon`、右) に固定**。2 人が向き合うよう、めたんの立ち絵は左右反転して表示する (素材は画面の左向きに描かれているため。`castOrder` の `Mirror`)。名前・既定の声 (めたん 2 / ずんだもん 3)・色は
+キャラクターは **四国めたん (`metan`、左) とずんだもん (`zundamon`、右) に固定**。2 人が向き合うよう、めたんの立ち絵は左右反転して表示する (素材は画面の左向きに描かれているため。`castOrder` の `Mirror`)。名前・指定しないときの声 (めたん 2 / ずんだもん 3)・色は
 dotfiles の `src/zundamon-kaisetsu/internal/script/script.go` の `CastOrder` が正本で、台本では変えない。立ち絵が無いキャラは名前入りの丸アバターで出る。
 
 立ち絵は、PSDTool 形式の PSD (`!口` `!目` のような排他グループを持つもの) から表情ごとに書き出して使う。
@@ -307,7 +307,7 @@ dotfiles の `src/zundamon-kaisetsu/internal/script/script.go` の `CastOrder` �
 | 主な表情 | `説明` と `通常`。問題点は `困り`、締めは `笑顔` | `考え中` (質問)、`驚き` (意外な点)、`笑顔` (納得)。誤解を正されたら `困り` |
 | 割合 | セリフの 6〜7 割 | 3〜4 割。めたんが 3 行以上続けて話さないよう、間に質問か相づちを挟む |
 
-**声のスタイル** (行の `style_id`): 既定はノーマル。ノーマル以外は、全体の 5〜8% の行 (短い動画で 2〜3 行、12 分で 7〜10 行) の
+**声のスタイル** (行の `style_id`): 指定しなければノーマル。ノーマル以外は、全体の 5〜8% の行 (短い動画で 2〜3 行、12 分で 7〜10 行) の
 **1 行の反応や一言**にだけ使い、**説明の行には使わない** (ノーマル以外は聞き取りにくい)。使いどころの例:
 
 | キャラ | スタイル | 使う場面 |
@@ -488,7 +488,7 @@ dotfiles の `src/zundamon-kaisetsu/internal/script/script.go` の `CastOrder` �
 | `lead_in` / `gap` | 冒頭の無音 / セリフ間の無音 (秒)。行ごとの `pause_after` が `gap` より優先 |
 | `speed` `pitch` `intonation` `volume` | VOICEVOX の話速・音高・抑揚・音量。行 → `cast` → 台本全体 の順で優先 (pitch 等は行か cast のみ) |
 | `style_id` | 声のスタイル (ささやき等) を変えるとき。行か `cast` に書く。そのキャラ以外の声の ID なら synth が止まる |
-| `cast.*.faces` | 立ち絵の dir (`psd_faces.py` の出力。台本からの相対パスか `~` 始まり)。省くと assets の既定を使い、それも無ければ丸アバター |
+| `cast.*.faces` | 立ち絵の dir (`psd_faces.py` の出力。台本からの相対パスか `~` 始まり)。省くと assets の立ち絵を使い、それも無ければ丸アバター |
 | `face` | 行の表情。上の語彙のどれか |
 | `read` | その行の音声だけを差し替える文 (読み違いの修正用)。字幕は `text` のまま |
 | `readings` | 台本全体の読みの置き換え表 (`{"字幕の語": "読ませたい語"}`)。`read` の無い全行の音声に当てる (長い語から先に置き換える) |
@@ -506,7 +506,7 @@ dotfiles の `src/zundamon-kaisetsu/internal/script/script.go` の `CastOrder` �
 - mp4 の映像は H.264 (libx264 の `-tune stillimage`。libx264 の無い ffmpeg では `h264_videotoolbox`)。AV1 は採らない: Apple シリコンに AV1 のハードウェアエンコーダは無く
   (再生だけ)、libsvtav1 で書き出すと静止画中心のこの動画ではむしろ大きく (実測: 194 秒の動画で H.264 5.78MB / AV1 6.51〜7.01MB)、
   古い端末で再生できない。HEVC のハードウェア (hevc_videotoolbox) は 13.27MB
-- mp4 の撮影は Chrome の起動 (1 回 1 秒強) が律速。`--jobs` で並列数を変えられる (既定 4)。`--user-data-dir` を付けると
+- mp4 の撮影は Chrome の起動 (1 回 1 秒強) が律速。`--jobs` で並列数を変えられる (指定しなければ 4)。`--user-data-dir` を付けると
   撮影後も Chrome が終わらないので付けていない
 - CPU が混んでいるときに、撮影中の Chrome が `own watchdog expired` (rc=2) で落ちたことがある (同じ条件の再実行で通った)。
   負荷との関係は仮説で、撮影前の待機 (`waitForIdleCPU`) はそのために入れている。待った後でも落ちたら、`--jobs` を下げて build し直す

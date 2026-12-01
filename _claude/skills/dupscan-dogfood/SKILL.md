@@ -65,7 +65,7 @@ skill dupscan の 1〜4 節に従う。**grep より先に dupscan を試す場�
 - **タスクの変更を commit する前に、その repo の全体の検査を回す** (dotfiles ならルートの `make test`。test-lint・test-runtime・test-src を含む)。直した module の `test` / `lint` と `make test-lint` だけで代えない
   (2026-10-29 の treefiler では、それだけで commit と push を済ませ、ルートの `make test` を後から回した)。
   規約で実行を禁じた検査 (iOS のシミュレータのテストなど) はビルドまで回し、実行はユーザーに委ねると報告に書く
-- **既存の fixture・helper に寄せるときは、本体が同じに見えても、既定値と副作用が同じかを確かめてから置き換える**。今回、IA / PikPak の接続は fixture の既定 endpoint が違い (`https://mypikpak.com/webdav` と `PikPakWebDAVProviderConfig.defaultEndpointString`)、`makeBrowserUseCase()` は `InMemoryFileWriter` を足すが private の方は `StorageBrowserUseCase` の既定 (`UnsupportedFileWriter`) だった。違うなら引数を明示して挙動を保つ (置き換えて緑でも、既定が違うと検査していたものが変わる)。
+- **既存の fixture・helper に寄せるときは、本体が同じに見えても、省略したときの値と副作用が同じかを確かめてから置き換える**。今回、IA / PikPak の接続は fixture が指定なしで使う endpoint が違い (`https://mypikpak.com/webdav` と `PikPakWebDAVProviderConfig.defaultEndpointString`)、`makeBrowserUseCase()` は `InMemoryFileWriter` を足すが private の方は `StorageBrowserUseCase` の既定 (`UnsupportedFileWriter`) だった。違うなら引数を明示して挙動を保つ (置き換えて緑でも、既定が違うと検査していたものが変わる)。
 - **build・test のような長い検証をバックグラウンドで回すときは、完了の目印を自分で作る**: 実行本体の終了コードを run 固有のファイルへ書き、最後に `run.done` を作る。
   待つのはそのファイルで、上限を決める (超えたら判定不能と報告)。**バックグラウンド起動の完了通知は「起動した subshell の終了」で、検証の完了とは限らない**
   (今回、起動直後の通知を完了と読みかけた)。結果は `run.rcs` と、ログの実行件数 (`Test run with N tests`・xcresult) で読む。回している間は同じ worktree のコードを編集しない。
@@ -192,4 +192,4 @@ dupscan の不満だけでなく、**この skill の手順で詰まった・無
 
 - skill `dupscan` — 使い方の正本 (書く前に引く・gate・境界)。この skill はそれを使って摩擦と提案を集める。
 - `issues/epic/932/948-research-dupscan-meets-its-aims.md` — 狙いが成り立つかの判定表。効果の指標 (入口の使用率・注入の回数) はここに追記する。
-- `scripts/dupscan_usage_report.py` — transcript から dupscan と grep の回数を数える (他のセッションを含む全体の測定。dupscan を開発したセッションは既定で除く)。
+- `scripts/dupscan_usage_report.py` — transcript から dupscan と grep の回数を数える (他のセッションを含む全体の測定。dupscan を開発したセッションは、指定しなければ除く)。

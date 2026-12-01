@@ -24,7 +24,7 @@ paths:
 
 - 各 run は隔離された HOME で動き、**ユーザーの CLAUDE.md・rules・他の skill は読み込まれない**。
   「他の指示と組み合わさったときの振る舞い」はこの評価の外
-- skill が呼ぶ外部コマンドは、既定では許可されない (`claude plugin eval` の `--allow-tools` を渡していない)。
+- skill が呼ぶ外部コマンドは、許可されない (`claude plugin eval` の `--allow-tools` を渡していない)。
   Bash を使う手順を持つ skill は、手順の途中までしか走らない
 
 ## なぜ

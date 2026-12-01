@@ -14,9 +14,9 @@ description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDI
 
 | 種類 | 場所 | 扱い |
 |---|---|---|
-| `session` | Claude Code の scratchpad (`/private/tmp/claude-<uid>/<project>/<session-id>/`) | tmpclean。既定は 7 日より古いもの |
-| `tmpdir` | `$TMPDIR` の直下 | tmpclean。既定は 3 日より古いもの |
-| `repo-tmp` | dotfiles の本体 checkout の `tmp/` | `make clean-tmp` (既定 30 日)。dotfiles 以外の repo の `tmp/` は容量を見せるだけ |
+| `session` | Claude Code の scratchpad (`/private/tmp/claude-<uid>/<project>/<session-id>/`) | tmpclean。日数を渡さなければ 7 日より古いもの |
+| `tmpdir` | `$TMPDIR` の直下 | tmpclean。日数を渡さなければ 3 日より古いもの |
+| `repo-tmp` | dotfiles の本体 checkout の `tmp/` | `make clean-tmp` (日数を渡さなければ 30 日)。dotfiles 以外の repo の `tmp/` は容量を見せるだけ |
 | `derived-data` | Xcode の DerivedData (`~/Library/Developer/Xcode/DerivedData/<名前>-<hash>/`) | tmpclean。持ち主 (info.plist の WorkspacePath) が消えたものだけ。古さでは選ばない (判定は `src/tmpclean/README.md`) |
 | `prefs` | `~/Library/Preferences` の直下の、名前に UUID を含む plist (`com.apple.` を除く) | tmpclean。名前の形 (UUID を `<UUID>` に置き換えた名前) ごとに数え、テストの残骸と確かめた形の 7 日より古いものだけ。空のものと中身のあるものは別の plan と承認 (手順 4・5、下の「Preferences の形の分け方」) |
 | `container` | Apple container (`container` CLI) の停止中の container と使われていない image | `container prune` / `container image prune`。**volume は消さない** (手順 5) |
@@ -178,7 +178,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
   - 中で動くプロセス: `lsof -d cwd -Fpcn` を 1 回取り、`n` の行が worktree の path と一致するか、path + `/` で始まるもの (前方一致だけだと、名前が続く
     隣の worktree を巻き込む)。見えるのは自分のユーザーのプロセスだけ
   - 容量: `du -sh <wt>`
-  - UNIQUE が 0 でないものは、HEAD が origin の既定の branch に入っているか (`merge-base --is-ancestor HEAD origin/HEAD`) と、patch が同じ commit が
+  - UNIQUE が 0 でないものは、HEAD が origin/HEAD が指す branch に入っているか (`merge-base --is-ancestor HEAD origin/HEAD`) と、patch が同じ commit が
     origin に在るか (`git -C <wt> cherry -v origin/HEAD HEAD`。`-` が同じ patch) も見る。衝突を解いて取り込み直した commit は `+` になるので、
     issue 番号で `git log origin/HEAD --grep` も引く。`origin/HEAD` が無い checkout では `origin/master` か `origin/main` を名指しする
     (`git remote set-head` で作らない。repo の設定を書き換える)
