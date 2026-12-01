@@ -92,7 +92,7 @@ rc=3 (判定できない) なら、その旨を書いて 5 体で進める (`~/.
 - 入口: rule の一覧・paths の行・skill の表 (`~/.claude/rules/new-tool-requires-entrypoint-docs.md`)
 - 検査: repo の lint (dotfiles なら `make test-lint`・`make test-instruction-budget`)
 - commit: pathspec で、rule とその入口だけの commit にする (ほかの作業と混ぜない)。message に候補ごとの判定・比べたファイル・レビューの結果・却下した指摘を書く。
-  rule の代わりに lint・テストを足すなら、それは別の commit にする (md 以外を含むので、Stop hook は block の続きの turn でなければ次に数える)
+  rule の代わりに lint・テストを足すなら、それは別の commit にする (md 以外を含むので、Stop hook は block の続きの turn でなければ次に数える。md だけの rule の commit は、続きの turn でなければ見直し (refresh-on-session) だけを促す)
 - push: 先にその repo の push の規約を読み、その順で決める
   1. worktree で作業した repo (dotfiles など): 規約どおり push と本体への pull まで行う。聞かない
   2. 共有の checkout で、issue を伴わない push をユーザーの指示で行う repo (my-products の app など): commit で止め、push の可否を聞く

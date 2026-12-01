@@ -14,14 +14,14 @@ md だけの commit も見直す。ただし rule-harvest は促さない: rule 
 (`-q` や出力のリダイレクトで `[branch sha]` の行が出ない commit が大半なので。2026-11-20 に直近 40 の transcript で数えると 248 件中 191 件が `-q`)。
 そのうち、変えたファイルが md (issue・rule・skill・文書)・tmp/ の下・submodule の参照 (mode 160000) だけの commit は実装の commit に数えない
 (rule を足す commit 自身で止め直さないため。issue の目印の symlink も .md の名前。dir の名前で issues を外すと、`Sources/issues/` のようなコードも外す)。
-その中で、repo の直下の issues/ の外の md を変えた commit は、見直しだけの commit に数える (issues/ の直下は claim・進捗の commit で毎回止まるので外す)。merge は 1 つ目の親との差で見る。
+その中で、repo の root の issues/ と tmp/ の外の md を変えた commit は、見直しだけの commit に数える (issues/ の下は claim・進捗・done への移動の commit で毎回止まるので外す)。merge は 1 つ目の親との差で見る。
 commit の repo が分からない sha (worktree を消した等) は、中身を見られないので数える (止める側に倒す。手間は「候補なし」の 1 行)。
 
 検出しないもの (承知の上): サブエージェント・workflow・別の道具 (bin/bump-submodule・issue_done.sh) が作った commit、未 commit の変更、
 `git commit` を変数や別名・絶対パスの git で打った commit、cherry-pick・merge・revert・rebase が作った commit、
 `-q` で打ち、その dir を `cd $VAR` のように変数で指した commit と、reflog ごと消えた worktree で `-q` で打った commit。
 
-止める: 新しい sha が 1 つでもあれば {"decision":"block","reason":...}。同じ sha では 1 セッション 1 回 (印は session_marks)。
+止める: 実装の commit か、見直しが有効なときの見直しだけの commit が、新しい sha で 1 つでもあれば {"decision":"block","reason":...}。同じ sha では 1 セッション 1 回 (印は session_marks)。
 止めない: 環境変数 CLAUDE_RULE_HARVEST=off (無人で回す session で止めたいとき。見直しの段も止める)。stop_hook_active (block からの続き) では印だけを書く:
 この skill の続きで足した lint・テストの commit を、次の turn にもう一度報告しないため (続きで作った実装の commit は報告されない。受け入れた。
 ほかの Stop hook (issue-progress-check) の block の続きで作った commit も同じく報告されない)。
@@ -172,8 +172,9 @@ def is_doc_path(path):
 
 
 def is_review_doc_path(path):
-    # issues/ の直下だけを外す (claim・進捗の commit で毎回止めないため)。`Sources/issues/` のような下の dir は外さない
-    return path.endswith(".md") and path.split("/")[0] != "issues"
+    # repo の root の issues/ の下 (done/・next/・epic/ も) と tmp/ の下を外す (claim・進捗・done への移動の commit で毎回止めないため)。
+    # `Sources/issues/` のような下の dir は外さない
+    return path.endswith(".md") and path.split("/")[0] not in ("issues", "tmp")
 
 
 def summaries(rep, fulls):
@@ -213,12 +214,13 @@ def block_reason(lines, docs, refresh):
     parts = ["このセッションで commit がある (Stop hook rule-harvest-check)。"]
     if refresh:
         parts.append(
-            "1. 先に skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
+            ("1. 先に " if lines else "")
+            + "skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
             "(直すものが無ければ「見直しの指摘なし」と 1 行述べる)。"
         )
     if lines:
         parts.append(
-            ("2. 次に" if refresh else "")
+            ("2. 次に " if refresh else "")
             + "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
             "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
             "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える。\n"
@@ -227,7 +229,7 @@ def block_reason(lines, docs, refresh):
     if docs:
         parts.append("\nmd だけの commit (見直しだけ。rule-harvest は実装の commit だけ):\n" + listed(docs) + "\n")
     parts.append(
-        "\nこの hook は commit の有無と変えたファイルの種類しか見ない (issues/ 直下の md・tmp/ の下・submodule の参照だけの commit は数えない。"
+        "\nこの hook は commit の有無と変えたファイルの種類しか見ない (repo の root の issues/ の下の md・tmp/ の下・submodule の参照だけの commit は数えない。"
         "サブエージェントや別の道具が作った commit と、未 commit の変更は数えない)。"
     )
     return "".join(parts)

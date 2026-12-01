@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# _claude/hooks/rule-harvest-check.sh (Stop で、実装を変えた commit があれば skill rule-harvest を促す) の unit テスト。
+# _claude/hooks/rule-harvest-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill rule-harvest を促す) の unit テスト。
 #
-# なぜ: この hook は止める条件を誤ると、黙る (rule に落とす機会が消える) か、rule を足す commit のたびに止め直す (ループ) かになる。
-# 数える commit (実装を変えた) と数えない commit (md・issues・submodule の参照だけ・失敗した commit・commit でないコマンド)、
+# なぜ: この hook は止める条件を誤ると、黙る (見直し・rule に落とす機会が消える) か、見直しや rule を足す commit のたびに止め直す (ループ) かになる。
+# 数える commit (実装を変えた・見直しだけの md) と数えない commit (root の issues/ と tmp/ の下・submodule の参照だけ・失敗した commit・commit でないコマンド)、
 # 1 セッション 1 回の抑制、止めない条件、repo を特定できない sha の扱いを固定する。
 set -euo pipefail
 unset CDPATH
@@ -31,6 +31,9 @@ commit() { # $1=subject → 短い sha
 echo impl >>"$repo/src/a.go"; impl=$(commit "feat: 実装を変える")
 echo doc >"$repo/docs/x.md"; mdonly=$(commit "docs: md だけ")
 echo i >"$repo/issues/101-feat-x.md"; issuesonly=$(commit "issue: issues だけ")
+mkdir -p "$repo/issues/done" "$repo/issues/next"; git -C "$repo" mv issues/101-feat-x.md issues/done/101-feat-x.md
+ln -s ../101-feat-y.md "$repo/issues/next/101-feat-y.md"; issuesdeep=$(commit "issue: done への移動と next の目印")
+mkdir -p "$repo/tmp"; echo t >"$repo/tmp/report.md"; git -C "$repo" add -f tmp/report.md; tmponly=$(commit "chore: tmp の md だけ")
 git -C "$repo" update-index --add --cacheinfo "160000,$(git -C "$repo" rev-parse HEAD),sub" && git -C "$repo" commit -qm "chore: submodule の参照だけ"
 gitlink=$(git -C "$repo" rev-parse --short=8 HEAD)
 git -C "$repo" update-index --force-remove sub && git -C "$repo" commit -qm "chore: 参照を外す"
@@ -91,6 +94,10 @@ check "3 の対照: 印の無いセッションは止める" "$impl" "$(reason s
 t4=$( { line "git commit -m i" "[master $issuesonly] issue: issues だけ"
         line "git commit -m s" "[master $gitlink] chore: submodule の参照だけ"; } | transcript t4)
 check "issues・submodule の参照だけなら黙る" "" "$(reason s6 "$t4")"
+t4i=$(line "git commit -m i" "[master $issuesdeep] issue: done への移動と next の目印" | transcript t4i)
+check "issues/ の下の dir (done・next) の md だけなら黙る" "" "$(reason s22 "$t4i")"
+t4t=$(line "git commit -m t" "[master $tmponly] chore: tmp の md だけ" | transcript t4t)
+check "tmp/ の下の md だけなら黙る" "" "$(reason s23 "$t4t")"
 # 4a. md だけの commit は見直しだけを促す (rule-harvest は促さない)
 t4a=$(line "git commit -m d" "[master $mdonly] docs: md だけ" | transcript t4a)
 got=$(reason s20 "$t4a")
@@ -98,7 +105,11 @@ check "md だけの commit で見直しを促す" "refresh-on-session" "$got"
 check "md だけの commit を見直しの対象に挙げる" "md だけの commit .*見直しだけ" "$got"
 check "md だけの commit を挙げる" "$mdonly" "$got"
 check "md だけの commit では rule-harvest を促さない" "^__ABSENT__$" "$(grep -q 'skill rule-harvest' <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
+check "md だけのときは手順の番号を付けない" "^__ABSENT__$" "$(grep -q '1\. 先に' <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
 check "CLAUDE_REFRESH_ON_SESSION=off なら md だけの commit で黙る" "" "$(CLAUDE_REFRESH_ON_SESSION=off reason s21 "$t4a")"
+# 見直しの続き (stop_hook_active) で作った md だけの commit は、次の普通の turn でも止めない (見直しが自分の commit で止め直さない)
+check "md だけの commit: stop_hook_active で黙る" "" "$(reason s24 "$t4a" ',"stop_hook_active":true')"
+check "md だけの commit: 続きで印を書いた sha は次の turn でも止めない" "" "$(reason s24 "$t4a")"
 # 4 の対照: 同じ transcript に実装の commit が混ざれば、実装の commit を rule-harvest に、md だけの commit を見直しだけに分けて挙げる
 t4b=$( { line "git commit -m d" "[master $mdonly] docs: md だけ"
          line "git commit -m x" "[master $impl] feat: 実装を変える"; } | transcript t4b)
