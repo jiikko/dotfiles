@@ -70,6 +70,10 @@ t1=$(line "git commit -m x -- src/a.go" "[master $impl] feat: 実装を変える
 got=$(reason s1 "$t1")
 check "実装を変えた commit で止める" "repo ${impl}[0-9a-f]* feat: 実装を変える" "$got"
 check "skill rule-harvest へ案内する" "skill rule-harvest" "$got"
+check "rule-harvest の前に skill refresh-on-session を案内する" "refresh-on-session.*skill rule-harvest" "$got"
+got=$(CLAUDE_REFRESH_ON_SESSION=off reason s19 "$t1")
+check "CLAUDE_REFRESH_ON_SESSION=off でも rule-harvest は案内する" "skill rule-harvest" "$got"
+check "CLAUDE_REFRESH_ON_SESSION=off で見直しの段を外す" "^__ABSENT__$" "$(grep -q refresh-on-session <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
 # 2. 同じ sha では 1 セッション 1 回 / 別のセッションでは止める
 check "同じ sha は再び止めない" "" "$(reason s1 "$t1")"
 marks_lines() { grep -c "^s1	" "$XDG_CACHE_HOME/claude-rule-harvest.marks" || true; }

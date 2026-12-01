@@ -4,6 +4,9 @@
 コンパイラ・lint・テストが止めない部分は rule に書かないと残らないが、作業を終えた時点では書く動機が無い
 (2026-11-20 ユーザー指示。vlc-multi-video-player の issue 580 の仕組みは、聞かれるまで rule にしていなかった)。
 何を rule にするか・既存の rule との比較・5 つの観点のレビューは skill rule-harvest の手順で、この hook は出口で促すだけ。
+同じ block で、rule-harvest の前に skill refresh-on-session (session) も促す (2026-12-01 ユーザー指示: タスクの粒度の作業が終わるたびに差分を見直す)。
+別の Stop hook に分けない: 片方の block の続きの turn は stop_hook_active なので、もう片方が黙る。順は見直しが先
+(見直しで直した commit の後で rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
@@ -252,9 +255,16 @@ def main():
         listed = lines[:MAX_LISTED]
         if len(lines) > MAX_LISTED:
             listed.append("- ほか %d 件" % (len(lines) - MAX_LISTED))
+        refresh = os.environ.get("CLAUDE_REFRESH_ON_SESSION", "").lower() not in ("off", "0", "false")
         reason = (
             "このセッションで実装・仕組みを変えた commit がある (Stop hook rule-harvest-check)。"
-            "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
+            + (
+                "1. 先に skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
+                "(直すものが無ければ「見直しの指摘なし」と 1 行述べる)。2. 次に"
+                if refresh
+                else ""
+            )
+            + "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
             "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
             "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える:\n"
             + "\n".join(listed)
