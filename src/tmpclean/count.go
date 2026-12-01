@@ -104,6 +104,8 @@ func countArea(ctx context.Context, root string, by breakdown) (AreaCount, error
 		if de.Type().IsRegular() {
 			if fi, err := de.Info(); err == nil {
 				c.Bytes += fi.Size()
+			} else {
+				c.Unreadable++ // 辿れない dir の中のファイル。黙って 0 bytes にすると -kept-detail の Partial が立たない
 			}
 		}
 		return nil

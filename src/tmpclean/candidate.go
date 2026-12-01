@@ -130,6 +130,9 @@ func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
 	if err != nil {
 		return world{}, err
 	}
+	if !sel.has(kindTmpdir) {
+		r.tmpdir = "" // 選んでいない種類の根は検査点に入れない (scratchpad の根と揃える)
+	}
 	w := world{roots: r, now: d.now()}
 	if sel.has(kindSession) {
 		if w.live, err = collectLive(ctx, d, r); err != nil {
@@ -305,6 +308,11 @@ func isRealDir(p string) bool {
 func readDirSorted(dir string) ([]string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
+		return nil, err
+	}
+	// 一覧を読めても辿れない (r あり x なし) dir は、中の Lstat が全部失敗し「dir でない」「形でない」に化ける。辿れるかを先に見る
+	// (filepath.Join は "." を畳むので文字列で繋ぐ)
+	if _, err := os.Lstat(dir + "/."); err != nil {
 		return nil, err
 	}
 	names := make([]string, 0, len(ents))

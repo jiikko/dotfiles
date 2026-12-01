@@ -146,14 +146,15 @@ func ownerOfOutside(workspace string, externalRoots []string) ownerState {
 // apply の始めに作り直した候補は、1 件ずつの lsof +D (最長 cmdTimeout) を挟むので、後ろの entry ほど古い。候補かどうかは e 自身と
 // 同じ hash の info.plist だけで決まるので、全部を読み直さない (entry の数の 2 乗の plutil を避ける)。
 // movedGone は同じ apply の中で移した info.plist の hash。plistHash は e が info.plist を持つときのその hash (移せた後に呼び出し側が足す)
-func derivedDataStillCandidate(ctx context.Context, d deps, root string, e entry, movedGone map[string]bool) (still bool, plistHash string) {
+// 根を読み直せなければ err を返す (残すうえで、呼び出し側は移せなかったものに数える。判定不能を「持ち主が戻った」と同じ扱いにしない)
+func derivedDataStillCandidate(ctx context.Context, d deps, root string, e entry, movedGone map[string]bool) (still bool, plistHash string, err error) {
 	m := derivedDataShape.FindStringSubmatch(filepath.Base(e.Path))
 	if m == nil {
-		return false, ""
+		return false, "", nil
 	}
 	ents, err := collectDerivedData(ctx, d, root, m[1])
 	if err != nil {
-		return false, "" // 根を読めなければ、移す直前の判定ができないので残す
+		return false, "", err
 	}
 	for _, c := range derivedDataCandidates(world{derivedData: ents, derivedDataMovedGone: movedGone}, func(string, string) {}) {
 		if c.Path == e.Path && c.Dev == e.Dev && c.Ino == e.Ino {
@@ -162,10 +163,10 @@ func derivedDataStillCandidate(ctx context.Context, d deps, root string, e entry
 					plistHash = x.hash
 				}
 			}
-			return true, plistHash
+			return true, plistHash, nil
 		}
 	}
-	return false, ""
+	return false, "", nil
 }
 
 // derivedDataCandidates は持ち主の消えた DerivedData を選ぶ。

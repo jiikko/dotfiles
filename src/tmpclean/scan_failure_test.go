@@ -3,6 +3,7 @@ package tmpclean
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,17 +11,22 @@ import (
 )
 
 // unreadable は dir の読み取りの権限を外し、テストの後に戻す (戻さないと t.TempDir の片付けが失敗する)。
-// mode は 0o000 (中を辿れない) か 0o300 (中のパスは辿れるが、一覧を読めない)
+// mode は 0o000 (何もできない)・0o300 (中のパスは辿れるが、一覧を読めない)・0o400 (一覧は読めるが、中を辿れない)
 func unreadable(t *testing.T, dir string, mode os.FileMode) {
 	t.Helper()
 	if err := os.Chmod(dir, mode); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	if _, err := os.ReadDir(dir); err == nil {
-		t.Skip("権限を外しても読める (root で走っている)")
+	_, listErr := os.ReadDir(dir)
+	_, walkErr := os.Lstat(dir + "/.")
+	if listErr == nil && walkErr == nil {
+		t.Skip("権限を外しても読めて辿れる (root で走っている)")
 	}
 }
+
+// 一覧を読めないのと、一覧は読めるが中を辿れないのの両方で試す
+var unreadableModes = []os.FileMode{0o300, 0o400}
 
 // 種類の根を読めなければ、候補 0 件の成功にせず止める
 func TestRootReadFailureStops(t *testing.T) {
@@ -35,32 +41,75 @@ func TestRootReadFailureStops(t *testing.T) {
 		{kindSession, func(f *fixture) string { return f.session }, "止めた:"},
 	}
 	for _, c := range cases {
-		t.Run(c.kind, func(t *testing.T) {
-			f := newFixture(t)
-			unreadable(t, c.root(f), 0o300)
-			rc, out, errOut := f.runCLI("plan", "-kinds", c.kind, "-out", f.out)
-			if rc != exitStopped || !strings.Contains(errOut, c.msg) {
-				t.Fatalf("rc=%d (want %d) で %q が出ていない\n%s\n%s", rc, exitStopped, c.msg, out, errOut)
-			}
-		})
+		for _, mode := range unreadableModes {
+			t.Run(fmt.Sprintf("%s/%o", c.kind, mode), func(t *testing.T) {
+				f := newFixture(t)
+				// 中に 1 つ置く (辿れないときに、中の Lstat の失敗を「dir でない」などに化けさせない)
+				f.mkdir(filepath.Join(c.root(f), "x-"+ddHashA, "Build"))
+				unreadable(t, c.root(f), mode)
+				rc, out, errOut := f.runCLI("plan", "-kinds", c.kind, "-out", f.out)
+				if rc != exitStopped || !strings.Contains(errOut, c.msg) {
+					t.Fatalf("rc=%d (want %d) で %q が出ていない\n%s\n%s", rc, exitStopped, c.msg, out, errOut)
+				}
+			})
+		}
 	}
 }
 
 // 根でない 1 つの project の dir を読めないときは、その dir を「読めない」で残し、他の判定は続ける
 func TestProjectDirUnreadableIsKept(t *testing.T) {
-	f := newFixture(t)
-	dead := f.deadSession("-dead-proj", deadSID, 30)
-	blocked := filepath.Join(f.session, "-blocked-proj")
-	f.mkdir(filepath.Join(blocked, deadSID2))
-	unreadable(t, blocked, 0o300)
-	rc, out, errOut := f.runCLI("plan", "-kinds", kindSession, "-out", f.out)
-	if rc != exitOK {
-		t.Fatalf("rc=%d\n%s\n%s", rc, out, errOut)
+	for _, mode := range unreadableModes {
+		t.Run(fmt.Sprintf("%o", mode), func(t *testing.T) {
+			f := newFixture(t)
+			dead := f.deadSession("-dead-proj", deadSID, 30)
+			blocked := filepath.Join(f.session, "-blocked-proj")
+			f.mkdir(filepath.Join(blocked, deadSID2))
+			unreadable(t, blocked, mode)
+			rc, out, errOut := f.runCLI("plan", "-kinds", kindSession, "-out", f.out)
+			if rc != exitOK {
+				t.Fatalf("rc=%d\n%s\n%s", rc, out, errOut)
+			}
+			for _, want := range []string{"kept (読めない): 1", "candidate (session): " + dead} {
+				if !strings.Contains(out, want) {
+					t.Errorf("%q が出ていない:\n%s", want, out)
+				}
+			}
+			if strings.Contains(out, "kept (セッション dir の形でない)") {
+				t.Errorf("辿れない project の中を「形でない」と読んだ:\n%s", out)
+			}
+		})
 	}
-	for _, want := range []string{"kept (読めない): 1", "candidate (session): " + dead} {
-		if !strings.Contains(out, want) {
-			t.Errorf("%q が出ていない:\n%s", want, out)
-		}
+}
+
+// 選んでいない種類の根は、検査点に渡る roots に入れない
+func TestGatherWorldLeavesUnselectedRootsEmpty(t *testing.T) {
+	f := newFixture(t)
+	w, err := gatherWorld(context.Background(), f.d, selection{Kinds: []string{kindTmpdir}, TmpdirDays: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.roots.session != "" || w.roots.tmpdir != f.tmpdir {
+		t.Errorf("tmpdir だけの roots = %+v (want session は空・tmpdir は %s)", w.roots, f.tmpdir)
+	}
+	w, err = gatherWorld(context.Background(), f.d, selection{Kinds: []string{kindDerivedData}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.roots.session != "" || w.roots.tmpdir != "" {
+		t.Errorf("derived-data だけの roots = %+v (want どちらも空)", w.roots)
+	}
+}
+
+// apply の途中で DerivedData の根を読み直せなくなったら、移さずに「移せなかった」に数える (持ち主が戻ったと同じ扱いにしない)
+func TestDerivedDataRecheckFailureIsFailure(t *testing.T) {
+	f := newFixture(t)
+	gone := filepath.Join(filepath.Dir(f.derivedData), "src", "gone", "App.xcodeproj")
+	orphan := f.dd("App-"+ddHashA, ptr(gone))
+	id, path := f.plan(kindDerivedData)
+	f.d.beforeRecheck = func(string) { unreadable(t, f.derivedData, 0o300) }
+	rc, out, errOut := f.apply(id, path)
+	if rc != exitFailed || !exists(orphan) || !strings.Contains(out, "DerivedData の根を読み直せない") {
+		t.Fatalf("rc=%d (want %d) exists=%v\n%s\n%s", rc, exitFailed, exists(orphan), out, errOut)
 	}
 }
 
@@ -226,5 +275,10 @@ func TestPathBytes(t *testing.T) {
 	}
 	if _, ok := pathBytes(context.Background(), filepath.Join(dir, "missing")); ok {
 		t.Error("無いパスを読めたと返した")
+	}
+	// 辿れない dir の中のファイルは数えられないので、一部を読めないと返す (0 bytes を全部と言わない)
+	unreadable(t, filepath.Join(dir, "sub"), 0o400)
+	if n, ok := pathBytes(context.Background(), dir); ok || n != 10 {
+		t.Errorf("辿れない dir を含む: %d %v (want 10 false)", n, ok)
 	}
 }

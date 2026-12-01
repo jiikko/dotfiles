@@ -32,7 +32,8 @@ const usage = `使い方:
       derived-data は Xcode の DerivedData のうち、持ち主 (info.plist の WorkspacePath) が消えたもの (古さでは選ばない)。
       prefs は prefs-shapes の形を -prefs-shape で 1 つ以上選び、その形の N 日より古い空の plist を選ぶ (-prefs-nonempty で中身のあるものも)。
       -kept-detail は残した理由ごとの件数・容量と大きい順のパスを kept_detail の行に出す (理由ごとに上位 10 件。-json は全部)。
-      残したものを全部歩いて測るので、DerivedData が大きいと数分かかる。
+      残したものを全部歩いて測るので、DerivedData が大きいと数分かかる。測っている間も plan の 1 時間の期限は進む
+      (内訳を見るための plan と、apply する plan を分けてよい)。
       種類の根 (scratchpad・TMPDIR・DerivedData・Preferences) を読めなければ、0 件にせず止める (2)。
       session を選ばなければ scratchpad の根は見ない
   tmpclean apply -plan <dir>/plan-<ID>.json -approve <ID> [-json]

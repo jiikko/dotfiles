@@ -134,7 +134,11 @@ func apply(ctx context.Context, d deps, p planFile, outDir string) applyResult {
 		}
 		plistHash := ""
 		if e.Kind == kindDerivedData {
-			still, h := derivedDataStillCandidate(ctx, d, w.derivedDataRoot, e, movedGone)
+			still, h, err := derivedDataStillCandidate(ctx, d, w.derivedDataRoot, e, movedGone)
+			if err != nil {
+				res.failed = append(res.failed, kept{path: e.Path, reason: fmt.Sprintf("移す直前に DerivedData の根を読み直せない: %v", err)})
+				continue
+			}
 			if !still {
 				keep(e.Path, "移す直前に持ち主が戻った・分からなくなった")
 				continue
