@@ -67,15 +67,26 @@ expect pass "日本語の字の割合 0.33 の応答は止めない" "$(msg 'リ
 expect pass "日本語の字がある応答で機能語が 2 語なら止めない" "$(msg 'リモートのブランチを確かめました。Remote branch matches local commit; push succeeded and CI passed now.')"
 expect block "日本語の字がある応答で機能語が 3 語なら止める" "$(msg 'リモートのブランチを確かめました。Remote branch matches the local commit; push succeeded and CI passed now.')"
 expect block "大文字で始まる機能語も数える" "$(msg 'リモートのブランチを確かめました。The Remote Branch Matches Local. It Pushed Fine. The CI Passed Quickly.')"
-# 日本語の字が無い応答は、機能語の少ない電報調でも止める
+# 日本語の字が少ない (割合 0.1 未満の) 応答は、機能語の少ない電報調でも止める。0.1 の両側
 expect block "日本語の字が無い電報調の英語は止める" "$(msg 'Fixed hook regex. Added tests. Updated docs. Ran lint. Pushed changes. Verified CI. All green now.')"
-# 日本語の字が続く A・I・No は機能語に数えない (日本語の報告で機能語の数を水増しすると、字の割合が閾値の近い報告を止める)
+expect block "日本語の字が 1 語だけの電報調の英語は止める" "$(msg 'Fixed hook regex. Added tests. Updated docs. Ran lint. Pushed changes. Verified CI. All green now. 完了')"
+expect block "割合 0.09 の電報調は機能語が少なくても止める" "$(msg '結果の要約です: Fixed hook regex. Added tests. Updated docs. Ran lint. Pushed changes. Verified CI now.')"
+expect pass "割合 0.13 で機能語の無い応答は止めない" "$(msg '結果をまとめます: Fixed hook regex. Added tests. Updated docs. Ran lint. Pushed changes.')"
+# 直後に (空白を挟んで) 日本語の字が続く A・I・No は機能語に数えない (日本語の報告で機能語の数を水増しすると、字の割合が閾値の近い報告を止める)
 expect pass "A案・I案・No案 は機能語に数えない" "$(msg 'リモートを確かめました。A案 matches remote; I案 fails on CI. No案 also passes lint checks here today.')"
+expect pass "Aさん・Iターン (かなが続く) は機能語に数えない" "$(msg 'リモートを確かめました。Aさん matches remote; Iターン fails on CI. Noタッチ also passes lint checks here today.')"
+expect pass "A 案 (空白を挟む) は機能語に数えない" "$(msg 'A 案 と B 案 を比べました。A 案 は Lint, Tests, Bench, unused, Issues, dupscan gate が success、B 案 は Tests が failure です。A 案 にします。')"
 # 閉じない fence の後ろは全部コードとして除く
 expect pass "閉じない fence の後ろの英文は数えない" "$(msg "$(printf '%s\n%s\n%s\n' '次のログを貼ります。テストの出力です。' '```' "$EN")")"
 # 長い記号の連なり・長い backtick の行でも、時間の上限 (expect の hang guard) に届かない
 expect pass "長い記号の連なりで時間切れにならない" "$(msg "$(printf '%60000s' '' | tr ' ' '=')")"
 expect pass "長い backtick の行で時間切れにならない" "$(msg "$(printf '%60000s' '' | tr ' ' '`')")"
+expect pass "長い ~ の行で時間切れにならない" "$(msg "$(printf '%60000s' '' | tr ' ' '~')")"
+# 閉じない fence の開きの行の繰り返し (正規表現で fence を除くと 2 乗になる形)。止める側の経路も通す
+FENCE_LINES=$(for _ in $(seq 12000); do printf '```a\n'; done)
+expect pass "閉じない fence の開きの行が並んでも時間切れにならない" "$(msg "$FENCE_LINES")"
+expect block "英文の後に閉じない fence の開きの行が並んでも時間切れにならない" "$(msg "$EN
+$FENCE_LINES")"
 # 英単語でできた識別子 (URL・ファイル名) も除く。機能語を含むので、除かないと英語に見える
 expect pass "日本語に続けて書いた英単語の URL は数えない" "$(msg '手順はhttps://example.com/docs/how-to-push-it-to-the-main-branch-and-then-wait-for-the-ci.htmlにあります。')"
 # 英語の用語が並ぶだけの短い日本語の報告は、字の割合が低くても機能語が無いので止めない
