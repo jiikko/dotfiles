@@ -177,9 +177,13 @@ func scanLateInterface(t *testing.T, during bool) {
 	var mu sync.Mutex
 	gCalls, lCalls := 0, 0
 	var s *Scanner
+	// Start は browse の goroutine を起こしてから返るので、偽の dns-sd の goroutine は s の代入より先に state を呼びうる
+	// (nil の s.mu を読んで落ち、-race では data race になる)。代入を ready を閉じて知らせてから s を読む。
+	ready := make(chan struct{})
 	gStarted := make(chan struct{})
 	// state はスキャナの帳簿を条件が立つまで見る (待ちの実体は条件。上限で諦めて先へ進め、結果の assert で落とす)
 	state := func(cond func() bool) {
+		<-ready
 		testwait.Poll(3*time.Second, func() bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -234,6 +238,7 @@ func scanLateInterface(t *testing.T, during bool) {
 		return pr, nil
 	}
 	s = Start(start, time.Now())
+	close(ready)
 	deadline := time.Now().Add(5 * time.Second)
 	var peers []Peer
 	for time.Now().Before(deadline) {
