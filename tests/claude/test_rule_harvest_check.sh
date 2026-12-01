@@ -2,7 +2,7 @@
 # _claude/hooks/rule-harvest-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill rule-harvest を促す) の unit テスト。
 #
 # なぜ: この hook は止める条件を誤ると、黙る (見直し・rule に落とす機会が消える) か、見直しや rule を足す commit のたびに止め直す (ループ) かになる。
-# 数える commit (実装を変えた・見直しだけの md) と数えない commit (root の issues/ と tmp/ の下・submodule の参照だけ・失敗した commit・commit でないコマンド)、
+# 数える commit (実装を変えた・見直しだけの md) と数えない commit (issue の置き場 (root と入れ子 1 段の issues/・issue/) と root の tmp/ の下の md・submodule の参照だけ・失敗した commit・commit でないコマンド)、
 # 1 セッション 1 回の抑制、止めない条件、repo を特定できない sha の扱いを固定する。
 set -euo pipefail
 unset CDPATH
@@ -33,7 +33,8 @@ echo doc >"$repo/docs/x.md"; mdonly=$(commit "docs: md だけ")
 echo i >"$repo/issues/101-feat-x.md"; issuesonly=$(commit "issue: issues だけ")
 mkdir -p "$repo/issues/done" "$repo/issues/next"; git -C "$repo" mv issues/101-feat-x.md issues/done/101-feat-x.md
 ln -s ../101-feat-y.md "$repo/issues/next/101-feat-y.md"; issuesdeep=$(commit "issue: done への移動と next の目印")
-mkdir -p "$repo/macOS/issues/next" "$repo/issue"; echo n >"$repo/macOS/issues/next/0205-x.md"; echo s >"$repo/issue/7-x.md"
+mkdir -p "$repo/macOS/issues/next" "$repo/issue" "$repo/app/issue"; echo n >"$repo/macOS/issues/next/0205-x.md"; echo s >"$repo/issue/7-x.md"
+echo a >"$repo/app/issue/8-x.md"
 nestedissue=$(commit "issue: 入れ子の issues/ と単数の issue/")
 mkdir -p "$repo/a/b/issues"; echo d >"$repo/a/b/issues/x.md"; deepissue=$(commit "docs: 2 段より深い issues/ の md")
 mkdir -p "$repo/tmp"; echo t >"$repo/tmp/report.md"; git -C "$repo" add -f tmp/report.md; tmponly=$(commit "chore: tmp の md だけ")

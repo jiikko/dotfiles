@@ -175,8 +175,9 @@ def is_doc_path(path):
 
 def is_review_doc_path(path):
     # issue の置き場 (root と入れ子 1 段の issues/・issue/。done/・next/・epic/ も) と root の tmp/ の下を外す
-    # (claim・進捗・done への移動の commit で毎回止めないため)。置き場の範囲は lib/issue-hooks.sh の issue_hook_resolve_dir に揃える
-    # (root だけにすると、obaket の macOS/issues/ で claim のたびに止まる)
+    # (claim・進捗・done への移動の commit で毎回止めないため)。置き場の深さと名前は lib/issue-hooks.sh の issue_hook_resolve_dir に揃える
+    # (root だけにすると、obaket の macOS/issues/ で claim のたびに止まる)。依存の dir (node_modules 等) を飛ばす扱いは写さない:
+    # md だけの commit がそこへ入るのはまれで、写すと除外の一覧を 2 か所で持つ
     if not path.endswith(".md"):
         return False
     parts = path.split("/")
