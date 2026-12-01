@@ -101,6 +101,7 @@ watchdog が撮った表は、trigger log の `server-busy` の行の `clients=`
 - [x] 1. watchdog の撮影に client の表 (`.clients`) を足した (commit「watchdog が busy を撮るとき client の表 (.clients) も撮る」)。
   敵対的レビュー (opus 2 本: 壊す・素通り) の指摘 4 件 (別のサーバの行が見分けられない → `server_pid` 列 / `# done` の無いファイルの読み方 / 間隔を外す退行が緑 / runtimeout が無いと (10b) が知らせずに飛ぶ) は再現して直した (commit「watchdog の .clients に server_pid 列と撮影間隔・飛ばしの検査を足す」)。
   再現しなかった指摘: 消された `.clients` への追記の TOCTOU (窓は数 µs で作れなかった)。`#{pid}` が本物の tmux 3.7c の list-clients で展開されることは隔離サーバで確かめた (2026-12-02)。
+  2 周目の反証レビュー (opus 1 本、直した差分が対象): 間隔の assert が秒の差を見ていて確率でしか退行を捕まえない (P2)・列の見出しと format の対応が検査されない・issue の rc=137 と `# done` の読み方・所要 63 → 65 秒。どれも直し (commit「watchdog の .clients の間隔と列の対応を確率でなく検査する」)、間隔の sleep を外す変異と `#{client_pid}` / `#{pid}` を入れ替える変異がどちらも狙った assert で red になることを mutate-verify で確かめた (2026-12-02)
   反映は `~/dotfiles` へ pull した後に起動した watchdog から (動いている watchdog は古いまま)
 - [x] 2. 隔離サーバでの再現を試した (2026-12-01)。「発生源が止まった後も描き直しが続く」は再現しなかった (下の「再現実験」)
 - [ ] 次に起きたら `.clients` を読み、増え方の大きい client と大きさの組から仮説を作り直す
