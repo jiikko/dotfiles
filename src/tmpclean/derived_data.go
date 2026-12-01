@@ -56,10 +56,14 @@ func resolveDerivedDataRoot(d deps) (string, error) {
 
 // collectDerivedData は根の直下 (only が空でなければ、名前が "-"+only で終わるものだけ) を読み、info.plist の WorkspacePath を
 // plutil で読む (plist の形式を自分で解釈しない)。plutil が起動できない・時間切れなら、その entry は持ち主が分からない (残す) に倒す:
-// 1 件の失敗で、他の種類を含む apply 全体を止めない
-func collectDerivedData(ctx context.Context, d deps, root, only string) []ddEntry {
+// 1 件の失敗で、他の種類を含む apply 全体を止めない。根を読めなければ失敗を返す
+func collectDerivedData(ctx context.Context, d deps, root, only string) ([]ddEntry, error) {
+	names, err := readDirSorted(root)
+	if err != nil {
+		return nil, err
+	}
 	var out []ddEntry
-	for _, name := range readDirSorted(root) {
+	for _, name := range names {
 		if only != "" && !strings.HasSuffix(name, "-"+only) {
 			continue
 		}
@@ -83,44 +87,59 @@ func collectDerivedData(ctx context.Context, d deps, root, only string) []ddEntr
 		}
 		out = append(out, e)
 	}
-	return out
+	return out, nil
 }
 
-// ownerGone は WorkspacePath の持ち主が無いと言い切れるか。次のどれかなら false (分からないものは残す):
-// 絶対パスでない・在る (切れた symlink も在る扱い)・/Volumes の下 (外付けの volume は外れているだけかもしれない)・
-// 存在する最も近い祖先が symlink (その先の volume が外れていると、中の持ち主は Lstat で無いように見える)・その祖先が浅い。
+// ownerState は WorkspacePath の持ち主の状態。候補にするのは ownerIsGone だけで、在る・分からないは残す (残した理由を分けて出す)
+type ownerState int
+
+const (
+	ownerIsPresent ownerState = iota // Lstat で在る (切れた symlink も在る扱い)
+	ownerIsGone                      // 無いと言い切れる
+	// ownerIsUnknown は分からない: 絶対パスでない・正規化されていない・/Volumes の下 (外付けの volume は外れているだけかもしれない)・
+	// Lstat が「無い」以外で失敗した・存在する最も近い祖先が symlink (その先の volume が外れていると、中の持ち主は Lstat で無いように見える)・
+	// その祖先が浅い
+	ownerIsUnknown
+)
+
+// ownerOf は WorkspacePath の持ち主の状態。
 // 検出しない形: /Volumes 以外に置いた mount point の dir (~/mnt/nas など) が、外れて空の dir として残っているとき
-// 祖先が symlink のときは、その先が在って持ち主を消しただけでも残す (取りこぼしになるが、外れた volume と見分けられない)
-func ownerGone(workspace string) bool { return ownerGoneOutside(workspace, externalVolumeRoots) }
+// 祖先が symlink のときは、その先が在って持ち主を消しただけでも分からないとして残す (取りこぼしになるが、外れた volume と見分けられない)
+func ownerOf(workspace string) ownerState { return ownerOfOutside(workspace, externalVolumeRoots) }
 
 // externalVolumeRoots は外付けの volume が mount される場所 (末尾 /)
 var externalVolumeRoots = []string{"/Volumes/"}
 
-// ownerGoneOutside は ownerGone の本体。externalRoots (末尾 /) の下は外付けの volume として常に false
-func ownerGoneOutside(workspace string, externalRoots []string) bool {
+// ownerOfOutside は ownerOf の本体。externalRoots (末尾 /) の下は外付けの volume として常に分からない
+func ownerOfOutside(workspace string, externalRoots []string) ownerState {
 	if !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace {
-		return false
+		return ownerIsUnknown
 	}
 	for _, r := range externalRoots {
 		if strings.HasPrefix(workspace, r) {
-			return false
+			return ownerIsUnknown
 		}
 	}
-	if _, err := os.Lstat(workspace); !errors.Is(err, fs.ErrNotExist) {
-		return false
+	if _, err := os.Lstat(workspace); err == nil {
+		return ownerIsPresent
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return ownerIsUnknown
 	}
 	ancestor := filepath.Dir(workspace)
 	for ancestor != "/" {
 		fi, err := os.Lstat(ancestor)
 		if err == nil {
 			if fi.Mode()&fs.ModeSymlink != 0 {
-				return false
+				return ownerIsUnknown
 			}
 			break
 		}
 		ancestor = filepath.Dir(ancestor)
 	}
-	return strings.Count(ancestor, "/") >= 2
+	if strings.Count(ancestor, "/") < 2 {
+		return ownerIsUnknown
+	}
+	return ownerIsGone
 }
 
 // derivedDataStillCandidate は移す直前に e と同じ hash の entry だけを読み直し、e が今も候補か (持ち主が戻っていないか) を確かめる。
@@ -132,7 +151,10 @@ func derivedDataStillCandidate(ctx context.Context, d deps, root string, e entry
 	if m == nil {
 		return false, ""
 	}
-	ents := collectDerivedData(ctx, d, root, m[1])
+	ents, err := collectDerivedData(ctx, d, root, m[1])
+	if err != nil {
+		return false, "" // 根を読めなければ、移す直前の判定ができないので残す
+	}
 	for _, c := range derivedDataCandidates(world{derivedData: ents, derivedDataMovedGone: movedGone}, func(string, string) {}) {
 		if c.Path == e.Path && c.Dev == e.Dev && c.Ino == e.Ino {
 			for _, x := range ents {
@@ -148,15 +170,20 @@ func derivedDataStillCandidate(ctx context.Context, d deps, root string, e entry
 
 // derivedDataCandidates は持ち主の消えた DerivedData を選ぶ。
 func derivedDataCandidates(w world, keep func(p, why string)) []entry {
-	gone := map[string]bool{} // hash → info.plist を持つ entry が全部持ち主を失っているか
+	gone := map[string]bool{}    // hash → info.plist を持つ entry が全部持ち主を失っているか
+	present := map[string]bool{} // hash → info.plist を持つ entry の持ち主が 1 つでも在るか (残した理由を分けるためだけに使う)
 	for h := range w.derivedDataMovedGone {
 		gone[h] = true
 	}
+	state := map[string]ownerState{} // path → info.plist を持つ entry の持ち主の状態
 	for _, e := range w.derivedData {
 		if e.hash == "" || !e.realDir || !e.hasPlist {
 			continue
 		}
-		g := ownerGone(e.workspace)
+		s := ownerOf(e.workspace)
+		state[e.path] = s
+		present[e.hash] = present[e.hash] || s == ownerIsPresent
+		g := s == ownerIsGone
 		if prev, ok := gone[e.hash]; ok {
 			g = prev && g
 		}
@@ -164,16 +191,22 @@ func derivedDataCandidates(w world, keep func(p, why string)) []entry {
 	}
 	var out []entry
 	for _, e := range w.derivedData {
+		_, hashHasPlist := gone[e.hash]
 		switch {
 		case !e.realDir:
 			keep(e.path, "dir でない")
 		case e.hash == "":
 			keep(e.path, "DerivedData の entry の形でない")
-		case e.hasPlist && !ownerGone(e.workspace):
-			keep(e.path, "持ち主が在る・分からない")
+		case e.hasPlist && state[e.path] == ownerIsPresent:
+			keep(e.path, "持ち主が在る")
+		case e.hasPlist && state[e.path] != ownerIsGone:
+			keep(e.path, "持ち主が分からない")
+		case !e.hasPlist && !hashHasPlist:
+			keep(e.path, "info.plist が無く、同じ hash の info.plist も無い (持ち主が分からない)")
+		case !e.hasPlist && !gone[e.hash] && present[e.hash]:
+			keep(e.path, "info.plist が無く、同じ hash の持ち主が在る")
 		case !e.hasPlist && !gone[e.hash]:
-			// 同じ hash で info.plist を持つ entry が無い (gone に key が無い) ときも、持ち主が分からないので残す
-			keep(e.path, "info.plist が無く、同じ hash の持ち主が在る・分からない")
+			keep(e.path, "info.plist が無く、同じ hash の持ち主が分からない")
 		case w.open.has(e.path):
 			keep(e.path, "開かれている")
 		default:

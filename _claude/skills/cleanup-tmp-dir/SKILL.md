@@ -61,11 +61,14 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    一時領域か DerivedData が選ばれていたら `tmpclean plan -kinds <種類> -out <D> > <D>/plan-out.txt 2>&1; echo rc=$?` (何も動かさない)。
    種類は一時領域なら `session,tmpdir`、DerivedData なら `derived-data` (両方なら `session,tmpdir,derived-data`)。どちらも選ばれていなければ plan は作らない。候補は 1 件 1 行で出るので
    ファイルに落とし、`id:` と `plan:` の行、`candidates.<種類>:` の件数、`kept (<理由>): <件数>` を読む。`lsof` の全体を取るので 30〜60 秒かかる。
+   DerivedData が大きいのに候補が少ないときは、`-kept-detail` を足して作り直すと、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
+   (持ち主が「在る」か「分からない」かも理由で分かれる)。残したものを全部歩くので、DerivedData が大きいと数分かかる。
    rc≠0 なら止まった理由が出力の `止めた:` の行にある (rc=2 = 生きている claude を見分けられない等、rc=3 = 実行環境の失敗)。理由を伝えて先へ進まない。
    ただし `止めた:` が claude の cwd・project の行 (`session` を止める判定。`src/tmpclean/README.md` の「判定不能で止める」) なら、
    止まるのは `session` だけなので、`-kinds` から `session` を外して作り直してよい。手順 5 の質問に、`session` を外した理由 (止めた claude の pid と cwd) を書く。
-   `止めた: 自分の scratchpad (<ID>) が根の下に 1 つだけ見つからない (<数> 個)` も `session` だけを止める判定で、同じように `session` を外して作り直してよい
-   (同じ session id の dir が 2 つの project の下に在る。デスクトップアプリのセッションで起きた。2026-11-27)。この行は pid と cwd を出さないので、質問には見つかった数と、`ls -d /private/tmp/claude-<uid>/*/<ID>` で見えた dir を書く。
+   `止めた: session の種類は止める: 自分の scratchpad (<ID>) が根 (…) の下に 1 つだけ見つからない (<数> 個。見つかったパス: …)` も `session` だけを止める判定で、
+   同じように `session` を外して作り直してよい (同じ session id の dir が 2 つの project の下に在る。デスクトップアプリのセッションで起きた。2026-11-27)。
+   質問には、その行の見つかったパスを書く。`session` を外した plan は scratchpad の根を見ない。
    worktree が選ばれていたら、下の「worktree の数え方と分け方」で、候補・別に聞くもの・実体の無い登録・残すものに分ける (tmpclean は使わない)。
    Preferences が選ばれていたら、下の「Preferences の形の分け方」で形を「根拠あり」「根拠なし」に分け、根拠ありの形を `-prefs-shape <形>` で全部並べて
    `tmpclean plan -kinds prefs -prefs-shape <形> … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (空のものだけが候補になる)。

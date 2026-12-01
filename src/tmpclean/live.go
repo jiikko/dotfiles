@@ -264,7 +264,14 @@ func projectExists(sessionRoot, key string, prefix bool) bool {
 func checkSelf(d deps, r roots, procs map[int]proc, claude map[int]bool, info liveInfo) error {
 	matches, _ := filepath.Glob(filepath.Join(r.session, "*", d.selfSID))
 	if len(matches) != 1 {
-		return stopf("自分の scratchpad (%s) が根の下に 1 つだけ見つからない (%d 個)", d.selfSID, len(matches))
+		// 止まる種類と見つかったパスを出す (同じ session id の dir が 2 つの project の下に在る形は、パスが無いと調べ直しになる)。
+		// 2 個以上を許さない: 自分の project を 1 つに決められないと、生きている claude の project の導き方を確かめられない
+		found := "見つかったパス: なし"
+		if len(matches) > 0 {
+			found = "見つかったパス: " + strings.Join(matches, ", ")
+		}
+		return stopf("session の種類は止める: 自分の scratchpad (%s) が根 (%s) の下に 1 つだけ見つからない (%d 個。%s)。session を -kinds から外せば他の種類は選べる",
+			d.selfSID, r.session, len(matches), found)
 	}
 	own := filepath.Base(filepath.Dir(matches[0]))
 	mine := 0

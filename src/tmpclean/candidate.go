@@ -104,9 +104,12 @@ var sessionIDShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 // world は 1 回の判定で使う材料 (根・生きているもの・開かれているパス・今の時刻)。
 type world struct {
 	roots roots
-	live  liveInfo
-	open  openSet
-	procs map[string]bool // 動いているプロセスの名前 (tmpdir で使う)
+	// sessionProjects・tmpdirNames は根の直下の名前 (その種類を選んだときだけ。根を読めなければ gatherWorld が止める)
+	sessionProjects []string
+	tmpdirNames     []string
+	live            liveInfo
+	open            openSet
+	procs           map[string]bool // 動いているプロセスの名前 (tmpdir で使う)
 	// derivedData は DerivedData の直下と読んだ持ち主 (derived-data で使う)。derivedDataRoot が空なら根が無い (0 件)
 	derivedData     []ddEntry
 	derivedDataRoot string
@@ -119,13 +122,25 @@ type world struct {
 }
 
 func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
-	r, err := resolveRoots(d, sel.has(kindTmpdir), false)
+	sessionNeed := sessionSkip
+	if sel.has(kindSession) {
+		sessionNeed = sessionRequired
+	}
+	r, err := resolveRoots(d, sessionNeed, sel.has(kindTmpdir))
 	if err != nil {
 		return world{}, err
 	}
 	w := world{roots: r, now: d.now()}
 	if sel.has(kindSession) {
 		if w.live, err = collectLive(ctx, d, r); err != nil {
+			return world{}, err
+		}
+		if w.sessionProjects, err = readRootNames("scratchpad", r.session); err != nil {
+			return world{}, err
+		}
+	}
+	if sel.has(kindTmpdir) && r.tmpdir != "" {
+		if w.tmpdirNames, err = readRootNames("TMPDIR", r.tmpdir); err != nil {
 			return world{}, err
 		}
 	}
@@ -142,7 +157,9 @@ func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
 			return world{}, err
 		}
 		if w.derivedDataRoot != "" {
-			w.derivedData = collectDerivedData(ctx, d, w.derivedDataRoot, "")
+			if w.derivedData, err = collectDerivedData(ctx, d, w.derivedDataRoot, ""); err != nil {
+				return world{}, stopf("DerivedData の根を読めない: %v", err)
+			}
 		}
 	}
 	if sel.has(kindPrefs) {
@@ -166,12 +183,17 @@ func candidates(w world, sel selection) ([]entry, []kept) {
 	keep := func(p, why string) { ks = append(ks, kept{path: p, reason: why}) }
 	if sel.has(kindSession) {
 		cut := w.now.Add(-time.Duration(sel.SessionDays) * 24 * time.Hour)
-		for _, proj := range readDirSorted(w.roots.session) {
+		for _, proj := range w.sessionProjects {
 			pp := filepath.Join(w.roots.session, proj)
 			if !strings.HasPrefix(proj, "-") || !isRealDir(pp) {
 				continue // project dir の形でない (根の直下のファイル・他のツールの dir)。数えるだけで触らない
 			}
-			for _, sid := range readDirSorted(pp) {
+			sids, err := readDirSorted(pp)
+			if err != nil {
+				keep(pp, "読めない") // 根でない 1 つの project の失敗は、その中を残して他の判定を続ける
+				continue
+			}
+			for _, sid := range sids {
 				p := filepath.Join(pp, sid)
 				switch {
 				case !sessionIDShape.MatchString(sid) || !isRealDir(p):
@@ -198,7 +220,7 @@ func candidates(w world, sel selection) ([]entry, []kept) {
 	}
 	if sel.has(kindTmpdir) && w.roots.tmpdir != "" {
 		cut := w.now.Add(-time.Duration(sel.TmpdirDays) * 24 * time.Hour)
-		for _, name := range readDirSorted(w.roots.tmpdir) {
+		for _, name := range w.tmpdirNames {
 			p := filepath.Join(w.roots.tmpdir, name)
 			fi, err := os.Lstat(p)
 			switch {
@@ -279,15 +301,25 @@ func isRealDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-func readDirSorted(dir string) []string {
+// readDirSorted は読めなければ失敗を返す。空の一覧に畳まない: 根を読めなかったときと本当に何も無いときを区別できず、「候補 0 件」の成功に見える
+func readDirSorted(dir string) ([]string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	names := make([]string, 0, len(ents))
 	for _, e := range ents {
 		names = append(names, e.Name())
 	}
 	sort.Strings(names)
-	return names
+	return names, nil
+}
+
+// readRootNames は種類の根の直下を読み、読めなければ止める。根の失敗は個別の項目の判定不能と違い、その種類の全部を見ていない
+func readRootNames(label, root string) ([]string, error) {
+	names, err := readDirSorted(root)
+	if err != nil {
+		return nil, stopf("%s の根を読めない: %v", label, err)
+	}
+	return names, nil
 }

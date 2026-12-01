@@ -33,7 +33,9 @@ tmpclean sweep [-days 3] [-json]
   その全部の持ち主が消えているときだけ候補にする
 - 持ち主が分からないとして残すもの: `/Volumes/` の下 (外付けの volume は外れているだけかもしれない)・存在する最も近い祖先が symlink (その先の volume が
   外れていると、中の持ち主は無いように見える)・info.plist が symlink / dir / 読めない (その hash の info.plist の無い兄弟も残す)
-- 残す: 形の違う dir (`ModuleCache.noindex` など)・symlink・持ち主が在る / 分からない・開かれている。1 件ずつ、移す直前に `lsof +D` と持ち主を取り直す
+- 残す: 形の違う dir (`ModuleCache.noindex` など)・symlink・持ち主が在る・持ち主が分からない・開かれている。残した理由は持ち主の状態で分けて出す
+  (`持ち主が在る` / `持ち主が分からない`、info.plist の無い dir は同じ hash の持ち主が在る / 分からない / 同じ hash の info.plist も無い)。
+  理由ごとの容量と大きい順のパスは `plan -kept-detail` で出す (残したものを全部歩くので、指定したときだけ)。1 件ずつ、移す直前に `lsof +D` と持ち主を取り直す
   (同じ apply の中で先に移した info.plist の hash は、持ち主が消えていたものとして数える。`lsof +D` は 2.5 万ファイルの DerivedData で 0.5 秒。2026-11-03 実測)。
   apply は plan の種類も今の候補の種類と照合する。移し先は `~/.Trash/tmpclean-<日時>-<ID>/derived-data/<名前>`
 - 検出しないもの: Xcode の設定で DerivedData の場所を変えている (既定の場所だけを見る) / 同じ hash で info.plist を持つ entry が 1 つも無い dir
@@ -57,7 +59,7 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
 - 根を読めなければ止める (2。0 件に丸めない)。根が無ければ 0 件
 - 検出しないもの: 形をユーザーが選ぶので、本物の設定の形を選べば移す (ゴミ箱から戻せる) / 古さの閾値の内側で使われている suite / 移した suite を開いたままの process が
   書けば cfprefsd が plist を作り直す / 最後の `Lstat` から rename までの窓 (1 件ぶん) / container の中の Preferences と `ByHost/` の下 /
-  根は `os.UserHomeDir()` (`$HOME`) から決める (DerivedData と同じ) / prefs だけを選んでも scratchpad の根の実在と全体の lsof を前提にする (他の種類と同じ)
+  根は `os.UserHomeDir()` (`$HOME`) から決める (DerivedData と同じ) / prefs だけを選んでも全体の lsof を前提にする (他の種類と同じ)
 
 ## sweep (承認なしで消す唯一の経路。issue 851)
 
@@ -85,6 +87,7 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
 | 使用中 | lsof の全体の写し (100 件未満なら失敗とみなす) と、移す直前の 1 件の取り直し (stdout・stderr・rc の 3 つで判定。判定不能は残す) |
 | 古さ | 自身と中の全部 (ファイルも dir も) が N 日より前。走査に失敗したら残す。`$TMPDIR` では socket / FIFO を含むもの・`com.apple.*`・rename を拒む属性 (immutable・append・SIP の restricted / nounlink) が付いたもの・symlink も残す |
 | plan を信用しない | apply は候補を作り直して plan との交わりだけを移す。dev/ino が変わったものは残す |
+| 根を読めなければ止める | 種類の根 (scratchpad・`$TMPDIR`・DerivedData・Preferences) の一覧を読めなければ、0 件にせず止める (2)。根の中の 1 つの project の dir を読めないときは、その dir を「読めない」で残して続ける。session を選ばなければ scratchpad の根は見ない (r.session が空なので、検査点も session の深さを通さない) |
 | 検査点 | `safefs.TrashMove` に渡す Guard が、根の配下の決まった深さ (session = 根/project/セッション、tmpdir・derived-data = 根の直下、prefs = 根の直下の選んだ形の通常のファイル) 以外と今回の移し先の外を拒否する。ゴミ箱の経路の symlink は何も作る前に断る |
 
 ## 検出しないもの

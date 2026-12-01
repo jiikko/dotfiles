@@ -160,7 +160,7 @@ func TestTrashGuardDerivedDataDepth(t *testing.T) {
 	}
 }
 
-func TestOwnerGone(t *testing.T) {
+func TestOwnerOf(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -174,22 +174,22 @@ func TestOwnerGone(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	cases := map[string]bool{
-		filepath.Join(dir, "gone", "macOS", "App.xcodeproj"): true,
-		dir:                            false, // 在る
-		filepath.Join(dir, "dangling"): false, // 切れた symlink も在る扱い
-		"relative/App.xcodeproj":       false,
-		"":                             false,
-		dir + "/a/../b":                false, // 正規化されていない
-		"/Volumes/NoSuchVolume-tmpclean/x/App.xcodeproj": false, // 最も近い祖先が浅い
-		"/NoSuchTop-tmpclean/App.xcodeproj":              false,
+	cases := map[string]ownerState{
+		filepath.Join(dir, "gone", "macOS", "App.xcodeproj"): ownerIsGone,
+		dir:                            ownerIsPresent,
+		filepath.Join(dir, "dangling"): ownerIsPresent, // 切れた symlink も在る扱い
+		"relative/App.xcodeproj":       ownerIsUnknown,
+		"":                             ownerIsUnknown,
+		dir + "/a/../b":                ownerIsUnknown, // 正規化されていない
+		"/Volumes/NoSuchVolume-tmpclean/x/App.xcodeproj": ownerIsUnknown, // 外付けの volume の下
+		"/NoSuchTop-tmpclean/App.xcodeproj":              ownerIsUnknown, // 最も近い祖先が浅い
 		// 存在する最も近い祖先が symlink (その先の外付けの volume が外れている)
-		filepath.Join(dir, "dangling", "proj", "App.xcodeproj"): false,
-		filepath.Join(dir, "linked", "proj", "App.xcodeproj"):   false,
+		filepath.Join(dir, "dangling", "proj", "App.xcodeproj"): ownerIsUnknown,
+		filepath.Join(dir, "linked", "proj", "App.xcodeproj"):   ownerIsUnknown,
 	}
 	for in, want := range cases {
-		if got := ownerGone(in); got != want {
-			t.Errorf("ownerGone(%q) = %v, want %v", in, got, want)
+		if got := ownerOf(in); got != want {
+			t.Errorf("ownerOf(%q) = %v, want %v", in, got, want)
 		}
 	}
 }
@@ -204,7 +204,7 @@ func TestDerivedDataKeptReasons(t *testing.T) {
 	}
 	for _, want := range []string{
 		"kept (DerivedData の entry の形でない): 1",
-		"kept (info.plist が無く、同じ hash の持ち主が在る・分からない): 1",
+		"kept (info.plist が無く、同じ hash の info.plist も無い (持ち主が分からない)): 1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("残した理由 %q が出ていない:\n%s", want, out)
@@ -287,7 +287,10 @@ func TestCollectDerivedDataRealPlutil(t *testing.T) {
 			t.Fatalf("plutil -convert %s: rc=%d err=%v", format, rc, err)
 		}
 	}
-	ents := collectDerivedData(context.Background(), deps{run: runner.Exec}, root, "")
+	ents, err := collectDerivedData(context.Background(), deps{run: runner.Exec}, root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(ents) != 2 {
 		t.Fatalf("entry の数 = %d, want 2", len(ents))
 	}
@@ -299,7 +302,7 @@ func TestCollectDerivedDataRealPlutil(t *testing.T) {
 }
 
 // 外付けの volume の下は、外れて空の mount point の dir が残っていても (存在する祖先が深くても) 持ち主が消えたと言わない
-func TestOwnerGoneOutsideExternalRoots(t *testing.T) {
+func TestOwnerOfOutsideExternalRoots(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -309,16 +312,16 @@ func TestOwnerGoneOutsideExternalRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := filepath.Join(mount, "src", "app", "App.xcodeproj")
-	if ownerGoneOutside(ws, []string{filepath.Join(dir, "Volumes") + "/"}) {
-		t.Errorf("外付けの根の下を持ち主が消えたと判定した: %s", ws)
+	if got := ownerOfOutside(ws, []string{filepath.Join(dir, "Volumes") + "/"}); got != ownerIsUnknown {
+		t.Errorf("外付けの根の下を持ち主が分からないと判定しなかった (%v): %s", got, ws)
 	}
-	if !ownerGoneOutside(ws, nil) {
+	if ownerOfOutside(ws, nil) != ownerIsGone {
 		t.Errorf("外付けの根でなければ消えたと判定する (前提): %s", ws)
 	}
 }
 
-// ownerGone は外付けの volume の場所として /Volumes/ を渡す (テストでは /Volumes の下に dir を作れないので、配線を固定する)
-func TestOwnerGoneUsesVolumesRoot(t *testing.T) {
+// ownerOf は外付けの volume の場所として /Volumes/ を渡す (テストでは /Volumes の下に dir を作れないので、配線を固定する)
+func TestOwnerOfUsesVolumesRoot(t *testing.T) {
 	if len(externalVolumeRoots) != 1 || externalVolumeRoots[0] != "/Volumes/" {
 		t.Fatalf("externalVolumeRoots = %q, want [/Volumes/]", externalVolumeRoots)
 	}

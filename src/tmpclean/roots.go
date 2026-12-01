@@ -32,19 +32,31 @@ type roots struct {
 
 var tmpDirShape = regexp.MustCompile(`^/private/var/folders/[^/]+/[^/]+/T$`)
 
+// sessionNeed は scratchpad の根をどう扱うか。
+type sessionNeed int
+
+const (
+	sessionRequired sessionNeed = iota // session の種類を選んだ plan / apply。無ければ止める
+	sessionOptional                    // 数えるだけ。無ければ 0 件 (Claude Code を使っていない機械で $TMPDIR まで見えなくしない)
+	// sessionSkip は session を選んでいない plan / apply。根を見ず r.session は空のまま (検査点は session の深さを通さない)。
+	// 見ないのは、選んでいない種類の根の不具合で他の種類まで止めないため
+	sessionSkip
+)
+
 // resolveRoots は根を決めて検査する。needTmpdir は tmpdir の種類を扱うか (扱うのに決められなければ止める。
-// 黙って飛ばすと、その種類の候補が全部「候補でない」で残り、成功に見える)。allowMissingSession は数えるだけのときに
-// scratchpad の根が無いのを「0 件」として通すか (無いと r.session は空。Claude Code を使っていない機械で $TMPDIR まで見えなくしない)。
-func resolveRoots(d deps, needTmpdir, allowMissingSession bool) (roots, error) {
+// 黙って飛ばすと、その種類の候補が全部「候補でない」で残り、成功に見える)。
+func resolveRoots(d deps, session sessionNeed, needTmpdir bool) (roots, error) {
 	var r roots
-	if d.strictRoots && d.sessionRoot != fmt.Sprintf("/private/tmp/claude-%d", os.Getuid()) {
-		return r, stopf("scratchpad の根が想定外: %s", d.sessionRoot)
-	}
-	if _, err := os.Lstat(d.sessionRoot); !allowMissingSession || !errors.Is(err, fs.ErrNotExist) {
-		if err := realDir(d.sessionRoot); err != nil {
-			return r, stopf("scratchpad の根を使えない: %v", err)
+	if session != sessionSkip {
+		if d.strictRoots && d.sessionRoot != fmt.Sprintf("/private/tmp/claude-%d", os.Getuid()) {
+			return r, stopf("scratchpad の根が想定外: %s", d.sessionRoot)
 		}
-		r.session = d.sessionRoot
+		if _, err := os.Lstat(d.sessionRoot); session == sessionRequired || !errors.Is(err, fs.ErrNotExist) {
+			if err := realDir(d.sessionRoot); err != nil {
+				return r, stopf("scratchpad の根を使えない: %v", err)
+			}
+			r.session = d.sessionRoot
+		}
 	}
 	if d.tmpDirEnv == "" {
 		if needTmpdir {

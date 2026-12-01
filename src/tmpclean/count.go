@@ -3,6 +3,7 @@ package tmpclean
 import (
 	"context"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -125,6 +126,19 @@ func countArea(ctx context.Context, root string, by breakdown) (AreaCount, error
 	return c, nil
 }
 
+// pathBytes は p の大きさ (dir なら配下の通常のファイルの合計。countArea と同じ数え方)。読めなければ ok=false
+func pathBytes(ctx context.Context, p string) (n int64, ok bool) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return 0, false
+	}
+	if !fi.IsDir() {
+		return fi.Size(), true // countArea は根そのものを数えないので、ファイルはここで数える
+	}
+	c, err := countArea(ctx, p, breakdownNone)
+	return c.Bytes, err == nil && c.Unreadable == 0
+}
+
 func topOf(m map[string]int) []Part {
 	out := make([]Part, 0, len(m))
 	for k, v := range m {
@@ -143,7 +157,7 @@ func topOf(m map[string]int) []Part {
 }
 
 func count(ctx context.Context, d deps) (Counts, error) {
-	r, err := resolveRoots(d, false, true)
+	r, err := resolveRoots(d, sessionOptional, false)
 	if err != nil {
 		return Counts{}, err
 	}
@@ -161,7 +175,11 @@ func count(ctx context.Context, d deps) (Counts, error) {
 		rep.Tmpdir = &t
 	}
 	parent := filepath.Dir(d.sessionRoot)
-	for _, name := range readDirSorted(parent) {
+	names, err := readDirSorted(parent)
+	if err != nil {
+		return Counts{}, stopf("%s を読めない: %v", parent, err)
+	}
+	for _, name := range names {
 		if filepath.Join(parent, name) != d.sessionRoot && !strings.HasPrefix(name, ".") {
 			rep.OtherPrivate++
 		}

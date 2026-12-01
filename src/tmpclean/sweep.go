@@ -96,7 +96,7 @@ func sweep(ctx context.Context, d deps, days int) (sweepResult, error) {
 	if days < 1 {
 		return res, stopf("日数は 1 以上 (%d)", days)
 	}
-	r, err := resolveRoots(d, true, true)
+	r, err := resolveRoots(d, sessionOptional, true)
 	if err != nil {
 		return res, err
 	}
@@ -122,7 +122,6 @@ func sweep(ctx context.Context, d deps, days int) (sweepResult, error) {
 	cut := now.Add(-time.Duration(days) * 24 * time.Hour)
 	guard := sweepGuard(r.tmpdir, d.inner)
 	keep := func(p, why string) { res.kept = append(res.kept, kept{path: p, reason: why}) }
-	// readDirSorted は読めないと空を返す。sweep では「読めない」を「消すものが無い」(rc=0) に畳まない
 	names, err := os.ReadDir(r.tmpdir)
 	if err != nil {
 		return res, stopf("TMPDIR の一覧を読めない: %v", err)

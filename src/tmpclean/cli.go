@@ -27,10 +27,14 @@ const usage = `使い方:
       ~/Library/Preferences の直下の、名前に UUID を含む plist (com.apple. を除く) を、名前の形 (UUID を <UUID> に置き換えた名前) ごとに数える。
       形ごとに件数・N 日より古い件数・空 / 中身あり / 判定できない の件数を出す。何も動かさない
   tmpclean plan -kinds session,tmpdir,derived-data,prefs -out <dir> [-session-days 7] [-tmpdir-days 3]
-                [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty] [-json]
+                [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty] [-kept-detail] [-json]
       移す候補を選び、<dir>/plan-<ID>.json に書く。何も動かさない。
       derived-data は Xcode の DerivedData のうち、持ち主 (info.plist の WorkspacePath) が消えたもの (古さでは選ばない)。
-      prefs は prefs-shapes の形を -prefs-shape で 1 つ以上選び、その形の N 日より古い空の plist を選ぶ (-prefs-nonempty で中身のあるものも)
+      prefs は prefs-shapes の形を -prefs-shape で 1 つ以上選び、その形の N 日より古い空の plist を選ぶ (-prefs-nonempty で中身のあるものも)。
+      -kept-detail は残した理由ごとの件数・容量と大きい順のパスを kept_detail の行に出す (理由ごとに上位 10 件。-json は全部)。
+      残したものを全部歩いて測るので、DerivedData が大きいと数分かかる。
+      種類の根 (scratchpad・TMPDIR・DerivedData・Preferences) を読めなければ、0 件にせず止める (2)。
+      session を選ばなければ scratchpad の根は見ない
   tmpclean apply -plan <dir>/plan-<ID>.json -approve <ID> [-json]
       plan に載っていて今も候補であるものだけを、1 件ずつ判定し直してからゴミ箱 (~/.Trash/tmpclean-…) へ移す。
       移した記録は plan と同じ dir の moved-<ID>.jsonl
@@ -139,6 +143,58 @@ type planOutput struct {
 	Kept     map[string]int `json:"kept"`
 	Entries  []entry        `json:"entries"`
 	Settings selection      `json:"selection"`
+	// KeptDetail は -kept-detail のときだけ。残した理由ごとの件数・容量と、大きい順の全部のパス
+	KeptDetail []keptReason `json:"kept_detail,omitempty"`
+}
+
+type keptReason struct {
+	Reason string     `json:"reason"`
+	Count  int        `json:"count"`
+	Bytes  int64      `json:"bytes"`
+	Paths  []keptPath `json:"paths"`
+}
+
+type keptPath struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	// Partial は一部を読めなかった (Bytes は読めた分だけの合計)
+	Partial bool `json:"partial,omitempty"`
+}
+
+// keptDetailTop は -kept-detail の文字の出力で、理由ごとに出すパスの数 (JSON は全部)
+const keptDetailTop = 10
+
+// keptDetail は残した理由ごとに容量を測って並べる。全部の dir を歩くので、指定したときだけ呼ぶ (DerivedData は 1 つで数十万ファイル)
+func keptDetail(ctx context.Context, ks []kept) []keptReason {
+	by := map[string]*keptReason{}
+	for _, k := range ks {
+		r := by[k.reason]
+		if r == nil {
+			r = &keptReason{Reason: k.reason}
+			by[k.reason] = r
+		}
+		n, ok := pathBytes(ctx, k.path)
+		r.Count++
+		r.Bytes += n
+		r.Paths = append(r.Paths, keptPath{Path: k.path, Bytes: n, Partial: !ok})
+	}
+	out := make([]keptReason, 0, len(by))
+	for _, r := range by {
+		sort.SliceStable(r.Paths, func(i, j int) bool {
+			if r.Paths[i].Bytes != r.Paths[j].Bytes {
+				return r.Paths[i].Bytes > r.Paths[j].Bytes
+			}
+			return r.Paths[i].Path < r.Paths[j].Path
+		})
+		out = append(out, *r)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Bytes != out[j].Bytes {
+			return out[i].Bytes > out[j].Bytes
+		}
+		return out[i].Reason < out[j].Reason
+	})
+	return out
 }
 
 func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) int {
@@ -154,6 +210,7 @@ func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Write
 	})
 	prefsDays := fs.Int("prefs-days", 7, "")
 	prefsNonEmpty := fs.Bool("prefs-nonempty", false, "")
+	withKeptDetail := fs.Bool("kept-detail", false, "")
 	asJSON := fs.Bool("json", false, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
 		return exitStopped
@@ -196,6 +253,9 @@ func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Write
 	for _, k := range ks {
 		o.Kept[k.reason]++
 	}
+	if *withKeptDetail {
+		o.KeptDetail = keptDetail(ctx, ks)
+	}
 	if *asJSON {
 		return writeJSON(stdout, stderr, o)
 	}
@@ -205,6 +265,20 @@ func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Write
 	}
 	for _, line := range sortedCounts(o.Kept) {
 		fmt.Fprintf(stdout, "kept (%s): %d\n", line.key, line.n)
+	}
+	for _, r := range o.KeptDetail {
+		fmt.Fprintf(stdout, "kept_detail (%s): %d 件 / %d bytes\n", r.Reason, r.Count, r.Bytes)
+		for i, kp := range r.Paths {
+			if i == keptDetailTop {
+				fmt.Fprintf(stdout, "  … ほか %d 件 (-json で全部)\n", len(r.Paths)-keptDetailTop)
+				break
+			}
+			partial := ""
+			if kp.Partial {
+				partial = " (一部を読めない)"
+			}
+			fmt.Fprintf(stdout, "  %14d %s%s\n", kp.Bytes, kp.Path, partial)
+		}
 	}
 	for _, e := range p.Entries {
 		fmt.Fprintf(stdout, "candidate (%s): %s\n", e.Kind, e.Path)
