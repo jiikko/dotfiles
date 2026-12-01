@@ -61,3 +61,8 @@ dotfiles の管理外 (各 Mac に実ファイルがある) なので、Mac ご�
 - [x] この Mac (起票した Mac) に 3 の 1 行を入れた
 - [ ] 残りの 2 行を入れるかの判断 (上の節)
 - [ ] 他の Mac に入れた (入れた Mac の名前をここに書く)
+  - kojiのM3MacBook Pro: 2026-12-01 に入れた (Claude のセッションから)。手順 1 は取り込み済み (`eaba47562`)、手順 2 は `/opt/homebrew/bin/bash` が在る (bash 5.3.20)。
+    `~/.codex/config.toml` の `personality` の行の直後 (最初の `[projects...]` より前) に足した。
+    手順 4 は `approval: on-request` / `sandbox: workspace-write` (codex-cli 0.172.0、cwd `~/dotfiles`)。この run は使用上限で rc=1 だったが、
+    approval の行はリクエストの前に出るので、設定が読まれたことの確認には足りる
+  - ほかに dotfiles を使う Mac があるかは、このセッションからは分からない。無ければこの項を閉じてよい
