@@ -33,6 +33,9 @@ echo doc >"$repo/docs/x.md"; mdonly=$(commit "docs: md だけ")
 echo i >"$repo/issues/101-feat-x.md"; issuesonly=$(commit "issue: issues だけ")
 mkdir -p "$repo/issues/done" "$repo/issues/next"; git -C "$repo" mv issues/101-feat-x.md issues/done/101-feat-x.md
 ln -s ../101-feat-y.md "$repo/issues/next/101-feat-y.md"; issuesdeep=$(commit "issue: done への移動と next の目印")
+mkdir -p "$repo/macOS/issues/next" "$repo/issue"; echo n >"$repo/macOS/issues/next/0205-x.md"; echo s >"$repo/issue/7-x.md"
+nestedissue=$(commit "issue: 入れ子の issues/ と単数の issue/")
+mkdir -p "$repo/a/b/issues"; echo d >"$repo/a/b/issues/x.md"; deepissue=$(commit "docs: 2 段より深い issues/ の md")
 mkdir -p "$repo/tmp"; echo t >"$repo/tmp/report.md"; git -C "$repo" add -f tmp/report.md; tmponly=$(commit "chore: tmp の md だけ")
 git -C "$repo" update-index --add --cacheinfo "160000,$(git -C "$repo" rev-parse HEAD),sub" && git -C "$repo" commit -qm "chore: submodule の参照だけ"
 gitlink=$(git -C "$repo" rev-parse --short=8 HEAD)
@@ -96,6 +99,10 @@ t4=$( { line "git commit -m i" "[master $issuesonly] issue: issues だけ"
 check "issues・submodule の参照だけなら黙る" "" "$(reason s6 "$t4")"
 t4i=$(line "git commit -m i" "[master $issuesdeep] issue: done への移動と next の目印" | transcript t4i)
 check "issues/ の下の dir (done・next) の md だけなら黙る" "" "$(reason s22 "$t4i")"
+t4n=$(line "git commit -m n" "[master $nestedissue] issue: 入れ子の issues/ と単数の issue/" | transcript t4n)
+check "入れ子 1 段の issues/ と単数の issue/ の md だけなら黙る (issue_hook_resolve_dir と同じ置き場)" "" "$(reason s25 "$t4n")"
+t4p=$(line "git commit -m p" "[master $deepissue] docs: 2 段より深い issues/ の md" | transcript t4p)
+check "4n の対照: 2 段より深い issues/ の md は見直しに数える" "$deepissue" "$(reason s26 "$t4p")"
 t4t=$(line "git commit -m t" "[master $tmponly] chore: tmp の md だけ" | transcript t4t)
 check "tmp/ の下の md だけなら黙る" "" "$(reason s23 "$t4t")"
 # 4a. md だけの commit は見直しだけを促す (rule-harvest は促さない)

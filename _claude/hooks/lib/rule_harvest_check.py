@@ -14,7 +14,8 @@ md だけの commit も見直す。ただし rule-harvest は促さない: rule 
 (`-q` や出力のリダイレクトで `[branch sha]` の行が出ない commit が大半なので。2026-11-20 に直近 40 の transcript で数えると 248 件中 191 件が `-q`)。
 そのうち、変えたファイルが md (issue・rule・skill・文書)・tmp/ の下・submodule の参照 (mode 160000) だけの commit は実装の commit に数えない
 (rule を足す commit 自身で止め直さないため。issue の目印の symlink も .md の名前。dir の名前で issues を外すと、`Sources/issues/` のようなコードも外す)。
-その中で、repo の root の issues/ と tmp/ の外の md を変えた commit は、見直しだけの commit に数える (issues/ の下は claim・進捗・done への移動の commit で毎回止まるので外す)。merge は 1 つ目の親との差で見る。
+その中で、issue の置き場 (root と入れ子 1 段の issues/・issue/) と root の tmp/ の外の md を変えた commit は、見直しだけの commit に数える
+(issue の置き場は claim・進捗・done への移動の commit で毎回止まるので外す)。merge は 1 つ目の親との差で見る。
 commit の repo が分からない sha (worktree を消した等) は、中身を見られないので数える (止める側に倒す。手間は「候補なし」の 1 行)。
 
 検出しないもの (承知の上): サブエージェント・workflow・別の道具 (bin/bump-submodule・issue_done.sh) が作った commit、未 commit の変更、
@@ -48,6 +49,7 @@ REFLOG_SLACK = 2  # 秒。transcript の時刻と reflog の時刻 (秒の単位
 DIR_IN_CMD = re.compile(r"(?:\bcd|\bgit\s+-C|\bwt\s+-C)\s+[\"']?(~?/[^\s\"';&|)]+)")
 MAX_LISTED = 10
 IMPL, DOC = "impl", "doc"
+ISSUE_DIRS = ("issues", "issue")
 
 
 def result_text(content):
@@ -172,9 +174,15 @@ def is_doc_path(path):
 
 
 def is_review_doc_path(path):
-    # repo の root の issues/ の下 (done/・next/・epic/ も) と tmp/ の下を外す (claim・進捗・done への移動の commit で毎回止めないため)。
-    # `Sources/issues/` のような下の dir は外さない
-    return path.endswith(".md") and path.split("/")[0] not in ("issues", "tmp")
+    # issue の置き場 (root と入れ子 1 段の issues/・issue/。done/・next/・epic/ も) と root の tmp/ の下を外す
+    # (claim・進捗・done への移動の commit で毎回止めないため)。置き場の範囲は lib/issue-hooks.sh の issue_hook_resolve_dir に揃える
+    # (root だけにすると、obaket の macOS/issues/ で claim のたびに止まる)
+    if not path.endswith(".md"):
+        return False
+    parts = path.split("/")
+    if parts[0] == "tmp" or parts[0] in ISSUE_DIRS:
+        return False
+    return not (len(parts) > 2 and parts[1] in ISSUE_DIRS)
 
 
 def summaries(rep, fulls):
@@ -229,7 +237,7 @@ def block_reason(lines, docs, refresh):
     if docs:
         parts.append("\nmd だけの commit (見直しだけ。rule-harvest は実装の commit だけ):\n" + listed(docs) + "\n")
     parts.append(
-        "\nこの hook は commit の有無と変えたファイルの種類しか見ない (repo の root の issues/ の下の md・tmp/ の下・submodule の参照だけの commit は数えない。"
+        "\nこの hook は commit の有無と変えたファイルの種類しか見ない (issues/・issue/ (root と入れ子 1 段) の下の md・tmp/ の下・submodule の参照だけの commit は数えない。"
         "サブエージェントや別の道具が作った commit と、未 commit の変更は数えない)。"
     )
     return "".join(parts)
