@@ -59,6 +59,7 @@
   判定に tmux への問い合わせは使わない（固まったサーバへ client を足すため）
   - [x] 本番の watchdog を新しいスクリプトで張り直す（2026-11-19。古い watchdog は TERM / HUP をスクリプトが無視し、INT も run-shell -b の背景ジョブなので無視するため、pid を名指しで USR1 を送って止め、`tmux run-shell -b` で張り直した。残った lock は新しい watchdog が起動時に掃除した）
   - [ ] 次に固まったら `server-busy` 行と sample を読み、仮説 1〜3 を絞る
+  - 2026-12-02: 1126 で `server-busy` 行に `clients=` (client ごとの書き込み量と大きさの表 `.clients`) を足した。次に固まったらそれも読む
   - 未着手: 隔離サーバでの再現（「次に採るもの」の 4）
   - 未確認: 閾値（85% × 2 窓）が誤検知でどれだけ撮るか。637 の popup の描き直しで撮りうる。cooldown で 10 分に 1 組までに抑えている
 - 2026-11-19: 敵対的レビューを 3 周（opus）。直したもの: health の確認が固まったサーバに並んでループを塞ぐと撮り逃す・撮った直後に並ぶ（直前の窓が忙しい間は health を後回し）/ ループが塞がれた窓で撮ると固まりの後のスタックしか写らず cooldown を潰す（撮らずに `server-busy-missed` 行だけ残す）/ 数でない値・先頭が 0 の値（08）の環境変数で算術エラーになり、while ごと捨てられて生きているサーバに偽の server-death を書く（変異で再現。`watchdog_uint_env` で検査して 10 進数に直す。前からある TT_HEALTH_CHECK_INTERVAL・TT_PSLOG_KEEP・TT_VERDICT_WINDOW も同じ仕組みで落ちたので通した）
