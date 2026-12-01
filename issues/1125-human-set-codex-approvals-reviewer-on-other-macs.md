@@ -65,4 +65,5 @@ dotfiles の管理外 (各 Mac に実ファイルがある) なので、Mac ご�
     `~/.codex/config.toml` の `personality` の行の直後 (最初の `[projects...]` より前) に足した。
     手順 4 は `approval: on-request` / `sandbox: workspace-write` (codex-cli 0.172.0、cwd `~/dotfiles`)。この run は使用上限で rc=1 だったが、
     approval の行はリクエストの前に出るので、設定が読まれたことの確認には足りる
-  - ほかに dotfiles を使う Mac があるかは、このセッションからは分からない。無ければこの項を閉じてよい
+  - ほかにも dotfiles を使う Mac がある (2026-12-01 ユーザー回答)。M3 MacBook Pro の `~/.ssh/config` には Mac の Host が無く、そこからは届かない。
+    その Mac で Claude を起動し、この issue をやらせる
