@@ -53,4 +53,4 @@ issue 1122 (最後の応答が英語なら Stop hook が日本語で書き直さ
 
 ## 残課題
 
-- [ ] 1 の §7 への追記
+- [x] 1 の §7 への追記 (commit `checklist(adversarial-review): heuristic の正解役は本物の入力のラベル付き集合にする (retro 1127)`)。2〜5 は却下で決着
