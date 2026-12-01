@@ -15,7 +15,7 @@
 
 ## 観点 1 の結果: 生存 8 (issue 化 3 / 記録 5)
 
-- P1 → [457](../457-bug-pro-con-unregistered-pg-not-stopped-reported-stopped.md): 記録に載らなかった PG を終了・閉じるで止めず「既に止まっていた」と書く (プローブで再現)
+- P1 → [457](457-bug-pro-con-unregistered-pg-not-stopped-reported-stopped.md): 記録に載らなかった PG を終了・閉じるで止めず「既に止まっていた」と書く (プローブで再現)
 - P2 → [458](458-bug-pro-con-running-card-whose-pg-vanished-holds-slot.md): 一覧から消えた PG の作業中のカードが枠を占め続ける (プローブで再現)
 - P2 → [459](459-design-pro-con-manual-stop-undone-by-open-screen.md): 画面が開いていると手の `--stop` を keeper が取り消す (コードを読んだだけ)
 - P2 (記録): **記録の JSON が壊れると、終了で PG を 1 本も止めない / dispatcher が落ち続ける**。`shutdown.go` の `stopCards` / `ensureStopped` は
