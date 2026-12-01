@@ -67,3 +67,10 @@ dotfiles の管理外 (各 Mac に実ファイルがある) なので、Mac ご�
     approval の行はリクエストの前に出るので、設定が読まれたことの確認には足りる
   - ほかにも dotfiles を使う Mac がある (2026-12-01 ユーザー回答)。M3 MacBook Pro の `~/.ssh/config` には Mac の Host が無く、そこからは届かない。
     その Mac で Claude を起動し、この issue をやらせる
+
+## 決着 (2026-12-01)
+
+ユーザーの回答は「done でいいんじゃね。よくわからんが」。内訳は聞いていないので、次のとおり扱う。
+
+- 残りの 2 行 (`approval_policy` / `sandbox_mode`) は入れない。設定は `approvals_reviewer` の 1 行のまま
+- 他の Mac にはまだ入れていない。入れていない Mac で Claude から呼ぶ codex は `approval: never` になる。気づいたら、この issue の手順 3・4 をその Mac で打つ
