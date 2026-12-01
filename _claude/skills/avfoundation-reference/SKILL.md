@@ -168,6 +168,6 @@ AVFoundation 系の問題に当たったら、最低限以下を WebFetch で取
 
 ## 改訂履歴
 
-- 2026-05-09: 初版。VLCMultiVideoPlayer の issue 333 (click seek 体感問題) の learning を
+- 2026-05-09: 最初に書いた。VLCMultiVideoPlayer の issue 333 (click seek 体感問題) の learning を
   落とし穴 B (= itemTimeForDisplay の GOP 由来挙動) として収録。`swift-vlc-player` skill を
   削除して本 skill に置き換え。
