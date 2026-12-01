@@ -237,10 +237,11 @@ start_busy_window() {
 #   上限 (30 秒) は、固まりが自然に解ける 20〜30 秒の終わり近くで返る回を拾い、返らない回は切る長さ。
 #   2 回で最大 GAP + 2 * 上限 = 約 63 秒で、cooldown (600 秒) より十分短い。
 # 🚨 上限切れ・失敗は status=timeout / status=failed として行に残す。出力が空の回は status=ok rows=0 と区別される。
+# 🚨 行の最後の列 (server_pid) が見出しの pid と違う行は、撮っている間に同じ socket へ立った別のサーバのもの。
 # 🚨 撮る相手は引数の socket だけ (-S)。環境の TMUX と default socket に頼ると、watchdog が見ているのと別のサーバを撮りうる。
 # 🚨 runtimeout が無い・壊れているときは撮らない (上限なしの list-clients は、返らないままプロセスが溜まる)。撮らなかった理由はファイルに書く。
-CLIENTS_COLUMNS='client_tty client_pid client_session window_index client_size window_size client_written client_discarded client_flags'
-CLIENTS_FORMAT=$'#{client_tty}\t#{client_pid}\t#{client_session}\t#{window_index}\t#{client_width}x#{client_height}\t#{window_width}x#{window_height}\t#{client_written}\t#{client_discarded}\t#{client_flags}'
+CLIENTS_COLUMNS='client_tty client_pid client_session window_index client_size window_size client_written client_discarded client_flags server_pid'
+CLIENTS_FORMAT=$'#{client_tty}\t#{client_pid}\t#{client_session}\t#{window_index}\t#{client_width}x#{client_height}\t#{window_width}x#{window_height}\t#{client_written}\t#{client_discarded}\t#{client_flags}\t#{pid}'
 clients_sample() {  # $1=書き先 $2=番号
   local out rc=0 at status
   at="$(date +%s)"

@@ -373,8 +373,8 @@ case "$LC_MODE" in
 esac
 echo x >> "$LC_COUNT"
 n="$(wc -l < "$LC_COUNT" | tr -d ' ')"
-printf '/dev/ttys002\t100\tmain\t1\t241x77\t241x77\t%s\t0\t\n' "$((n * 1000))"
-printf '/dev/ttys036\t200\tscratch\t7\t190x55\t238x62\t%s\t%s\tattached\n' "$n" "$((n * 2))"
+printf '/dev/ttys002\t100\tmain\t1\t241x77\t241x77\t%s\t0\t\t4242\n' "$((n * 1000))"
+printf '/dev/ttys036\t200\tscratch\t7\t190x55\t238x62\t%s\t%s\tattached\t4242\n' "$n" "$((n * 2))"
 EOS2
 chmod +x "$TMP_DIR/bin_lc/tmux"
 lc_env() {  # $1=LC_MODE、残り=追加の env。固まりの上限と間隔を短くする
@@ -399,7 +399,7 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   wait "$WD" 2>/dev/null || true
   grep -qE '^# tt-server-busy clients pid=[0-9]+ socket=/fake/socket gap=1s timeout=1s ' "$cpath" \
     || { printf '✗ 表の見出しが想定と違う:\n'; cat "$cpath"; exit 1; }
-  grep -q '^# columns .*client_written client_discarded client_flags$' "$cpath" \
+  grep -q '^# columns .*client_written client_discarded client_flags server_pid$' "$cpath" \
     || { printf '✗ 列の見出しが無い:\n'; cat "$cpath"; exit 1; }
   grep -qE '^# sample=1 epoch=[0-9]+ status=ok rows=2$' "$cpath" && grep -qE '^# sample=2 epoch=[0-9]+ status=ok rows=2$' "$cpath" \
     || { printf '✗ 2 回分の status が無い:\n'; cat "$cpath"; exit 1; }
@@ -407,10 +407,16 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   w1="$(awk -F'\t' '$1 == "/dev/ttys002" { print $7; exit }' "$cpath")"
   w2="$(awk -F'\t' '$1 == "/dev/ttys002" { v = $7 } END { print v }' "$cpath")"
   [ "$w1" = 1000 ] && [ "$w2" = 2000 ] || { printf '✗ client_written が 2 回分並んでいない (%s / %s):\n' "$w1" "$w2"; cat "$cpath"; exit 1; }
-  awk -F'\t' '/^#/ { next } NF != 9 { bad = 1 } END { exit bad }' "$cpath" \
-    || { printf '✗ 行がタブ区切りの 9 列でない:\n'; cat "$cpath"; exit 1; }
+  awk -F'\t' '/^#/ { next } NF != 10 { bad = 1 } END { exit bad }' "$cpath" \
+    || { printf '✗ 行がタブ区切りの 10 列でない:\n'; cat "$cpath"; exit 1; }
   grep -q -- '-S /fake/socket list-clients -F ' "$TMP_DIR/lc.args" \
     || { printf '✗ list-clients を引数の socket (-S) で引いていない:\n'; cat "$TMP_DIR/lc.args"; exit 1; }
+  grep -qF '#{pid}' "$TMP_DIR/lc.args" \
+    || { printf '✗ server の pid (#{pid}) を format に入れていない (別のサーバの行と見分けられない):\n'; cat "$TMP_DIR/lc.args"; exit 1; }
+  # 2 回の間隔 (GAP=1) が空いている = 描き直している client を 7・8 列目の差で名指せる
+  e1="$(sed -n 's/^# sample=1 epoch=\([0-9]*\) .*/\1/p' "$cpath")"; e2="$(sed -n 's/^# sample=2 epoch=\([0-9]*\) .*/\1/p' "$cpath")"
+  [ -n "$e1" ] && [ -n "$e2" ] && [ "$((e2 - e1))" -ge 1 ] \
+    || { printf '✗ 2 回の撮影の間隔が GAP (1 秒) 以上空いていない (%s -> %s):\n' "$e1" "$e2"; cat "$cpath"; exit 1; }
   grep -q 'client_discarded' "$TMP_DIR/lc.args" \
     || { printf '✗ client_discarded を format に入れていない:\n'; cat "$TMP_DIR/lc.args"; exit 1; }
   printf '✓ busy を撮るとき、socket を名指しした list-clients の表を 2 回分、生のまま残す\n'
@@ -445,6 +451,8 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   grep -qE '^# sample=1 epoch=[0-9]+ status=failed rc=1$' "$cpath" \
     || { printf '✗ 失敗が status=failed rc=1 で残っていない:\n'; cat "$cpath"; exit 1; }
   printf '✓ list-clients の失敗は rc つきで残す\n'
+else
+  printf '🚨 runtimeout を作れない (go が無い) ので (10b) の (a)(b)(b2) を飛ばした\n'
 fi
 
 # (c) runtimeout が無い・壊れていれば撮らず、撮らなかった理由を表のファイルに残す (上限なしの list-clients を起こさない)
