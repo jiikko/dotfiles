@@ -52,23 +52,44 @@ expect pass "識別子・コードブロック・引用の多い日本語の報�
 EN_FENCE=$(printf '%s\n```\n%s\n```\n' "$EN" 'ここはコードブロックの中の日本語の文で、本文の言語の判定には数えない。ここはコードブロックの中の日本語の文で、本文の言語の判定には数えない。')
 expect block "コードブロックの中の日本語は数えない" "$(msg "$EN_FENCE")"
 
-expect pass "短い応答は判定しない" "$(msg 'Done. Pushed.')"
+expect pass "短い応答は判定しない" "$(msg 'Pushed it. Waiting for the CI now.')"
+
+# 日本語の字に空白なしで続けた識別子・パスも除く (空白で区切った語だけを除くと、短い日本語の報告が英語に見える)
+expect pass "日本語に続けて書いた識別子は数えない" "$(msg 'src/glogx/internal/app/cleanup_latch.goとsrc/glogx/internal/view/render_header.goを直し、_claude/hooks/lib/english_report_check.pyも合わせました。')"
+# 英語の用語が並ぶだけの短い日本語の報告は、字の割合が低くても機能語が無いので止めない
+expect pass "英語の用語が並ぶだけの日本語の報告は止めない" "$(msg 'make test は green。Lint, Tests, Bench, unused の CI も全部 success でした。push 済みです。')"
+# インラインコードの中の英文は数えない
+expect pass "インラインコードの中の英文は数えない" "$(msg '次の行を足しました: `if the user is not in the list and the flag is set, then skip it for now`。テストは通っています。')"
+# 開きより長い fence で閉じた後の英文は本文として数える
+EN_LONGCLOSE=$(printf '%s\n%s\n%s\n%s\n' '```sh' 'git push' '````' "$EN")
+expect block "開きより長い fence で閉じた後の英文は数える" "$(msg "$EN_LONGCLOSE")"
+# 日本語の語が少し混ざった英語の報告も止める (本物で英語と言われた応答の割合は 0.07 以下、止めた英語の報告の最大は 0.16)
+expect block "日本語の語が少し混ざった英語の報告は止める" "$(msg 'The new tab (新着のタブ) is committed in its worktree but not pushed yet, and I am still waiting for the review (敵対的レビュー) to finish.')"
 expect pass "block からの続きでは止めない" "$(jq -cn --arg m "$EN" '{stop_hook_active:true, last_assistant_message:$m}')"
 expect pass "空の入力では何もしない" ''
 expect pass "壊れた JSON では何もしない" '{'
 CLAUDE_ENGLISH_REPORT_CHECK=off expect pass "CLAUDE_ENGLISH_REPORT_CHECK=off では止めない" "$(msg "$EN")"
 
-# last_assistant_message が無いときは transcript の最後の assistant の text を読む。合成の応答 (<synthetic>) は飛ばす
+# last_assistant_message が無いときは transcript の最後の assistant の行の text を読む
 tp="$WORK/t.jsonl"
+on_transcript() { jq -cn --arg p "$tp" '{stop_hook_active:false, transcript_path:$p}'; }
+jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"tool_use", name:"Bash", input:{}}]}}' >"$tp"
+jq -cn --arg m "$EN" '{type:"assistant", message:{model:"claude", content:[{type:"text", text:$m}]}}' >>"$tp"
+expect block "transcript の最後の行の text が英語なら止める" "$(on_transcript)"
+# 最後の行に text が無い (thinking・tool_use で終わった) ターンは、前のターンの text を拾わずに見送る
 {
-  jq -cn --arg m "$EN" '{type:"assistant", message:{model:"claude", content:[{type:"text", text:$m}]}}'
-  jq -cn '{type:"user", message:{content:[{type:"tool_result", content:"x"}]}}'
-  jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"tool_use", name:"Bash", input:{}}]}}'
-} >"$tp"
-expect block "transcript の最後の text が英語なら止める" "$(jq -cn --arg p "$tp" '{stop_hook_active:false, transcript_path:$p}')"
-jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"text", text:"確認しました。ローカルと同じ commit を指しているので、push は通っています。本体の checkout も追い付いています。"}]}}' >>"$tp"
-jq -cn --arg m "You've hit your session limit · resets 5pm (Asia/Tokyo). Please wait and try again later on." '{type:"assistant", message:{model:"<synthetic>", content:[{type:"text", text:$m}]}}' >>"$tp"
-expect pass "合成の応答を飛ばして、その前の日本語を読む" "$(jq -cn --arg p "$tp" '{stop_hook_active:false, transcript_path:$p}')"
+  jq -cn '{type:"user", message:{content:"次をお願い"}}'
+  jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"thinking", thinking:"..."}]}}'
+} >>"$tp"
+expect pass "最後の行に text が無ければ前のターンの英語を拾わない" "$(on_transcript)"
+# 合成の応答 (<synthetic>) は飛ばして、その前の行を読む。dict でない行・message が dict でない行でも落ちない
+{
+  jq -cn '{type:"assistant", message:{model:"claude", content:[{type:"text", text:"確認しました。ローカルと同じ commit を指しているので、push は通っています。本体の checkout も追い付いています。"}]}}'
+  jq -cn --arg m "API Error: the server is overloaded and it will be back soon, so please try again in a moment." '{type:"assistant", message:{model:"<synthetic>", content:[{type:"text", text:$m}]}}'
+  echo '"assistant"'
+  echo '{"type":"assistant","message":"assistant"}'
+} >>"$tp"
+expect pass "合成の応答と壊れた行を飛ばして、その前の日本語を読む" "$(on_transcript)"
 
 # 本文を取れないときは止めずに warn を出す
 printf '%s' '{"stop_hook_active":false,"transcript_path":"/nonexistent/x.jsonl"}' | "$HOOK" >"$WORK/out" 2>"$WORK/err"
