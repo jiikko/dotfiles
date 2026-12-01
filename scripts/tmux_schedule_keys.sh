@@ -182,7 +182,7 @@ pid_is_sleeper() {
   local id=$1 pid=$2 cmd
   [[ -n "$pid" && "$pid" =~ ^[0-9]+$ ]] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  # -ww: GNU ps は既定 80 桁で command 列を切る。切られると「自分の sleeper」を見失い、
+  # -ww: GNU ps は -w を付けないと 80 桁で command 列を切る。切られると「自分の sleeper」を見失い、
   # 生きている予約を stale として消してしまう
   cmd="$(ps -ww -o command= -p "$pid" 2>/dev/null)"
   # id は command line の末尾に来る。部分一致だと id "…-5" が "…-55" の sleeper に当たる

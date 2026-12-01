@@ -2,7 +2,7 @@
 # production から到達できないシンボルを検出する。
 #
 # なぜ golangci-lint の `unused` では足りないか: `unused` は**テストファイルも解析対象に含める**
-# のが既定なので、「production の最後の呼び出し元が消えて、テストだけが呼んでいる関数」は
+# (設定で外さない限り) ので、「production の最後の呼び出し元が消えて、テストだけが呼んでいる関数」は
 # 「使われている」ことになり、**CI は永久に緑**のままになる。実際に消した到達不能シンボルは
 # 全部このクラスで、個別に消しても次に呼び出しを差し替えた人が同じ状態を作る。
 # `staticcheck -checks=U1000 -tests=false` はテストを母集合から外すのでこのクラスが出る。
@@ -50,11 +50,11 @@ if ! staticcheck --version >/dev/null 2>&1; then
   exit 1
 fi
 
-# 🚨 staticcheck の既定のキャッシュ (~/Library/Caches/staticcheck) を checkout の間で共有しない。共有すると、同じ中身の package の
+# 🚨 staticcheck が何も指定しないときに使うキャッシュ (~/Library/Caches/staticcheck) を checkout の間で共有しない。共有すると、同じ中身の package の
 # 結果を別の場所の checkout のものから使い回し、その場所の絶対パスで報告する (allowlist のキーと合わず、同じ 1 件が「到達できない」と
 # 「stale」の両方に出て赤になる。その checkout で回し直しても古い結果が当たり続ける)。置き場は checkout の git dir の下で、さらに
 # checkout の場所ごとに分ける: git dir は git worktree remove で一緒に消えるが、git worktree move や本体の mv では変わらないので、
-# git dir だけで分けると動かした後に前の場所のパスで返る。既定のキャッシュとの差は、新しい checkout の最初の 1 回の約 4 秒
+# git dir だけで分けると動かした後に前の場所のパスで返る。~/Library/Caches/staticcheck を使う場合との差は、新しい checkout の最初の 1 回の約 4 秒
 # (22 モジュールで冷 12.3 秒 / 温 8.3 秒。2026-10-18 実測)。呼び出し側が STATICCHECK_CACHE を渡したらそれを使う。
 # 継承した GIT_DIR / GIT_WORK_TREE は外して聞く (残っていると別の checkout の git dir が返る)
 if [ -z "${STATICCHECK_CACHE:-}" ]; then

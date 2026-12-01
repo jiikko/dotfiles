@@ -143,7 +143,7 @@ check_health() {
 #   足すことになり、並んだコマンドを増やすうえ、問い合わせ自体が watchdog の loop を止める。
 # 🚨 sample は背景で起こして待たない。待つと、その間はサーバの死を看取れない。
 # 判定はループの刻み (TT_WATCHDOG_INTERVAL) ごとなので、実際の窓は TT_BUSY_WINDOW を超えた最初の刻み
-# (既定で約 6 秒) になり、検出まで 12〜18 秒かかる。
+# (どちらも指定しなければ約 6 秒) になり、検出まで 12〜18 秒かかる。
 TT_BUSY_WINDOW="${TT_BUSY_WINDOW:-5}"
 TT_BUSY_PCT="${TT_BUSY_PCT:-85}"
 TT_BUSY_WINDOWS="${TT_BUSY_WINDOWS:-2}"

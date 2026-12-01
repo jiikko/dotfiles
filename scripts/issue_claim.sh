@@ -9,7 +9,7 @@
 #
 # ## 一時 worktree で行う
 #
-# origin/<既定のブランチ> から一時 worktree を切り、その中で claim → commit → `push origin HEAD:<既定>` をして、worktree を捨てる。
+# origin/HEAD が指すブランチから一時 worktree を切り、その中で claim → commit → `push origin HEAD:<そのブランチ>` をして、worktree を捨てる。
 #   - 手元の checkout の状態 (detached HEAD・未 push の作業 commit・古い本文・他セッションの未コミット変更) に左右されない。
 #     手元の木は触らないので、claim は後から rebase / pull で入る
 #   - 失敗したら worktree を捨てるだけで、手元にも origin にも何も残らない (commit 後の reset が要らない)
@@ -21,7 +21,7 @@
 # 目印とバナーを置くのは bin/issue-claim (src/glogx/cmd/issue-claim。glogx の viewer の `n` と同じ issues.MoveToSubdir)。
 # 既に claim 済み・直下に無い・done・番号の衝突はそちらが拒否する (rc=1)。入れ子の issues/ (obaket の macOS/issues/ など) は扱わず、拒否した issue が入れ子にあれば場所を出す。
 #
-# 環境変数: ISSUE_CLAIM_BRANCH (push 先。既定は origin/HEAD が指すブランチ) / ISSUE_CLAIM_ATTEMPTS
+# 環境変数: ISSUE_CLAIM_BRANCH (push 先。指定しなければ origin/HEAD が指すブランチ) / ISSUE_CLAIM_ATTEMPTS
 #   ISSUE_CLAIM_TEST_BEFORE_PUSH: テスト専用。commit の後・push の前に bash -c で走らせる (origin を先へ進めて non-fast-forward を作る)
 #
 # exit code: 0 = claim を push した / 1 = claim しなかった (拒否・push の失敗。何も残っていない) / 2 = 引数・環境の誤り /
@@ -61,7 +61,7 @@ go_tool_resolve ISSUE_CLAIM "$TOOL_ROOT" glogx/cmd/issue-claim issue-claim help 
 
 branch="${ISSUE_CLAIM_BRANCH:-}"
 if [ -z "$branch" ]; then
-  # 今の既定を origin に聞く (refs/remotes/origin/HEAD は clone の時点の値で、既定が変わっても更新されない)
+  # origin の HEAD が今どのブランチを指すかを origin に聞く (refs/remotes/origin/HEAD は clone の時点の値で、GitHub 側で切り替えても更新されない)
   branch="$(git -C "$repo" ls-remote --symref origin HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2; exit }')"
 fi
 if [ -z "$branch" ]; then

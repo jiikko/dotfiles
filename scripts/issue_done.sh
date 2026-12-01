@@ -85,7 +85,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" # 道具の置き場
 # shellcheck source=scripts/lib/repo_issue_tools.sh
 . "$ROOT_DIR/scripts/lib/repo_issue_tools.sh" || { echo "issue_done: scripts/lib/repo_issue_tools.sh を読めない" >&2; exit 2; }
 BANNER_AWK="$ROOT_DIR/scripts/lib/claim_banner.awk" # 担当者バナーの判定規則 (tests/issues/test_next_claims_have_banner.sh と共用)
-# 🚨 hook などから継承した GIT_DIR / GIT_WORK_TREE は `git -C` より優先され、既定の repo の解決も移動も別の repo に向く
+# 🚨 hook などから継承した GIT_DIR / GIT_WORK_TREE は `git -C` より優先され、repo の解決も移動も別の repo に向く
 # shellcheck source=bin/lib/git_location_env.sh
 . "$ROOT_DIR/bin/lib/git_location_env.sh" ||
   { echo "issue_done: bin/lib/git_location_env.sh を読めない" >&2; exit 2; }
@@ -98,7 +98,7 @@ usage: scripts/issue_done.sh <NNN> [<NNN>...]
   issue を done/ へ送る (移動 / claim symlink の削除 / 本文リンクの張り直しと担当者バナーの削除 /
   他 issue からの参照の張り直し) を 1 コマンドで行い、リンク検査が落ちたら移動を戻す。
 
-  ISSUES_DIR=<dir>   検査・操作の対象ディレクトリ (既定: cwd の git repo の root の issues)
+  ISSUES_DIR=<dir>   検査・操作の対象ディレクトリ (未設定なら cwd の git repo の root の issues)
 
   ISSUES_DIR を指定せずに呼んで、repo が bin/issue-done を持つなら、それを案内して何もせずに止まる (rc=2)。
   入れ子の issues/ (obaket の macOS/issues/ など) は扱わない。見つからない issue が入れ子にあれば場所を出す
@@ -270,7 +270,7 @@ done
 for n in "$@"; do
   [[ "$n" =~ ^[0-9]{3,}$ ]] || { printf '✗ issue 番号は 3 桁以上の数字で指定する: %s\n' "$n" >&2; exit 2; }
 done
-# 既定は cwd の repo の issues/ (issue_claim.sh と同じ決め方)。スクリプトの置き場から決めない:
+# ISSUES_DIR が未設定なら cwd の repo の issues/ (issue_claim.sh と同じ決め方)。スクリプトの置き場から決めない:
 # ~/dotfiles/scripts/issue_done.sh を他の repo から呼ぶと dotfiles の issues/ を探し、同じ番号が dotfiles にもあれば
 # そちらを done へ動かす。dotfiles の worktree から本体の実体パスで呼んだときも、本体の checkout を動かす
 if [ -z "${ISSUES_DIR:-}" ]; then

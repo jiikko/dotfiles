@@ -5,7 +5,7 @@ scripts/check_instruction_budget.sh の OTHER_REPO_RESERVE (定数) が古くな
 CI からは他の repo を読めないので、予算スクリプトは gh が使える手元でだけこれを呼ぶ。
 
 数えるセッション:
-  - umbrella (既定 jiikko/my-products) の root と、`.gitmodules` に載った各 submodule の既定ブランチの先端 (参照している commit ではない。増え方を先に見るため)
+  - umbrella (指定しなければ jiikko/my-products) の root と、`.gitmodules` に載った各 submodule の origin/HEAD が指すブランチの先端 (参照している commit ではない。増え方を先に見るため)
   - --extra で渡した umbrella の外の repo
   - 起動する場所は各 repo の root と、root の 1 段下で CLAUDE.md とビルドの入口 (PROJECT_MARKERS) を両方持つディレクトリ (obaket の macOS/ など)。
     実際には起動しない場所も数えうるが、多く数えて赤に倒れるだけ
@@ -14,7 +14,7 @@ CI からは他の repo を読めないので、予算スクリプトは gh が�
   字数は UTF-8 の文字数 (`LC_ALL=en_US.UTF-8 wc -m` と同じ数え方)。
 
 検出しないもの: CLAUDE.local.md (git に無い)・`@path` の import の中身・submodule の中の submodule。symlink・submodule の rule とディレクトリ、読めない .gitmodules の section は、見つけたら測れないとして失敗にする (黙って 0 字にしない)。
-  既定ブランチの先端だけを読むので、worktree・遅れた checkout で起動したセッションの字数とはずれる。
+  origin/HEAD が指すブランチの先端だけを読むので、worktree・遅れた checkout で起動したセッションの字数とはずれる。
 
 出力 (stdout): 1 行 1 セッション `<字数>\t<repo>:<起動したディレクトリ>` を大きい順に。最後の行は `max\t<字数>\t<ラベル>`。
 rc: 0 = 測れた / 2 = 測れない (gh の失敗・tree が途中で切れた・数えたセッションが 0)。

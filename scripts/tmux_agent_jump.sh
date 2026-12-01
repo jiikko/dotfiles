@@ -25,7 +25,7 @@ rows=$(tmux list-panes -a \
   -F $'#{?@claude_state,#{@claude_state}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@claude_state_since}\t#{pane_title},}' \
   | awk -F'\t' -v re="$TT_POPUP_SESSION_RE" 'NF && $3 !~ re' \
   | awk -F'\t' -v now="$(date +%s)" '{
-      r = 4; c = 244                               # 既定 (seen ほか): 灰
+      r = 4; c = 244                               # 下のどれにも当たらない (seen ほか): 灰
       if      ($1 ~ /input/)   { r = 1; c = 203 }  # 入力待ち: 赤
       else if ($1 ~ /working/) { r = 2; c = 220 }  # 作業中: 黄
       else if ($1 ~ /idle/)    { r = 3; c = 10 }   # 完了: 緑
@@ -61,7 +61,7 @@ fi
 # 残る (ユーザー指摘 2026-08-08)。overhead 5 = prompt 1 + separator 1 + header 1 +
 # プレビュー枠 2 (fzf のプレビューは自前の枠を描く。3 だと候補リストが押し出される実測)。
 # 🚨 高さは tput lines でなく stty size で取る: popup/floating pane の tty では tput が
-# 実サイズでなく terminfo 既定の 24 を返す (実測 2026-08-08。stty は ioctl なので正しい)
+# 実サイズでなく terminfo に書かれた 24 を返す (実測 2026-08-08。stty は ioctl なので正しい)
 n_rows=$(printf '%s\n' "$rows" | wc -l | tr -d ' ')
 # { } でくるむのは /dev/tty が開けない環境 (テスト / 非対話) でリダイレクト失敗の
 # エラーも握り潰すため。|| true は set -e/pipefail 下での即死防止 (fallback 40 に倒す)

@@ -364,14 +364,14 @@ tt_prune_log_lines() {
   return 0
 }
 
-# tt_save_interval_minutes [既定]: 保存の間隔 (分)。出典は continuum と同じ @continuum-save-interval。未設定・数字でない・0
-# (continuum では「無効」の意味) なら既定 (省略時 15) を返す。周期保存の間隔と、スナップショットの鮮度の閾値が同じ値を使う。
+# tt_save_interval_minutes [未設定のときの値]: 保存の間隔 (分)。出典は continuum と同じ @continuum-save-interval。未設定・数字でない・0
+# (continuum では「無効」の意味) なら引数の値 (省略時 15) を返す。周期保存の間隔と、スナップショットの鮮度の閾値が同じ値を使う。
 tt_save_interval_minutes() {
   local v
   v="$(tmux show -gqv @continuum-save-interval 2>/dev/null)"
   case "$v" in ''|*[!0123456789]*) v="${1:-15}" ;; esac
   v=$((10#$v))                     # "08" を 8 進として読んで算術が壊れないよう 10 進に直す
-  [ "$v" -gt 0 ] || v="${1:-15}"   # 0 (continuum では「無効」) も既定へ
+  [ "$v" -gt 0 ] || v="${1:-15}"   # 0 (continuum では「無効」) も引数の値へ
   printf '%s\n' "$v"
 }
 
@@ -412,7 +412,7 @@ tt_run_resurrect_save() {
 #   止まっている間に上限を超えても実害は無い (ディスクを食う速度が 8KB/日)。
 #   🚨 この「暗黙の依存」を明示にするのがこのコメントの役目。prune を別の場所へ移すなら
 #   ここも直すこと。
-# 置き場の既定はここだけに書く (env の TT_TRIGGER_LOG が seam。テストが渡す。guards.sh を読まない tmux_reap_orphan_servers.sh だけは例外で手書き)。各スクリプトが既定を手で書いていた間、
+# TT_TRIGGER_LOG が未設定のときの置き場はここだけに書く (env の TT_TRIGGER_LOG が seam。テストが渡す。guards.sh を読まない tmux_reap_orphan_servers.sh だけは例外で手書き)。各スクリプトがその置き場を手で書いていた間、
 # tmux_resurrect_save.sh だけが書き忘れ、set -u の未定義が `|| true` に潰されて save-advanced 等が 2026-08-25 から 1 行も
 # 書かれなかった (テストは常に TT_TRIGGER_LOG を渡すので見えなかった)。
 : "${TT_TRIGGER_LOG:=${HOME:-}/.cache/tt-restore-trigger.log}"  # HOME が無ければ書けない場所になり、tt_trigger_log が黙って諦める

@@ -1,13 +1,13 @@
 #!/bin/sh
 # Terminal.app の見た目プロファイル (色 + フォント) を repo 管理の .terminal から復元し、
-# 既定プロファイルにする。
-# 「新規ウィンドウのたびにプリセットを手で選ぶ」を根絶する (既定化すれば選択操作自体が不要になる)。
+# 新規ウィンドウと起動時に使うプロファイルにする。
+# 「新規ウィンドウのたびにプリセットを手で選ぶ」を根絶する (起動時のプロファイルにすれば選択操作自体が不要になる)。
 #
 # 使い方: scripts/terminal_profile_restore.sh [.terminal ファイル]  (省略時 mac/ClaudeWarm.terminal)
 #
 # 仕組み: プロファイルの実体は defaults の com.apple.Terminal に入っている。
 #   - "Window Settings"                  = プロファイル名 → 設定 dict の辞書 (登録)
-#   - "Default/Startup Window Settings"  = 既定プロファイル名 (選択)
+#   - "Default/Startup Window Settings"  = 新規ウィンドウと起動時のプロファイル名 (選択)
 # 🚨 Terminal 稼働中は prefs をアプリがメモリ上に持ち終了時に書き戻すため、defaults へ直接
 #   書いても quit 時に巻き戻る。稼働中は AppleScript (Terminal 自身の状態を変える = quit 時に
 #   そのまま永続化) で settings set を構築する。open による import 経路は採らない: 余計な窓が
@@ -138,4 +138,4 @@ else
   fi
 fi
 
-echo "✓ Terminal 既定プロファイル = $NAME (新規ウィンドウ/起動時に自動適用)"
+echo "✓ Terminal のプロファイル = $NAME (新規ウィンドウ/起動時に自動適用)"

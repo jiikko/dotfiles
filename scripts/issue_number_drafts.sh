@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # issue_number_drafts.sh — 番号の無い仮の名前で起票された issue に番号を付ける。
 #
-#   scripts/issue_number_drafts.sh [<数える ref>]     (既定の ref は origin の既定のブランチ。無ければ origin/master)
+#   scripts/issue_number_drafts.sh [<数える ref>]     (ref を省くと origin/HEAD が指すブランチ。無ければ origin/master)
 #
 # ## なぜ
 #
@@ -35,7 +35,7 @@ usage() {
   cat <<'EOF'
 usage: scripts/issue_number_drafts.sh [<ref>]
   issues/ 配下の new-<type>-<slug>.md に番号を付けて改名し、参照を張り替える (commit はしない)。
-  番号は working tree と <ref> (既定は origin の既定のブランチ) の issues/ の最大 + 1 から振る。
+  番号は working tree と <ref> (省くと origin/HEAD が指すブランチ) の issues/ の最大 + 1 から振る。
 EOF
 }
 

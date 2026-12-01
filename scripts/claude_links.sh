@@ -18,8 +18,8 @@
 #     (他ツールが置いたもの。ディレクトリ丸ごと link を捨てた理由 = a7e9b29 の衝突がこれ)
 #     があるときの上書き。どちらも exit 2 で報告だけする
 #
-# env: DOTFILES_ROOT (既定 ~/dotfiles) / CLAUDE_HOME (既定 ~/.claude)
-# 🚨 root の既定を「このスクリプトの場所」にしない。worktree から実行すると ~/.claude が
+# env: DOTFILES_ROOT (未設定なら ~/dotfiles) / CLAUDE_HOME (未設定なら ~/.claude)
+# 🚨 DOTFILES_ROOT が未設定のときの root を「このスクリプトの場所」にしない。worktree から実行すると ~/.claude が
 # worktree を指し、worktree を消した瞬間に全 link が dangling になる。setup.sh と同じ ~/dotfiles 固定。
 #
 # hooks の link は現状どこからも読まれていない (hook の起動経路は _claude/settings.json の

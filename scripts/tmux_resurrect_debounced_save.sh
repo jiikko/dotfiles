@@ -2,7 +2,7 @@
 # tmux の window 作成/削除を契機に tmux-resurrect の保存を debounce して走らせる。
 #
 # 背景:
-#   tmux-continuum の周期 autosave（既定 15 分）だけだと、最後の保存以降に
+#   tmux-continuum の周期 autosave（指定が無ければ 15 分）だけだと、最後の保存以降に
 #   増やした window は OS 再起動で失われる（snapshot staleness）。クラッシュ /
 #   強制再起動 / 電源断では save-on-shutdown が無いため、最大 15 分ぶんの作業
 #   （window 構成）が丸ごと失われ得る。
@@ -65,12 +65,12 @@ TT_DEBOUNCE_TOKEN_FILE="$TT_DEBOUNCE_STATE_DIR/token"
 # shellcheck source=scripts/lib/tmux_resurrect_guards.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/tmux_resurrect_guards.sh"
 
-# debounce 秒数。@tt-debounce-save-seconds で上書き、無ければ既定 10 秒。
+# debounce 秒数。@tt-debounce-save-seconds で上書き、無ければ 10 秒。
 tt_debounce_seconds() {
   local v
   v="$(tmux show -gqv @tt-debounce-save-seconds 2>/dev/null)"
   case "$v" in
-    ''|*[!0-9]*) echo 10 ;;   # 未設定 / 非数値 → 既定
+    ''|*[!0-9]*) echo 10 ;;   # 未設定 / 非数値 → 10 秒
     *)           echo "$v" ;;
   esac
 }
@@ -160,7 +160,7 @@ tt_debounced_save_main() {
 if [ "${TT_DEBOUNCE_SOURCE_ONLY:-}" != "1" ]; then
   # 無音契約。🚨 **この枝に置く。ファイル先頭には置けない**: テストはこの
   # スクリプトを source して関数だけを使うので、先頭で塞ぐとテスト自身の出力まで消える。
-  # debounce は既定 10 秒 sleep する間 tmux のパイプを掴むため、その間 run-shell が active になる
+  # debounce は (指定が無ければ) 10 秒 sleep する間 tmux のパイプを掴むため、その間 run-shell が active になる
   exec </dev/null >/dev/null 2>&1
   tt_debounced_save_main
 fi

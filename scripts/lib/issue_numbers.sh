@@ -6,7 +6,7 @@
 # 🚨 3 桁を決め打たない (`^[0-9]{3}-`・`cut -c1-3`・`[0-9][0-9][0-9]-*.md`) / 文字列で並べ替えない (`sort` は `999-` を `1000-` より後に置く)。
 # どちらも 1000 番以降を数えず、次の採番が既にある番号を取り直す。
 
-# issue_default_ref: 数える ref の既定 (origin の既定のブランチ。無い・指す先が消えているなら origin/master)。
+# issue_default_ref: ref を渡さないときに数える ref (origin/HEAD が指すブランチ。無い・指す先が消えているなら origin/master)。
 issue_default_ref() {
   local r
   if r="$(git symbolic-ref -q --short refs/remotes/origin/HEAD)" && git rev-parse --verify -q "$r^{commit}" >/dev/null; then

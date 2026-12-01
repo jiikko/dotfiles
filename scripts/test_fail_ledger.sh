@@ -2,7 +2,7 @@
 # test_fail_ledger.sh — make test の赤で落ちたテストを 1 行ずつ追記し、テスト名ごとに数えて出す。
 #
 #   test_fail_ledger.sh record <sh|bats|go> <一覧のファイル>   1 行 1 テスト名。一覧が空なら何も書かない
-#   test_fail_ledger.sh top [N]                                落ちた回数の多い順に N 件 (既定 20)
+#   test_fail_ledger.sh top [N]                                落ちた回数の多い順に N 件 (N を省くと 20)
 #   test_fail_ledger.sh go-names <src/module> <go test の出力>  record go に渡す一覧を出す
 #
 # 記録先は TEST_FAIL_LEDGER。未設定なら ${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles-test-fails/log.tsv。

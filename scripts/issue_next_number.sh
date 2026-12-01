@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 次に採番する issue の番号を出す (999 までは 3 桁のゼロ埋め、1000 からは桁が増える)。
 #
-#   scripts/issue_next_number.sh [<数える ref>]     (既定の ref は origin の既定のブランチ。無ければ origin/master)
+#   scripts/issue_next_number.sh [<数える ref>]     (ref を省くと origin/HEAD が指すブランチ。無ければ origin/master)
 #
 # 作業ツリーの issues/ と <ref> の issues/ の両方を数える (push 済みの他のセッションの採番は作業ツリーに見えない)。
 # fetch はしない: 打つ前に `git fetch origin` しておく。番号を取ったら即 commit & push する (issue 規約)。

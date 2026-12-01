@@ -15,7 +15,7 @@
 #   - YAML は文書が 1 つで、同じ map に同じ鍵が 2 度無いことを確かめてから読む (ruby の YAML は後の鍵で黙って上書きするが、
 #     golangci-lint は同じ形をエラーにしていた。合成で緑にしない)
 #
-# golangci-lint 自体の extends / include は使えない: v2.15.0 は書いてもエラーも警告も出さずに無視し、既定の linter を有効にする
+# golangci-lint 自体の extends / include は使えない: v2.15.0 は書いてもエラーも警告も出さずに無視し、何も指定しないときの linter の組を有効にする
 # (実測 2026-10-22)。
 require "json"
 require "yaml"
@@ -25,7 +25,7 @@ def die(msg)
   exit 2
 end
 
-# ベースを外せる鍵 (差分に書かせない)。default は既定の linter の集合を変え、disable は共通の linter を外す
+# ベースを外せる鍵 (差分に書かせない)。default は何も指定しないときに有効になる linter の集合を変え、disable は共通の linter を外す
 DENY = [%w[linters default], %w[linters disable], %w[formatters disable]].freeze
 
 def check_unique_keys(node, path)

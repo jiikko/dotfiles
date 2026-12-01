@@ -49,7 +49,7 @@ fi
 
 uid=$(id -u)
 
-# 本番 (OS 既定の default socket) のサーバは、socket ファイルが消えていても絶対に reap しない。
+# 本番 (-L も -S も付けないときの default socket) のサーバは、socket ファイルが消えていても絶対に reap しない。
 # 発火条件: 何か (掃除スクリプト・tmp cleaner・並行セッション) が default socket ファイルを
 # 削除し、その瞬間に client が全 detach していると、下の判定は「socket 全消滅 + 接続なし」=
 # 孤児と結論して生きている本番サーバを TERM→KILL する。tmux は exit 時保存をしないため、
@@ -61,9 +61,9 @@ uid=$(id -u)
 # lsof がどちらを返すか環境依存なので両方を候補に持つ。
 # TT_REAP_PROTECT_SOCKS はテスト用の seam (実 default socket を使うテストは本番と衝突する)。
 # 🚨 seam は「追加」であって「置換」ではない。`:-` の置換形にすると、空白 1 個や末尾スラッシュ
-# のような**空でないが無意味な値**を渡したときに既定の本番保護が黙って全消えする (実測
+# のような**空でないが無意味な値**を渡したときにdefault socket の本番保護が気づかないうちに全部外れる (実測
 # 2026-08-21: `TT_REAP_PROTECT_SOCKS=" "` で default socket が保護対象から外れた)。
-# 既定は常に含め、seam の値はそこへ足すだけにする。
+# default socket は常に含め、seam の値はそこへ足すだけにする。
 protect_socks="/tmp/tmux-$uid/default
 /private/tmp/tmux-$uid/default"
 [ -n "${TT_REAP_PROTECT_SOCKS:-}" ] && protect_socks="$protect_socks

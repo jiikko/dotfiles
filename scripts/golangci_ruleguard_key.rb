@@ -16,7 +16,7 @@
 require "digest"
 require "json"
 
-# 読み込みの文字コードを呼び出し元の locale に依らず UTF-8 にする。LANG・LC_ALL が空のシェル (Claude Code の Bash など) では既定が
+# 読み込みの文字コードを呼び出し元の locale に依らず UTF-8 にする。LANG・LC_ALL が空のシェル (Claude Code の Bash など) では Ruby が読む文字コードが
 # US-ASCII になり、日本語を含む設定 (.golangci.local.yml の値) を JSON.parse が Encoding::InvalidByteSequenceError で落とす
 Encoding.default_external = Encoding::UTF_8
 
@@ -40,7 +40,7 @@ if rules_key && rg[rules_key].is_a?(String) && !rg[rules_key].empty?
       warn "golangci_ruleguard_key: rules の #{pattern.inspect} は golangci-lint が置き換える変数を含む (中身を鍵に入れられない。モジュールの根からの相対パスか glob で書く)"
       exit 2
     end
-    # 先頭の . も * で当てる (go-critic の filepath.Glob と同じ。Ruby の既定は当てず、go-critic が読むファイルが鍵から抜ける)
+    # 先頭の . も * で当てる (go-critic の filepath.Glob と同じ。Ruby の Dir.glob は FNM_DOTMATCH を渡さないと当てず、go-critic が読むファイルが鍵から抜ける)
     files = Dir.glob(pattern, File::FNM_DOTMATCH).select { |f| File.file?(f) }.sort
     if files.empty?
       warn "golangci_ruleguard_key: rules の #{pattern.inspect} に当たるファイルが無い (#{Dir.pwd} から探した)"

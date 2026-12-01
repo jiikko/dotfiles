@@ -28,7 +28,7 @@
 #   - lock が取れない（他の保存が進行中）ときは「skip して成功扱い」にしてはいけない。
 #     skip を成功扱いにすると、呼び出し側 debounce の tt_run_resurrect_save が保存成功と
 #     誤認して @continuum-save-last-timestamp を進め、(a) 今回のイベント(新 window 等)が
-#     保存されないまま (b) continuum も次周期(既定 15 分)まで抑止される、という「秒オーダー
+#     保存されないまま (b) continuum も次周期 (指定が無ければ 15 分) まで抑止される、という「秒オーダー
 #     保存」不変条件の破れが起きる（先行保存はイベント前の状態を採取済みのため新 window を
 #     含まない）。よって lock は bounded-wait で待ってから保存する。自動経路は background
 #     実行（debounce: run-shell -b / continuum: save.sh quiet &）なので数秒待ってよい。
@@ -67,8 +67,8 @@ TT_SAVE_LOCK_STALE_SECONDS="${TT_SAVE_LOCK_STALE_SECONDS:-120}"
 # mtime backstop TTL（秒）。通常は owner の PID+起動時刻で生死を厳密に同定し生存 owner を絶対に
 # 奪わないが、起動時刻が無いと「PID 再利用の取り残し」と「正当な長時間保存」を区別できない。その場合
 # だけ、mtime がこの TTL を超えた生存 owner を取り残しとみなして解除し、保存の永久停止を防ぐ。実保存
-# 最大時間より十分大きく（誤って奪う確率を最小化）、continuum interval（既定 900s）より小さく保つこと
-# （既定 600s）。起動時刻が取れる通常環境ではこの TTL は使われない。
+# 最大時間より十分大きく（誤って奪う確率を最小化）、continuum interval（指定が無ければ 900s）より小さく保つこと
+# （TT_SAVE_LOCK_HARD_STALE_SECONDS を指定しなければ 600s）。起動時刻が取れる通常環境ではこの TTL は使われない。
 TT_SAVE_LOCK_HARD_STALE_SECONDS="${TT_SAVE_LOCK_HARD_STALE_SECONDS:-600}"
 # lock を取れないとき待つ上限（秒）。先行保存（数秒〜十数秒）の完了を待ってから保存する。
 # 自動経路は background 実行なので待ってよい（手動 C-s のみ同期。冒頭コメント参照）。
@@ -282,7 +282,7 @@ tt_save_main() {
   #   進めるため、本 wrapper の非 0 は continuum 側には伝わらない。しかし「lock を保持して
   #   いる先行保存は必ず現在状態を保存する」ため、continuum が今周期見送っても鮮度は保たれる
   #   （= 実害は軽微）。TT_SAVE_LOCK_WAIT_SECONDS は実保存最大時間より十分長く、continuum
-  #   interval より十分短く保つこと（既定 15s: 通常保存<1s, continuum 既定 900s の中間）。
+  #   interval より十分短く保つこと（15s: 通常保存<1s と、指定が無いときの continuum の 900s の中間）。
   if [ -z "$acquired" ]; then
     return 1
   fi
@@ -313,7 +313,7 @@ tt_save_main() {
   # 正規経路 (hook / bind / run-shell 起動の周期保存・kill shim) は必ず TMUX を持つため、
   # ここに来るのは「tmux の外から wrapper を直叩きした」場合。
   # 組めない環境 (古い tmux / テストスタブ) では補わずそのまま進む: このガードの目的は
-  # ゴミ保存の予防であって保存の禁止ではなく、判定不能で保存を殺さないのが本ファイル既定の
+  # ゴミ保存の予防であって保存の禁止ではなく、判定不能で保存を殺さないのがこのファイルの
   # 方針 (tt_on_default_server の fail-open と同じ)。
   if [ -z "${TMUX:-}" ]; then
     local tt_tmux_env

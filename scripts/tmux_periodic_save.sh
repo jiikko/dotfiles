@@ -15,7 +15,7 @@
 # 役割分担 (保存経路は 3 系統。全て choke point wrapper @resurrect-save-script-path 経由):
 #   - 構成変化 (window/pane 増減) → scripts/tmux_resurrect_debounced_save.sh (秒オーダー)
 #   - kill-server / 最後の kill-session の直前 → scripts/tmux_log_kill_command.sh
-#   - 変化のない状態の定期スナップショット → 本スクリプト (既定 15 分)
+#   - 変化のない状態の定期スナップショット → 本スクリプト (指定が無ければ 15 分)
 #
 # 寿命: サーバ終了時に run-shell の子として SIGTERM を受けて死ぬ (watchdog と違い TERM を
 #   trap しない。サーバが居なくなったら保存する意味がないため、これが正しい挙動)。
@@ -31,7 +31,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 SERVER_PID="${1:-}"
 TT_PERIODIC_STATE_DIR="${TT_PERIODIC_STATE_DIR:-$HOME/.cache/tt-periodic-save}"
-# 既定間隔 (分)。continuum と同じ @continuum-save-interval を出典にする (設定の二重化を避ける)
+# 指定が無いときの間隔 (分)。continuum と同じ @continuum-save-interval を出典にする (設定の二重化を避ける)
 TT_PERIODIC_DEFAULT_MINUTES="${TT_PERIODIC_DEFAULT_MINUTES:-15}"
 # テスト用: 1 周で抜ける (無限ループを回さずに 1 回分の判断と保存を検証する)
 TT_PERIODIC_ONESHOT="${TT_PERIODIC_ONESHOT:-}"
