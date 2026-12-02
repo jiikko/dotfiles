@@ -74,6 +74,7 @@ EOF
   mkdir -p "$R/_claude/skills/delta"
   printf -- '---\nname: delta\ndescription: 「差分を見直して」で発火\ndisable-model-invocation: true\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/delta/SKILL.md"
   printf '\nThumbnailThumb の `bin/tt-external-gone` と `VLCMultiVideoPlayer/x/external_gone.swift`\n' >> "$R/_claude/rules/b.md"
+  printf '\npro-con の `src/pro-con/in_repo_gone.go`\n' >> "$R/_claude/rules/a.md"
 }
 
 # HOME を差し替え、実際の ~/.claude に在るものを repo の _claude/ に在ると読まないことを見る
@@ -107,6 +108,7 @@ grep -q 'delta' <<<"$(awk '/^## 3\./{f=1;next} /^## /{f=0} f' "$WORK/out")" && b
 for t in bin/tt-external-gone VLCMultiVideoPlayer/x/external_gone.swift; do
   grep -qF "$t" <<<"$sec1" && bad "別の repo のパスを候補に出した: $t" || ok "別の repo のパスは出さない: $t"
 done
+grep -qF 'src/pro-con/in_repo_gone.go' <<<"$sec1" && ok "repo の中にもある名前 (pro-con) の後の古いパスは出す" || bad "pro-con の後の古いパスを隠した"
 sec4=$(awk '/^## 4\./{f=1;next} /^$/{f=0} f' "$WORK/out")
 [ "$sec4" = "$(printf 'beta\ndelta\ngamma')" ] && ok "prompt.md のケースが無い skill だけを出す (prompt.md の無い dir を含む)" || bad "eval なしの節が想定と違う: [$sec4]"
 grep -q '_claude/rules/b.md' "$WORK/out" && ok "強調の密度に rule を並べる" || bad "強調の密度に rule が無い"

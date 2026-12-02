@@ -40,6 +40,9 @@ UNRESOLVABLE = re.compile(r"[*<>{}$\[\]|…\"'=]|\.\.\.|NNN|YYYY|XXX")
 EXTERNAL_REPO_NAMES = ("obaket", "vlc-multi-video-player", "VLCMultiVideoPlayer", "my-products", "SnapTrim",
                        "good-chrome-extensions", "dropbox-multi-video-player", "pro-con", "ThumbnailThumb")
 EXTERNAL_REPO = re.compile(r"(" + "|".join(EXTERNAL_REPO_NAMES) + r")[^\n。]{0,12}$")
+# dotfiles の中にも同じ名前の dir がある (src/pro-con)。パスの判定に使うと、その dir の古いパスを隠す
+IN_REPO_NAMES = ("pro-con",)
+EXTERNAL_PATH_CONTEXT = re.compile(r"(" + "|".join(n for n in EXTERNAL_REPO_NAMES if n not in IN_REPO_NAMES) + r")[^\n。]{0,12}$")
 ISSUE_REF = re.compile(r"(?<![\w-])(issue|retro|epic)[ /#-]{0,2}(\d{3,4})(?!\d)", re.I)
 STRONG = re.compile(r"必ず|絶対|禁止|MUST|NEVER|CRITICAL")
 QUOTED = re.compile(r"「([^」]{2,40})」")
@@ -170,7 +173,10 @@ def canary(root, src):
 
 def external(text, pos, tok):
     """別の repo を指す参照か: 直前に repo の名前がある (「ThumbnailThumb の `bin/tt-crash-log`」) か、パスが repo の名前で始まる。"""
-    return bool(EXTERNAL_REPO.search(text[max(0, pos - 40):pos])) or tok.split("/", 1)[0] in EXTERNAL_REPO_NAMES
+    if not tok:
+        return bool(EXTERNAL_REPO.search(text[max(0, pos - 40):pos]))
+    head = tok.split("/", 1)[0]
+    return bool(EXTERNAL_PATH_CONTEXT.search(text[max(0, pos - 40):pos])) or (head in EXTERNAL_REPO_NAMES and head not in IN_REPO_NAMES)
 
 
 def scan_refs(groups, root):
