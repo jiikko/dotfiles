@@ -201,6 +201,9 @@
   skill を使わない手動の変異検証でも同じ
 - **新規 (untracked) ファイルは `git checkout --` で戻せない** (worktree にも乗らない)。`cp` で 1 世代控え、復元後に
   `grep -c MUTANT` 等でマーカー残骸ゼロを確認する
+- **戻すときは内容だけを戻し、mtime は今の時刻にする** (`shutil.copy2`・`cp -p` は mtime も戻す)。incremental build は mtime で再コンパイルを決めるので、
+  変異を当てたときのビルド結果の方が新しく見え、戻した後のビルドが変異のビルド結果を使い続ける (obaket retro 1637: 戻した後の build-for-testing が
+  「missing argument」「undefined symbol」で落ち、DerivedData を消すまで直らなかった)
 - **破壊的な clean を検証手順に入れたら、報告前に `git status` で追跡ファイルと lock ファイル**
   (`Package.resolved` 等) **の変化を確認する**。変わっていたら pin を戻して測り直す
 

@@ -585,3 +585,8 @@ glogx の issues viewer で「見張りの基準 (指紋) を読み込みの後�
 - 自前の driver を書くと判定の実装が増える項: obaket retro 1109
 - `bin/mutate-verify-list` の項: issue 580
 - 差し込み口ごと動かした変異の赤の項: retro 755
+
+## 構文の検査を型まで通す (2026-12-02, obaket retro 1637)
+
+- `mutate-verify` の `--syntax` を `xcrun swiftc -parse` (構文だけ) にした変異が、未使用の値の警告 (このプロジェクトではエラー扱い) でビルドできず、
+  別の検査が落ちた red (rc=7) と判定された。構文の検査がビルドの失敗を拾っていれば、第 3 の結果 (rc=5) として当て直せた
