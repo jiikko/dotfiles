@@ -79,4 +79,22 @@ mtime が全部 2026-11-20 で、`src/ja-writing/check` のテスト。同じ日
   - 同じ形 (`mktemp -d` の結果を控えずに使う) を repo 全体で探した。`cd "$(mktemp -d)"` の後で `pwd` を返さないものは、ほかには無かった
   - 出元を決められなかったもの: 調査用の `mktemp` を置いた make test の最中に、同じ秒 (15:47:25) に 3 件できた。記録に無く、PATH を絞る 9 本のテストを単独で回しても再現しなかった。
     観測つきのもう 1 回の make test でも出なかったので、別のセッションの作業と見ている
-- [ ] 残課題 (別の形): 新しい worktree で tmux のテスト (`test_tmux` など 3 本) を直接回すと、go の道具が自動でビルドされる。そのとき module cache が隔離した HOME の下にできる (`home/go/<バージョン>/pkg/mod`。goenv が HOME から GOPATH を組む)。読み取り専用のファイルを `rm -rf` が消せず、dir ごと残る。今の一時領域にある同じ形は自分の probe の分だけ。make test の経路で起きるかは未確認
+- [x] 隔離した HOME の下に go の module cache ができ、一時 dir ごと残る形を直した (fix(tests): HOME を差し替えるテストが go の cache を実の場所に固定する)
+  - 測ったこと (2026-12-03。go の道具が未ビルドの新しい worktree。go 1.26.0・goenv):
+    - `./tests/tmux/test_tmux.sh` を直接 1 回回すと、`$TMPDIR` に `tmp.*` が 1 件残った (5.7M・266 ファイル。中身は `home/go/1.26.0/pkg/mod/github.com/...`)。後始末の `rm -rf` は `Permission denied` を出していた
+    - ビルドされたのは `bin/termwidth` (`src/tuikit/cmd/termwidth`) だけ。経路は、本物の `_tmux.conf` を読んだサーバの hook → `bin/tmux-toast` → `bin/termwidth` → `bin/lib/go_autobuild.zsh` の `go build`
+    - HOME を一時 dir に変えると `go env GOMODCACHE` は `<HOME>/go/1.26.0/pkg/mod`、`GOCACHE` は `<HOME>/Library/Caches/go-build` になる。module は取得し直しになる (ネットワークに出る)。build cache も空から始まるが、こちらは書き込めるので消える
+    - make の経路: 未ビルドの状態から `make test-dir DIR=tests/tmux` を回しても残らなかった (rc=0、`Permission denied` は 0 件)。名前の順で先に走る `test_ctrl_v_paste.sh` (HOME を差し替えない) が実の cache で termwidth をビルドするので、HOME を隔離するテストが走る時点ではビルド済みになる。先頭 6 本を 1 本ずつ直接回して、ビルドするのがこの 1 本だと確かめた。**順序に依っているだけ**で、HOME を隔離するテストが先に走る絞り方 (1 本だけ回すなど) なら make の経路でも同じことが起きる (runner が配る TMPDIR は、引数の無い `mktemp -d` には届かない。絞った make の実行そのものは回していない)
+    - 同じ形の洗い出し: `go_autobuild_exec` の入口に、HOME と祖先のコマンドを記録する一時の計装を入れ、cache を実の場所に固定したうえで `make test-discovered` を回した (636 回の呼び出し)。HOME が実物でない呼び出しは 13 回で、全部 termwidth。出元は `tests/tmux/test_schedule_keys.sh` (自分で HOME を差し替える。9 回) と、本物の conf を読む隔離サーバ (isolate_env.sh を source するテスト。4 回)。計装は commit していない
+  - 直したこと: `tests/lib/pin_go_caches.sh` を足した。HOME を差し替える前に source すると、`go env GOMODCACHE GOCACHE` の今の値を環境変数に固定する (親が決めていれば上書きしない。go が無ければ何もしない)。`tests/tmux/lib/isolate_env.sh`・`tests/tmux/test_schedule_keys.sh`・`tests/tmux/test_fork_scratch.sh` (macOS では skip。CI で同じ形になる) が、HOME の差し替えの前に source する。入口は `tests/CLAUDE.md` の「tmux を触るテスト」
+    - 採らなかった案: 後始末で `chmod -R u+w` してから消す (残骸は消えるが、テストのたびの取得と空の cache からのビルドが残る)。`go_autobuild.zsh` の側で実の HOME を引く (HOME を変えたのはテストで、本番の道具にテストのための分岐が入る。実の HOME に書けない環境で、今は通るビルドが落ちうる)
+    - 確かめた: 直した後、未ビルドの状態から `./tests/tmux/test_tmux.sh` を直接回して rc=0、termwidth はビルドされ、`$TMPDIR` に増えたものは 0 件、`Permission denied` も 0 件
+  - テスト `tests/scripts/test_isolated_home_keeps_go_caches.sh`: isolate_env.sh を bash と zsh で source した後の `go env` が実の場所のままであること (固定しなければ動くことを負の対照で先に見る)・親の値を上書きしないこと・go が無くても通ること・3 つのファイルが HOME の差し替えより前に source していること
+    - 実装をわざと壊して確かめた (mutate-verify、3 本とも rc=0): isolate_env.sh から source の行を外す → bash / zsh の「cache の場所が動いた」と「source していない」の 3 件が red。`test_schedule_keys.sh` で source を HOME の差し替えの後へ動かす → 順序の 1 件だけが red。helper から GOCACHE の export を外す → bash / zsh の 2 件が red (GOMODCACHE は実の場所のまま)
+    - `make test-lint`・`make test-dir DIR=tests/tmux`・`make test-dir DIR=tests/scripts` は rc=0 (`make test` の通しは回していない)
+  - 残ったもの:
+    - 測るために回した直す前の 1 回分 (`$TMPDIR/tmp.dDrfnCYJtl`。5.7M) が残っている。`$TMPDIR` の直下を直接消す操作は hook が止めるので、cleanup-tmp-dir (`bin/tmpclean`) で片付ける
+    - 隔離した HOME では go の設定ファイル (`$HOME/Library/Application Support/go/env`) も読まれず、テストの中でビルドされた termwidth には `GOFLAGS=-trimpath` が付かない (`go env GOFLAGS` が空になることは測った)。成果物は worktree に残ってそのまま使われる。GOENV を固定すると、HOME の隔離を頼りに `go env -w` を打つテストが実のファイルを書き換えるので、固定していない。実害は未確認
+    - 未確認: ここに挙げた 3 つ以外のテストが HOME を差し替えて go の道具のビルドに届く形。洗い出しは `make test-discovered` の 1 回で、bats と CI でしか走らないテスト (`test_fork_scratch.sh`) は入っていない。新しく書かれるテストを止める検査も置いていない (届くかは起こすスクリプトの中身に依り、字面では決まらない)
+    - 未確認: `make test-dir DIR=tests/scripts` の間に `$TMPDIR` に空のファイル `tmp.Jr1XqImvnn` が 1 件できた。この形 (dir ではなくファイル) の出元は調べていない (別のセッションの分かもしれない)
+  - この項で、この issue の進捗の項目は全部済んだ (上の「直さずに記録したもの」と、この項の「残ったもの」は残る)

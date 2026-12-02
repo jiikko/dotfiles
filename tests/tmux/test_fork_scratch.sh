@@ -60,6 +60,7 @@ export TMUX_TMPDIR
 # このテストが作った temp dir を控える。cleanup の bare kill-server はこの値と一致するときだけ叩き、
 # 万一 TMUX_TMPDIR が外れても実本番サーバ (/tmp/tmux-$UID/default) を巻き込まないための安定キー。
 EXPECTED_TMPDIR="$TMUX_TMPDIR"
+. "$ROOT_DIR/tests/lib/pin_go_caches.sh"   # HOME を差し替える前に (理由は同ファイルの冒頭)
 export HOME="$TMUX_TMPDIR/home"
 export DOTFILES_DIR="$ROOT_DIR"
 mkdir -p "$HOME"

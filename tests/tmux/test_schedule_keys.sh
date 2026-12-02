@@ -35,6 +35,8 @@ trap cleanup EXIT
 [[ -x "$SCRIPT" ]] || { printf '✗ スクリプトが存在しない/実行不可: %s\n' "$SCRIPT"; exit 1; }
 
 CALLS="$TMP_DIR/calls.log"; : > "$CALLS"; export CALLS
+# shellcheck source=tests/lib/pin_go_caches.sh
+. "$ROOT_DIR/tests/lib/pin_go_caches.sh"   # HOME を差し替える前に (理由は同ファイルの冒頭)
 export HOME="$TMP_DIR/home"; mkdir -p "$HOME"
 export TMUX_SCHEDULE_KEYS_DIR="$TMP_DIR/state"
 export XDG_CACHE_HOME="$TMP_DIR/cache"
