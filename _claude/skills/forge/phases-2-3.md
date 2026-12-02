@@ -247,7 +247,7 @@ Phase 3 完了後、`skill-triggers.md` のトリガーレジストリに基づ�
 ### 実行手順
 
 1. Phase 2 で変更されたファイルから、該当スキルの対象ファイルを特定
-2. 該当スキルの SKILL.md に定義されたフローを実行（Task ツール使用）
+2. 該当スキルの SKILL.md に定義されたフローを実行（Agent ツール使用）
 3. 結果を解析し、High/Medium/Low を分類
 
 ### 結果の扱い
@@ -265,7 +265,7 @@ CSS/SCSS ファイルが変更対象に含まれる場合:
 ```
 1. Glob で変更対象の *.css, *.scss, *.module.css を特定
 2. style-review SKILL.md の「css-expert 指示テンプレート」を使用
-3. css-expert エージェントを Task ツールで起動
+3. css-expert エージェントを Agent ツールで起動
 4. WCAG コントラスト比、フォーカス状態、モーション設定を検証
 5. High（AA 違反）あり → Phase 2 に戻る
 6. High なし → 結果を記録して Phase 4 へ

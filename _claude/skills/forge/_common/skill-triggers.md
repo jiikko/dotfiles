@@ -91,7 +91,7 @@ Phase 2 で変更された CSS/SCSS ファイルを自動検出し、style-revie
 ```
 1. Glob で変更対象の *.css, *.scss, *.module.css を特定
 2. style-review SKILL.md の「css-expert 指示テンプレート」を使用
-3. css-expert エージェントを Task ツールで起動
+3. css-expert エージェントを Agent ツールで起動
 4. 結果の JSON を解析し、High/Medium/Low を分類
 5. High あり → Phase 2 に戻る
 6. High なし → 結果を記録して Phase 4 へ
