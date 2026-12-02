@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _claude/hooks/rule-harvest-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill rule-harvest を促す) の unit テスト。
+# _claude/hooks/commit-followup-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill rule-harvest を促す) の unit テスト。
 #
 # なぜ: この hook は止める条件を誤ると、黙る (見直し・rule に落とす機会が消える) か、見直しや rule を足す commit のたびに止め直す (ループ) かになる。
 # 数える commit (実装を変えた・見直しだけの md) と数えない commit (issue の置き場 (root と入れ子 1 段の issues/・issue/) と root の tmp/ の下の md・submodule の参照だけ・失敗した commit・commit でないコマンド)、
@@ -8,15 +8,15 @@ set -euo pipefail
 unset CDPATH
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-HOOK="$ROOT_DIR/_claude/hooks/rule-harvest-check.sh"
+HOOK="$ROOT_DIR/_claude/hooks/commit-followup-check.sh"
 fails=0
 if ! command -v python3 >/dev/null 2>&1; then echo "SKIP: python3 が無い環境"; exit 77; fi
 if ! command -v jq >/dev/null 2>&1; then echo "SKIP: jq が無い環境"; exit 77; fi
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/rule-harvest.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/commit-followup.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 export XDG_CACHE_HOME="$WORK/cache"
-unset CLAUDE_RULE_HARVEST
+unset CLAUDE_RULE_HARVEST CLAUDE_COMMIT_FOLLOWUP
 repo="$WORK/repo"; other="$WORK/other"
 mkdir -p "$repo/src" "$repo/issues" "$repo/docs" "$other"
 git -C "$repo" init -q . && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -87,12 +87,15 @@ marks_lines() { grep -c "^s1	" "$XDG_CACHE_HOME/claude-rule-harvest.marks" || tr
 before=$(marks_lines); reason s1 "$t1" >/dev/null
 check "報告済みの sha の印を書き足さない" "^$before\$" "$(marks_lines)"
 check "別のセッションでは止める (2 の対照)" "$impl" "$(reason s2 "$t1")"
-# 3. stop_hook_active・CLAUDE_RULE_HARVEST=off では黙る
+# 3. stop_hook_active・CLAUDE_COMMIT_FOLLOWUP=off (前の名前の CLAUDE_RULE_HARVEST=off も) では黙る
 check "stop_hook_active で黙る" "" "$(reason s3 "$t1" ',"stop_hook_active":true')"
 # 続きの turn では印だけを書く (この skill の続きで作った commit を、次の turn にもう一度報告しない)
 check "stop_hook_active で印を書いた sha は、次の turn でも止めない" "" "$(reason s3 "$t1")"
-check "CLAUDE_RULE_HARVEST=off で黙る" "" "$(CLAUDE_RULE_HARVEST=off reason s4 "$t1")"
+check "CLAUDE_COMMIT_FOLLOWUP=off で黙る" "" "$(CLAUDE_COMMIT_FOLLOWUP=off reason s4 "$t1")"
+check "前の名前の CLAUDE_RULE_HARVEST=off でも黙る" "" "$(CLAUDE_RULE_HARVEST=off reason s4b "$t1")"
 check "3 の対照: 印の無いセッションは止める" "$impl" "$(reason s5 "$t1")"
+# 前の名前の入口 (_claude/hooks/rule-harvest-check.sh) も同じ判定に届く。pull の前に起動した session の settings はこのパスを呼ぶ
+check "前の名前の入口でも止める" "$impl" "$(HOOK="$ROOT_DIR/_claude/hooks/rule-harvest-check.sh" reason s5b "$t1")"
 
 # 4. issues だけ・submodule の参照だけの commit では止めない
 t4=$( { line "git commit -m i" "[master $issuesonly] issue: issues だけ"
@@ -168,10 +171,10 @@ tcwd="$repo"
 check "transcript が無ければ黙る" "" "$(reason s11 "$WORK/none.jsonl")"
 printf '{"type":"user","message":{"role":"user","content":"x"}}\n' >"$WORK/empty.jsonl"
 check "assistant の行が無ければ黙る" "" "$(reason s12 "$WORK/empty.jsonl")"
-check "assistant の行が無いと warn を残す" "rule-harvest-check: transcript に assistant の行が無い" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null || true)"
+check "assistant の行が無いと warn を残す" "commit-followup-check: transcript に assistant の行が無い" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null || true)"
 
 # 9. 入力が JSON でない → 黙る (Stop を止めない)
 check "JSON でない入力で黙る" "" "$(printf 'not json' | "$HOOK" 2>/dev/null || echo __ERROR__)"
 
 if [ "$fails" -gt 0 ]; then echo "FAIL: $fails 件"; exit 1; fi
-echo "OK: rule-harvest-check"
+echo "OK: commit-followup-check"

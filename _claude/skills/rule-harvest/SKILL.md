@@ -1,7 +1,7 @@
 ---
 name: rule-harvest
 version: 1.0.0
-description: このセッションで増減した実装・仕組み (コード・検査・hook・設定) から、今後の改修でデグレさせないための恒久的な決定事項を探し、既存の rule と比べて重複・衝突を除き、5 つの観点の反証レビューを通った候補だけを rule として足す (既存の rule への追記を先に考える)。Stop hook rule-harvest-check が促したとき、「この作業から rule に落とせることは無い?」「決めたことを rule にして」「デグレしないための rule を足して」「rule-harvest」で発火。作業の進め方の振り返りは retro (issue)、差分の用語の揺れは refresh-on-session、issue 本文の書き戻しは issue-writeback の担当。
+description: このセッションで増減した実装・仕組み (コード・検査・hook・設定) から、今後の改修でデグレさせないための恒久的な決定事項を探し、既存の rule と比べて重複・衝突を除き、5 つの観点の反証レビューを通った候補だけを rule として足す (既存の rule への追記を先に考える)。Stop hook commit-followup-check が促したとき、「この作業から rule に落とせることは無い?」「決めたことを rule にして」「デグレしないための rule を足して」「rule-harvest」で発火。作業の進め方の振り返りは retro (issue)、差分の用語の揺れは refresh-on-session、issue 本文の書き戻しは issue-writeback の担当。
 ---
 
 # Rule Harvest
@@ -107,4 +107,4 @@ rc=3 (判定できない) なら、その旨を書いて 5 体で進める (`~/.
 
 候補が 0 件なら「rule 候補なし」と、なぜ無いか (機械で止まっている・このタスク限り) を 1 行書く。
 
-Stop hook を無人で回すセッション (無人の `claude -p` など) で止めたくないときは、起動する側で環境変数 `CLAUDE_RULE_HARVEST=off` を渡す。
+Stop hook を無人で回すセッション (無人の `claude -p` など) で止めたくないときは、起動する側で環境変数 `CLAUDE_COMMIT_FOLLOWUP=off` を渡す。

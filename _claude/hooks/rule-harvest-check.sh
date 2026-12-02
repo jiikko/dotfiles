@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Stop フック: このセッションの commit で 1 回だけ止めて、skill refresh-on-session (md だけの commit も) と、実装の commit なら skill rule-harvest を促す。
-# 判定・数えない commit・検出しない形は lib/rule_harvest_check.py の冒頭。
-# python3 が無い・本体が読めないときは何もしない (Stop を止めない)。-B: import した lib の __pycache__ を dotfiles の作業ツリーに作らない。
-unset CDPATH
-command -v python3 >/dev/null 2>&1 || exit 0
-exec python3 -I -B "$(dirname "$0")/lib/rule_harvest_check.py"
+# 前の名前 (rule-harvest-check) の入口。新しい名前は commit-followup-check.sh。
+# 残す理由: ~/dotfiles へ pull した後も、起動時に読んだ settings の Stop の command (このパス) を使い続ける session がありうる
+# (session の途中で settings を読み直すかは未実測)。消すと、その session の Stop がそれまで止めていた commit を黙って通す。
+# 2026-12-16 以降、この入口を呼ぶ settings を読んだ session が残っていなければ消してよい。
+exec "$(dirname "$0")/commit-followup-check.sh"

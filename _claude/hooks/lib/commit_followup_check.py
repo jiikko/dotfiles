@@ -23,7 +23,8 @@ commit の repo が分からない sha (worktree を消した等) は、中身�
 `-q` で打ち、その dir を `cd $VAR` のように変数で指した commit と、reflog ごと消えた worktree で `-q` で打った commit。
 
 止める: 実装の commit か、見直しが有効なときの見直しだけの commit が、新しい sha で 1 つでもあれば {"decision":"block","reason":...}。同じ sha では 1 セッション 1 回 (印は session_marks)。
-止めない: 環境変数 CLAUDE_RULE_HARVEST=off (無人で回す session で止めたいとき。見直しの段も止める)。stop_hook_active (block からの続き) では印だけを書く:
+止めない: 環境変数 CLAUDE_COMMIT_FOLLOWUP=off (無人で回す session で止めたいとき。見直しの段も止める。前の名前の CLAUDE_RULE_HARVEST=off も同じに読む:
+外で無人の claude -p に渡している起動元を確かめていないため。issue 1128)。stop_hook_active (block からの続き) では印だけを書く:
 この skill の続きで足した lint・テストの commit を、次の turn にもう一度報告しないため (続きで作った実装の commit は報告されない。受け入れた。
 ほかの Stop hook (issue-progress-check) の block の続きで作った commit も同じく報告されない)。
 印は判定を終えて出力した後に書く (10 秒の上限で切られたとき、報告していない sha に印が残らない)。
@@ -41,6 +42,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import session_marks  # noqa: E402
 
+# hook の前の名前のまま。変えると走っている session の印が空になり、報告済みの sha が全部もう 1 回 block に並ぶ
 MARKS = "claude-rule-harvest.marks"
 KIND = "sha"
 COMMIT_CMD = re.compile(r"(^|[\s;&|(])git(\s+-[Cc]\s+\S+)*\s+commit\b")
@@ -220,7 +222,7 @@ def listed(rows):
 
 def block_reason(lines, docs, refresh):
     """lines: 実装を変えた commit の行 (見直し + rule-harvest)。docs: md だけの commit の行 (見直しだけ)"""
-    parts = ["このセッションで commit がある (Stop hook rule-harvest-check)。"]
+    parts = ["このセッションで commit がある (Stop hook commit-followup-check)。"]
     if refresh:
         parts.append(
             ("1. 先に " if lines else "")
@@ -245,7 +247,7 @@ def block_reason(lines, docs, refresh):
 
 
 def main():
-    if os.environ.get("CLAUDE_RULE_HARVEST", "").lower() in ("off", "0", "false"):
+    if any(os.environ.get(v, "").lower() in ("off", "0", "false") for v in ("CLAUDE_COMMIT_FOLLOWUP", "CLAUDE_RULE_HARVEST")):
         return 0
     try:
         data = json.load(sys.stdin)
@@ -262,7 +264,7 @@ def main():
         return 0
     commits, all_dirs, assistants = read
     if assistants == 0:
-        session_marks.warn("rule-harvest-check: transcript に assistant の行が無い (形式が変わった疑い): %s" % transcript)
+        session_marks.warn("commit-followup-check: transcript に assistant の行が無い (形式が変わった疑い): %s" % transcript)
         return 0
     marks_path = session_marks.path_of(MARKS)
     seen = {v for k, v in session_marks.load(marks_path, session) if k == KIND}
@@ -322,5 +324,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as e:  # 想定外の失敗も Stop を止めない
-        session_marks.warn("rule-harvest-check: 想定外の失敗: %r" % (e,))
+        session_marks.warn("commit-followup-check: 想定外の失敗: %r" % (e,))
         sys.exit(0)
