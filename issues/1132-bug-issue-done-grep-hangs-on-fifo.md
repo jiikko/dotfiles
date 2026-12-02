@@ -34,5 +34,7 @@
 - [x] 同じ仕組みの 3 か所に `-D skip`。`-D skip` が無いと FIFO のある dir で `grep -rlwE` が止まり (rc=124)、付けると普通のファイルだけを返すことを手で確かめた。`test_issue_progress_check.sh` / `test_test_fail_ledger.sh` / `test_test_changed_mapping.sh` は緑
 - [x] 反証レビュー (opus、読み取りのみ): P1・P2 は 0 件、P3 が 3 件 (pins が歩く範囲の書き方 / norace_tests.sh の洗い出し漏れ / 3 か所の当たりうる形の違い)。3 件とも本文に反映した。反証できなかったもの: 実物の FIFO はこの 1 件だけ / `-r` は symlink をたどらない / 変異 empty-scan の sed は今も当たる / 2.10 は `-D skip` を外すと止まる
 - [x] `make test-lint` は緑 (rc=0)
-- 残り: pj_energy_matching で止まった `issue_done.sh 046 062 063 073 075 076 044 045` を流し直す (FIFO の残骸は消さずに残し、直したスクリプトで通ることを本物の repo で見る)
-- スコープ外 (起票しない): 参照探しが repo 全体 (`.gocache`・`node_modules`・バックアップ) を歩くので遅いかもしれない件は、測っていない。遅さが問題になったら測ってから起票する
+- [x] pj_energy_matching の本物の repo で確かめた (2026-12-02)。
+  - 8 件は既に移っていた。044・045 は done/、046 は `epic/051/done/`、062・063・073・075・076 は `epic/055/done/`。046〜076 の mtime は 15:40〜17:09 で、修正の commit (15:39) より後。pj_energy_matching の issues/ は git の管理外なので、`issue_done.sh` で移したかは記録から決まらない
+  - 流し直す対象が無いので、FIFO (`tmp/yomiyasu-2026-11-11/redteam/s.6zyOzS/ff.md`、`ls -l` の先頭が `p`) を残したまま、`scan_candidates` と同じ grep を 046 の見出しで流した。`-D skip` 付きは rc=0・35 秒・2 件で、外すと 20 秒の上限で止まった (rc=124)。結果は `tmp/1132-rerun-20261202/summary.txt` (dotfiles の本体の checkout)
+- スコープ外 (起票しない): 参照探しが repo 全体 (`.gocache`・`node_modules`・バックアップ) を歩くので遅い件。上の実測で、pj_energy_matching では 1 件あたり 35 秒かかった (8 件なら 5 分弱)。遅さが問題になったら、何が時間を食っているかを測ってから起票する
