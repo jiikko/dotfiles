@@ -192,6 +192,11 @@
             "type": "command"
           },
           {
+            "command": "~/dotfiles/_claude/hooks/deny-edit-in-main-checkout.sh",
+            "timeout": 10,
+            "type": "command"
+          },
+          {
             "command": "~/dotfiles/_claude/hooks/warn-invisible-chars-in-tool-input.sh",
             "timeout": 10,
             "type": "command"

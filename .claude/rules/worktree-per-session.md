@@ -6,6 +6,8 @@
   `~/dotfiles` の working tree は**常に他セッションの WIP で dirty** だと想定する
 - **`~/dotfiles` に留まってよいのは、ファイルを書かない作業だけ** (調査・grep・レビュー・ログ確認)。
   1 ファイルでも編集するなら worktree へ出る
+  - 本体の中のファイル (`~/.claude/` の symlink 越しと相対パスを含む。`tmp/` の下・`.gitignore` に当たるファイル・`.claude/worktrees/` の worktree は除く) への Write / Edit は、PreToolUse の hook
+    `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。🚨 **Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
 - **統合は `git push origin HEAD:master`**。worktree で commit してから push する
   (`cp` でファイルを戻さない。`git pull --rebase` は他セッションの未コミット変更で止まる)
 - **push して `~/dotfiles` へ pull するまでが担当範囲** (下節)。worktree は push の成功を確かめてから消す
