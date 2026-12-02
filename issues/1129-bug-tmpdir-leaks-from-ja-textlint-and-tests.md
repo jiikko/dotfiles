@@ -61,7 +61,7 @@ mtime が全部 2026-11-20 で、`src/ja-writing/check` のテスト。同じ日
   - P2: watchdog のテストの後始末が `kill -0` で生死を見ていた。`wait` 済みの pid が OS に使い回されると、無関係なプロセスを KILL しうる。`jobs -pr` で「まだ動いている自分の背景ジョブ」だけを見る形にした
   - P2: `test_window_fade_render.sh` が `tt_tmux_kill_socket` の直後に消していた (probe では残らなかった)。`tt_tmux_stop_server` の後に `tt_tmux_kill_socket` を呼ぶ順にし、`tests/CLAUDE.md` の案内も直した
   - P3: `tt__tmux_pgrp_empty` が pgrep の失敗を「空」と読んでいた。rc 1 だけを空にした
-  - P3: helper のコメントの「サーバの pid だけを待つと取り逃がす」は言い過ぎだった。pid だけを待つ変異は緑のままだった。tmux 3.7c は同期の run-shell が終わるまで抜けず、`-b` のジョブは抜けるときに止める (隔離サーバで実測)。コメントを測った事実に直し、グループで待つ形は残した
+  - P3: helper のコメントの「サーバの pid だけを待つと取り逃がす」は言い過ぎだった。helper をわざと「サーバの pid だけを待つ」形に壊しても、テストは緑のままだった。tmux 3.7c は同期の run-shell が終わるまで抜けず、`-b` のジョブは抜けるときに止める (隔離サーバで実測)。コメントを測った事実に直し、グループで待つ形は残した
 - 直さずに記録したもの:
   - `test_fork_scratch.sh` も同じ形 (本物の conf と隔離 HOME で `kill-server` の直後に消す)。CI でしか走らず runner ごと捨てられる。手元で確かめるには本番と同じ素の `kill-server` を打つ形になるので触らない
   - 待ちきれなかったとき (10 秒) は 🚨 を出して消すので、その後に書くジョブがあれば dir は残る。`"$@" display -p` に時間の上限が無い (前の `kill-server` も上限なしだった)
