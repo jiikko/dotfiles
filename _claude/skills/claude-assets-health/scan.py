@@ -116,12 +116,19 @@ def fence_blocks(text):
     for line in lines:
         m = re.fullmatch(r"[ \t]*(`{3,}|~{3,})[ \t]*", line.rstrip("\r"))
         marks.append((m.group(1)[0], len(m.group(1))) if m else None)
+    # longest[ch][k] = k 行目より後ろにある印だけの行の、最も長い印。閉じが無いと分かる開きでは探しに行かない (閉じの無い開きが続く入力で 2 乗にしない)
+    longest = {c: [0] * (len(lines) + 1) for c in "`~"}
+    for k in range(len(lines) - 1, -1, -1):
+        for c in "`~":
+            longest[c][k] = max(longest[c][k + 1], marks[k][1] if marks[k] and marks[k][0] == c else 0)
     blocks, i = [], 0
     while i < len(lines):
         m = re.match(r"[ \t]*(`{3,}|~{3,})", lines[i].rstrip("\r"))
         if m and not (m.group(1)[0] == "`" and "`" in lines[i][m.end():]):
             ch, n = m.group(1)[0], len(m.group(1))
-            j = next((k for k in range(i + 1, len(lines)) if marks[k] and marks[k][0] == ch and marks[k][1] >= n), None)
+            j = None
+            if longest[ch][i + 1] >= n:
+                j = next(k for k in range(i + 1, len(lines)) if marks[k] and marks[k][0] == ch and marks[k][1] >= n)
             if j is not None:
                 blocks.append((offs[i], min(offs[j] + len(lines[j]) + 1, len(text))))
                 i = j + 1
