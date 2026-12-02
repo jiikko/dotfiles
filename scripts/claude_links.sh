@@ -22,9 +22,9 @@
 # 🚨 DOTFILES_ROOT が未設定のときの root を「このスクリプトの場所」にしない。worktree から実行すると ~/.claude が
 # worktree を指し、worktree を消した瞬間に全 link が dangling になる。setup.sh と同じ ~/dotfiles 固定。
 #
-# hooks の link は現状どこからも読まれていない (hook の起動経路は _claude/settings.json の
-# command に書いた dotfiles の実体パスだけ。実測済み)。それでも張るのは、置き場所に
-# 依存しない安定パスを用意しておくため。読む側が現れたら hooks/lib の link も必須になる
+# hook の起動経路は _claude/settings.json の command に書いた dotfiles の実体パスで、hooks の link を
+# 通らない。それでも張るのは、置き場所に依存しない安定パスを用意しておくため (Claude Code 2.1.334 は
+# hook のスクリプトを ~/.claude/hooks に置くよう案内する。repo の CLAUDE.md)。読む側が現れたら hooks/lib の link も必須になる
 # (hook は lib を dirname "$0" で解決し、$0 は symlink を解決しない)。
 # workflows は Workflow ツールが scriptPath で参照する .js だけ (CLAUDE.md 等は ~/.claude に不要)。
 
