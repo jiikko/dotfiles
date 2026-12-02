@@ -37,7 +37,7 @@
 
 **手で組む前に、対象 repo の `bin/` に固有の変異の道具が無いか (`ls bin | grep -i mutat`。obaket・vlc-multi-video-player の `bin/mutate` は今の木で当てて戻すので incremental build が使われる。本体は dotfiles の `devtool/bin/mutate`) と `bin/mutate-verify` (dotfiles の `bin/` は PATH 上にあり、どの repo でも `mutate-verify` で呼べる) を見る**。自前の driver を書くと判定の実装が 1 つ増える。「復元の作法」(`rules-checklists/` 側) と手順 0〜3 の guard
 (baseline green / 当たったか / 誤ファイル / 構文 = 第 3 の結果 / zero execution / red の帰属 /
-元の作業ツリーが run の間に変わったら判定不能 / 各 run の時間の上限 = `--timeout`、超えたら rc=10) を機械で強制する。使い捨て worktree の中だけで変異させるので作業ツリーを触らず、
+元の作業ツリーが run の間に変わったら rc=9 / 各 run の時間の上限 = `--timeout`、超えたら rc=10) を機械で強制する。使い捨て worktree の中だけで変異させるので作業ツリーを触らず、
 未コミットの変更は持ち込むので「今書いたテスト」も検証できる。変異の当て方 (`--apply`) は呼び出し側の責任。
 射程の外 (assert の誤り・観測設計・fixture / seam) はスクリプト冒頭に書いてある。
 rc=0 が保証するのは「`--expect` の検査が落ちた」**まで**で、「それだけが落ちた」ではない。

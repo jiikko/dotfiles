@@ -57,7 +57,7 @@ Claudeの既存grep案内hookは、Goを明示した検索には `index -name` /
 
 ## 3. セルフレビューで gate を回す
 
-実装が終わったら、commit の前に回す。repo が `make test` や CI に `gate` を組み込んでいれば、その target (dotfiles は `make test-dupscan-gate`) を回す。下限 (`-min-nodes`) などの指定が素の `dupscan gate` と違うことがある (組み込んでいない repo では、ここで回すのが唯一の確かめ)。
+実装が終わったら、commit の前に回す。repo が `make test` や CI に `gate` を組み込んでいれば同じ検査がそこでも走るので、先に回せば手戻りが減る。ただし下限 (`-min-nodes`) などの指定は repo の target が決める (dotfiles の make と CI は 12、素の `dupscan gate` は 20) ので、最後はその target (dotfiles は `make test-dupscan-gate`) で確かめる (組み込んでいない repo では、ここで回すのが唯一の確かめ)。
 
 ```sh
 dupscan gate                    # upstream との merge-base から作業ツリーまでに増えた写し。無ければ 1 行で rc=0

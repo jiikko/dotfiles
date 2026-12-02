@@ -87,9 +87,9 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
   ただし半数近くが lockman の敵対レビューの連番で、1 module に偏る)。2026-11-18 までに dotfiles で 18 回回した。
   発見は K1・K3・K4 に分類できた (749・886 の 6 件ほか)。偽陽性の記録は無い。K2 の発見はまだ無い (内訳は issue 1088)
 - `entry-parity` は 2026-11-19 に足した (issue 1088)。done の bug 240 件のうち N2 の形は 4 件で、見つけ方が broken-code・security・作業中・dogfooding に散っていた。
-  debug API がある repo の口ごとの突き合わせは `improve-debug-api` が持つので、ここは入口の列挙と引き渡しまで。2026-11-26 に初めて回し (ja-writing。issue 1113)、1 件 (1114) を見つけた
+  debug API がある repo の口ごとの突き合わせは `improve-debug-api` が持つので、ここは入口の列挙と引き渡しまで。2026-11-26 に初めて回し (ja-writing。issue 1113)、1 件 (1114) を見つけた。偽陽性が出ないかは、まだ 1 回分しか見ていない
 - `polymorphism` の型 (D1〜D4) と「数えない」は 2026-11-21 に足した (issue 1105。obaket で provider の種別の switch が抽象の層の 53 か所に散らばっていたのを、どの監査も発見にしていなかった)。
-  2026-11-26 に初めて回し (ja-writing。issue 1113)、0 件だった。host とイベントの分岐は D1 の「数えない」(閉じた集合) に当たった
+  型を足してから 2026-11-26 に初めて回し (ja-writing。issue 1113)、0 件だった。host とイベントの分岐は「数えない」(閉じた集合) に当たった。shell が中心の repo ではまだ回していない
 - 完了済み issue の検出と done への移動は監査タイプに置かない。**`/issue-sync` を使う** (2026-10-07 に `issues-done` を削った。2 回の実走で完了判定 0 件、`issue-sync` と役割が同じ)
 
 ## Step 3: 実行モードの選択

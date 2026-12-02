@@ -64,7 +64,7 @@ find issues -name done -prune -o -type f -name '*.md' -print0   # 起点は repo
 - **`issues/` 直下 / `issues/epic/<name>/` = open**（検証対象）
 - **`issues/epic/<name>/pending/` = 着手保留**（global の `issues/pending/` と同じ扱い。完了先は group 内の `done/`）
 - **`issues/pending/` = 着手保留**（open だが着手条件待ち。検証はするが、報告では open と分けて出す）
-- **`issues/waiting/` / `issues/epic/<name>/waiting/` = 外部の事象待ち**（着手済みで、こちらから起こせない再現・観測を待つ。pending と同じく検証して分けて出す）
+- **`issues/waiting/` = 外部の事象待ち**（着手済みで、こちらから起こせない再現・観測を待つ。pending と同じく検証して分けて出す。group 内の `waiting/` は予約外で、viewer では迷子 `?`）
 - **`issues/next/` / `issues/epic/<name>/next/` = claim 中の open**（検証対象。完了時は global issue が `issues/done/`、
   **group issue は `issues/epic/<name>/done/`** へ移す。2026-09-06 / issue 291。group の完了を global へ出すと
   パスから epic 所属が消え、viewer が epic の進捗を出せなくなる）。
@@ -167,7 +167,7 @@ AskUserQuestion で「これらの issue を `done/` へ移動しますか？」
    この issue を指していれば `](done/NNN-x.md)` へ直す**（どちらも切れるとリンク検査が赤くなる）。
    🚨 **宛先は issue の居場所で決まる**（2026-09-06 / issue 291。epic の外へ出さない）:
    - `issues/` 直下・`issues/next/`・`issues/pending/`・`issues/waiting/` → `issues/done/`
-   - **`issues/epic/<name>/` とその `next/` `pending/` `waiting/`** → **`issues/epic/<name>/done/`**
+   - **`issues/epic/<name>/` とその `next/` `pending/`** → **`issues/epic/<name>/done/`**
      （無ければ `mkdir -p issues/epic/<name>/done` してから `git mv`）
    - `issues/epic/<name>/<予約外の名前>/`（`closed/` 等。viewer では迷子 `?`）→ その group の
      `issues/epic/<name>/done/`。`issues/epic/*.md`（group 名の無い迷子）→ `issues/done/`
