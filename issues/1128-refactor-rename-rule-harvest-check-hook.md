@@ -1,5 +1,7 @@
 # 1128 (refactor): Stop hook `rule-harvest-check` の名前を、見直しも促す今の役目に合わせる
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-02〜）
+
 起票日: 2026-12-02
 
 ## 概要
