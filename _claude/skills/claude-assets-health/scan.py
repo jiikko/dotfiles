@@ -10,7 +10,8 @@
      判定はモデルが行う
   2. 強調の密度: ファイルごとの 🚨・強い語 (必ず / 絶対 / 禁止 / MUST / NEVER / CRITICAL)・太字の数を 1000 字あたりで並べる
   3. skill の発火語: description の「」の語が 2 つ以上の skill に出る・片方の語を含む組と、「」の語を持たない skill
-  4. skill-eval のケースが無い skill (<root>/_claude/skill-evals/<name>/<case>/prompt.md が無い。bin/skill-eval が読む形)
+  4. skill-eval のケースが無い skill (<root>/_claude/skill-evals/<name>/<case>/prompt.md が無い。bin/skill-eval は case.yaml と深い段も数えるが、
+     今の skill-evals はすべてこの形)
 rc: 0 = 走査を終えた (候補の有無は問わない。末尾の「候補の合計」を読む) /
     2 = 使い方の誤り・対象の群が空・参照を 1 件も解決できなかった群か種類がある・抽出か解決の較正 (canary) が外れた
 検出しないもの:
@@ -102,12 +103,31 @@ def classify(tok):
     return None, tok
 
 
+def fence_blocks(text):
+    """fence の (開始, 終わり) の位置を返す。CommonMark と同じく、開きの印 (``` か ~~~ の 3 つ以上) と同じ字で、開きの長さ以上の行で閉じる。
+    字下げは開きと閉じで揃っていなくてよく (箇条書きの中の fence)、行末の CR も許す。
+    閉じ忘れの fence は fence として扱わない (文書の終わりまでをコードとして照合すると、散文の語が雑音の候補になる)。"""
+    blocks, pos, opened = [], 0, None
+    for line in text.splitlines(keepends=True):
+        s = line.rstrip("\r\n")
+        if opened is None:
+            m = re.match(r"[ \t]*(`{3,}|~{3,})", s)
+            if m and not (m.group(1)[0] == "`" and "`" in s[m.end():]):
+                opened = (pos, m.group(1)[0], len(m.group(1)))
+        elif re.fullmatch(r"[ \t]*" + re.escape(opened[1]) + "{%d,}[ \t]*" % opened[2], s):
+            blocks.append((opened[0], pos + len(line)))
+            opened = None
+        pos += len(line)
+    return blocks
+
+
 def ref_tokens(text):
     """(位置, 語) を返す: コードスパンの全部の語・fence の中の全部の語・リンクの先。"""
-    # 箇条書きの中の字下げした fence と ~~~ の fence も拾う。閉じは開きと同じ字下げ・同じ印
-    fence = re.compile(r"^([ \t]*)(```|~~~)[^\n]*\n.*?^\1\2[ \t]*$", re.M | re.S)
-    spans = [(m.start(), m.group(0)) for m in fence.finditer(text)]
-    body = fence.sub(lambda m: " " * len(m.group(0)), text)
+    blocks = fence_blocks(text)
+    spans = [(a, text[a:b]) for a, b in blocks]
+    body = text
+    for a, b in blocks:
+        body = body[:a] + " " * (b - a) + body[b:]
     spans += [(m.start(), m.group(1)) for m in re.finditer(r"`([^`\n]+)`", body)]
     for start, s in spans:
         # 日本語の文に続けて書いたパスもあるので、空白で切った語ではなく ASCII のパスの字の並びを取る
@@ -120,11 +140,12 @@ def ref_tokens(text):
 def canary(root, src):
     """抽出と解決が既知の入力で既知の答えを返すこと (本走査と同じ関数を通す)。"""
     probe = ("a `bash scripts/x.sh` b [l](../y.md) `z-rule.md`\n```\nrun bin/w\n```\n"
-             "1. x\n   ```sh\n   run bin/v\n   ```\n~~~\nrun bin/u\n~~~\nissue 977, Issue #978")
+             "1. x\n   ```sh\n   run bin/v\n  ```\n~~~\nrun bin/u\n~~~\n````md\n```sh\nrun bin/t\n```\n````\r\n"
+             "```\r\nrun bin/s\r\n```\r\nissue 977, Issue #978")
     toks = [t for _, t in ref_tokens(probe)]
     kinds = {classify(t)[1]: classify(t)[0] for t in toks}
     want = {"scripts/x.sh": "パス", "../y.md": "パス", "z-rule.md": "rule のファイル名", "bin/w": "パス", "bin/v": "パス",
-            "bin/u": "パス"}
+            "bin/u": "パス", "bin/t": "パス", "bin/s": "パス"}
     issues = [int(m.group(2)) for m in ISSUE_REF.finditer(probe)]
     return (all(kinds.get(k) == v for k, v in want.items()) and issues == [977, 978]
             and resolve_path("_claude/CLAUDE.md", src, root) and not resolve_path("_claude/__scan_canary_absent__", src, root))
