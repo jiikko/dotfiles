@@ -1,0 +1,312 @@
+#!/bin/bash
+# land — dotfiles の worktree で commit した作業を master へ届け、本体の checkout を追い付かせて worktree を消すまでを 1 コマンドで行う。
+#
+#   bin/land [--check '<検査のコマンド>'] [<worktree>]     # <worktree> を省くと cwd の worktree
+#
+# いつ使う: dotfiles の worktree (.claude/rules/worktree-per-session.md) で作業を commit し終えたとき。手で
+#   push → pull_main_checkout.sh → worktree remove を組まない (前段の rc を見ずに後段へ進む・push 済みの判定を HEAD で行う、を踏む)。
+#
+# 段 (どこかで止まったら後段へ進まず、止まった段と rc を出す):
+#   1. worktree に未 commit の変更 (untracked・skip-worktree / assume-unchanged の印のファイルを含む)、途中の rebase / merge /
+#      cherry-pick / revert / bisect、初期化した submodule (git worktree remove が --force 無しでは消さない) があれば止める。勝手に commit しない。
+#      origin/<branch>..HEAD の merge commit (2 の rebase が merge を捨て、merge の中で足した変更も消える) は、2 で fetch した後に見て止める
+#   2. origin の push 先のブランチ (origin の HEAD が指すもの) を fetch して rebase する。
+#      衝突したら rebase を開いたまま止める (--continue / --abort は呼んだ側が決める)
+#   3. rebase で origin の commit を取り込んだら、その一覧と変わったファイルを出す。--check を渡していれば、そのときだけ
+#      worktree の root で bash -c で回し、rc≠0 か、検査が worktree を書き換えたら止める (取り込みが無ければ、呼ぶ前に回した検査がそのまま有効なので回さない)
+#   4. 自分の commit (origin/<branch>..HEAD) の先端を控えて `git push --porcelain origin HEAD:<branch>`。--no-verify は使わない。
+#      ref が拒否され、かつ origin の先端が動いていたら 2 へ戻る (LAND_ATTEMPTS 回まで。指定しないと 3)。それ以外の失敗は止める
+#   5. push の rc に関係なく origin を fetch し直し、控えた先端が origin/<branch> に入ったかを確かめる。入っていなければ止める
+#      (push は rc=0 なのに pushurl が別の repo / fetch できない)。rc≠0 でも入っていれば (ref の更新の後に push が死んだ) 先へ進む
+#   6. 本体の checkout を scripts/pull_main_checkout.sh で pull する
+#   7. HEAD が 4 の時点から動いていたら止める (4 の後に commit が入った)。動いていなければ、worktree の reflog の commit のうち
+#      中身が origin/<branch> に無いもの (origin に重ねると衝突するか木が変わり (git merge-tree)、分岐点からの patch が origin の履歴に揃っていない)
+#      を、互いの祖先を除いた先端だけ refs/land/<sha> に残す
+#      (HEAD を古い commit へ戻した・rebase を捨てた・amend した、で HEAD から外れた commit は、reflog が worktree と一緒に消えると
+#      辿れなくなる)。残した ref は一覧で出す。確かめて要らなければ `git update-ref -d` で消す。
+#      止めずに残すのは、amend・fixup・足してから消す途中の commit のような普通の操作でも、中身の違う commit が reflog に残るため
+#      (雑音を減らす判定を足すと、子孫が祖先の変更を消した形で取りこぼす。残しすぎる向きに倒している)。
+#      worktree と一緒に消える ignored のファイル (ビルドの生成物・tmp/) を一覧で出し、`git -C <本体> worktree remove <worktree>`
+#      (--force は付けない。汚れていれば git が拒否する)
+#   8. push した先端を `land: pushed <sha> to origin/<branch>` の行で出し、CI を待つコマンド (bin/ci-log -i) を案内する
+#   自分の commit が 1 つも無い (rebase で全部 origin と同じになった) ときは 4・5 を飛ばして 6 へ進む
+#
+# 対象: 本体の checkout が DOTFILES_DIR (指定しなければ ~/dotfiles) の repo の、本体ではない worktree だけ。
+#   pro-con の取り込みの係 (merge で取り込む。他の repo でも動く) は対象にしない (src/pro-con/integrator-guide.md の手順のまま)。
+#
+# exit code: 0 = 届けて worktree を消した / 1 = push する前か push の拒否で止まった (origin は変わっていない。worktree は残る) /
+#   2 = 引数・環境の誤り / 3 = push の後、origin に入ったかを確かめられないか入っていない (worktree は残る) /
+#   4 = push の後 (push するものが無かったときも)、本体の pull か、worktree を消す前の確かめか削除で止まった (worktree は残る。
+#       止まった段の出力を見て、残りを手で行う)
+#   130 / 143 = 中断 (Ctrl-C / TERM)。7 より前なら worktree は残る。push の後で中断したら、もう一度 land を打てば 5 から先を確かめ直す
+#   (自分の commit が origin と同じになっているので 4 を飛ばす)
+#
+# 検出しないもの: reflog に残らない形で HEAD から外れた commit (core.logAllRefUpdates=false の worktree・reflog expire の後) /
+#   origin で同じ patch が入ってから revert されていた commit (rebase が「既にある」として落とし、7 も同じ patch が履歴にあるので残さない) /
+#   中身の無い commit (--allow-empty。木が origin と同じなので 7 で残さない) / origin に重ねると衝突し、同じ文脈の別の位置へ origin が同じ変更を入れていた commit (patch-id は行番号を見ないので「ある」とみなす) /
+#   ignored の dir の中の別の repo (一覧に出るだけで消える) / 7 の確かめと remove の間に入った commit / worktree の外 (stash・他の worktree) の変更
+#
+# 環境変数: LAND_ATTEMPTS / DOTFILES_DIR / LAND_TEST_BEFORE_PUSH (テスト専用。push の前に bash -c で走らせる。origin を先へ進めて拒否を作る)
+set -uo pipefail
+unset CDPATH
+_self="$(readlink -f "${BASH_SOURCE[0]}")" || { echo "land: 実体を解決できない" >&2; exit 2; }
+root="$(dirname "$(dirname "$_self")")" # dotfiles (bin/ の親)
+# 🚨 hook などから継承した GIT_DIR / GIT_WORK_TREE は `git -C` より優先され、別の repo を書く
+# shellcheck source=bin/lib/git_location_env.sh
+. "$root/bin/lib/git_location_env.sh" || { echo "land: bin/lib/git_location_env.sh を読めない" >&2; exit 2; }
+git_location_env_unset || { echo "land: 継承した git の場所の環境変数を外せない" >&2; exit 2; }
+# shellcheck source=bin/lib/origin_push.sh
+. "$root/bin/lib/origin_push.sh" || { echo "land: bin/lib/origin_push.sh を読めない" >&2; exit 2; }
+
+stage=0
+# 中断の合図を受けた後の失敗は、表示の理由より中断を優先する (Ctrl-C は process group に届き、走っていた git も死んで別の理由に見える)
+die() {
+  printf 'land: [段 %s] %s\n' "$stage" "$1" >&2
+  if [ -n "${sig:-}" ]; then printf 'land: [段 %s] 中断した (worktree は残した)\n' "$stage" >&2; exit "$sig"; fi
+  exit "${2:-2}"
+}
+
+check=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+    --check) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: --check には検査のコマンドを渡す"; check=$2; shift 2 ;;
+    --) shift; break ;;
+    -*) die "usage: 不明なオプション: $1 (bin/land --help)" ;;
+    *) break ;;
+  esac
+done
+[ $# -le 1 ] || die "usage: bin/land [--check '<cmd>'] [<worktree>]"
+wt="$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null)" || die "git の worktree ではない: ${1:-.}"
+wt="$(cd "$wt" && pwd -P)" || die "worktree を解決できない: $wt"
+common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)" || die "git の共通 dir を読めない"
+gitdir="$(git -C "$wt" rev-parse --path-format=absolute --git-dir)" || die "git の dir を読めない"
+main="$(cd "$(dirname "$common")" && pwd -P)" || die "本体の checkout を解決できない"
+want="$(cd "${DOTFILES_DIR:-${HOME:-}/dotfiles}" 2>/dev/null && pwd -P)" || die "本体 (DOTFILES_DIR か ~/dotfiles) が無い"
+[ "$main" = "$want" ] || die "dotfiles の worktree ではない (本体が ${main}。land は $want の worktree だけを扱う)"
+[ "$gitdir" != "$common" ] && [ "$wt" != "$main" ] || die "本体の checkout そのものでは打たない。worktree の中で打つ"
+# push 先は origin の HEAD が指すブランチに固定する (本体の checkout が追うブランチと同じ。別のブランチへ push すると、6 の pull が届けた commit を取り込まない)
+branch="$(origin_push_branch "$wt")" || die "push 先のブランチが決まらない (origin/HEAD が無い)"
+attempts="${LAND_ATTEMPTS:-3}"
+[[ "$attempts" =~ ^[1-9][0-9]?$ ]] || die "LAND_ATTEMPTS は 1〜99: $attempts"
+work="$(mktemp -d "${TMPDIR:-/tmp}/land.XXXXXX")" || die "一時 dir を作れない"
+trap 'rm -rf -- "$work"' EXIT
+origin_ref="refs/remotes/origin/$branch"
+
+# require_clean <何の後か>: 未 commit の変更・途中の操作・消せない submodule があれば止める (rc=1)
+require_clean() {
+  local d dirty flagged subs
+  for d in rebase-merge rebase-apply; do [ ! -e "$gitdir/$d" ] || die "途中の rebase がある ($gitdir/$d)。--continue か --abort で閉じてから打つ" 1; done
+  for d in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG sequencer; do
+    [ ! -e "$gitdir/$d" ] || die "途中の操作がある ($gitdir/$d)。閉じてから打つ" 1
+  done
+  dirty="$(git -C "$wt" status --porcelain --untracked-files=normal)" || die "git status を読めない" 1
+  if [ -n "$dirty" ]; then
+    printf '%s\n' "$dirty" >&2
+    die "${1}未 commit の変更がある。commit してから打つ (land は commit しない)" 1
+  fi
+  # skip-worktree (S) と assume-unchanged (小文字) の印のファイルは、手元の変更が git status に出ない
+  flagged="$(git -C "$wt" ls-files -v | grep -E '^([a-z]|S) ' || true)"
+  if [ -n "$flagged" ]; then
+    printf '%s\n' "$flagged" >&2
+    die "skip-worktree / assume-unchanged の印のファイルがある (手元の変更が見えない)。印を外して確かめてから打つ" 1
+  fi
+  # 出力が空 (submodule が無い) のときに here-string の空行を数えないよう、空かを先に見る
+  subs="$(git -C "$wt" submodule status 2>/dev/null)"
+  if [ -n "$subs" ] && grep -qv '^-' <<<"$subs"; then
+    die "初期化した submodule がある (git worktree remove は --force 無しで消さない)。git submodule deinit --all してから打つ" 1
+  fi
+}
+
+# require_no_merges: origin/<branch>..HEAD に merge commit があれば止める (rebase が捨てる)
+require_no_merges() {
+  local merges
+  merges="$(git -C "$wt" rev-list --merges "$origin_ref..HEAD")" || die "merge commit を数えられない" 1
+  [ -z "$merges" ] || die "origin/$branch より先に merge commit がある (rebase が merge と、その中で足した変更を捨てる)。merge を使わずに commit し直してから打つ" 1
+}
+
+# unlanded_commits: worktree の reflog の commit のうち、中身が origin/<branch> に無いものを出す。読めなければ rc≠0
+# 候補は 1 つずつ判定し、祖先・子孫の関係で外さない: 子孫が祖先の変更を消すのは、打ち消した場合だけでなく、衝突を origin の側で
+# 解いた場合 (merge / merge --squash / cherry-pick の -X theirs) もあり、履歴の形からは見分けられない。
+# 残すと決めたものの中でだけ先端に絞る (先端の ref から祖先を辿れるので、何も失わない)
+unlanded_commits() {
+  local s shas rc cands=() kept=() indep
+  shas="$(git -C "$wt" reflog --format=%H HEAD)" || return 1
+  OTREE="$(git -C "$wt" rev-parse "$origin_ref^{tree}")" || return 1
+  for s in $(printf '%s\n' "$shas" | sort -u); do
+    rc=0; git -C "$wt" merge-base --is-ancestor "$s" "$origin_ref" || rc=$?
+    case $rc in 0) ;; 1) cands+=("$s") ;; *) return 1 ;; esac
+  done
+  [ "${#cands[@]}" -gt 0 ] || return 0
+  ORIGIN_IDS="$(verbatim_patch_ids "$origin_ref" --not "${cands[@]}")" || return 1
+  for s in "${cands[@]}"; do
+    unlanded_one "$s" || return 1
+    [ -z "$UNLANDED" ] || kept+=("$s")
+  done
+  [ "${#kept[@]}" -gt 0 ] || return 0
+  indep="$(git -C "$wt" merge-base --independent "${kept[@]}")" || return 1
+  printf '%s\n' "$indep"
+}
+
+# verbatim_patch_ids <rev-list の引数...>: merge でない commit の patch-id (空白の差も区別する) を 1 行ずつ出す
+verbatim_patch_ids() {
+  git -C "$wt" log -p --no-merges --no-color --no-ext-diff "$@" | git -C "$wt" patch-id --verbatim | awk '{ print $1 }'
+}
+
+# unlanded_one <commit>: 中身が origin/<branch> に無ければ UNLANDED に <commit> を入れる (あれば空)。判定できなければ rc≠0。
+# merge-tree で origin に重ね、衝突せず (rc=0) 木が変わらなければ「中身は origin にある」。衝突 (rc=1) は木を比べずに「無い」側
+# (バイナリ・symlink の衝突では merge-ort が origin の側を木に置くので、木は origin と同じになる)。共通の祖先の無い commit も「無い」側。
+# merge-tree が衝突したときだけ、origin との分岐点から <commit> までの commit が merge を含まず、全部の patch が origin の側の
+# どれかと同じなら「ある」に戻す: rebase の前の途中の commit (後の commit が同じ行を直した) は、tip に重ねると衝突するが、
+# rebase の後の写しが origin に載っている。衝突せずに木が変わる commit には戻しを使わない: patch-id は行番号を見ないので、
+# 同じ文脈が繰り返されるファイルでは、別の位置への同じ変更と一致する。<commit> の patch だけで決めない (reflog に載らない祖先の中身を見落とす)。
+# patch-id は --verbatim (空白の差で意味の変わる YAML・Makefile の変更を同じとみなさない)。patch-id だけで判定しない
+# (近い行を origin が変えた後の rebase・衝突の解決で patch が変わり、普通の操作で毎回「無い」になる)
+unlanded_one() {
+  local s=$1 mtree rc=0 merges ids id
+  UNLANDED=""
+  if ! git -C "$wt" merge-base "$origin_ref" "$s" >/dev/null 2>&1; then UNLANDED=$s; return 0; fi
+  mtree="$(git -C "$wt" merge-tree --write-tree --no-messages "$origin_ref" "$s")" || rc=$?
+  case $rc in
+    0) [ "${mtree%%$'\n'*}" = "$OTREE" ] || UNLANDED=$s; return 0 ;;
+    1) ;;
+    *) return 1 ;;
+  esac
+  UNLANDED=$s
+  merges="$(git -C "$wt" rev-list --merges "$s" --not "$origin_ref")" || return 1
+  [ -z "$merges" ] || return 0
+  ids="$(verbatim_patch_ids "$s" --not "$origin_ref")" || return 1
+  [ -n "$ids" ] || return 0
+  for id in $ids; do
+    grep -qxF -- "$id" <<<"$ORIGIN_IDS" || return 0
+  done
+  UNLANDED=""
+}
+
+sig=""
+trap 'sig=130' INT
+trap 'sig=143' TERM
+check_signal() { [ -z "$sig" ] || { printf 'land: [段 %s] 中断した (worktree は残した)\n' "$stage" >&2; exit "$sig"; }; }
+
+# --- 1 ---
+stage=1
+require_clean ""
+
+tip=""
+for ((i = 1; i <= attempts; i++)); do
+  # --- 2 ---
+  stage=2
+  origin_push_fetch "$wt" "$branch" || die "origin の $branch を fetch できない" 1
+  base="$(git -C "$wt" rev-parse "$origin_ref")" || die "origin/$branch が無い" 1
+  require_no_merges
+  old_base="$(git -C "$wt" merge-base HEAD "$base" 2>/dev/null || true)"
+  if ! git -C "$wt" rebase -q "$origin_ref" >"$work/rebase.out" 2>&1; then
+    cat "$work/rebase.out" >&2
+    if [ -e "$gitdir/rebase-merge" ] || [ -e "$gitdir/rebase-apply" ]; then
+      die "rebase が衝突で止まった。rebase は開いたまま。解いて --continue するか --abort してから打ち直す (何も push していない)" 1
+    fi
+    die "rebase を始められなかった (何も push していない)" 1
+  fi
+  check_signal
+
+  # --- 3 ---
+  stage=3
+  if [ -n "$old_base" ] && [ "$old_base" != "$base" ]; then
+    printf 'land: rebase で origin の commit を取り込んだ (%s..%s):\n' "${old_base:0:9}" "${base:0:9}"
+    git -C "$wt" log --oneline "$old_base..$base" | sed 's/^/  /'
+    git -C "$wt" diff --stat "$old_base" "$base" | tail -1 | sed 's/^/  /'
+    if [ -n "$check" ]; then
+      printf 'land: 取り込んだので検査をやり直す: %s\n' "$check"
+      (cd "$wt" && bash -c "$check") || die "検査が rc=$? で落ちた (何も push していない)" 1
+      check_signal
+      require_clean "検査が worktree を書き換えた (検査した木と push する木が違う)。"
+    fi
+  fi
+
+  # --- 4 ---
+  stage=4
+  n_own="$(git -C "$wt" rev-list --count "$origin_ref..HEAD")" || die "自分の commit を数えられない" 1
+  if [ "$n_own" -eq 0 ]; then
+    printf 'land: 自分の commit は origin/%s に全部ある (push するものが無い)\n' "$branch"
+    tip=""
+    head_at_push="$(git -C "$wt" rev-parse HEAD)" || die "HEAD を読めない" 1
+    break
+  fi
+  tip="$(git -C "$wt" rev-parse HEAD)" || die "HEAD を読めない" 1
+  head_at_push=$tip
+  printf 'land: origin/%s へ push する (%d 件):\n' "$branch" "$n_own"
+  git -C "$wt" log --oneline "$origin_ref..HEAD" | sed 's/^/  /'
+  if [ -n "${LAND_TEST_BEFORE_PUSH:-}" ]; then bash -c "$LAND_TEST_BEFORE_PUSH"; fi
+  check_signal
+  push_rc=0
+  git -C "$wt" push --porcelain origin "$tip:refs/heads/$branch" >"$work/push$i.out" 2>"$work/push$i.err" || push_rc=$?
+
+  # --- 5 ---
+  # 🚨 判定は push の rc でも HEAD でもなく、push の前に控えた先端が origin に入ったかで行う
+  stage=5
+  if ! origin_push_fetch "$wt" "$branch" 2>/dev/null; then
+    cat "$work/push$i.err" "$work/push$i.out" >&2
+    die "push は rc=$push_rc で終わったが、origin の $branch を fetch できず、入ったかを確かめられない ($tip)" 3
+  fi
+  if git -C "$wt" merge-base --is-ancestor "$tip" "$origin_ref" 2>/dev/null; then
+    [ "$push_rc" -eq 0 ] || printf 'land: push は rc=%d で終わったが、origin に入っている\n' "$push_rc"
+    break
+  fi
+  cat "$work/push$i.err" "$work/push$i.out" >&2
+  [ "$push_rc" -ne 0 ] || die "push は rc=0 だったが origin/$branch に $tip が無い (pushurl が別の repo など)" 3
+  stage=4
+  if why="$(origin_push_rejected "$branch" "$work/push$i.out")" && [ "$(git -C "$wt" rev-parse "$origin_ref")" != "$base" ]; then
+    printf 'land: origin/%s が先へ進んでいた (%s)。取り込み直して再試行する (%d/%d)\n' "$branch" "$why" "$i" "$attempts" >&2
+    tip=""
+    continue
+  fi
+  die "push できなかった (pre-push の検査など。--no-verify は使わない。origin は変わっていない)" 1
+done
+if [ "$i" -gt "$attempts" ]; then stage=4; die "$attempts 回とも origin が先へ進んでいて push できなかった" 1; fi
+
+check_signal
+# --- 6 ---
+stage=6
+DOTFILES_DIR="$main" "$root/scripts/pull_main_checkout.sh" >"$work/pull.out" 2>&1
+pull_rc=$?
+if [ "$pull_rc" -ne 0 ]; then
+  cat "$work/pull.out" >&2
+  die "origin には入ったが、本体 ($main) の pull が rc=$pull_rc で止まった。worktree は残した ($wt)" 4
+fi
+
+# --- 7 ---
+stage=7
+check_signal
+if [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" != "$head_at_push" ]; then
+  die "push の後に worktree の HEAD が動いた ($head_at_push → $(git -C "$wt" rev-parse --short HEAD 2>/dev/null))。worktree は残した ($wt)" 4
+fi
+unlanded="$(unlanded_commits)" || die "worktree の reflog を読めない (HEAD から外れた commit を残せない)。worktree は残した ($wt)" 4
+check_signal
+if [ -n "$unlanded" ]; then
+  printf 'land: 中身が origin/%s に無い commit を refs/land/ に残す (%s の reflog から。確かめて要らなければ git update-ref -d で消す):\n' "$branch" "$wt"
+  for s in $unlanded; do
+    git -C "$main" update-ref "refs/land/$s" "$s" || die "refs/land/$s を作れない。worktree は残した ($wt)" 4
+    printf '  refs/land/%s %s\n' "$s" "$(git -C "$main" log -1 --format=%s "$s")"
+  done
+fi
+check_signal
+ignored="$(git -C "$wt" status --porcelain --ignored --untracked-files=normal | sed -n 's/^!! //p')"
+if [ -n "$ignored" ]; then
+  printf 'land: worktree と一緒に消える ignored のファイル (%d 件):\n' "$(printf '%s\n' "$ignored" | wc -l | tr -d ' ')"
+  printf '%s\n' "$ignored" | head -20 | sed 's/^/  /'
+fi
+check_signal
+git -C "$main" worktree remove "$wt" >"$work/rm.out" 2>&1 || {
+  cat "$work/rm.out" >&2
+  die "origin に入り本体も pull したが、worktree を消せなかった ($wt)" 4
+}
+
+# --- 8 ---
+stage=8
+printf 'land: ✓ 本体 (%s) を pull し、worktree (%s) を消した\n' "$main" "$wt"
+if [ -n "$tip" ]; then
+  printf 'land: pushed %s to origin/%s\n' "$tip" "$branch"
+  # shellcheck disable=SC2016 # 打つコマンドをそのまま見せる (展開しない)
+  printf 'land: CI を待つなら: id=$(bin/ci-log -i Tests %s); gh run watch --exit-status "$id"  (rc=4 は run がまだ無い)\n' "${tip:0:9}"
+fi
+exit 0

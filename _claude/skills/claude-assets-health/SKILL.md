@@ -28,7 +28,7 @@ hook が注入する文 (`_claude/issue-rules*`) と agent の定義は対象外
 ```
 
 作業の dir は `skill-tmpdir claude-assets-health` が返す dir (以下 `$W`)。対象の repo は dotfiles の配置を前提にする (`_claude/` を持つ repo)。
-直すときは repo の作業の規約 (dotfiles なら worktree を切って `git push origin HEAD:master`) に従う。
+直すときは repo の作業の規約 (dotfiles なら worktree を切り、commit して `bin/land` で届ける) に従う。
 
 ## Step 1: 機械で候補を出す
 

@@ -59,19 +59,12 @@ repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "git の repo の中�
 . "$TOOL_ROOT/bin/lib/go_tool.sh" || die "$TOOL_ROOT/bin/lib/go_tool.sh を読めない"
 go_tool_resolve ISSUE_CLAIM "$TOOL_ROOT" glogx/cmd/issue-claim issue-claim help || die "issue-claim を用意できない"
 
+# shellcheck source=bin/lib/origin_push.sh
+. "$TOOL_ROOT/bin/lib/origin_push.sh" || die "$TOOL_ROOT/bin/lib/origin_push.sh を読めない"
 branch="${ISSUE_CLAIM_BRANCH:-}"
-if [ -z "$branch" ]; then
-  # origin の HEAD が今どのブランチを指すかを origin に聞く (refs/remotes/origin/HEAD は clone の時点の値で、GitHub 側で切り替えても更新されない)
-  branch="$(git -C "$repo" ls-remote --symref origin HEAD 2>/dev/null | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2; exit }')"
-fi
-if [ -z "$branch" ]; then
-  branch="$(git -C "$repo" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-  branch="${branch#origin/}"
-fi
+[ -n "$branch" ] || branch="$(origin_push_branch "$repo")" || true
 [ -n "$branch" ] || die "push 先のブランチが決まらない (origin/HEAD が無い)。ISSUE_CLAIM_BRANCH で指定する"
-# fetch は push 先のブランチだけに絞る: 関係の無い ref の更新の失敗 (別の fetch が持つ lock 等) で全体が rc≠0 になり、
-# 載ったかを確かめられなくなる。設定の refspec が対象を含まない clone でも追跡 ref が新しくなる
-fetch_branch() { git -C "$repo" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch"; }
+fetch_branch() { origin_push_fetch "$repo" "$branch"; }
 fetch_branch || die "origin の $branch を fetch できない" 1
 git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null || die "origin/$branch が無い"
 attempts="${ISSUE_CLAIM_ATTEMPTS:-3}"
@@ -97,12 +90,6 @@ trap 'sig=130' INT
 trap 'sig=143' TERM
 pushed=0
 nothing_pushed() { if [ "$pushed" -eq 1 ]; then echo "確かめた時点では origin に載っていない"; else echo "何も push していない"; fi; }
-# ref_rejected <porcelain の stdout>: 対象のブランチへの ref の行が拒否 (`!`) か。拒否なら理由 (`[rejected] (fetch first)` など) を出す
-# 照合は文字列の末尾の比較で行う (正規表現にすると、ブランチ名の `+` `(` などで外れる)
-ref_rejected() {
-  awk -F'\t' -v t=":refs/heads/$branch" \
-    '$1 == "!" && length($2) >= length(t) && substr($2, length($2) - length(t) + 1) == t { print $3; found = 1 } END { exit !found }' "$1"
-}
 show_push() { cat "$work/push$1.err" "$work/push$1.out" >&2 2>/dev/null || true; }
 check_signal() { [ -z "$sig" ] || { printf 'issue_claim: 中断した (%s)\n' "$(nothing_pushed)" >&2; exit "$sig"; }; }
 
@@ -179,10 +166,8 @@ EOF
   fi
   check_signal
   # 再試行は「対象の ref が拒否された」かつ「origin の先端が基点から動いた」の両方のときだけ。
-  # 拒否の理由の文言 (non-fast-forward / fetch first / incorrect old value provided …) は見ない: 競合の形は文言が増えうる。
   # origin が動いたかだけで決めない: pre-push の検査で落ちたのと同時に他のセッションが push すると、検査の失敗を競合と取り違える
-  # (pre-push で落ちると ref の行は出ない。git 2.55.0 で実測)
-  if why="$(ref_rejected "$push_out")" && [ "$(git -C "$repo" rev-parse "refs/remotes/origin/$branch")" != "$base" ]; then
+  if why="$(origin_push_rejected "$branch" "$push_out")" && [ "$(git -C "$repo" rev-parse "refs/remotes/origin/$branch")" != "$base" ]; then
     printf 'issue_claim: origin/%s が先へ進んでいた (%s)。取り直して再試行する (%d/%d)\n' "$branch" "$why" "$i" "$attempts" >&2
     drop_worktree
     continue

@@ -38,6 +38,8 @@ Stop hook が (対象の repo だけ):
 
 1. このセッションが push した commit の範囲 (repo ごとの先端) を知る。transcript の `git push` から拾う案は、1133 の道具が push すると見えなくなる
    (`commit_followup_check.py` の冒頭は、別の道具が作った commit を検出しないと書く)。道具が session の印を残す形にするかを 1133 と一緒に決める
+   - 1133 で決めたこと: `bin/land` は transcript に `git push` を出さずに push する。代わりに `land: pushed <sha> to origin/<branch>` の行を出すので、
+     検出はこの行も拾う形にする (session の印のファイルは作っていない)
 2. その先端の commit に対する run を workflow ごとに見て、状態を分ける:
    - 赤 → 失敗した workflow と run の ID を添えて知らせる
    - 走っている → 印を付けずに「走っている」と知らせる (次の Stop でもう一度見る。完了の報告をし直す前に見られるように)

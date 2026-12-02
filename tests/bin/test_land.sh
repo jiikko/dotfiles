@@ -1,0 +1,469 @@
+#!/usr/bin/env bash
+# bin/land の検査。一時 dir に bare の origin・本体の clone (DOTFILES_DIR)・その worktree を作り、本物の git を通す。
+# どこかの段で止まったら、後段 (push・本体の pull・worktree の削除) が走らず worktree が残ることを場面ごとに確かめる。
+set -euo pipefail
+unset CDPATH GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+LAND="$ROOT_DIR/bin/land"
+[ -x "$LAND" ] || { printf '✗ bin/land が無い / 実行できない\n' >&2; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+work="$(cd "$work" && pwd -P)"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+export GIT_CONFIG_GLOBAL=/dev/null
+unset LAND_ATTEMPTS LAND_TEST_BEFORE_PUSH
+# 本体の pull の lock は本物の lockman を使わない (初回にビルドが要る)。-- の後ろをそのまま実行する
+cat >"$work/lockman" <<'S'
+#!/bin/bash
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+shift
+exec "$@"
+S
+chmod +x "$work/lockman"
+export PULL_MAIN_LOCKMAN="$work/lockman"
+
+FAILS=0
+fail() { printf '✗ %s\n' "$1"; FAILS=$((FAILS + 1)); }
+ok() { printf '✓ %s\n' "$1"; }
+
+# setup <name>: $work/<name>/{origin.git, main (本体), other (別のセッションの clone), wt (本体の worktree)} を作り、wt に commit を 1 つ置く
+setup() {
+  local d="$work/$1" seed="$work/$1/seed"
+  mkdir -p "$seed"
+  printf 'a\n' >"$seed/a.txt"
+  printf 'b\n' >"$seed/b.txt"
+  git -C "$seed" init -q -b master
+  git -C "$seed" add -A && git -C "$seed" commit -qm init
+  git clone -q --bare "$seed" "$d/origin.git"
+  git clone -q "$d/origin.git" "$d/main"
+  git clone -q "$d/origin.git" "$d/other"
+  git -C "$d/main" worktree add -q --detach "$d/wt" origin/master
+  printf 'mine\n' >"$d/wt/mine.txt"
+  git -C "$d/wt" add mine.txt && git -C "$d/wt" commit -qm mine
+}
+# advance <name> <file> <中身>: 別のセッションが origin を先へ進める
+advance() {
+  printf '%s\n' "$3" >"$work/$1/other/$2"
+  git -C "$work/$1/other" add "$2" && git -C "$work/$1/other" commit -qm "other $2"
+  git -C "$work/$1/other" push -q origin HEAD:master
+}
+# land <name> [引数...]: wt の中で land を打ち、rc を RC に、出力を $work/<name>.log に置く
+land() {
+  local n=$1; shift
+  RC=0
+  (cd "$work/$n/wt" && DOTFILES_DIR="$work/$n/main" "$LAND" "$@") >"$work/$n.log" 2>&1 || RC=$?
+}
+origin_tip() { git -C "$work/$1/origin.git" rev-parse master; }
+on_origin() { git -C "$work/$1/origin.git" merge-base --is-ancestor "$2" master 2>/dev/null; }
+wt_alive() { [ -d "$work/$1/wt" ] && grep -qxF "worktree $work/$1/wt" <<<"$(git -C "$work/$1/main" worktree list --porcelain)"; }
+kept() { [ -n "$(git -C "$work/$1/main" for-each-ref --contains "$2" refs/land)" ]; } # kept <name> <sha>: refs/land のどれかから辿れるか
+n_kept() { git -C "$work/$1/main" for-each-ref refs/land | wc -l | tr -d ' '; }
+main_head() { git -C "$work/$1/main" rev-parse HEAD; }
+expect_rc() { # $1=説明 $2=名前 $3=期待の rc
+  if [ "$RC" -eq "$3" ]; then ok "$1 (rc=$RC)"; else fail "$1: rc=$RC (期待 $3)"; sed 's/^/    /' "$work/$2.log"; fi
+}
+
+# --- 1. 正常系: push → 本体の pull → worktree の削除。取り込みが無いので --check は回らない ---
+setup ok
+tip="$(git -C "$work/ok/wt" rev-parse HEAD)"
+land ok --check "touch $work/ok/checked"
+expect_rc "正常系" ok 0
+on_origin ok "$tip" || fail "正常系: origin に自分の commit が無い"
+[ "$(main_head ok)" = "$(origin_tip ok)" ] || fail "正常系: 本体が origin に追い付いていない"
+wt_alive ok && fail "正常系: worktree が残っている"
+grep -qxF "land: pushed $tip to origin/master" "$work/ok.log" || fail "正常系: push した先端の行が無い"
+[ ! -e "$work/ok/checked" ] || fail "正常系: 取り込みが無いのに --check を回した"
+
+# --- 2. 未 commit の変更 (untracked) があると止まる ---
+setup dirty
+before="$(origin_tip dirty)"
+printf 'x\n' >"$work/dirty/wt/untracked.txt"
+land dirty
+expect_rc "untracked があると止まる" dirty 1
+[ "$(origin_tip dirty)" = "$before" ] || fail "untracked: origin が変わった"
+wt_alive dirty || fail "untracked: worktree が消えた"
+
+# --- 3. origin が先へ進んでいた (衝突なし): 取り込んで --check を回し、push する ---
+setup incoming
+advance incoming b.txt other
+land incoming --check "touch $work/incoming/checked"
+expect_rc "取り込みがあると --check を回して届ける" incoming 0
+[ -e "$work/incoming/checked" ] || fail "取り込み: --check を回していない"
+grep -q 'rebase で origin の commit を取り込んだ' "$work/incoming.log" || fail "取り込み: 取り込んだ commit を出していない"
+[ "$(git -C "$work/incoming/origin.git" log -1 --format=%s master)" = mine ] || fail "取り込み: origin の先端が自分の commit ではない"
+
+# --- 4. 取り込んだ後の --check が落ちると push しない ---
+setup checkfail
+advance checkfail b.txt other
+before="$(origin_tip checkfail)"
+land checkfail --check 'exit 7'
+expect_rc "取り込んだ後の検査が落ちると止まる" checkfail 1
+[ "$(origin_tip checkfail)" = "$before" ] || fail "検査の失敗: origin が変わった"
+wt_alive checkfail || fail "検査の失敗: worktree が消えた"
+
+# --- 5. rebase の衝突: rebase を開いたまま止まり、本体を pull しない ---
+setup conflict
+advance conflict mine.txt theirs
+before="$(origin_tip conflict)"
+main_before="$(main_head conflict)"
+land conflict
+expect_rc "rebase の衝突で止まる" conflict 1
+[ "$(origin_tip conflict)" = "$before" ] || fail "衝突: origin が変わった"
+[ "$(main_head conflict)" = "$main_before" ] || fail "衝突: 本体を pull した"
+wt_alive conflict || fail "衝突: worktree が消えた"
+[ -d "$(git -C "$work/conflict/wt" rev-parse --git-dir)/rebase-merge" ] || fail "衝突: rebase を閉じた (開いたまま止まる約束)"
+land conflict
+expect_rc "途中の rebase があると最初の段で止まる" conflict 1
+grep -q '途中の rebase がある' "$work/conflict.log" || fail "途中の rebase: 理由が出ていない"
+
+# --- 6. push の直前に origin が進んだ (拒否) → 取り込み直して再試行する ---
+setup retry
+LAND_TEST_BEFORE_PUSH="[ -e $work/retry/once ] || { touch $work/retry/once; printf 'r\n' >$work/retry/other/r.txt; git -C $work/retry/other add r.txt; git -C $work/retry/other commit -qm race; git -C $work/retry/other push -q origin HEAD:master; }" \
+  land retry
+expect_rc "push の拒否で取り込み直して届ける" retry 0
+grep -q '先へ進んでいた' "$work/retry.log" || fail "再試行: 再試行した旨が出ていない"
+[ "$(git -C "$work/retry/origin.git" log -1 --format=%s master)" = mine ] || fail "再試行: origin の先端が自分の commit ではない"
+grep -qx race <<<"$(git -C "$work/retry/origin.git" log --format=%s master)" || fail "再試行: 割り込んだ commit が消えた"
+
+# --- 7. 再試行の上限 ---
+setup exhaust
+before_ex="$(origin_tip exhaust)"
+LAND_ATTEMPTS=1 LAND_TEST_BEFORE_PUSH="printf 'r\n' >>$work/exhaust/other/r.txt; git -C $work/exhaust/other add r.txt; git -C $work/exhaust/other commit -qm race; git -C $work/exhaust/other push -q origin HEAD:master" \
+  land exhaust
+expect_rc "再試行の上限で止まる" exhaust 1
+on_origin exhaust "$(git -C "$work/exhaust/wt" rev-parse HEAD)" && fail "上限: 自分の commit が origin に入った"
+[ "$(origin_tip exhaust)" != "$before_ex" ] || fail "上限: 割り込みが起きていない (場面が作れていない)"
+wt_alive exhaust || fail "上限: worktree が消えた"
+
+# --- 8. pre-push の失敗: 再試行せず止まる ---
+setup prepush
+before="$(origin_tip prepush)"
+printf '#!/bin/sh\necho "pre-push: NG" >&2\nexit 1\n' >"$work/prepush/main/.git/hooks/pre-push"
+chmod +x "$work/prepush/main/.git/hooks/pre-push"
+land prepush
+expect_rc "pre-push の失敗で止まる" prepush 1
+[ "$(origin_tip prepush)" = "$before" ] || fail "pre-push: origin が変わった"
+grep -q 'pre-push: NG' "$work/prepush.log" || fail "pre-push: hook の出力を出していない"
+wt_alive prepush || fail "pre-push: worktree が消えた"
+
+# --- 9. push は rc=0 なのに origin に入っていない (pushurl が別の repo) → rc=3、本体を pull しない ---
+setup pushurl
+git clone -q --bare "$work/pushurl/origin.git" "$work/pushurl/elsewhere.git"
+git -C "$work/pushurl/main" config remote.origin.pushurl "$work/pushurl/elsewhere.git"
+before="$(origin_tip pushurl)"
+main_before="$(main_head pushurl)"
+land pushurl
+expect_rc "push は rc=0 でも origin に無ければ止まる" pushurl 3
+[ "$(origin_tip pushurl)" = "$before" ] || fail "pushurl: origin が変わった (場面が作れていない)"
+[ "$(main_head pushurl)" = "$main_before" ] || fail "pushurl: 本体を pull した"
+wt_alive pushurl || fail "pushurl: worktree が消えた"
+
+# --- 10. 本体の pull で止まる → rc=4、worktree は残る。打ち直すと push を飛ばして片付ける ---
+setup pullfail
+tip="$(git -C "$work/pullfail/wt" rev-parse HEAD)"
+PULL_MAIN_LOCKMAN=false land pullfail
+expect_rc "本体の pull で止まる" pullfail 4
+on_origin pullfail "$tip" || fail "pull の失敗: push していない"
+wt_alive pullfail || fail "pull の失敗: worktree が消えた"
+land pullfail
+expect_rc "打ち直すと残りを片付ける" pullfail 0
+grep -q 'push するものが無い' "$work/pullfail.log" || fail "打ち直し: push を飛ばした旨が出ていない"
+wt_alive pullfail && fail "打ち直し: worktree が残っている"
+
+# --- 11. 対象外: 本体そのもの・dotfiles 以外の repo の worktree ---
+setup scope
+RC=0
+(cd "$work/scope/main" && DOTFILES_DIR="$work/scope/main" "$LAND") >"$work/scope.log" 2>&1 || RC=$?
+expect_rc "本体の checkout そのものでは打たない" scope 2
+RC=0
+(cd "$work/scope/wt" && DOTFILES_DIR="$work/scope/other" "$LAND") >"$work/scope.log" 2>&1 || RC=$?
+expect_rc "dotfiles 以外の repo の worktree は扱わない" scope 2
+wt_alive scope || fail "対象外: worktree が消えた"
+
+# --- 12. 継承した GIT_DIR が別の repo を指していても、worktree の repo を扱う ---
+setup gitdir
+tip="$(git -C "$work/gitdir/wt" rev-parse HEAD)"
+GIT_DIR="$work/scope/other/.git" GIT_WORK_TREE="$work/scope/other" land gitdir
+expect_rc "継承した GIT_DIR を外す" gitdir 0
+on_origin gitdir "$tip" || fail "GIT_DIR: origin に自分の commit が無い"
+
+# --- 13. HEAD を古い commit へ戻した worktree: HEAD から外れた自分の commit を refs/land に残してから消す ---
+setup detached
+mine="$(git -C "$work/detached/wt" rev-parse HEAD)"
+git -C "$work/detached/wt" checkout -q --detach HEAD~1
+land detached
+expect_rc "HEAD から外れた自分の commit を残して片付ける" detached 0
+kept detached "$mine" || fail "外れた commit: refs/land に残していない"
+grep -q "refs/land/$mine" "$work/detached.log" || fail "外れた commit: 残した ref を出していない"
+
+# --- 13b. reflog の深い位置で外れた commit も残す。push した commit と、中身が origin にある commit は残さない ---
+setup deep
+lost="$(git -C "$work/deep/wt" rev-parse HEAD)"
+git -C "$work/deep/wt" reset -q --hard HEAD~1
+for f in y z; do printf '%s\n' "$f" >"$work/deep/wt/$f.txt"; git -C "$work/deep/wt" add "$f.txt"; git -C "$work/deep/wt" commit -qm "$f"; done
+land deep
+expect_rc "深い位置で外れた commit を残して届ける" deep 0
+kept deep "$lost" || fail "深い位置: 外れた commit を残していない"
+[ "$(n_kept deep)" = 1 ] || { fail "深い位置: 外れた commit の他も残した ($(n_kept deep) 件)"; git -C "$work/deep/main" for-each-ref refs/land; }
+
+# --- 13c. origin が近い行を変えていて、段 2 の rebase で自分の commit の patch が変わる: 中身は origin にあるので残さない ---
+setup near
+printf '1\n2\n3\n4\n' >"$work/near/other/n.txt"; git -C "$work/near/other" add n.txt; git -C "$work/near/other" commit -qm n0; git -C "$work/near/other" push -q origin HEAD:master
+git -C "$work/near/wt" fetch -q origin && git -C "$work/near/wt" rebase -q origin/master
+printf '1\n2\n3\nmine\n' >"$work/near/wt/n.txt"; git -C "$work/near/wt" commit -qam near-mine
+advance near n.txt "$(printf 'theirs\n2\n3\n4')"
+land near
+expect_rc "近い行の取り込みで patch が変わっても届ける" near 0
+[ "$(n_kept near)" = 0 ] || { fail "近い行: 中身が origin にある commit を残した"; git -C "$work/near/main" for-each-ref refs/land; }
+
+# --- 14. 本体の pull を待つ間に worktree へ commit が入った: 消さない ---
+setup late
+cat >"$work/late/lockman" <<S
+#!/bin/bash
+git -C "$work/late/wt" commit -q --allow-empty -m late
+while [ \$# -gt 0 ] && [ "\$1" != -- ]; do shift; done
+shift
+exec "\$@"
+S
+chmod +x "$work/late/lockman"
+PULL_MAIN_LOCKMAN="$work/late/lockman" land late
+expect_rc "push の後に入った commit があると消さない" late 4
+wt_alive late || fail "後から入った commit: worktree が消えた"
+grep -q 'HEAD が動いた' "$work/late.log" || fail "後から入った commit: 理由が出ていない"
+
+# --- 15. 手元の変更が git status に出ない形 (skip-worktree)・途中の bisect は最初の段で止まる ---
+setup skip
+before="$(origin_tip skip)"
+git -C "$work/skip/wt" update-index --skip-worktree a.txt
+printf 'local\n' >"$work/skip/wt/a.txt"
+land skip
+expect_rc "skip-worktree の印のファイルがあると止まる" skip 1
+[ "$(origin_tip skip)" = "$before" ] || fail "skip-worktree: origin が変わった"
+setup bisect
+git -C "$work/bisect/wt" bisect start -q >/dev/null 2>&1 || git -C "$work/bisect/wt" bisect start >/dev/null 2>&1
+land bisect
+expect_rc "途中の bisect があると止まる" bisect 1
+
+# --- 16. 取り込んだ後の --check が worktree を書き換えたら push しない ---
+setup checkwrite
+advance checkwrite b.txt other
+before="$(origin_tip checkwrite)"
+land checkwrite --check 'printf x >> a.txt'
+expect_rc "検査が worktree を書き換えたら止まる" checkwrite 1
+[ "$(origin_tip checkwrite)" = "$before" ] || fail "検査の書き換え: origin が変わった"
+
+# --- 17. worktree と一緒に消える ignored のファイルを一覧で出す ---
+setup ignored
+printf 'tmp/\n' >>"$work/ignored/main/.git/info/exclude"
+mkdir -p "$work/ignored/wt/tmp" && printf 'r\n' >"$work/ignored/wt/tmp/report.txt"
+land ignored
+expect_rc "ignored のファイルがあっても届ける" ignored 0
+grep -q 'ignored のファイル (1 件)' "$work/ignored.log" && grep -q '  tmp/' "$work/ignored.log" || fail "ignored: 消えるファイルの一覧を出していない"
+
+# --- 13d. 途中の commit (後の commit が同じ行を直した) は、rebase の前の写しが reflog に残っても残さない ---
+setup chain
+for v in c1 c2; do printf '%s\n' "$v" >"$work/chain/wt/f.txt"; git -C "$work/chain/wt" add f.txt; git -C "$work/chain/wt" commit -qm "$v"; done
+advance chain b.txt other
+land chain
+expect_rc "途中の commit の写しを残さずに届ける" chain 0
+[ "$(n_kept chain)" = 0 ] || { fail "途中の commit: rebase の前の写しを残した ($(n_kept chain) 件)"; git -C "$work/chain/main" for-each-ref refs/land; }
+
+# --- 13e. バイナリの衝突 (merge-tree が rc=1 でも木が origin と同じになる) でも、外れた commit を残す ---
+setup binary
+printf 'B\0\1base' >"$work/binary/other/img.bin"; git -C "$work/binary/other" add img.bin; git -C "$work/binary/other" commit -qm img; git -C "$work/binary/other" push -q origin HEAD:master
+git -C "$work/binary/wt" fetch -q origin && git -C "$work/binary/wt" rebase -q origin/master
+printf 'B\0\1mine' >"$work/binary/wt/img.bin"; git -C "$work/binary/wt" commit -qam img-mine
+lostb="$(git -C "$work/binary/wt" rev-parse HEAD)"
+git -C "$work/binary/wt" reset -q --hard HEAD~1
+printf 'B\0\1theirs' >"$work/binary/other/img.bin"; git -C "$work/binary/other" commit -qam img-theirs; git -C "$work/binary/other" push -q origin HEAD:master
+land binary
+expect_rc "バイナリの衝突でも片付ける" binary 0
+kept binary "$lostb" || fail "バイナリの衝突: 外れた commit を残していない"
+
+# --- 13f. 共通の祖先の無い commit (orphan) が reflog にあっても、残して片付ける ---
+setup orphan
+git -C "$work/orphan/wt" checkout -q --orphan tmp-orphan
+git -C "$work/orphan/wt" commit -qm orphan
+losto="$(git -C "$work/orphan/wt" rev-parse HEAD)"
+git -C "$work/orphan/wt" checkout -q --detach "$(git -C "$work/orphan/wt" rev-parse 'HEAD@{2}')"
+git -C "$work/orphan/wt" branch -q -D tmp-orphan
+land orphan
+expect_rc "orphan の commit を残して片付ける" orphan 0
+kept orphan "$losto" || fail "orphan: 残していない"
+
+# --- 13g. 残す ref を作れなければ worktree を消さない ---
+setup refng
+lostr="$(git -C "$work/refng/wt" rev-parse HEAD)"
+git -C "$work/refng/wt" checkout -q --detach HEAD~1
+mkdir -p "$work/refng/main/.git/refs/land" && : >"$work/refng/main/.git/refs/land/$lostr.lock" # 他の誰かが更新中の ref の lock
+land refng
+expect_rc "残す ref を作れなければ止まる" refng 4
+wt_alive refng || fail "ref を作れない: worktree が消えた"
+
+# --- 13h. merge の衝突を origin の側で解いて捨てた commit も残す (merge を挟む祖先は、後の commit に含まれても判定する) ---
+setup mtheirs
+printf 'MY WORK\n' >"$work/mtheirs/wt/a.txt"; git -C "$work/mtheirs/wt" commit -qam mine-a
+lostm="$(git -C "$work/mtheirs/wt" rev-parse HEAD)"
+advance mtheirs a.txt theirs
+git -C "$work/mtheirs/wt" fetch -q origin
+git -C "$work/mtheirs/wt" merge -q -X theirs -m merge origin/master >/dev/null
+git -C "$work/mtheirs/wt" reset -q --hard origin/master
+printf 'x\n' >"$work/mtheirs/wt/x.txt"; git -C "$work/mtheirs/wt" add x.txt; git -C "$work/mtheirs/wt" commit -qm other-work
+land mtheirs
+expect_rc "merge で捨てた commit を残して届ける" mtheirs 0
+kept mtheirs "$lostm" || fail "merge の衝突を origin の側で解いた: 捨てた commit を残していない"
+
+# --- 13j. merge を作らずに衝突を origin の側で解いて捨てた commit も残す (squash / cherry-pick の -X theirs) ---
+for how in squash pick; do
+  setup "t$how"
+  printf 'MY WORK\n' >"$work/t$how/wt/a.txt"; git -C "$work/t$how/wt" commit -qam mine-a
+  lostt="$(git -C "$work/t$how/wt" rev-parse HEAD)"
+  advance "t$how" a.txt theirs
+  git -C "$work/t$how/wt" fetch -q origin
+  if [ "$how" = squash ]; then
+    git -C "$work/t$how/wt" merge -q --squash -X theirs origin/master >/dev/null && git -C "$work/t$how/wt" commit -qm squashed
+  else
+    git -C "$work/t$how/wt" cherry-pick -X theirs origin/master >/dev/null
+  fi
+  git -C "$work/t$how/wt" reset -q --hard origin/master
+  printf 'x\n' >"$work/t$how/wt/x.txt"; git -C "$work/t$how/wt" add x.txt; git -C "$work/t$how/wt" commit -qm other-work
+  land "t$how"
+  expect_rc "$how -X theirs で捨てた commit を残して届ける" "t$how" 0
+  kept "t$how" "$lostt" || fail "$how -X theirs: 捨てた commit を残していない"
+done
+
+# --- 13k. 続けて外れた commit は先端だけ残す (祖先は先端から辿れる) ---
+setup pair
+for v in p1 p2; do printf '%s\n' "$v" >"$work/pair/wt/$v.txt"; git -C "$work/pair/wt" add "$v.txt"; git -C "$work/pair/wt" commit -qm "$v"; done
+lostp="$(git -C "$work/pair/wt" rev-parse HEAD)"
+git -C "$work/pair/wt" reset -q --hard HEAD~2
+printf 'x\n' >"$work/pair/wt/x.txt"; git -C "$work/pair/wt" add x.txt; git -C "$work/pair/wt" commit -qm other-work
+land pair
+expect_rc "続けて外れた commit を残して届ける" pair 0
+kept pair "$lostp" || fail "続けて外れた commit: 先端を残していない"
+[ "$(n_kept pair)" = 1 ] || fail "続けて外れた commit: 先端の祖先まで残した ($(n_kept pair) 件)"
+
+# --- 13l. patch が origin にある先端の、reflog に載らない祖先の中身も残す ---
+setup anc
+git -C "$work/anc/other" checkout -q -b feat
+printf 'big\n' >"$work/anc/other/w.txt"; git -C "$work/anc/other" add w.txt; git -C "$work/anc/other" commit -qm A
+losta="$(git -C "$work/anc/other" rev-parse HEAD)"
+printf 'y\n' >"$work/anc/other/y.txt"; git -C "$work/anc/other" add y.txt; git -C "$work/anc/other" commit -qm B
+git -C "$work/anc/other" checkout -q master
+git -C "$work/anc/other" cherry-pick feat >/dev/null; git -C "$work/anc/other" push -q origin HEAD:master
+git -C "$work/anc/wt" fetch -q "$work/anc/other" feat
+git -C "$work/anc/wt" reset -q --hard FETCH_HEAD
+git -C "$work/anc/wt" fetch -q origin; git -C "$work/anc/wt" reset -q --hard origin/master
+printf 'x\n' >"$work/anc/wt/x.txt"; git -C "$work/anc/wt" add x.txt; git -C "$work/anc/wt" commit -qm other-work
+land anc
+expect_rc "patch が origin にある先端の祖先を残して届ける" anc 0
+kept anc "$losta" || fail "reflog に載らない祖先: 残していない"
+
+# --- 13m. 空白だけが違う変更 (YAML の字下げ) も、origin の変更と同じとみなさずに残す ---
+setup ws
+printf 'k:\n\tv: 1\n' >"$work/ws/other/y.yml"; git -C "$work/ws/other" add y.yml; git -C "$work/ws/other" commit -qm yml; git -C "$work/ws/other" push -q origin HEAD:master
+git -C "$work/ws/wt" fetch -q origin; git -C "$work/ws/wt" rebase -q origin/master
+printf 'k:\n  v: 1\n' >"$work/ws/wt/y.yml"; git -C "$work/ws/wt" commit -qam mine-2sp
+lostw="$(git -C "$work/ws/wt" rev-parse HEAD)"
+git -C "$work/ws/wt" reset -q --hard HEAD~1
+git -C "$work/ws/other" pull -q --rebase origin master
+printf 'k:\n    v: 1\n' >"$work/ws/other/y.yml"; git -C "$work/ws/other" commit -qam theirs-4sp; git -C "$work/ws/other" push -q origin HEAD:master
+land ws
+expect_rc "空白だけが違う変更を残して届ける" ws 0
+kept ws "$lostw" || fail "空白だけが違う変更: 残していない"
+
+# --- 13n. merge の中で足した変更 (evil merge) は、rebase で平らにして merge の外の patch が全部 origin に載っても残す ---
+setup evil
+printf 'a2\n' >"$work/evil/wt/b.txt"; git -C "$work/evil/wt" commit -qam mine-b
+advance evil a.txt theirs
+git -C "$work/evil/wt" fetch -q origin
+git -C "$work/evil/wt" merge -q --no-commit origin/master >/dev/null
+printf 'evil\n' >"$work/evil/wt/e.txt"; git -C "$work/evil/wt" add e.txt; git -C "$work/evil/wt" commit -qm merge-with-evil
+loste="$(git -C "$work/evil/wt" rev-parse HEAD)"
+git -C "$work/evil/wt" rebase -q origin/master
+land evil
+expect_rc "evil merge を平らにした後も届ける" evil 0
+kept evil "$loste" || fail "evil merge: merge の中で足した変更を残していない"
+
+# --- 13o. 同じ文脈が繰り返されるファイルで、origin が別の位置に同じ変更を入れても、自分の位置への変更を残す ---
+setup rep
+for _ in 1 2 3; do printf 's\nx=1\ny=2\nz=3\n'; done >"$work/rep/other/c.txt"
+git -C "$work/rep/other" add c.txt; git -C "$work/rep/other" commit -qm base-c; git -C "$work/rep/other" push -q origin HEAD:master
+git -C "$work/rep/wt" fetch -q origin; git -C "$work/rep/wt" rebase -q origin/master
+awk 'NR==4 { print; print "w=4"; next } { print }' "$work/rep/wt/c.txt" >"$work/rep/c.new" && mv "$work/rep/c.new" "$work/rep/wt/c.txt"
+git -C "$work/rep/wt" commit -qam first-block
+lostr2="$(git -C "$work/rep/wt" rev-parse HEAD)"
+git -C "$work/rep/wt" reset -q --hard HEAD~1
+git -C "$work/rep/other" pull -q --rebase origin master
+awk 'NR==8 { print; print "w=4"; next } { print }' "$work/rep/other/c.txt" >"$work/rep/c.new" && mv "$work/rep/c.new" "$work/rep/other/c.txt"
+git -C "$work/rep/other" commit -qam second-block; git -C "$work/rep/other" push -q origin HEAD:master
+land rep
+expect_rc "別の位置の同じ変更があっても届ける" rep 0
+kept rep "$lostr2" || fail "繰り返す文脈: 自分の位置への変更を残していない"
+
+# --- 13p. 分岐点より前に origin が入れて revert した変更を当て直し、分岐点の後の origin と衝突する commit は、分岐点より前の patch と比べずに残す ---
+setup prerev
+printf 'feature=off\n' >"$work/prerev/other/f.txt"; git -C "$work/prerev/other" add f.txt; git -C "$work/prerev/other" commit -qm off
+printf 'feature=on\n' >"$work/prerev/other/f.txt"; git -C "$work/prerev/other" commit -qam on
+git -C "$work/prerev/other" revert --no-edit HEAD >/dev/null; git -C "$work/prerev/other" push -q origin HEAD:master
+git -C "$work/prerev/wt" fetch -q origin; git -C "$work/prerev/wt" rebase -q origin/master
+printf 'feature=on\n' >"$work/prerev/wt/f.txt"; git -C "$work/prerev/wt" commit -qam reapply
+lostf="$(git -C "$work/prerev/wt" rev-parse HEAD)"
+git -C "$work/prerev/wt" reset -q --hard HEAD~1
+advance prerev f.txt feature=auto
+land prerev
+expect_rc "分岐点より前に revert された変更の当て直しを残して届ける" prerev 0
+kept prerev "$lostf" || fail "分岐点より前の revert: 当て直した commit を残していない"
+
+# --- 13i. reflog の commit の親が読めなければ、worktree を消さない ---
+setup noparent
+printf 'x1\n' >"$work/noparent/wt/x.txt"; git -C "$work/noparent/wt" add x.txt; git -C "$work/noparent/wt" commit -qm x1
+x1="$(git -C "$work/noparent/wt" rev-parse HEAD)"
+printf 'x2\n' >"$work/noparent/wt/x.txt"; git -C "$work/noparent/wt" commit -qam x2
+git -C "$work/noparent/wt" checkout -q --detach HEAD~2
+rm "$work/noparent/main/.git/objects/${x1:0:2}/${x1:2}"
+land noparent
+expect_rc "親が読めない commit があると止まる" noparent 4
+wt_alive noparent || fail "親が読めない: worktree が消えた"
+
+# --- 18. origin より先に merge commit がある: rebase が merge の中の変更を捨てるので止まる ---
+setup merge
+advance merge b.txt other
+git -C "$work/merge/wt" fetch -q origin
+git -C "$work/merge/wt" merge -q --no-edit origin/master >/dev/null
+before="$(origin_tip merge)"
+land merge
+expect_rc "merge commit があると止まる" merge 1
+[ "$(origin_tip merge)" = "$before" ] || fail "merge: origin が変わった"
+
+# --- 19. 途中の操作 (merge / cherry-pick / revert / sequencer)・assume-unchanged・初期化した submodule は最初の段で止まる ---
+for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD sequencer; do
+  setup "op-$f"
+  gd="$(git -C "$work/op-$f/wt" rev-parse --absolute-git-dir)"
+  if [ "$f" = sequencer ]; then mkdir "$gd/sequencer"; else git -C "$work/op-$f/wt" rev-parse HEAD >"$gd/$f"; fi
+  land "op-$f"
+  expect_rc "途中の操作 ($f) があると止まる" "op-$f" 1
+done
+setup assume
+git -C "$work/assume/wt" update-index --assume-unchanged a.txt
+printf 'local\n' >"$work/assume/wt/a.txt"
+land assume
+expect_rc "assume-unchanged の印のファイルがあると止まる" assume 1
+setup submod
+git -C "$work/submod/wt" -c protocol.file.allow=always submodule add -q "$work/submod/origin.git" sub >/dev/null 2>&1
+git -C "$work/submod/wt" commit -qm sub
+land submod
+expect_rc "初期化した submodule があると止まる" submod 1
+
+# --- 20. 中断の合図 (INT) を受けたら、後段へ進まず 130 で止まる ---
+setup sigint
+before="$(origin_tip sigint)"
+LAND_TEST_BEFORE_PUSH='kill -INT $PPID' land sigint
+expect_rc "INT を受けたら止まる" sigint 130
+[ "$(origin_tip sigint)" = "$before" ] || fail "INT: origin が変わった"
+wt_alive sigint || fail "INT: worktree が消えた"
+
+if [ "$FAILS" -ne 0 ]; then printf '✗ %d 件失敗\n' "$FAILS"; exit 1; fi
+printf '✓ すべて通過\n'

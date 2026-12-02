@@ -8,10 +8,11 @@
   1 ファイルでも編集するなら worktree へ出る
   - 本体の中のファイル (`~/.claude/` の symlink 越しと相対パスを含む。`tmp/` の下・`.gitignore` に当たるファイル・`.claude/worktrees/` の worktree は除く) への Write / Edit は、PreToolUse の hook
     `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。🚨 **Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
-- **統合は `git push origin HEAD:master`**。worktree で commit してから push する
-  (`cp` でファイルを戻さない。`git pull --rebase` は他セッションの未コミット変更で止まる)
-- **push して `~/dotfiles` へ pull するまでが担当範囲** (下節)。worktree は push の成功を確かめてから消す
-  (`git worktree remove`。`--force` は付けない: 未コミットの変更ごと消すので hook `deny-force-worktree-remove.sh` が止める。汚れていれば git が拒否する)。残さない
+- **統合は worktree の中で `bin/land` を打つ** (`--check '<cmd>'` で、origin の commit を取り込んだときの検査を渡せる)。worktree で commit してから打つ。
+  fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
+  止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
+- **push して `~/dotfiles` へ pull し、worktree を消すまでが担当範囲** (下節)。`bin/land` が rc=4 で止まったら、出力を見て残りを手で行う。
+  worktree を消すときは `--force` を付けない (未コミットの変更ごと消すので hook `deny-force-worktree-remove.sh` が止める。汚れていれば git が拒否する)。残さない
 - **レビュー・CI を待つ間も、worktree の変更を未コミットのまま置かない** (WIP の commit でよい)。他のセッションが worktree を片付けると、
   未コミットの変更は object にも残らず戻せない (commit 済みなら hash から戻せる。retro 876: 反証レビューを待つ間に worktree ごと消えた)
 - **issue 番号は採番したら即 push する**。番号は複数セッションが同じ列から取るので、
@@ -25,8 +26,8 @@
   **`~/dotfiles` に pull するまで古いバージョンが動き続ける**。対象は `_claude/` (下節) だけでなく
   **`scripts/` と `bin/`** も: 稼働中の tmux サーバが読むのは `_tmux.conf` の bind が指す
   `${DOTFILES_DIR:-$HOME/dotfiles}/scripts/...` / `.../bin/...` であって、worktree のコピーではない
-- **統合は「push して終わり」にしない**。`git push origin HEAD:master` →
-  **`~/dotfiles/scripts/pull_main_checkout.sh`** → (conf を変えたなら reload) までで 1 セット
+- **統合は「push して終わり」にしない**。`bin/land` (push → **`~/dotfiles/scripts/pull_main_checkout.sh`** → worktree の削除) →
+  (conf を変えたなら reload) までで 1 セット
   - 🚨 本体の pull は **このスクリプトを通す** (lock を取ってから `git -C ~/dotfiles pull --rebase` する)。素の `git -C ~/dotfiles pull` を並行して打つと、
     片方がファイルを書き出している途中を見てもう片方が「untracked working tree files would be overwritten」で止まる (issue 544。2026-09-26 に 2 つの session が 1.2 秒差で pull した)。
     止まっても `git reset --hard` はしない (git がそう案内しても、他の session の作業を消しうる)
@@ -41,14 +42,10 @@
 - 実測 2026-09-05 (issue 265): C-v のペースト通知を 3 commit 入れたが、`~/dotfiles` へ
   pull していなかったため**ユーザー環境では 2 回とも古いバージョンが動いていた**。隔離サーバでは
   出ていたので「出るはず」と報告し、「出ない」の往復を 2 回作った
-- 🚨 **push が成功したことを確認するまで worktree を消さない**。`push; pull; worktree remove` を `;` で
-  繋ぐと、push が non-fast-forward で弾かれても後続が走り、**未 push の commit を持つ worktree を消す**
-  (実測 2026-09-05 retro 266: 4 commit が一時的に参照なしになり、hash から復元した)。`&&` で繋ぐ
-  - 🚨 `&&` でも、push の出力を `| tail` に通すと rc は tail のもので、同じ事故になる (retro 450)。push の rc は `> log 2>&1; rc=$?` で直接取る。
-    この形 (push をパイプに通したまま worktree / branch を消す 1 本の Bash) は PreToolUse の `_claude/hooks/deny-piped-push-then-destroy.sh` が止める
-    (字面で見る粗い判定。検出しない形と、分かっていて受ける偽陽性は hook の冒頭)
-  - 🚨 **push できたかは HEAD ではなく、自分の commit (subject か patch-id) が origin にあるかで見る**。最初の commit で止まった rebase の
-    HEAD は origin の commit を指す (retro 1003)。rebase の rc は `commit-with-pathspec.md` の push の再試行の項
+- 🚨 **`bin/land` を使わずに push と worktree の削除を手で組むとき** (land が止まった後の残り・取り込みの係) は、push の rc を `> log 2>&1; rc=$?` で
+  直接取り (`;` や `| tail` で繋ぐと、弾かれた push の後で未 push の commit を持つ worktree を消す。retro 266・450)、push できたかを HEAD ではなく
+  自分の commit が origin にあるかで見てから消す (止まった rebase の HEAD は origin の commit を指す。retro 1003)。
+  push をパイプに通したまま worktree / branch を消す 1 本の Bash は PreToolUse の `_claude/hooks/deny-piped-push-then-destroy.sh` が止める
 - 🚨 **ファイルを書き換えるスクリプトは作業根を絶対パスの引数で受け、`cd` と相対パスに頼らない** (どの checkout を書くかが字面に出ない。retro 1003)
 - 🚨 **本体への pull / worktree remove は `git -C ~/dotfiles` で対象を明示する**。worktree の cwd で
   `git pull` を打つと detached HEAD で必ず失敗する (同日 3 回)。`commit-with-pathspec.md` の
