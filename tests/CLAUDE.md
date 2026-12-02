@@ -141,8 +141,8 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
   `source "${0:A:h}/test_helper.sh"` が bash で `/test_helper.sh` に潰れて helper が 1 行も走らず、
   `TEST_TMP` が空のまま `cd "/inj2"` が失敗して repo root に fixture 3 件が残った。
   `make test-cd-rc` (scripts/check_cd_rc_in_tests.sh) が落とす。例外は行内 `cd-rc: allow` + 理由。
-  🚨 **カウントを手で確かめるときは `/usr/bin/grep`** を使う (Claude Code の grep は ugrep 経由で
-  `$` を行末アンカーと解釈し、`cd "$TEST_DIR"` を 0 件と返す)
+  🚨 **カウントや所要を手で確かめるときは `/usr/bin/grep`** を使う (Claude Code の Bash の grep は ugrep の関数で、
+  `$` を行末アンカーと解釈し、`cd "$TEST_DIR"` を 0 件と返す。速さも違い、スクリプトが 32 秒かける走査を 0.35 秒と測った。retro 1142)
 - **`$(cd …)` でパスを取るなら、ファイルの先頭 (`set` の直後) に `unset CDPATH`** (source される helper なら `$(CDPATH='' cd …)`)。
   export された CDPATH の下では相対パスの cd が解決先を stdout に出し、取ったパスが 2 行になる (手元でだけ落ち、CI は緑)。
   `make test-cdpath-capture` (scripts/check_cdpath_before_cd_capture.sh) が落とす。例外は行内 `cdpath: allow` + 理由。
