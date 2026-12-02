@@ -74,7 +74,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 
 ### 発火
 
-- `scan.txt` の 3 節 (発火語の重なり。`disable-model-invocation: true` の skill は自動では起動しないので数えない) と 4 節 (eval の無い skill)
+- `scan.txt` の 3 節 (発火語の重なり。`disable-model-invocation: true` の skill は description からは起動しないので数えない。キーワード表 (`~/.claude/CLAUDE.md`「スキルファイル参照」) から SKILL.md を Read させる経路は残るので、その skill どうしの重なりはキーワード表の照合で見る) と 4 節 (eval の無い skill)
 - skill の description が、似た skill との使い分け (「〜は X が担当」) を書いているか。`_claude/CLAUDE.md` のキーワード表の語と description の語が食い違っていないか
 - 同じ依頼で 2 つの skill が発火しそうな組を、依頼の例文で示させる
 

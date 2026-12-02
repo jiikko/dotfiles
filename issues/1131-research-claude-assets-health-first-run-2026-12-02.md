@@ -36,6 +36,27 @@ skill `claude-assets-health` を 9666d8768 に対して全観点 (古い記述�
 6. ja-writing (「変異」を使わない) と mutation-verify (commit message に「どの変異で red を確認したか」)
 7. 強調の密度 (rule 全体で 🚨 146・強い語 163・太字 2241) と確認を重ねる指示 (G6 の候補 8 件) を、公式の推奨 (強い語を和らげる・Opus 5 で over-verification の指示を外す) に沿って減らすか。overtrigger を実際に起こしているかは測っていない
 
+## 聞いた 7 件の決定 (ユーザー決定 2026-12-03)
+
+1. 測り直す → 2.1.334 で `paths-probe.sh` を回した (2026-12-03): none は NONE、read・write・edit はどれも読み込まれた。dotfiles CLAUDE.md と claude-md-compact の記述に 2.1.334 を足した
+2. iOS は委ねる → no-ios-simulator-verification に「壊して red を見る手順も提示して委ね、commit message に未確認と書く」を足した
+3. 役割を書き分ける → bench-watch-after-push に「プールとの比較は傾向の合図。採否は perf-claims の同じ条件の A/B で決める」を足した
+4. コメントを残す → zsh-hook-return-via-reply に「テストがあっても直上のコメントは残す (comment-no-restate-enforced の例外)」を足した
+5. memory を優先し、skill は直さない → 実行するときは memory の直列に従う。skill の並行の文は、他の repo・他の人でも使う手順なので残す (再提起するなら、skill を直す理由を添える)
+6. commit・issue・rule・skill の中では「変異」を使ってよい → ja-writing に例外を足した (ja-textlint の `ja-ai-vocabulary` は warning のまま。commit message は textlint を通らない)
+7. 別の issue にする → 1143 に起票した
+
+## scan.py への反証レビュー (opus、2026-12-03) の結果
+
+指摘 4 件: 直した 2 件 / 記録 2 件。
+- P2-1 (直した): 別の repo の名前の後 12 字以内にある dotfiles のパス (`obaket の \`~/dotfiles/bin/x\``・「SnapTrim、\`bin/x\`」・`[obaket の手順](docs/x.md)`) も隠れた。
+  `~/dotfiles/`・`~/.claude/`・`_claude/` で始まるパスには文脈の判定を当てず、名前とパスのあいだを句読点・リンクの閉じで切った。リンクの位置はリンク先の先頭にした
+- P3-3 (直した): テストが見ていない退行 (窓を広げる・パスの先頭の判定を外す・本文の disable-model-invocation で外す)。fixture にケースを足し、壊す変更 5 本で red を確認した
+- P2/P3-2 (記録): disable-model-invocation の skill (audit・all-audit-on-diy) も、キーワード表から SKILL.md を読ませる経路では重なる。発火語の重なりには数えず、SKILL.md に「キーワード表の照合で見る」と書いた
+- P3-4 (記録。変更の前からある): 「pro-con の issue 1023」「obaket の dogfood (issue 1023)」の issue の番号は、pro-con と別の repo を題材にした dotfiles の issue でも隠れる。
+  issue の番号は文脈だけで repo を決められない (dotfiles の issues/ に pro-con の issue が 144 本ある)。誤って出すより隠す方を選んだまま。再提起するなら、隠れた欠番の実例を添える
+- 本物の dotfiles では、外した参照のうち dotfiles の中で解決するものは 0 件 (反証レビューが worktree と本体で列挙)。修正の後も候補は 58 件のまま
+
 ## 却下・記録 (再提起するなら、ここに書いた理由を崩す実測を添える)
 
 - bin/mutate・bin/wt が dotfiles に無い: 本文が「その repo に在れば」と別の repo を条件つきで名指ししている
@@ -60,7 +81,8 @@ skill `claude-assets-health` を 9666d8768 に対して全観点 (古い記述�
 ## 進捗
 
 - [x] 直す 13 件 + 取り残し 1 件 + 反証レビューの指摘 8 件 (上の commit)
-- [ ] 聞く 7 件の判断
+- [x] 聞く 7 件の判断 (上の「聞いた 7 件の決定」。docs(rules,skills): 1131 で聞いた矛盾の決定を rule と skill に書く)
+- [x] scan.py への反証レビューの指摘 (fix(claude-assets-health): 別の repo の名前の近くにある dotfiles のパスを隠さない)
 - [x] scan.py への改善の候補 2 件 (fix(skills): claude-assets-health の scan.py で、別の repo の参照と disable-model-invocation の skill を候補から外す):
   直前に別の repo の名前がある参照と、その名前で始まるパスを、issue の番号と同じくパスでも外す (ThumbnailThumb・VLCMultiVideoPlayer を名前の一覧に足した)。
   発火語の重なりから disable-model-invocation: true の skill を外す。dotfiles で 2026-12-03 に回して、参照の候補 65 → 58 件・発火語の重なり 6 → 3 件
