@@ -14,10 +14,18 @@
 | 中身 | 件数 | 出元 | 扱い |
 |---|---|---|---|
 | `plan` `plan.err` | 198 | `bin/ja-textlint`。`mktemp -d` の後に `trap 'rm -rf "$work"' EXIT` を張るが、textlint だけを掛ける形 (`quiet`: `--version` など / `only`: `-f json`・`--fix`・`-o` など) では `exec "$bin"` でシェルを置き換えるので、EXIT の trap が走らない | この issue で直す |
-| `trigger.log` だけ (dir の権限は 755) | 11 | tmux のテスト (`tests/tmux/test_server_watchdog.sh` の書式の `server-death … socket=/fake/socket` の行)。後始末で `rm -rf` した後に、生きていた watchdog が `tt_trigger_log` (`scripts/lib/tmux_resurrect_guards.sh`) の `mkdir -p` で dir を作り直している (`mktemp -d` の dir は 700) | 残課題 |
-| `tmux/resurrect/last` (5)・`home/.tmux_history` など (5) | 10 | tmux のテストが途中で止まった (後始末が走らなかった) と見られる。どのテストかは未特定 | 残課題 |
+| `trigger.log` だけ (dir の権限は 755) | 11 | `tests/tmux/test_server_watchdog.sh`。テストが途中で終わる (TERM・途中の `exit 1`) と、後始末が偽のサーバを止めて `rm -rf` した後に、TERM を無視する watchdog がサーバの死を看取り、`tt_trigger_log` (`scripts/lib/tmux_resurrect_guards.sh`) の `mkdir -p` で dir を作り直す (`mktemp -d` の dir は 700) | 直した |
+| `tmux/resurrect/last` | 5 | `tests/zshrc/tmux-session/test_tt.sh` が `XDG_DATA_HOME="$(mktemp -d)"` を作り、後始末で消していなかった (通るたびに 1 件。dir は 700 のまま) | 直した |
+| `home/.tmux_history`・`home/.cache/tt-restore-trigger.log` | 5 | `tests/tmux/test_tmux.sh`・`test_smooth_scroll.sh` (同じ形の `bench_tmux.sh` も)。`kill-server` の直後に `rm -rf` するが、サーバは抜けるときに history-file を書き、`session-closed` の hook の run-shell がサーバに問い合わせられないまま (`tt_on_default_server` は問い合わせの失敗を default と読む) 隔離した HOME の下へ観測ログを書く | 直した |
 | 空 | 5 | 未特定 | 残課題 |
 | 計 | 224 | 10 時の後に数えた 229 との差 5 は、数える間に増えた分 | |
+
+`home/` の行の出元は、テストを 1 回ずつ回して決めた。回したのは、ビルド済みの `~/dotfiles` で実の `_tmux.conf` を読む 7 本 (`test_fork_scratch` は macOS では skip)。
+
+- `test_tmux`・`test_smooth_scroll`・`test_window_fade_render`・`test_bell_band_passes_keys`
+- `test_ctrl_v_paste`・`test_treefiler_popup_cd`・`test_deny_bare_tmux_kill`
+
+残したのは `test_tmux` と `test_smooth_scroll` だけ (smooth_scroll は 3 回中 3 回)。
 
 `Test*` の残骸 (`TestRunStopsChildrenOnSignal*` 545・`TestRunReadsEnvironmentFromEnv` 415・`TestRunKillsChildAfterTimeout` 332・`TestRunStopsWhereUpstreamWouldReadArmedEntries` 163) は、
 mtime が全部 2026-11-20 で、`src/ja-writing/check` のテスト。同じ日の `tmp/1077-cont-1120/` に実装をわざと壊してテストを回す手組みの実験 (`x.XXXXXX` の dir) があり、テストのバイナリが途中で止められて
@@ -42,5 +50,12 @@ mtime が全部 2026-11-20 で、`src/ja-writing/check` のテスト。同じ日
 
 - [x] ja-textlint の exec の前に作業フォルダを消す (fix(ja-textlint): textlint だけを掛ける exec の前に作業フォルダを消す)
   - 実装をわざと壊して確かめた: `exec_textlint_only` から `rm -rf "$work"` と `trap - EXIT` を外すと、`--version` と `-f json` の 2 件が red (mutate-verify rc=0。ほかの検査は巻き添えで落ちない)
-- [ ] 残課題: tmux のテストの watchdog が後始末の後に `trigger.log` を書いて dir を作り直す (後始末で watchdog を止めて待ってから `rm -rf` する形にする)
-- [ ] 残課題: `tmux/`・`home/` を残す tmux のテストを特定する
+- [x] watchdog のテストの後始末: 偽のサーバを止め、watchdog が抜けてから消す (fix(tests): tmux のテストが後始末の後に一時 dir を作り直さないようにする)
+  - 起こす関数 (`wd_env`・`busy_env`・`health_env`) を `exec` にして `$!` を watchdog 自身にし、`track_wd` で控える。10 秒で抜けなければ KILL して 🚨 を出す
+  - 確かめた: テストを途中で TERM する probe を当てた。直す前は 6 回中 5 回、`trigger.log` だけの dir が残った (プロセスグループへの TERM では 2 回中 2 回)。直した後はどちらも 0
+- [x] 隔離サーバを止める helper `tt_tmux_stop_server` (`tests/tmux/lib/stop_server.sh`。bash / zsh 両用) を足した。`kill-server` の後、プロセスグループが空になるのを待つ。サーバは setsid するので、PGID はサーバの pid になる。hook の run-shell のジョブも同じグループに入る (隔離サーバで実測)。`test_tmux.sh`・`test_smooth_scroll.sh`・`bench_tmux.sh` の後始末をこれに替えた
+  - 確かめた: 直した後の `test_tmux` 2 回・`test_smooth_scroll` 2 回で `home/` は 0
+  - `tests/tmux/test_stop_server.sh`: hook のジョブが印を書き終えてから返ることを見る。helper から待ちを外すと red になることを、実装をわざと壊して確かめた (mutate-verify-list rc=0。2 つの検査が落ち、ほかは巻き添えなし)
+- [x] `test_tt.sh` の `XDG_DATA_HOME` を `$HOME` (= 後始末が消す TMP_HOME) の下に作る。直す前は 1 回で 1 件残り、直した後は 0
+- [ ] 残課題: 空の `tmp.*` (5 件) の出元は未特定
+- [ ] 残課題 (別の形): 新しい worktree で tmux のテスト (`test_tmux` など 3 本) を直接回すと、go の道具が自動でビルドされる。そのとき module cache が隔離した HOME の下にできる (`home/go/<バージョン>/pkg/mod`。goenv が HOME から GOPATH を組む)。読み取り専用のファイルを `rm -rf` が消せず、dir ごと残る。今の一時領域にある同じ形は自分の probe の分だけ。make test の経路で起きるかは未確認

@@ -41,6 +41,8 @@ SOCKET_NAME="dotfiles-bench-$$"
 
 # 状態隔離 (HOME/XDG/TT_DEBOUNCE を TMUX_TMPDIR 配下へ) は lib へ集約 (test_tmux/smooth_scroll と共通)。
 source "$ROOT_DIR/tests/tmux/lib/isolate_env.sh"
+source "$ROOT_DIR/tests/lib/wait_until.sh"
+source "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
 
 if ! command -v "$TMUX_BIN_PATH" >/dev/null 2>&1; then
   print -u2 "Error: tmux binary not found. Install tmux or set \$TMUX_BIN."
@@ -50,7 +52,7 @@ fi
 TMUX_CMD=("$TMUX_BIN_PATH" -L "$SOCKET_NAME" -f "$CONF_FILE")
 
 cleanup() {
-  "${TMUX_CMD[@]}" kill-server 2>/dev/null || true
+  tt_tmux_stop_server "${TMUX_CMD[@]}" || true
   rm -rf "$TMUX_TMPDIR"
 }
 trap cleanup EXIT

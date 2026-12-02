@@ -129,7 +129,8 @@ OUT="$(HOME="$TMP_HOME" zsh -c '
   _T_RDIR=""; XDG_DATA_HOME="/nonexistent_a"
   _tt_wait_for_restore; print "CASE:rc_nolast rc=$?"
 
-  XDG_DATA_HOME="$(mktemp -d)"; mkdir -p "$XDG_DATA_HOME/tmux/resurrect"
+  # HOME (= 外の TMP_HOME) の下に作る。別の mktemp -d にすると、外の後始末が消さず $TMPDIR に残る
+  XDG_DATA_HOME="$HOME/xdg-a"; mkdir -p "$XDG_DATA_HOME/tmux/resurrect"
   : > "$XDG_DATA_HOME/tmux/resurrect/last"
 
   _T_FLAG="1"; _tt_wait_for_restore; print "CASE:rc_flag rc=$?"

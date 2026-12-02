@@ -14,10 +14,28 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT_DIR/scripts/tmux_server_watchdog.sh"
 TMP_DIR="$(mktemp -d)"
 FAKE_PIDS=()
+WD_PIDS=()
+track_wd() { WD=$!; WD_PIDS+=("$WD"); }  # 背景で起こした watchdog の pid を控える (起こす関数は exec して $! を watchdog 自身にする)
+wd_alive() {
+  local p
+  for p in "${WD_PIDS[@]:-}"; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0; done
+  return 1
+}
+# 偽のサーバを止めたら、watchdog が抜けるのを待ってから TMP_DIR を消す。watchdog は TERM を無視し
+# (scripts/tmux_server_watchdog.sh の trap '' TERM)、サーバの死を見ると TT_TRIGGER_LOG の dir を mkdir -p して書くので、
+# 先に消すと途中で止まった・落ちたテストの後で $TMPDIR に trigger.log だけの dir を作り直す
 cleanup() {
+  local p
   for p in "${FAKE_PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
+  if wd_alive && ! tt_wait_until negate wd_alive; then
+    printf '🚨 偽のサーバを止めても抜けない watchdog を KILL した:' >&2
+    for p in "${WD_PIDS[@]}"; do kill -0 "$p" 2>/dev/null && { printf ' %s' "$p" >&2; kill -KILL "$p" 2>/dev/null; }; done
+    printf '\n' >&2
+  fi
+  if declare -F stop_toasts >/dev/null; then stop_toasts; fi
   rm -rf "$TMP_DIR"
 }
+negate() { ! "$@"; }
 trap cleanup EXIT
 
 
@@ -40,10 +58,11 @@ chmod +x "$TMP_DIR/bin/tmux"
 STUB_PATH="$TMP_DIR/bin:/usr/bin:/bin"
 LOG="$TMP_DIR/trigger.log"
 
+# 起こす 3 つの関数は exec する: 背景で起こすと $! が watchdog 自身になり、後始末が抜けるのを待てる。同期で呼ぶときは ( ) で包む
 wd_env() {  # 共通 env で watchdog を起動する ($1=fake pid)
   TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$TMP_DIR/pslogs" \
   TT_WATCHDOG_INTERVAL=0.05 TT_VERDICT_WINDOW=120 STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" \
-  PATH="$STUB_PATH" "$SCRIPT" "$1" "/fake/socket" "1234567890"
+  PATH="$STUB_PATH" exec "$SCRIPT" "$1" "/fake/socket" "1234567890"
 }
 
 # bounded-wait の実装は tests/lib/wait_until.sh に一本化 (コピペ禁止の理由はそちら)。
@@ -90,7 +109,7 @@ wait_for_death_line() {  # $1=pid $2=説明
 : > "$LOG"
 tt_spawn_fake_proc; FAKE="$REPLY_PID"
 wd_env "$FAKE" &
-WD=$!
+track_wd
 wait_lock "監視中に lock dir が作られない" lock_dir_exists "$FAKE"
 printf '✓ 監視開始で lock dir (%s.lock) が作られる\n' "$FAKE"
 kill "$FAKE" 2>/dev/null
@@ -109,7 +128,7 @@ tt_spawn_fake_proc; FAKE="$REPLY_PID"
 printf '%s\tkill-cmd cmd=kill-server pid=%s sessions=9 save=ok epoch=%s issuer=test\n' \
   "$(date +%FT%T)" "$FAKE" "$(date +%s)" >> "$LOG"
 wd_env "$FAKE" &
-WD=$!
+track_wd
 wait_lock "kill-cmd 相関: 監視が張られない" lock_dir_exists "$FAKE"
 kill "$FAKE" 2>/dev/null
 wait_for_death_line "$FAKE" "kill-cmd 相関"
@@ -126,7 +145,7 @@ tt_spawn_fake_proc; FAKE="$REPLY_PID"
 printf '%s\tkill-cmd cmd=kill-server pid=%s sessions=9 save=ok epoch=%s issuer=other-generation\n' \
   "$(date +%FT%T)" "$((FAKE + 100000))" "$(date +%s)" >> "$LOG"
 wd_env "$FAKE" &
-WD=$!
+track_wd
 wait_lock "別世代の kill-cmd: 監視が張られない" lock_dir_exists "$FAKE"
 kill "$FAKE" 2>/dev/null
 wait_for_death_line "$FAKE" "別世代の kill-cmd"
@@ -139,10 +158,10 @@ printf '✓ 別サーバ世代の kill-cmd では誤分類せず external-signal
 : > "$LOG"
 tt_spawn_fake_proc; FAKE="$REPLY_PID"
 wd_env "$FAKE" &
-WD=$!
+track_wd
 wait_lock "二重起動ガード: 先任が lock に pid を書かない" lock_pid_written "$FAKE"
 first_pid="$(cat "$TMP_DIR/wd/$FAKE.lock/pid" 2>/dev/null)"
-wd_env "$FAKE"   # 後発 (同期実行): 先任生存なので即 exit 0 するはず
+( wd_env "$FAKE" )   # 後発 (同期実行): 先任生存なので即 exit 0 するはず
 second_pid="$(cat "$TMP_DIR/wd/$FAKE.lock/pid" 2>/dev/null)"
 [ "$first_pid" = "$second_pid" ] || { printf '✗ 後発が先任の lock を奪った (%s → %s)\n' "$first_pid" "$second_pid"; exit 1; }
 printf '✓ 二重起動は先任の lock を奪わず退く\n'
@@ -161,7 +180,7 @@ tt_spawn_fake_proc; IMPOSTOR="$REPLY_PID"
 mkdir -p "$TMP_DIR/wd/$FAKE.lock"
 printf '%s\t%s\n' "$IMPOSTOR" "Mon Jan  1 00:00:00 2000" > "$TMP_DIR/wd/$FAKE.lock/pid"
 wd_env "$FAKE" &
-WD=$!
+track_wd
 # 成立しなければ wait_lock が exit する = 「残骸 lock に退いた (watchdog が張られない)」。
 # 🚨 ここに owner を読み直す assert を重ねない: 到達した時点で必ず真になる死んだ assert で、
 #   しかも述語と同じ判定の二重実装になる (mutation-verify-new-tests.md)。
@@ -210,7 +229,7 @@ tt_free_pid; DEADSRV="$REPLY_PID"
 mkdir -p "$TMP_DIR/wd/$DEADSRV.lock"
 tt_free_pid $(( DEADSRV - 1 )); printf '%s\n' "$REPLY_PID" > "$TMP_DIR/wd/$DEADSRV.lock/pid"
 tt_spawn_fake_proc; FAKE="$REPLY_PID"
-wd_env "$FAKE" & WD=$!
+wd_env "$FAKE" & track_wd
 wait_lock "死んだサーバの stale lock を掃除していない (watchdog 側の呼び出しが死んでいる)" \
   lock_dir_gone "$DEADSRV"
 kill "$FAKE" 2>/dev/null
@@ -240,7 +259,7 @@ TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$TMP_DIR/pslog
   TT_WATCHDOG_INTERVAL=0.05 TT_VERDICT_WINDOW=120 STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" \
   TT_HEALTH_CHECK_INTERVAL=1 TT_HEALTH_SCRIPT="$TMP_DIR/bin/fake_health.sh" \
   TT_TOAST="$TMP_DIR/bin/nonexistent-toast" HEALTH_OK_FLAG="$TMP_DIR/health_ok" \
-  PATH="$STUB_PATH" "$SCRIPT" "$FAKE" "/fake/socket" "1234567890" & WD=$!
+  PATH="$STUB_PATH" "$SCRIPT" "$FAKE" "/fake/socket" "1234567890" & track_wd
 wait_for_line "${TT_TAB}snapshot-health ng epoch=[0-9]+ detail=.+" "異常を検知したら記録する"
 printf '✓ スナップショット異常を観測ログに記録する\n'
 : > "$TMP_DIR/health_ok"
@@ -264,7 +283,7 @@ chmod +x "$TMP_DIR/bin/fake_sample.sh"
 BUSY_DIR="$TMP_DIR/busy"
 busy_env() {  # $1=bash $2=fake pid、残り=追加の env (NAME=VALUE)。窓を短くして撮影の判定を速く回す
   local sh="$1" pid="$2"; shift 2
-  env TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$BUSY_DIR" \
+  exec env TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$BUSY_DIR" \
     TT_WATCHDOG_INTERVAL=0.05 STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" TT_HEALTH_CHECK_INTERVAL=0 \
     TT_BUSY_WINDOW=1 TT_BUSY_PCT=50 TT_BUSY_WINDOWS=2 TT_BUSY_SAMPLE_SECS=1 \
     TT_SAMPLE_CMD="$TMP_DIR/bin/fake_sample.sh" PATH="$STUB_PATH" "$@" \
@@ -290,7 +309,7 @@ for sh in "${BASHES[@]}"; do
   ver="$("$sh" -c 'echo $BASH_VERSION')"
   reset_busy
   spawn_busy; BUSY="$REPLY_PID"
-  busy_env "$sh" "$BUSY" & WD=$!
+  busy_env "$sh" "$BUSY" & track_wd
   wait_log "[$ver] CPU を使い切るサーバで server-busy 行が書かれない" busy_line_present "$BUSY"
   grep -qE "${TT_TAB}server-busy pid=$BUSY cpu=[0-9]+% windows=2 window=[0-9]+s sample=[^ ]+\.sample ps=[^ ]+\.ps clients=[^ ]+\.clients epoch=[0-9]+$" "$LOG" \
     || { printf '✗ [%s] server-busy 行の書式が想定と違う:\n' "$ver"; cat "$LOG"; exit 1; }
@@ -313,7 +332,7 @@ done
 # --- (8b) sample を待たない (待つと、その間はサーバの死を看取れない) ------------------------
 reset_busy
 spawn_busy; BUSY="$REPLY_PID"
-busy_env /bin/bash "$BUSY" SAMPLE_DELAY=5 & WD=$!
+busy_env /bin/bash "$BUSY" SAMPLE_DELAY=5 & track_wd
 wait_log "背景起動: server-busy 行が書かれない" busy_line_present "$BUSY"
 sample_path="$(sed -n "s/.*server-busy pid=$BUSY .* sample=\([^ ]*\) ps=.*/\1/p" "$LOG" | head -1)"
 kill "$BUSY" 2>/dev/null
@@ -326,7 +345,7 @@ printf '✓ sample の終わりを待たずにサーバの死を看取る\n'
 # --- (9) 暇なサーバでは撮らない ------------------------------------------------------------
 reset_busy
 tt_spawn_fake_proc; FAKE="$REPLY_PID"
-busy_env /bin/bash "$FAKE" & WD=$!
+busy_env /bin/bash "$FAKE" & track_wd
 wait_lock "暇なサーバ: 監視が張られない" lock_dir_exists "$FAKE"
 sleep 3  # sleep-ok: negative: 撮らないことには待つべき成立条件が無い。窓 1 秒 × 2 回の判定が 1 回は回る長さ
 kill "$FAKE" 2>/dev/null
@@ -338,7 +357,7 @@ printf '✓ CPU を使っていないサーバでは撮らない\n'
 # --- (10) 直近 TT_BUSY_KEEP 組だけ残し、古い組は .ps と .sample の両方を消す ----------------
 reset_busy
 spawn_busy; BUSY="$REPLY_PID"
-busy_env /bin/bash "$BUSY" TT_BUSY_COOLDOWN=0 TT_BUSY_KEEP=1 & WD=$!
+busy_env /bin/bash "$BUSY" TT_BUSY_COOLDOWN=0 TT_BUSY_KEEP=1 & track_wd
 three_lines() { [ "$(busy_line_count "$1")" -ge 3 ]; }
 wait_log "世代管理: 3 回撮らない" three_lines "$BUSY"
 kill "$BUSY" 2>/dev/null
@@ -392,7 +411,7 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   # (a) 撮れる: 2 回分の表が生で残り、watchdog が見ている socket (-S) だけを引く
   reset_lc
   spawn_busy; BUSY="$REPLY_PID"
-  lc_env ok & WD=$!
+  lc_env ok & track_wd
   wait_log "client の表: server-busy 行が書かれない" busy_line_present "$BUSY"
   cpath="$(clients_path)"
   wait_log "client の表 ($cpath) が最後まで書かれない" clients_done "$cpath"
@@ -439,7 +458,7 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   # (b) 返らない list-clients は上限で切り、時間切れとして残す。待たないので死の看取りは止まらない
   reset_lc
   spawn_busy; BUSY="$REPLY_PID"
-  lc_env hang & WD=$!
+  lc_env hang & track_wd
   wait_log "固まった client の表: server-busy 行が書かれない" busy_line_present "$BUSY"
   cpath="$(clients_path)"
   kill "$BUSY" 2>/dev/null
@@ -456,7 +475,7 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   # (b2) 失敗する list-clients は失敗として残す (空の表を「client 0 本」と読ませない)
   reset_lc
   spawn_busy; BUSY="$REPLY_PID"
-  lc_env fail & WD=$!
+  lc_env fail & track_wd
   wait_log "失敗する client の表: server-busy 行が書かれない" busy_line_present "$BUSY"
   cpath="$(clients_path)"
   wait_log "失敗する client の表 ($cpath) が最後まで書かれない" clients_done "$cpath"
@@ -480,7 +499,7 @@ EOS2
     chmod +x "$TMP_DIR/bin/broken_runtimeout.sh"; }
   reset_lc
   spawn_busy; BUSY="$REPLY_PID"
-  lc_env ok TT_RUNTIMEOUT_BIN="$rt" & WD=$!
+  lc_env ok TT_RUNTIMEOUT_BIN="$rt" & track_wd
   wait_log "[$reason] server-busy 行が書かれない" busy_line_present "$BUSY"
   cpath="$(clients_path)"
   kill "$BUSY" 2>/dev/null
@@ -507,7 +526,7 @@ chmod +x "$TMP_DIR/bin/slow_health.sh"
 # 組み込みだけで回す ($(date) を回すと CPU を使うのは子の date で、偽サーバ自身は暇に見える)
 ( trap - EXIT; end=$(( SECONDS + 5 )); while [ "$SECONDS" -lt "$end" ]; do :; done; exec sleep 300 ) &  # sleep-ok: dummy: kill される前提の常駐プロセス
 BURST="$!"; FAKE_PIDS+=("$BURST")
-busy_env /bin/bash "$BURST" TT_BUSY_PCT=20 TT_HEALTH_CHECK_INTERVAL=100 TT_HEALTH_SCRIPT="$TMP_DIR/bin/slow_health.sh" & WD=$!
+busy_env /bin/bash "$BURST" TT_BUSY_PCT=20 TT_HEALTH_CHECK_INTERVAL=100 TT_HEALTH_SCRIPT="$TMP_DIR/bin/slow_health.sh" & track_wd
 wait_log "塞がれた間に忙しかったことが残らない" log_matches "${TT_TAB}server-busy-missed pid=$BURST cpu=[0-9]+% blocked=[0-9]+s epoch=[0-9]+$"
 sleep 1  # sleep-ok: negative: 撮らないことには成立条件が無い。撮るなら missed 行と同じ判定の直後 (0.1 秒以内) に撮る
 ! busy_line_present "$BURST" || { printf '✗ 固まりが解けた後に撮った:\n'; cat "$LOG"; exit 1; }
@@ -521,7 +540,7 @@ printf '✓ ループが塞がれた間に忙しかったら、撮らずにそ�
 # (12a) 先頭が 0 の値は 10 進数に直して使う (cooldown の計算は撮る直前に走る)
 reset_busy
 spawn_busy; BUSY="$REPLY_PID"
-busy_env /bin/bash "$BUSY" TT_BUSY_COOLDOWN=08 & WD=$!
+busy_env /bin/bash "$BUSY" TT_BUSY_COOLDOWN=08 & track_wd
 wait_log "先頭が 0 の cooldown で撮れない" busy_line_present "$BUSY"
 ! grep -q "server-death pid=$BUSY " "$LOG" || { printf '✗ 生きているサーバに server-death を書いた (08):\n'; cat "$LOG"; exit 1; }
 kill "$BUSY" 2>/dev/null
@@ -532,7 +551,7 @@ printf '✓ 先頭が 0 の設定値は 10 進数に直して撮る\n'
 #   撮る前に while ごと捨てられて、撮れずに偽の server-death を書く
 reset_busy
 spawn_busy; BUSY="$REPLY_PID"
-busy_env /bin/bash "$BUSY" TT_BUSY_COOLDOWN=10m & WD=$!
+busy_env /bin/bash "$BUSY" TT_BUSY_COOLDOWN=10m & track_wd
 wait_log "数でない cooldown で撮れない" busy_line_present "$BUSY"
 ! grep -q "server-death pid=$BUSY " "$LOG" || { printf '✗ 生きているサーバに server-death を書いた (10m):\n'; cat "$LOG"; exit 1; }
 kill -0 "$WD" 2>/dev/null || { printf '✗ 数でない値で watchdog が消えた:\n'; cat "$LOG"; exit 1; }
@@ -566,7 +585,7 @@ chmod +x "$TMP_DIR/bin/hung_toast.sh"
 TOAST_MARK="$TMP_DIR/toast.pids"; export TOAST_MARK
 health_env() {  # $1=fake pid、残り=追加の env
   local pid="$1"; shift
-  env TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$TMP_DIR/pslogs" \
+  exec env TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$TMP_DIR/pslogs" \
     TT_WATCHDOG_INTERVAL=0.05 STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" \
     TT_HEALTH_CHECK_INTERVAL=1 TT_HEALTH_TIMEOUT=1 TT_HEALTH_SCRIPT="$TMP_DIR/bin/hung_health.sh" \
     HEALTH_REAL_NG_FLAG="$TMP_DIR/health_real_ng" TT_TOAST="$TMP_DIR/bin/hung_toast.sh" PATH="$STUB_PATH" "$@" \
@@ -578,7 +597,7 @@ toast_started() { [ -s "$TOAST_MARK" ]; }
 if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   : > "$LOG"; rm -f "$TMP_DIR/health_real_ng"
   tt_spawn_fake_proc; FAKE="$REPLY_PID"
-  health_env "$FAKE" & WD=$!
+  health_env "$FAKE" & track_wd
   wait_log "health の時間切れが残らない (上限なしで待っている)" log_matches "${TT_TAB}snapshot-health timeout secs=1 count=1 pid=$FAKE epoch=[0-9]+$"
   ! grep -q "snapshot-health ng" "$LOG" || { printf '✗ 1 回の時間切れを異常 (ng) に数えた:\n'; cat "$LOG"; exit 1; }
   wait_log "時間切れが 3 回続いても異常に数えない" log_matches "${TT_TAB}snapshot-health ng epoch=[0-9]+ detail=.*3 回続けて 1 秒で終わらない"
@@ -605,7 +624,7 @@ for case_ in "no-runtimeout:$TMP_DIR/nonexistent-runtimeout" "runtimeout-broken:
   reason="${case_%%:*}"; rt="${case_#*:}"
   : > "$LOG"; rm -f "$TMP_DIR/health_ran" "$TMP_DIR/health_real_ng"
   tt_spawn_fake_proc; FAKE="$REPLY_PID"
-  health_env "$FAKE" TT_RUNTIMEOUT_BIN="$rt" HEALTH_RAN_MARK="$TMP_DIR/health_ran" & WD=$!
+  health_env "$FAKE" TT_RUNTIMEOUT_BIN="$rt" HEALTH_RAN_MARK="$TMP_DIR/health_ran" & track_wd
   wait_log "[$reason] 上限なしで待つことが残らない" log_matches "${TT_TAB}snapshot-health-unbounded reason=$reason pid=$FAKE epoch=[0-9]+$"
   wait_log "[$reason] health を上限なしで回していない" file_written_or_empty "$TMP_DIR/health_ran"
   kill "$FAKE" 2>/dev/null

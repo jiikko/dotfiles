@@ -24,6 +24,7 @@ log_file="$TMUX_TMPDIR/tmux.log"
 # 状態隔離 (HOME/XDG/TT_DEBOUNCE を TMUX_TMPDIR 配下へ) は lib へ集約 (bench/smooth_scroll と共通)。
 source "$ROOT_DIR/tests/tmux/lib/isolate_env.sh"
 . "$ROOT_DIR/tests/lib/wait_until.sh"
+. "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
 
 if ! command -v "$TMUX_BIN_PATH" >/dev/null 2>&1; then
   print -u2 "Error: tmux binary not found. Install tmux or set \$TMUX_BIN."
@@ -38,12 +39,12 @@ fi
 TMUX_CMD=("$TMUX_BIN_PATH" -L "$SOCKET_NAME" -f "$CONF_FILE")
 
 cleanup() {
-  "$TMUX_BIN_PATH" -L "$SOCKET_NAME" kill-server >/dev/null 2>&1 || true
+  tt_tmux_stop_server "$TMUX_BIN_PATH" -L "$SOCKET_NAME" || true
   # probe サーバも全 exit 経路で確実に回収する。probe は専用 TMUX_TMPDIR で起動するので
   # kill も同じ TMUX_TMPDIR を渡さないと別 socket パスを見て殺し損ね、プロセスが孤児化して
   # leak する（その leak が continuum の Gate2 を恒常的に破り restore 不発を招いていた）。
   if [[ -n "${probe_socket:-}" && -n "${probe_dir:-}" ]]; then
-    env TMUX_TMPDIR="$probe_dir" "$TMUX_BIN_PATH" -L "$probe_socket" kill-server >/dev/null 2>&1 || true
+    tt_tmux_stop_server env TMUX_TMPDIR="$probe_dir" "$TMUX_BIN_PATH" -L "$probe_socket" || true
   fi
   # probe_dir は正常系では probe 直後に rm 済み (冪等)。probe 起動失敗 → handle_result の
   # exit 経路では明示 rm に到達しないため、trap 側でも確実に消す (temp dir leak 防止)。
@@ -93,7 +94,7 @@ run_with_check "$probe_log" "probe session failed" "skip" \
   env TMUX_TMPDIR="$probe_dir" "$TMUX_BIN_PATH" -L "$probe_socket" new-session -d -s dotfiles_probe "tail -f /dev/null"
 # kill も probe と同じ TMUX_TMPDIR で行う。これを付けないと別 socket パスを見て probe を殺せず、
 # rm -rf "$probe_dir" で socket ファイルだけ消えてサーバプロセスが孤児化＝leak する（trap cleanup も同様に修正済み）。
-env TMUX_TMPDIR="$probe_dir" "$TMUX_BIN_PATH" -L "$probe_socket" kill-server >/dev/null 2>&1 || true
+tt_tmux_stop_server env TMUX_TMPDIR="$probe_dir" "$TMUX_BIN_PATH" -L "$probe_socket" || true
 rm -rf "$probe_dir"
 
 print "[test-tmux:zsh] starting server with $CONF_FILE"
