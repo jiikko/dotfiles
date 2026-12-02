@@ -28,11 +28,11 @@ obaket で「既存のデータ (キャッシュを除く) に対して不可逆
 |---|---|
 | 旧い形を読む経路を残す | `StorageConnection.init(from:)` の legacy v0 の読み替え |
 | 読めない entry を元の位置に残す | `UserDefaultsConnectionRepository` (並べ替えで読めない entry を消さない。obaket issue 1039) |
-| キャッシュだけを捨てる | SQLite の `resetOnVersionMismatch` はキャッシュ用、利用者のデータは `preservingMigrate` |
+| 捨ててよいデータだけを捨てる | SQLite の `resetOnVersionMismatch` はキャッシュと stats (破棄可能な運用の記録とするユーザー決定。obaket issue 297) 用、転送の履歴など利用者のデータは `preservingMigrate` |
 
 ## paths: にした理由 (2026-12-02)
 
-`no-leaky-abstraction-design.md` と同じ。常時読み込みの global 層の余りが 66 字しかない。
+`no-leaky-abstraction-design.md` と同じ。常時読み込みの global 層の余りが、この rule を足す前で 66 字、索引を足した後で 2 字しかない。
 
 ## 整合チェックで直さなかった指摘 (codex、2026-12-02)
 
