@@ -1,7 +1,5 @@
 # 1135 (feat): 本体の checkout (~/dotfiles) への書き込みを PreToolUse の hook で止め、worktree へ誘導する
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-02〜）
-
 起票日: 2026-12-02
 
 ## 概要
@@ -29,12 +27,12 @@
 
 ## 受け入れ条件
 
-- [ ] 本体の中 → deny / `~/dotfiles-wt-*` の兄弟の worktree → 通す / `~/dotfiles/.claude/worktrees/<name>/` の入れ子の worktree → 通す /
+- [x] 本体の中 → deny / `~/dotfiles-wt-*` の兄弟の worktree → 通す / `~/dotfiles/.claude/worktrees/<name>/` の入れ子の worktree → 通す /
   前方一致するだけの兄弟 (`/Users/koji/dotfiles-x/`) → 通す / `tmp/` の下 → 通す / 他の repo → 通す、をテストで確かめる
-- [ ] Bash の場面: retro 1003 の形 (`cd ~/dotfiles && <相対パスで書く>`) を止めるか、止めないなら検出しない形に書いてあることを確かめる
-- [ ] hook が判定できないとき (git が無い・パスが解決できない) にどちらへ倒すかを決めて冒頭に書く
-- [ ] 実装をわざと壊して確かめる: 本体の判定を外すとテストが落ちる / 入れ子の worktree の判定をパスの包含に戻すとテストが落ちる
-- [ ] `worktree-per-session.md` の「やらないこと」の該当項を、hook が止める旨に書き換える
+- [x] Bash の場面: retro 1003 の形 (`cd ~/dotfiles && <相対パスで書く>`) を止めるか、止めないなら検出しない形に書いてあることを確かめる
+- [x] hook が判定できないとき (git が無い・パスが解決できない) にどちらへ倒すかを決めて冒頭に書く
+- [x] 実装をわざと壊して確かめる: 本体の判定を外すとテストが落ちる / 入れ子の worktree の判定をパスの包含に戻すとテストが落ちる
+- [x] `worktree-per-session.md` の「やらないこと」の該当項を、hook が止める旨に書き換える
 
 ## 決めること
 
@@ -51,4 +49,13 @@
 
 ## 進捗
 
-- 起票のみ
+- commit「feat(hooks): 本体の checkout (~/dotfiles) への Write / Edit を止め、worktree へ案内する (1135)」で実装した
+  - `_claude/hooks/deny-edit-in-main-checkout.sh` を PreToolUse(Write|Edit) に登録。テストは `tests/claude/test_deny_edit_in_main_checkout.sh` (deny 22 件・allow 18 件・配線と案内文の検査。全部通過)
+  - 決めたこと: symlink 越し (`~/.claude/settings.json`・`~/.claude/rules/<既にある rule>`・`~/.claude/skills/<name>/`) も止める (dotfiles を書く skill は worktree で書くと決めているため)。
+    逃げ道は `CLAUDE_MAIN_CHECKOUT_EDIT=allow`。本体の `tmp/` の下と `.gitignore` に当たるファイル (`settings.local.json` など) は通す。判定できないとき (jq が無い・本体が無い・git が失敗する) は通す (fail-open)
+  - Bash の書き込み (retro 1003 の形を含む) は止めない。字面の判定では相対パスで書くスクリプトを拾えず、本体の cwd で打つ git・grep で偽陽性が多いため。hook の冒頭の「検出しないもの」と `worktree-per-session.md` に書いた
+  - `worktree-per-session.md` は「やらないこと」ではなく、ルール節の「`~/dotfiles` に留まってよいのは…」の項の下に hook が止める範囲と止めない Bash を書いた (やらないことの項は文の規範のまま残る)
+  - 実装をわざと壊して確かめた (`bin/mutate-verify` で 11 本。9 本は想定の検査が落ちて rc=0。残る 2 本 (相対パス・字面の畳み込み) は `--expect` の括弧が正規表現として読まれて rc=7 になったが、ログで狙った検査が落ちたことを確かめた): 本体の判定を外す / root の比較をパスの包含に戻す (入れ子の worktree と `dotfiles-x` が落ちる) / symlink を辿らない / 字面の畳み込みを外す / リンク先の無い symlink の扱いを外す / `.gitignore` の除外を外す / tmp の除外を外す など
+  - 敵対的レビュー (opus) を 3 周回した。1 周目: 相対パス・`~`・まだ無い dir の後ろの `..`・ignore されたファイルを直した。2 周目: リンク先の無い symlink への Write が本体にファイルを作る形を直した。3 周目は壊せなかった
+- 未確認の前提: Write / Edit が symlink を辿ってリンク先を書くこと (hook の冒頭に書いた)
+- `make test` の `test-instruction-budget` は赤いまま。origin/master でも同じく赤く (obaket の層が予約を超えている)、この変更とは関係しない
