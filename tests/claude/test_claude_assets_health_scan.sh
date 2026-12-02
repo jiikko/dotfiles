@@ -71,6 +71,9 @@ EOF
   printf -- '---\nname: alpha\ndescription: 「差分を見直して」「alpha」で発火\n---\n\n`scripts/present.sh` と `helper.md`\n' > "$R/_claude/skills/alpha/SKILL.md"
   printf -- '---\nname: beta\ndescription: 「差分を見直して」「beta の差分を見直して」で発火\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/beta/SKILL.md"
   printf -- '---\nname: gamma\ndescription: 鉤括弧の語が無い\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/gamma/SKILL.md"
+  mkdir -p "$R/_claude/skills/delta"
+  printf -- '---\nname: delta\ndescription: 「差分を見直して」で発火\ndisable-model-invocation: true\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/delta/SKILL.md"
+  printf '\nThumbnailThumb の `bin/tt-external-gone` と `VLCMultiVideoPlayer/x/external_gone.swift`\n' >> "$R/_claude/rules/b.md"
 }
 
 # HOME を差し替え、実際の ~/.claude に在るものを repo の _claude/ に在ると読まないことを見る
@@ -100,8 +103,12 @@ grep -q '最大番号より上.*Issue #2001' <<<"$sec1" && ok "最大番号よ�
 grep -qF '含む	「差分を見直して」⊂「beta の差分を見直して」	alpha ⊂ beta' "$WORK/out" && ok "片方の語を含む組を出す" || bad "含む組が無い"
 grep -q '「」の語が無い: gamma$' "$WORK/out" && ok "「」の語が無い skill を出す" || bad "「」の語が無い skill が出ない"
 grep -q '同じ語.*「差分を見直して」.*alpha, beta' "$WORK/out" && ok "2 つの skill の発火語の重なりを出す" || bad "発火語の重なりが無い"
+grep -q 'delta' <<<"$(awk '/^## 3\./{f=1;next} /^## /{f=0} f' "$WORK/out")" && bad "disable-model-invocation の skill を発火語の重なりに出した" || ok "disable-model-invocation の skill は発火語の重なりに出さない"
+for t in bin/tt-external-gone VLCMultiVideoPlayer/x/external_gone.swift; do
+  grep -qF "$t" <<<"$sec1" && bad "別の repo のパスを候補に出した: $t" || ok "別の repo のパスは出さない: $t"
+done
 sec4=$(awk '/^## 4\./{f=1;next} /^$/{f=0} f' "$WORK/out")
-[ "$sec4" = "$(printf 'beta\ngamma')" ] && ok "prompt.md のケースが無い skill だけを出す (prompt.md の無い dir を含む)" || bad "eval なしの節が想定と違う: [$sec4]"
+[ "$sec4" = "$(printf 'beta\ndelta\ngamma')" ] && ok "prompt.md のケースが無い skill だけを出す (prompt.md の無い dir を含む)" || bad "eval なしの節が想定と違う: [$sec4]"
 grep -q '_claude/rules/b.md' "$WORK/out" && ok "強調の密度に rule を並べる" || bad "強調の密度に rule が無い"
 
 new_repo empty_skills
@@ -112,7 +119,7 @@ run "$R"
 new_repo none_resolved
 printf -- '---\nname: alpha\ndescription: x\n---\n\n`scripts/gone.sh`\n' > "$R/_claude/skills/alpha/SKILL.md"
 printf -- '---\nname: beta\ndescription: x\n---\n\n参照なし\n' > "$R/_claude/skills/beta/SKILL.md"
-rm -r "$R/_claude/skills/gamma"
+rm -r "$R/_claude/skills/gamma" "$R/_claude/skills/delta"
 run "$R"
 [ "$rc" -eq 2 ] && grep -q '群 skills で参照を 1 件も解決できなかった' "$WORK/err" && ok "解決 0 件の群があれば rc=2" || bad "解決 0 件なのに rc=$rc"
 

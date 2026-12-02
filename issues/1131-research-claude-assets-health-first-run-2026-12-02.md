@@ -61,6 +61,10 @@ skill `claude-assets-health` を 9666d8768 に対して全観点 (古い記述�
 
 - [x] 直す 13 件 + 取り残し 1 件 + 反証レビューの指摘 8 件 (上の commit)
 - [ ] 聞く 7 件の判断
+- [x] scan.py への改善の候補 2 件 (fix(skills): claude-assets-health の scan.py で、別の repo の参照と disable-model-invocation の skill を候補から外す):
+  直前に別の repo の名前がある参照と、その名前で始まるパスを、issue の番号と同じくパスでも外す (ThumbnailThumb・VLCMultiVideoPlayer を名前の一覧に足した)。
+  発火語の重なりから disable-model-invocation: true の skill を外す。dotfiles で 2026-12-03 に回して、参照の候補 65 → 58 件・発火語の重なり 6 → 3 件
+  (消えたのは却下済みの bin/mutate・bin/wt・bin/tt-crash-log 2 件・VLCMultiVideoPlayer/ 2 件・apps/vlc-multi-video-player と、audit ⊂ all-audit-on-diy の 3 件)
 - [x] Step 6 の claude-md-compact (2026-12-02): mutation-verify の rule から、ハーネスを書くときだけ要る 3 項目 (guard・判定式・サマリ行) を checklist の「ハーネスを書くとき」へ移した。
   global 層 110687 → 110315 字 (残り 685 字。目安の 2,000 字には届かない)。はじめ 6 項目を移したが、反証レビュー (opus) で
   クリーンビルド・実行件数・timeout は mutate-verify が守らないと分かり rule に戻した。残りを増やすには「スキルファイル参照」の表 (issue 414 で残すと決めた) か規範そのものを動かす必要がある

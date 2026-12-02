@@ -37,8 +37,9 @@ PATH_PREFIXES = ("~/dotfiles/", "~/.claude/", ".claude/", "_claude/", "scripts/"
 FILE_EXT = re.compile(r"\.(md|sh|py|go|yml|yaml|json|toml|zsh|rb|swift|js|ts)$")
 UNRESOLVABLE = re.compile(r"[*<>{}$\[\]|…\"'=]|\.\.\.|NNN|YYYY|XXX")
 # 別の repo の issue・retro を指す文脈。これに続く番号はこの repo で探さない
-EXTERNAL_REPO = re.compile(r"(obaket|vlc-multi-video-player|my-products|SnapTrim|good-chrome-extensions|"
-                           r"dropbox-multi-video-player|pro-con)[^\n。]{0,12}$")
+EXTERNAL_REPO_NAMES = ("obaket", "vlc-multi-video-player", "VLCMultiVideoPlayer", "my-products", "SnapTrim",
+                       "good-chrome-extensions", "dropbox-multi-video-player", "pro-con", "ThumbnailThumb")
+EXTERNAL_REPO = re.compile(r"(" + "|".join(EXTERNAL_REPO_NAMES) + r")[^\n。]{0,12}$")
 ISSUE_REF = re.compile(r"(?<![\w-])(issue|retro|epic)[ /#-]{0,2}(\d{3,4})(?!\d)", re.I)
 STRONG = re.compile(r"必ず|絶対|禁止|MUST|NEVER|CRITICAL")
 QUOTED = re.compile(r"「([^」]{2,40})」")
@@ -167,6 +168,11 @@ def canary(root, src):
             and resolve_path("_claude/CLAUDE.md", src, root) and not resolve_path("_claude/__scan_canary_absent__", src, root))
 
 
+def external(text, pos, tok):
+    """別の repo を指す参照か: 直前に repo の名前がある (「ThumbnailThumb の `bin/tt-crash-log`」) か、パスが repo の名前で始まる。"""
+    return bool(EXTERNAL_REPO.search(text[max(0, pos - 40):pos])) or tok.split("/", 1)[0] in EXTERNAL_REPO_NAMES
+
+
 def scan_refs(groups, root):
     has_issues = (root / "issues").is_dir()
     issues = issue_index(root) if has_issues else set()
@@ -180,7 +186,7 @@ def scan_refs(groups, root):
             line_of = lambda pos: text.count("\n", 0, pos) + 1
             for pos, raw in ref_tokens(text):
                 kind, tok = classify(raw)
-                if kind is None:
+                if kind is None or external(text, pos, tok):
                     continue
                 checked[g, kind] += 1
                 ok = resolve_path(tok, f, root) if kind == "パス" else resolve_rule_name(tok, f, root)
@@ -191,7 +197,7 @@ def scan_refs(groups, root):
             if not has_issues:
                 continue
             for m in ISSUE_REF.finditer(text):
-                if EXTERNAL_REPO.search(text[max(0, m.start() - 40):m.start()]):
+                if external(text, m.start(), ""):
                     continue
                 n = int(m.group(2))
                 checked[g, "issue の番号"] += 1
@@ -219,8 +225,14 @@ def description(skill_md):
     return m.group(1) if m else ""
 
 
+def model_invocable(skill_md):
+    """frontmatter に disable-model-invocation: true が無いか (有れば利用者が名指したときだけ起動し、発火語は競合しない)。"""
+    m = re.match(r"---\n(.*?)\n---\n", skill_md.read_text(encoding="utf-8"), re.S)
+    return not (m and re.search(r"^disable-model-invocation:\s*true\s*$", m.group(1), re.M))
+
+
 def trigger_overlap(skills):
-    phrases = {s.parent.name: {p.strip() for p in QUOTED.findall(description(s))} for s in skills}
+    phrases = {s.parent.name: {p.strip() for p in QUOTED.findall(description(s))} for s in skills if model_invocable(s)}
     rows = set()
     for a, pa in phrases.items():
         for b, pb in phrases.items():

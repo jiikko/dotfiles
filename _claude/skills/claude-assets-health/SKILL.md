@@ -38,7 +38,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 ```
 
 `scan.py` は 4 つの節を出す (中身と検出しないものは冒頭の docstring)。rc=2 は対象の取り違え・抽出か解決の較正の失敗・参照を 1 件も解決できなかった群か種類 (パス / rule のファイル名 / issue の番号) なので、stderr を読んで止まる。
-出力は**候補**で、別の repo の道具 (「ThumbnailThumb の `bin/tt-crash-log`」)・skill が書き出すファイル名・例のパスも混ざる。
+出力は**候補**で、skill が書き出すファイル名・例のパス・名前の一覧に無い別の repo の参照も混ざる (直前に別の repo の名前がある参照と、その名前で始まるパスは出さない。名前の一覧は `scan.py` の `EXTERNAL_REPO_NAMES`)。
 
 ## Step 2: 観点ごとに読ませる
 
@@ -74,7 +74,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 
 ### 発火
 
-- `scan.txt` の 3 節 (発火語の重なり) と 4 節 (eval の無い skill)
+- `scan.txt` の 3 節 (発火語の重なり。`disable-model-invocation: true` の skill は自動では起動しないので数えない) と 4 節 (eval の無い skill)
 - skill の description が、似た skill との使い分け (「〜は X が担当」) を書いているか。`_claude/CLAUDE.md` のキーワード表の語と description の語が食い違っていないか
 - 同じ依頼で 2 つの skill が発火しそうな組を、依頼の例文で示させる
 
@@ -117,4 +117,4 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 - 会話の報告: 観点ごとの件数 (直した / 聞いた / 却下)、見つからなかった観点は「なし」、サブエージェントが「未読」と返したファイル
 - 直したものは commit message に観点と件数を書く。issues/ のある repo では、件数の勘定と却下の理由を issue に残す
   (`move-report-conclusions-to-issues.md`。却下の理由は、次の run が同じ候補を再び出したときに読む)
-- `scan.py` の候補のうち、別の repo の参照など毎回出る却下は、`scan.py` の除外 (`EXTERNAL_REPO`) に足すかを報告に書く (足すのは別の commit)
+- `scan.py` の候補のうち、別の repo の参照など毎回出る却下は、`scan.py` の除外 (`EXTERNAL_REPO_NAMES`) に足すかを報告に書く (足すのは別の commit)
