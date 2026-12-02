@@ -39,10 +39,14 @@ UNRESOLVABLE = re.compile(r"[*<>{}$\[\]|…\"'=]|\.\.\.|NNN|YYYY|XXX")
 # 別の repo の issue・retro を指す文脈。これに続く番号はこの repo で探さない
 EXTERNAL_REPO_NAMES = ("obaket", "vlc-multi-video-player", "VLCMultiVideoPlayer", "my-products", "SnapTrim",
                        "good-chrome-extensions", "dropbox-multi-video-player", "pro-con", "ThumbnailThumb")
-EXTERNAL_REPO = re.compile(r"(" + "|".join(EXTERNAL_REPO_NAMES) + r")[^\n。]{0,12}$")
+# 名前と参照のあいだを句読点・リンクの閉じで切る。切らないと「SnapTrim、`bin/x`」「[obaket の手順](docs/x.md)」の dotfiles のパスまで隠れる
+CONTEXT_GAP = r"[^\n。、,.\]]{0,12}$"
+EXTERNAL_REPO = re.compile(r"(" + "|".join(EXTERNAL_REPO_NAMES) + r")" + CONTEXT_GAP)
 # dotfiles の中にも同じ名前の dir がある (src/pro-con)。パスの判定に使うと、その dir の古いパスを隠す
 IN_REPO_NAMES = ("pro-con",)
-EXTERNAL_PATH_CONTEXT = re.compile(r"(" + "|".join(n for n in EXTERNAL_REPO_NAMES if n not in IN_REPO_NAMES) + r")[^\n。]{0,12}$")
+EXTERNAL_PATH_CONTEXT = re.compile(r"(" + "|".join(n for n in EXTERNAL_REPO_NAMES if n not in IN_REPO_NAMES) + r")" + CONTEXT_GAP)
+# この repo を名指すパスは、直前の文脈に関わらず dotfiles のもの
+OWN_REPO_PREFIXES = ("~/dotfiles/", "~/.claude/", "_claude/")
 ISSUE_REF = re.compile(r"(?<![\w-])(issue|retro|epic)[ /#-]{0,2}(\d{3,4})(?!\d)", re.I)
 STRONG = re.compile(r"必ず|絶対|禁止|MUST|NEVER|CRITICAL")
 QUOTED = re.compile(r"「([^」]{2,40})」")
@@ -154,7 +158,7 @@ def ref_tokens(text):
         for w in re.finditer(r"[A-Za-z0-9_.~/@+$<>{}*\[\]|=-]+", s):
             yield start + w.start(), w.group(0)
     for m in re.finditer(r"\]\(([^)\s]+)\)", body):
-        yield m.start(), m.group(1)
+        yield m.start(1), m.group(1)
 
 
 def canary(root, src):
@@ -175,6 +179,8 @@ def external(text, pos, tok):
     """別の repo を指す参照か: 直前に repo の名前がある (「ThumbnailThumb の `bin/tt-crash-log`」) か、パスが repo の名前で始まる。"""
     if not tok:
         return bool(EXTERNAL_REPO.search(text[max(0, pos - 40):pos]))
+    if tok.startswith(OWN_REPO_PREFIXES):
+        return False
     head = tok.split("/", 1)[0]
     return bool(EXTERNAL_PATH_CONTEXT.search(text[max(0, pos - 40):pos])) or (head in EXTERNAL_REPO_NAMES and head not in IN_REPO_NAMES)
 

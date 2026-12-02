@@ -75,6 +75,10 @@ EOF
   printf -- '---\nname: delta\ndescription: 「差分を見直して」で発火\ndisable-model-invocation: true\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/delta/SKILL.md"
   printf '\nThumbnailThumb の `bin/tt-external-gone` と `VLCMultiVideoPlayer/x/external_gone.swift`\n' >> "$R/_claude/rules/b.md"
   printf '\npro-con の `src/pro-con/in_repo_gone.go`\n' >> "$R/_claude/rules/a.md"
+  printf '\nThumbnailThumb とは関係の無いこの repo の道具 `bin/far_gone.sh`\n' >> "$R/_claude/rules/a.md"
+  printf '\n`pro-con/x/head_gone.go` と obaket の `~/dotfiles/bin/own_gone` と SnapTrim、`bin/comma_gone` と [obaket の手順](docs/link_ctx_gone.md)\n' >> "$R/_claude/rules/a.md"
+  mkdir -p "$R/_claude/skills/epsilon"
+  printf -- '---\nname: epsilon\ndescription: 「差分を見直して」で発火\n---\n\n本文の例:\n\ndisable-model-invocation: true\n' > "$R/_claude/skills/epsilon/SKILL.md"
 }
 
 # HOME を差し替え、実際の ~/.claude に在るものを repo の _claude/ に在ると読まないことを見る
@@ -109,8 +113,12 @@ for t in bin/tt-external-gone VLCMultiVideoPlayer/x/external_gone.swift; do
   grep -qF "$t" <<<"$sec1" && bad "別の repo のパスを候補に出した: $t" || ok "別の repo のパスは出さない: $t"
 done
 grep -qF 'src/pro-con/in_repo_gone.go' <<<"$sec1" && ok "repo の中にもある名前 (pro-con) の後の古いパスは出す" || bad "pro-con の後の古いパスを隠した"
+for t in bin/far_gone.sh pro-con/x/head_gone.go '~/dotfiles/bin/own_gone' bin/comma_gone docs/link_ctx_gone.md; do
+  grep -qF "$t" <<<"$sec1" && ok "この repo の古いパスは別の repo の名前の近くでも出す: $t" || bad "この repo の古いパスを隠した: $t"
+done
+grep -q 'epsilon' <<<"$(awk '/^## 3\./{f=1;next} /^## /{f=0} f' "$WORK/out")" && ok "本文に disable-model-invocation と書いた skill は発火語の重なりに出す" || bad "本文の disable-model-invocation で skill を外した"
 sec4=$(awk '/^## 4\./{f=1;next} /^$/{f=0} f' "$WORK/out")
-[ "$sec4" = "$(printf 'beta\ndelta\ngamma')" ] && ok "prompt.md のケースが無い skill だけを出す (prompt.md の無い dir を含む)" || bad "eval なしの節が想定と違う: [$sec4]"
+[ "$sec4" = "$(printf 'beta\ndelta\nepsilon\ngamma')" ] && ok "prompt.md のケースが無い skill だけを出す (prompt.md の無い dir を含む)" || bad "eval なしの節が想定と違う: [$sec4]"
 grep -q '_claude/rules/b.md' "$WORK/out" && ok "強調の密度に rule を並べる" || bad "強調の密度に rule が無い"
 
 new_repo empty_skills
@@ -121,7 +129,7 @@ run "$R"
 new_repo none_resolved
 printf -- '---\nname: alpha\ndescription: x\n---\n\n`scripts/gone.sh`\n' > "$R/_claude/skills/alpha/SKILL.md"
 printf -- '---\nname: beta\ndescription: x\n---\n\n参照なし\n' > "$R/_claude/skills/beta/SKILL.md"
-rm -r "$R/_claude/skills/gamma" "$R/_claude/skills/delta"
+rm -r "$R/_claude/skills/gamma" "$R/_claude/skills/delta" "$R/_claude/skills/epsilon"
 run "$R"
 [ "$rc" -eq 2 ] && grep -q '群 skills で参照を 1 件も解決できなかった' "$WORK/err" && ok "解決 0 件の群があれば rc=2" || bad "解決 0 件なのに rc=$rc"
 
