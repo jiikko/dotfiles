@@ -1,5 +1,7 @@
 # 1129 (bug): ja-textlint とテストが $TMPDIR に一時 dir を残す
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-03〜）
+
 起票日: 2026-12-02
 
 ## 概要
