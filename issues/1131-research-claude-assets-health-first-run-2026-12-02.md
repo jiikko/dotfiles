@@ -1,5 +1,7 @@
 # 1131 (research): claude-assets-health を dotfiles に初めて回した結果 (2026-12-02)
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-03〜）
+
 起票日: 2026-12-02
 
 ## 概要
