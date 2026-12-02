@@ -35,7 +35,7 @@ ok=0
 FIRE_REPO=$(mktemp -d)
 EPIC_FIRE_REPO=$(mktemp -d)
 NESTED_FIRE_REPO=$(mktemp -d)
-cleanup() { rm -rf "$FIRE_REPO" "$EPIC_FIRE_REPO" "$NESTED_FIRE_REPO" "${scope_tmp:-}"; }
+cleanup() { rm -rf "$FIRE_REPO" "$EPIC_FIRE_REPO" "$NESTED_FIRE_REPO" "${scope_tmp:-}" "${outside_tmp:-}"; }
 trap cleanup EXIT
 (
   cd "$FIRE_REPO" && git init -q . && mkdir -p issues/next && : > issues/186-x.md &&
@@ -170,8 +170,9 @@ out=$(cd "$scope_tmp" && jq -n --arg c "git mv issues/1.md issues/next/" '{tool_
 if [ -n "$out" ]; then ok=$((ok + 1)); else
   echo "✗ issues/next/ を作っても発火しない (opt-in が効いていない)"; fail=$((fail + 1)); fi
 
-# git 管理外 → 無効
-out=$(cd "$(mktemp -d)" && jq -n --arg c "git mv issues/1.md issues/next/" '{tool_input: {command: $c}}' |
+# git 管理外 → 無効。scope_tmp の下には作らない (git の repo の中になり、管理外を試せない)
+outside_tmp=$(mktemp -d)
+out=$(cd "$outside_tmp" && jq -n --arg c "git mv issues/1.md issues/next/" '{tool_input: {command: $c}}' |
   "$RUNTIMEOUT" "$HOOK_TIMEOUT" "$HOOK" 2>/dev/null || true)
 if [ -z "$out" ]; then ok=$((ok + 1)); else
   echo "✗ git 管理外で発火した"; fail=$((fail + 1)); fi

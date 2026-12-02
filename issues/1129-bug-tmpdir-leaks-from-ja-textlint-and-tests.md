@@ -17,7 +17,7 @@
 | `trigger.log` だけ (dir の権限は 755) | 11 | `tests/tmux/test_server_watchdog.sh`。テストが途中で終わる (TERM・途中の `exit 1`) と、後始末が偽のサーバを止めて `rm -rf` した後に、TERM を無視する watchdog がサーバの死を看取り、`tt_trigger_log` (`scripts/lib/tmux_resurrect_guards.sh`) の `mkdir -p` で dir を作り直す (`mktemp -d` の dir は 700) | 直した |
 | `tmux/resurrect/last` | 5 | `tests/zshrc/tmux-session/test_tt.sh` が `XDG_DATA_HOME="$(mktemp -d)"` を作り、後始末で消していなかった (通るたびに 1 件。dir は 700 のまま) | 直した |
 | `home/.tmux_history`・`home/.cache/tt-restore-trigger.log` | 5 | `tests/tmux/test_tmux.sh`・`test_smooth_scroll.sh` (同じ形の `bench_tmux.sh` も)。`kill-server` の直後に `rm -rf` するが、サーバは抜けるときに history-file を書き、`session-closed` の hook の run-shell がサーバに問い合わせられないまま (`tt_on_default_server` は問い合わせの失敗を default と読む) 隔離した HOME の下へ観測ログを書く | 直した |
-| 空 | 5 | 未特定 | 残課題 |
+| 空 | 5 | `tests/claude/test_next_claim_push.sh`。「git 管理外」の検査が `cd "$(mktemp -d)"` で dir を作り、パスを控えないので後始末から漏れていた (make test のたびに 1 件) | 直した |
 | 計 | 224 | 10 時の後に数えた 229 との差 5 は、数える間に増えた分 | |
 
 `home/` の行の出元は、テストを 1 回ずつ回して決めた。回したのは、ビルド済みの `~/dotfiles` で実の `_tmux.conf` を読む 7 本 (`test_fork_scratch` は macOS では skip)。
@@ -67,5 +67,14 @@ mtime が全部 2026-11-20 で、`src/ja-writing/check` のテスト。同じ日
   - 待ちきれなかったとき (10 秒) は 🚨 を出して消すので、その後に書くジョブがあれば dir は残る。`"$@" display -p` に時間の上限が無い (前の `kill-server` も上限なしだった)
   - `bench_tmux.sh` は `trap cleanup EXIT` だけで、zsh は TERM で死ぬと EXIT の trap を走らせない。この commit より前からの形
   - `test_schedule_keys.sh` の、TERM を無視して最大 30 秒走る stub が後で `mkdir -p` する形は未確認
-- [ ] 残課題: 空の `tmp.*` (5 件) の出元は未特定
+- [x] 空の `tmp.*` の出元を決めて直した (fix(tests): next/ の claim の hook のテストが空の一時 dir を残さないようにする)
+  - 決め方: 空の dir は作られた時刻と更新の時刻が同じで、13〜20 分おきにできていた。launchd・cron・Claude の hook・tmux の周期の処理には出元が無かった。
+    serial-run の履歴 (`~/.local/state/serial-run/repo-dotfiles-*/history.log`) と時刻を比べた。
+    2026-12-02 の make test 7 回のどれも、始まってから 92〜102 秒で 1 件できていた
+  - テストの特定: 調査用の `mktemp` を PATH の先頭に置いて make test を回した。この `mktemp` は、テンプレートなしで呼ばれたときに呼び出し元の祖先を記録する。
+    残った空の dir の作り手は `test_next_claim_push.sh` だった。
+    単独で回しても、直す前は 1 回で 1 件残り、直した後は 2 回とも 0。直した後の make test (rc=0) でも、空の dir は 0 件だった
+  - 同じ形 (`mktemp -d` の結果を控えずに使う) を repo 全体で探した。`cd "$(mktemp -d)"` の後で `pwd` を返さないものは、ほかには無かった
+  - 出元を決められなかったもの: 調査用の `mktemp` を置いた make test の最中に、同じ秒 (15:47:25) に 3 件できた。記録に無く、PATH を絞る 9 本のテストを単独で回しても再現しなかった。
+    観測つきのもう 1 回の make test でも出なかったので、別のセッションの作業と見ている
 - [ ] 残課題 (別の形): 新しい worktree で tmux のテスト (`test_tmux` など 3 本) を直接回すと、go の道具が自動でビルドされる。そのとき module cache が隔離した HOME の下にできる (`home/go/<バージョン>/pkg/mod`。goenv が HOME から GOPATH を組む)。読み取り専用のファイルを `rm -rf` が消せず、dir ごと残る。今の一時領域にある同じ形は自分の probe の分だけ。make test の経路で起きるかは未確認
