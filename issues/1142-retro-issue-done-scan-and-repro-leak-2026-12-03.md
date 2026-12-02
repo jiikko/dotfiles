@@ -16,9 +16,8 @@ go の module cache を $TMPDIR に残す) を fable のサブエージェント
 `scripts/issue_done.sh` の中で動くのは `/usr/bin/grep`。測り直すと 32 秒 → 3.7 秒だった。
 数えるときの同じ罠は `tests/CLAUDE.md` に書いてあったが、所要には触れていなかった。
 
-- 提案 (一般形): 道具の性能・件数を手で測るときは、対話のシェルの関数・alias ではなく、その道具が解決する実体で測る。
-  切り出し先: `tests/CLAUDE.md` の既存の ugrep の行に所要を足す (済)。常時読み込みの rule (`perf-claims-need-measurement.md`
-  の「測った経路がユーザーの実経路と同じか」) への追記は、global 層の上限 (111000 字) が残り 2 字なので見送った
+- 却下 (新しい rule にしない): 「測る前に今走っている実体を確かめる」は `instrument-before-second-fix.md` (バイナリ・パッケージを直接測るときは
+  `which -a` / `--version` で実体を確かめる) に既にあり、適用し損ねた (3 と同じ形)。`tests/CLAUDE.md` の既存の ugrep の行に、所要も違うことだけ足した (済)
 
 ### 2. `set -e` の下で、関数の最後の行を `[ … ] && printf` で書いた
 
@@ -28,8 +27,8 @@ go の module cache を $TMPDIR に残す) を fable のサブエージェント
 
 - 提案 (一般形): set -e の下の関数は最後の行を `&&` の列で終えない。ループの最後の要素でだけ偽になる形は、最後の要素を偽にする fixture を置く。
   切り出し先: `_claude/rules-checklists/adversarial-review-own-safeguards.md` の trap / cleanup の項に追記 (済。起動時には読まれない置き場なので上限に掛からない)
-- lint にする案は却下: set -e の script で `&&` の行の直後に `}` が来る箇所を数えると 12 件で、どれも意図した述語の関数か、
-  失敗で止まってよい行だった。字句で区別できず、誤検出だけになる
+- lint にする案は却下: `scripts` `bin` `tests` の `set -e` を持つ `.sh` で、`&&` を含む行の直後が `}` だけの行になる箇所を awk で数えると 12 件
+  (2026-12-03。全部 tests/ の下)。どれも真偽を返す述語の関数か、失敗で止まってよい行だった。字句で区別できず、誤検出だけになる
 
 ### 3. 走査の母集合を find から git ls-files に替えたとき、旧い母集合にあって新しい方に無い形を先に挙げなかった
 
@@ -45,9 +44,14 @@ go の module cache を $TMPDIR に残す) を fable のサブエージェント
 「自分が作ったものは消す」とも書いたが、`$TMPDIR` の直下を消す操作は hook が止め、`tmpclean` も 1 日未満は候補にしないので、
 ユーザーが `!` で消すことになった。
 
-- 提案 (一般形): 残骸を作る不具合を再現させるときは、再現の run の `TMPDIR` (残骸の置き場を決める変数) も実験の dir に向ける。
-  切り出し先: `_claude/rules/subagent-model-tiering.md` の「作業者に実験の dir を作らせるなら」の項に追記 (済。同じ項の理由の文を縮めて、global 層の字数を増やしていない)
+- 却下: 「再現の run の `TMPDIR` を実験の dir に向ける」を rule に足したが、反証レビューで取り消した。この macOS では引数の無い `mktemp -d` は
+  `TMPDIR` を見ない (1129 の本文の実測。confstr の `_CS_DARWIN_USER_TEMP_DIR` が先に使われる)。残骸を作った `tests/tmux/test_tmux.sh` も引数の無い
+  `mktemp -d` なので、向けても防げない。再現の残骸は避けられず、`tmpclean` の 1 日を待つかユーザーが消すしかない。
+  指示の側の誤りは「自分が作ったものは消す」と hook が止める操作を頼んだことで、`subagent-model-tiering.md` の「制約が正道と衝突する経路を
+  1 つ想像する」に既にある
+- 未確認: `tests/tmux/lib/isolate_env.sh` の冒頭のコメント「テストが起動する repo のスクリプトの `mktemp` は `${TMPDIR:-/tmp}` 配下へ落ちる」は、
+  テンプレートを渡す `mktemp` についてだけ正しい。引数の無い `mktemp` を使うスクリプトが TMPDIR の隔離をすり抜けるかは調べていない
 
 ## 残り
 
-なし (2・4 と 1 の `tests/CLAUDE.md` は同じ commit で直した。3 と 2 の lint は却下)。
+なし (2 の checklist と 1 の `tests/CLAUDE.md` は直した。1・3・4 の rule 化と 2 の lint は却下。4 の `isolate_env.sh` のコメントは未確認として記録だけ)。
