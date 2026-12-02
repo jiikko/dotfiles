@@ -17,7 +17,7 @@ rule・skill・CLAUDE.md は書き足しが重なると、互いに食い違っ�
 | settings・hook・agent の欄と公式ドキュメント・バージョンとの照合 | `claude-assets-review` (Step 6 で渡す) |
 | ディレクトリの CLAUDE.md・README と実体 (コード) のずれ | `claude-md-refresh` |
 
-対象は指示の文として読まれるもの: `CLAUDE.md`・`_claude/CLAUDE.md`・`_claude/rules/`・`.claude/rules/`・`_claude/skills/*/SKILL.md`。
+対象は指示の文として読まれるもの: `CLAUDE.md`・`_claude/CLAUDE.md`・`_claude/rules/`・`_claude/rules-checklists/` (rule が Read を義務づける規範)・`.claude/rules/`・`_claude/skills/*/SKILL.md`。
 hook が注入する文 (`_claude/issue-rules*`) と agent の定義は対象外 (2026-12-02 ユーザー決定)。
 
 ## 引数
@@ -37,7 +37,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 <repo>/scripts/check_instruction_budget.sh >"$W/budget.txt" 2>&1; echo rc=$?   # dotfiles にだけ在る
 ```
 
-`scan.py` は 4 つの節を出す (中身と検出しないものは冒頭の docstring)。rc=2 は対象の取り違えか解決の較正の失敗なので、stderr を読んで止まる。
+`scan.py` は 4 つの節を出す (中身と検出しないものは冒頭の docstring)。rc=2 は対象の取り違え・抽出か解決の較正の失敗・参照を 1 件も解決できなかった群か種類 (パス / rule のファイル名 / issue の番号) なので、stderr を読んで止まる。
 出力は**候補**で、別の repo の道具 (「ThumbnailThumb の `bin/tt-crash-log`」)・skill が書き出すファイル名・例のパスも混ざる。
 
 ## Step 2: 観点ごとに読ませる

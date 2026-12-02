@@ -10,7 +10,7 @@
      判定はモデルが行う
   2. 強調の密度: ファイルごとの 🚨・強い語 (必ず / 絶対 / 禁止 / MUST / NEVER / CRITICAL)・太字の数を 1000 字あたりで並べる
   3. skill の発火語: description の「」の語が 2 つ以上の skill に出る・片方の語を含む組と、「」の語を持たない skill
-  4. skill-eval のケースが無い skill (<root>/_claude/skill-evals/<name>/ にファイルが無い)
+  4. skill-eval のケースが無い skill (<root>/_claude/skill-evals/<name>/<case>/prompt.md が無い。bin/skill-eval が読む形)
 rc: 0 = 走査を終えた (候補の有無は問わない。末尾の「候補の合計」を読む) /
     2 = 使い方の誤り・対象の群が空・参照を 1 件も解決できなかった群か種類がある・抽出か解決の較正 (canary) が外れた
 検出しないもの:
@@ -18,7 +18,10 @@ rc: 0 = 走査を終えた (候補の有無は問わない。末尾の「候補�
   - 別の repo にある参照先の実在。`~/.claude/` は repo の `_claude/` だけで解決する (実際の ~/.claude は本体の checkout を指すので、
     worktree で消したものも在ると読んでしまう)。~/.claude にだけ在るものは候補に出る
   - issue 番号は「最大番号以下で欠番」か「最大番号より上」しか見分けられない (番号はほぼ詰まっている。別の repo の番号も在ると読む)
-  - パスの形をしていない参照 (接頭辞もスラッシュも拡張子も無い語)
+  - 照合する語の形は 3 つだけ: 接頭辞 (PATH_PREFIXES) で始まる / スラッシュを含み拡張子が FILE_EXT にある / 小文字・数字・- だけの裸の md 名。
+    スラッシュの無い md 以外のファイル名 (`check.sh`)・FILE_EXT に無い拡張子 (`.lua`・`.tsx`)・拡張子の無いパス・大文字や _ を含む裸の md 名は照合しない
+    (例と別の repo の名前が大半で、照合すると候補が雑音で埋まる)
+  - 1 語の中で UNRESOLVABLE の字 (`=` `$` `>` `|` など) に接したパスは、語ごと捨てる (`x=scripts/a.sh`・`$HOME/dotfiles/...`)
   - 入れ子の CLAUDE.md・skill の補助の md (claude-md-refresh と各 skill の担当)
   - 強調の数は目安: 行をまたぐ太字は数えず、コードスパンの中の強い語も数える
 """
@@ -101,7 +104,8 @@ def classify(tok):
 
 def ref_tokens(text):
     """(位置, 語) を返す: コードスパンの全部の語・fence の中の全部の語・リンクの先。"""
-    fence = re.compile(r"^```.*?^```", re.M | re.S)
+    # 箇条書きの中の字下げした fence と ~~~ の fence も拾う。閉じは開きと同じ字下げ・同じ印
+    fence = re.compile(r"^([ \t]*)(```|~~~)[^\n]*\n.*?^\1\2[ \t]*$", re.M | re.S)
     spans = [(m.start(), m.group(0)) for m in fence.finditer(text)]
     body = fence.sub(lambda m: " " * len(m.group(0)), text)
     spans += [(m.start(), m.group(1)) for m in re.finditer(r"`([^`\n]+)`", body)]
@@ -115,10 +119,12 @@ def ref_tokens(text):
 
 def canary(root, src):
     """抽出と解決が既知の入力で既知の答えを返すこと (本走査と同じ関数を通す)。"""
-    probe = "a `bash scripts/x.sh` b [l](../y.md) `z-rule.md`\n```\nrun bin/w\n```\nissue 977, Issue #978"
+    probe = ("a `bash scripts/x.sh` b [l](../y.md) `z-rule.md`\n```\nrun bin/w\n```\n"
+             "1. x\n   ```sh\n   run bin/v\n   ```\n~~~\nrun bin/u\n~~~\nissue 977, Issue #978")
     toks = [t for _, t in ref_tokens(probe)]
     kinds = {classify(t)[1]: classify(t)[0] for t in toks}
-    want = {"scripts/x.sh": "パス", "../y.md": "パス", "z-rule.md": "rule のファイル名", "bin/w": "パス"}
+    want = {"scripts/x.sh": "パス", "../y.md": "パス", "z-rule.md": "rule のファイル名", "bin/w": "パス", "bin/v": "パス",
+            "bin/u": "パス"}
     issues = [int(m.group(2)) for m in ISSUE_REF.finditer(probe)]
     return (all(kinds.get(k) == v for k, v in want.items()) and issues == [977, 978]
             and resolve_path("_claude/CLAUDE.md", src, root) and not resolve_path("_claude/__scan_canary_absent__", src, root))
@@ -245,7 +251,7 @@ def main():
 
     evals = root / "_claude" / "skill-evals"
     no_eval = [s.parent.name for s in groups["skills"]
-               if not any(p.is_file() for p in (evals / s.parent.name).rglob("*"))]
+               if not any((evals / s.parent.name).glob("*/prompt.md"))]
     print(f"\n## 4. skill-eval のケースが無い skill ({len(no_eval)} 本)")
     for n in no_eval:
         print(n)
