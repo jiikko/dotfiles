@@ -137,6 +137,7 @@ rc=$?
 [ "$rc" -eq 7 ] || fail "別の検査が落ちた red が rc=$rc (期待 7)"
 grep -q '別の検査が先に落ちている' "$work/out.log" || fail "rc=7 の理由が出ていない"
 grep -q '固定文字列としては' "$work/out.log" && fail "本当に別の検査が落ちたときにエスケープ漏れの案内を出している"
+grep -q 'bin/mutate --summarize が読んだ名前' "$work/out.log" && fail "テストの名前を読めない出力で、落ちたテストの見出しを出している"
 
 # ---------------------------------------------------------------------------
 # 5b. --expect のメタ文字をエスケープし忘れた → rc=7 のまま、固定文字列では一致すると案内する
@@ -149,6 +150,27 @@ mv_run "$d" --file guard.sh \
 rc=$?
 [ "$rc" -eq 7 ] || { fail "エスケープ漏れの --expect が rc=$rc (期待 7)"; cat "$work/out.log"; }
 grep -q '固定文字列としては出力に在る' "$work/out.log" || fail "エスケープ漏れを案内していない"
+
+# ---------------------------------------------------------------------------
+# 5d. xcodebuild の要約 (make test-only) で別の名前の --expect → rc=7 のまま、Failing tests の欄の名前と照合の書き方を出す
+#     要約は落ちたテストを `Failing tests:` の欄にだけ並べ、FAIL / ✗ の行を出さない
+# ---------------------------------------------------------------------------
+d="$work/xcodebuild"; make_repo "$d"
+cp "$ROOT_DIR/tests/devtool/testdata/mutate/xcodebuild-parallel-failed.out" "$d/xc.out"
+cat > "$d/verify.sh" <<'V'
+#!/bin/bash
+[ "$(bash guard.sh bad 2>&1)" = "rejected" ] || { cat xc.out; exit 65; }
+echo "ran 2 checks"
+V
+git -C "$d" add -A; git -C "$d" commit -qm xcodebuild
+mv_run "$d" --file guard.sh \
+  --apply 'perl -0pi -e "s/if \[ \"\\\$1\" = \"bad\" \]/if false/" "$MUTATE_FILE"' \
+  --expect '✘ Test "operable transport"'
+rc=$?
+[ "$rc" -eq 7 ] || { fail "xcodebuild の要約で別の名前の --expect が rc=$rc (期待 7)"; cat "$work/out.log"; }
+grep -qF '  PreviewScreenDebugObservationTests.operableTransportRequiresVisibleCard()' "$work/out.log" \
+  || { fail "rc=7 で xcodebuild の Failing tests の名前を出していない"; cat "$work/out.log"; }
+grep -qF "Suite\\.func\\(\\)" "$work/out.log" || fail "xcodebuild の要約の照合の書き方を案内していない"
 
 # ---------------------------------------------------------------------------
 # 5c. `-` で始まるパターン (`--- FAIL:` など) を grep のオプションと読まない

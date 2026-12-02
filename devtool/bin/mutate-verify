@@ -49,7 +49,7 @@
 #   - 🚨 **`--expect` の具体性** — 「baseline に出る pattern」は rc=2 で拒否するが、
 #     `FAIL` のように**どのテストが落ちても出る** pattern は通る。狙ったテスト以外が落ちた red を
 #     「想定どおり」と読むので、**`--expect` にはテスト名まで含めること** (`FAIL` ではなく
-#     `FAIL: TestX/case`)。runner のサマリ表現は runner ごとに違うため機械では絞れない。一致した行は必ず表示するので、そこで人が確かめる
+#     `FAIL: TestX/case`。xcodebuild の要約 (make test-only) は Failing tests の欄の `Suite\.func\(\)`)。runner のサマリ表現は runner ごとに違うため機械では絞れない。一致した行は必ず表示するので、そこで人が確かめる
 #   - 🚨 **巻き添えで落ちた検査** — 全部の検査を壊す変異 (スクリプトを丸ごと殺す等) でも、`--expect` の
 #     行が出れば rc=0 になる。何が「検査の失敗」かは runner ごとに違うので機械では判定せず、**baseline と
 #     変異の run の出力の差** (消えた行と増えた行) を必ず表示する。rc=0 のときはそこを見て、狙った検査だけが
@@ -278,6 +278,21 @@ hint_fixed_match() {  # $1=オプション名 $2=pattern $3=出力ファイル
   if grep -qF -- "$2" "$3"; then
     note "   ↳ ただし $1 は固定文字列としては出力に在る。正規表現 (grep -E) として照合しているので、"
     note "     + . ( [ などをエスケープしたか確かめる"
+  fi
+}
+
+# show_failed_test_names は、Swift Testing / XCTest / xcodebuild の出力から落ちたテストの名前を出す。xcodebuild の要約 (make test-only) は
+# 落ちたテストを「Failing tests:」の欄に `Suite.func()` の形で並べるだけで、上の grep の語を含まないので、名前が見えないまま rc=7 になる。
+# 読み取りは devtool/bin/mutate の summarize に任せる (ゼロ幅スペース・並列の行・欄の重複の扱いを 2 か所に書かない)。名前が 0 件なら何も出さない
+show_failed_test_names() {  # $1=出力ファイル
+  local s names
+  s="$("$_bin_dir/mutate" --summarize "$1" 2>/dev/null)"
+  names="$(printf '%s\n' "$s" | sed -n '/^落ちたテスト: /,/^集計行・結果行の判定: /p' | grep '^  ' || true)"
+  [ -n "$names" ] || return 0
+  note "   落ちたテスト (bin/mutate --summarize が読んだ名前):"
+  printf '%s\n' "$names" | head -20 >&2
+  if grep -q '^xcodebuild の Failing tests' <<<"$s"; then
+    note "   ↳ xcodebuild の要約では、Failing tests の欄の名前で照合できる (例: --expect 'Suite\\.func\\(\\)')"
   fi
 }
 
@@ -582,6 +597,7 @@ if ! grep -qE -e "$expect" "$mut_out"; then
   note "   その red は今回のテストの検知力を何も証明しない"
   hint_fixed_match "--expect" "$expect" "$mut_out"
   grep -nE '(FAIL|NG:|✗|Error)' "$mut_out" | head -10 >&2 || true
+  show_failed_test_names "$mut_out"
   finish 7
 fi
 
