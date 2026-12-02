@@ -1,5 +1,7 @@
 # 1135 (feat): 本体の checkout (~/dotfiles) への書き込みを PreToolUse の hook で止め、worktree へ誘導する
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-02〜）
+
 起票日: 2026-12-02
 
 ## 概要
