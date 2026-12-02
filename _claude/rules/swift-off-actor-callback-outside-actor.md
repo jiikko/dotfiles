@@ -18,5 +18,4 @@ paths:
 
 ## なぜ
 
-起源: screen-share-app の retro 808, 2026-10-17。根拠・実例は `~/dotfiles/_claude/rules-rationale/swift-off-actor-callback-outside-actor.md`
-(起動時には読まれない。ルールを疑う・改訂するときに読む)。
+起源: screen-share-app の retro 808, 2026-10-17。根拠・実例は `~/dotfiles/_claude/rules-rationale/swift-off-actor-callback-outside-actor.md`。

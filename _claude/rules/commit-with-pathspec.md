@@ -13,7 +13,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/commit-with-pathspec.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/commit-with-pathspec.md`。
 
 ## pathspec は cwd 相対で解決される — repo root へ移動してから打つ
 

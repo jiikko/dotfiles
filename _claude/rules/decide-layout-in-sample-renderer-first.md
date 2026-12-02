@@ -35,7 +35,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/decide-layout-in-sample-renderer-first.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/decide-layout-in-sample-renderer-first.md`。
 
 ## どこまでがサンプルの仕事か
 

@@ -62,4 +62,4 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/measure-external-cli-streams-separately.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/measure-external-cli-streams-separately.md`。

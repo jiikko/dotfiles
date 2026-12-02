@@ -22,7 +22,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/verify-interactive-prompt-with-pty-driver.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/verify-interactive-prompt-with-pty-driver.md`。
 
 ## パイプで足りるか / pty が要るか
 

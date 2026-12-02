@@ -53,7 +53,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/list-masked-failure-modes-before-removing-guard.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/list-masked-failure-modes-before-removing-guard.md`。
 
 ## 特に危険な形
 

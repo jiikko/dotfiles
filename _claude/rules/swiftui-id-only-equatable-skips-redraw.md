@@ -19,5 +19,4 @@ paths:
 
 ## なぜ
 
-起源: vlc-multi-video-player retro 426, 2026-10-27。根拠・実例は `~/dotfiles/_claude/rules-rationale/swiftui-id-only-equatable-skips-redraw.md`
-(起動時には読まれない。ルールを疑う・改訂するときに読む)。
+起源: vlc-multi-video-player retro 426, 2026-10-27。根拠・実例は `~/dotfiles/_claude/rules-rationale/swiftui-id-only-equatable-skips-redraw.md`。

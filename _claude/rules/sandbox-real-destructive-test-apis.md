@@ -34,4 +34,4 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/sandbox-real-destructive-test-apis.md` (起動時には読まれない。ルールを疑う・改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/sandbox-real-destructive-test-apis.md`。

@@ -8,7 +8,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/instrument-before-second-fix.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/instrument-before-second-fix.md`。
 
 ## 「不具合対応の原則」(CLAUDE.md) との関係
 

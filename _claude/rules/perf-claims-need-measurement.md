@@ -56,7 +56,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/perf-claims-need-measurement.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/perf-claims-need-measurement.md`。
 
 ## 測れないときの書き方
 

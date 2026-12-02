@@ -114,7 +114,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/survey-receiver-guards-before-passing-new-values.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/survey-receiver-guards-before-passing-new-values.md`。
 
 ## 手順 (修正を書く前の 5 分)
 

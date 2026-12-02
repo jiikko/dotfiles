@@ -22,7 +22,7 @@
 
 ## なぜ
 
-根拠・起源・実例 (壁時計の assert を回数の判定に書き直して 6 桁の差がついた実測) は `~/dotfiles/_claude/rules-rationale/avoid-wall-clock-assertions.md` (起動時には読まれない。ルールを疑う・改訂するときに読む)。
+根拠・起源・実例 (壁時計の assert を回数の判定に書き直して 6 桁の差がついた実測) は `~/dotfiles/_claude/rules-rationale/avoid-wall-clock-assertions.md`。
 
 ## 待つために `sleep` を書かない — 条件のポーリングにする
 

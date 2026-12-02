@@ -45,4 +45,4 @@ bash の話 (3.2 と 5 で同じ)。`set -e` を付けていないスクリプ�
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/shell-errexit-off-in-conditions.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/shell-errexit-off-in-conditions.md`。

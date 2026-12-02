@@ -21,4 +21,4 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/warn-log-on-unexpected-behavior.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/warn-log-on-unexpected-behavior.md`。

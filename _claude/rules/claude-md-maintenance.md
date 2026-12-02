@@ -28,7 +28,7 @@
 
 ## なぜ
 
-実例は `~/dotfiles/_claude/rules-rationale/claude-md-maintenance.md` に置く（起動時には読まれない。ルールを疑う・改訂するときに読む）。
+実例は `~/dotfiles/_claude/rules-rationale/claude-md-maintenance.md` に置く。
 
 ## 適用タイミング
 

@@ -101,7 +101,7 @@ sonnet が弱いのは「実装は正しいが、**検査対象の集合が想�
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/subagent-model-tiering.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/subagent-model-tiering.md`。
 
 ## 例外
 

@@ -28,7 +28,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/tmux-probe-requires-socket-isolation.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/tmux-probe-requires-socket-isolation.md`。
 
 ## 強制手段（実装済みの部分）
 

@@ -76,7 +76,7 @@ node tmp/probe-dex6.js   # atob 2 段目の入力を観測
 
 ## なぜ
 
-起源: 2026-08-21 の実例。根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/move-report-conclusions-to-issues.md` に置く（起動時には読まれない。ルールを疑う・改訂するときに読む）。
+起源: 2026-08-21 の実例。根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/move-report-conclusions-to-issues.md` に置く。
 
 ## 関連
 

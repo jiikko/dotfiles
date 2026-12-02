@@ -15,19 +15,23 @@
 
 ## 対応方針
 
-- 規範の文は残し、発動したときだけ要る手順を `_claude/rules-checklists/` へ移す (issue 414 の方針)
-- 過去に「残す」と決めたものは動かさない: `claude-md-layer-prompt.md` の「問いかけの形式」(issue 916 で ③ 残す)、`adversarial-review-own-safeguards.md` の「やらないこと」(checklist へ切り出した各節の規範が常時読まれる唯一の場所)
+- 規範の文は残し、同じ規範を何本もの rule が繰り返している所を 1 か所にまとめる (claude-md-compact の「別のファイルと同じ規範」)
+- 過去に「残す」と決めたものは動かさない: issue 916 の表で ③ 残す とした節 (`parallel-write-agents-need-worktree-isolation.md` の worktree の作り方・`claude-md-layer-prompt.md` の問いかけの形式 ほか)。
+  `adversarial-review-own-safeguards.md` の「やらないこと」も残す (checklist へ切り出した各節の規範が常時読まれる唯一の場所)
 
 ## 関連ファイル
 
-- `_claude/rules/parallel-write-agents-need-worktree-isolation.md` の「やること」
-- `_claude/rules-checklists/parallel-write-agents-need-worktree-isolation.md` (新設)
+- `_claude/CLAUDE.md` の冒頭 (rationale を読む時機の 1 行)
+- `_claude/rules/*.md` の「なぜ」節
 - `scripts/check_instruction_budget.sh`
 
 ## 進捗
 
-- [x] `parallel-write-agents-need-worktree-isolation.md` の「やること」の手順 (worktree の作り方・依存の揃え方・sandbox の実装者・統合と後始末・共有部分を先に確定) を checklist へ移した。本文には発動点 (作る・build / test・戻す・消す) と、成果を `cp` で戻さない規範を残した
-  - 関門 `fidelity.py`: 消えた部品 0 件 / 読む候補 0 件
-  - global 層 110,979 → 109,956 字 (残り 21 → 1,044)
-- [ ] 反証レビュー (消えた規範・言い換えで落ちた対象)
-- 残り: 1,044 字の余裕は rule 数本分しかない。次に上限へ近づいたら、各 rule の「なぜ」節の定型文 (「起動時には読まれない。改訂するときに読む」が約 28 本) をまとめる案がある (未着手。検査・hook がその文を読んでいないかを先に確かめる)
+- [x] 各 rule の「なぜ」節が rationale を指すたびに書いていた括弧書き「(起動時には読まれない。改訂するときに読む)」(言い回し違いを含め 35 件 / 35 本) を外し、`_claude/CLAUDE.md` の冒頭に 1 行で置いた
+  - checklist を指す「(起動時には読まれない)」は、発動したら読む案内なので残した
+  - 関門 `fidelity.py`: 消えた部品 0 件。読む候補 43 件はどれも外した括弧書き (41 件) か、文の切り出しの都合で出た変わっていない行 (2 件)
+  - global 層 110,979 → 110,404 字 (残り 21 → 596)。35 件のうち一部は `paths:` で条件付きに読まれる rule にあり、常時読み込みの字数には効かない
+- [x] 却下: `parallel-write-agents-need-worktree-isolation.md` の「やること」を checklist へ移す案 (一度 commit した)。反証レビュー (opus 1 体) の P1 のとおり、worktree の作り方は issue 916 で「残す」と決まっていた。
+  決定に沿って作り方と、作る前に要る項 (`-C`・共有部分を先に確定・sandbox の実装者の依存取得) を本文に戻すと、移せるのは 4 項で、減るのは 186 字 (案内の 1 行がほぼ同じ字数を食う)。ファイルを増やし手順を 2 か所に割る割に効かないので取り消した
+- [ ] 反証レビュー (定型文をまとめた差分)
+- 残り: 596 字の余裕は rule 1〜2 項分しかない。次に縮めるなら、`_claude/CLAUDE.md` の節ごとの大きさ (16.6k 字で最大) から見る

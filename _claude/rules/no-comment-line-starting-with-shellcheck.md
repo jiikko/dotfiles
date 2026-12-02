@@ -22,7 +22,7 @@ paths:
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/no-comment-line-starting-with-shellcheck.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/no-comment-line-starting-with-shellcheck.md`。
 
 ## やること / やらないこと
 

@@ -16,4 +16,4 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/no-unauthorized-branch-switch.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/no-unauthorized-branch-switch.md`。

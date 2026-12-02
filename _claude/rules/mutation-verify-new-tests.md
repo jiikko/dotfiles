@@ -20,7 +20,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/mutation-verify-new-tests.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/mutation-verify-new-tests.md`。
 
 ## 手順 (特別なツールは要らない)
 

@@ -9,7 +9,7 @@
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/escalate-to-forge-after-failed-tries.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/escalate-to-forge-after-failed-tries.md`。
 
 ## 「2 回」が境界の理由
 

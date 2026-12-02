@@ -29,7 +29,7 @@ paths:
 
 ## なぜ
 
-根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/shell-numeric-gate-explicit-digits.md` (起動時には読まれない。改訂するときに読む)。
+根拠・起源・実例は `~/dotfiles/_claude/rules-rationale/shell-numeric-gate-explicit-digits.md`。
 
 ## やること / やらないこと
 
