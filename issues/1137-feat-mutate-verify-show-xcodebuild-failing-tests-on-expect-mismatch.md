@@ -1,5 +1,7 @@
 # 1137 (feat): mutate-verify が --expect に一致しない (rc=7) とき、xcodebuild の「Failing tests」の一覧も出す
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-02〜）
+
 起票日: 2026-12-02
 
 出どころ: obaket retro 1637 の提案 C (ユーザー決定 2026-12-02「全部進めて」)。
