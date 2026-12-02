@@ -1,6 +1,7 @@
 # 1128 (refactor): Stop hook `rule-harvest-check` の名前を、見直しも促す今の役目に合わせる
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-02〜）
+> **再開の条件**: 2026-12-16 以降。前の名前の入口 `_claude/hooks/rule-harvest-check.sh` (新しい入口へ exec するだけ) を消す。
+> 消す前に、改名の前に起動して settings を読んだ session が残っていないかを見る (残っていれば待つ)。改名そのものは済んだ。
 
 起票日: 2026-12-02
 
@@ -51,6 +52,13 @@ hook の文・settings・ログに出る名前から「見直しも促す」が�
 
 ## 進捗
 
-- [ ] 名前を決める
-- [ ] 改名 (hook・lib・テスト・settings・CLAUDE.md・2 つの skill の description)
-- [ ] 環境変数・印のファイルの扱いを決めて実装する
+- [x] 名前を決める: `commit-followup-check` (2026-12-02 ユーザー決定。候補は post-commit-review-check・commit-reflect-check)
+- [x] 改名 (hook・lib・テスト・settings・CLAUDE.md・2 つの skill の description。テストのファイル名と mktemp の接頭辞も) — refactor(hooks): Stop hook rule-harvest-check を commit-followup-check へ改名する
+- [x] 環境変数: `CLAUDE_COMMIT_FOLLOWUP=off` を足し、前の `CLAUDE_RULE_HARVEST=off` も読む (どちらかが off なら止める)。
+  repo の外の起動元は ~/pro-con・~/my-products に前の名前が 0 件 (敵対的レビューで確認)。前の名前を読むのをやめる時期は決めていない
+- [x] 印のファイル `claude-rule-harvest.marks` は名前を据え置いた (理由は `MARKS` の直上のコメント)
+- [x] 前のパスに、新しい入口へ exec するだけの `rule-harvest-check.sh` を残した。session の途中で settings を読み直すかは未実測のまま
+- 確かめたこと: 変異 3 本がそれぞれ狙った検査で red (新しい環境変数の判定を外す / 前の環境変数の判定を外す / 前の入口の exec を消す)。
+  make test-lint・make test rc=0。常時読み込みは global 層 110988 字 (上限 111000)
+- 敵対的レビュー (opus): P1 はコメントの issue 番号 (test-comment-provenance が落とす) で、直した。shim の起動・テストの素通り・参照の取り残しは壊せなかった
+- [ ] 2026-12-16 以降に前の名前の入口を消す (冒頭の再開の条件)
