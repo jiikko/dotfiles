@@ -25,6 +25,9 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# ja-textlint の作業フォルダを、このテストのどの起こし方でも実の TMPDIR へ漏らさない (末尾で残っていないことを見る)
+mkdir "$work/tmpdir"
+export TMPDIR="$work/tmpdir/"
 
 cat >"$work/a.md" <<'EOF'
 # 試験
@@ -626,6 +629,35 @@ if [ "$rc" -eq 0 ] && grep -qF '表現・書式の検査を実行しました' "
   ok "symlink を含むパスの .. でも、読まれるファイルの repo の一覧を使う"
 else
   fail "symlink と ..: rc=$rc (期待 0 で project_term): $(cat "$work/wsy.out" "$work/wsy.err")"
+fi
+
+# どの終わり方 (textlint だけの quiet・only と、ja-writing lint まで掛ける lint) でも、mktemp -d の作業フォルダを TMPDIR に残さない。
+# 見るのは作業フォルダの名前 (ja-textlint.*) だけ: ビルドの道具が同じ TMPDIR に書く物は ja-textlint の後始末の外。
+# 正の対照: 作れない TMPDIR では警告を出して進む。作業フォルダを TMPDIR から組んでいない (引数の無い mktemp -d) と警告が出ず、下の残骸の検査も置き場を外して緑になる
+rc=0
+TMPDIR="$work/no-such-dir/" "$BIN" --version >"$work/jnt.out" 2>"$work/jnt.err" || rc=$?
+if [ "$rc" -eq 0 ] && grep -qF 'に作業フォルダを作れないので' "$work/jnt.err"; then
+  ok "作業フォルダを TMPDIR に作り、作れなければ警告して進む"
+else
+  fail "作れない TMPDIR: rc=$rc (期待 0 で警告): $(cat "$work/jnt.out" "$work/jnt.err")"
+fi
+for form in '--version' '-f json' ''; do
+  td="$(mktemp -d "$work/td.XXXXXX")"
+  rc=0
+  # shellcheck disable=SC2086
+  TMPDIR="$td/" "$BIN" $form "$work/w.md" >"$work/jtd.out" 2>"$work/jtd.err" || rc=$?
+  left=("$td"/ja-textlint.*)
+  if [ "$rc" -eq 0 ] && [ -s "$work/jtd.out" ] && [ ! -e "${left[0]}" ]; then
+    ok "${form:-引数なし} の後に TMPDIR へ作業フォルダを残さない"
+  else
+    fail "${form:-引数なし}: rc=$rc (期待 0 で出力あり)、残ったもの: ${left[*]}: $(cat "$work/jtd.err")"
+  fi
+done
+left=("$work/tmpdir"/ja-textlint.*)
+if [ ! -e "${left[0]}" ]; then
+  ok "このテストのどの起こし方でも TMPDIR へ作業フォルダを残さない"
+else
+  fail "このテストの起こし方のどれかが TMPDIR に残した: ${left[*]}"
 fi
 
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails" >&2; exit 1; }

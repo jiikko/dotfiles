@@ -82,8 +82,19 @@ ensure_textlint() {
 
 textlint_args=(--config "$src/textlintrc.json" --rulesdir "$src/rules")
 
-work="$(mktemp -d)"
+# 置き場を TMPDIR から組む: 引数の無い mktemp -d は、macOS では TMPDIR より先にユーザーの一時 dir (confstr) を使い、テストが置き場を隔離できない。
+# TMPDIR が作れない場所を指すときは、落ちずに引数の無い mktemp -d へ戻す (rc 1 は「指摘あり」と読まれる)
+if ! work="$(mktemp -d "${TMPDIR:-/tmp}/ja-textlint.XXXXXX" 2>/dev/null)"; then
+  echo "ja-textlint: 警告: TMPDIR (${TMPDIR:-/tmp}) に作業フォルダを作れないので、システムの一時フォルダに作る" >&2
+  work="$(mktemp -d)"
+fi
 trap 'rm -rf "$work"' EXIT
+# exec はシェルを置き換えるので EXIT の trap が走らず、$work が $TMPDIR に残る。置き換える前に自分で消す
+exec_textlint_only() {
+  rm -rf "$work"
+  trap - EXIT
+  exec "$bin" "${textlint_args[@]}" "$@"
+}
 
 trc=0
 have_textlint=0
@@ -117,10 +128,10 @@ if [ "$have_textlint" -eq 1 ]; then
     exit 3
   fi
   case "$mode" in
-    quiet) exec "$bin" "${textlint_args[@]}" "$@" ;;
+    quiet) exec_textlint_only "$@" ;;
     only)
       echo "ja-textlint: ${reason}は textlint だけを掛け、ja-writing lint は掛けない" >&2
-      exec "$bin" "${textlint_args[@]}" "$@" ;;
+      exec_textlint_only "$@" ;;
   esac
   stdin_file=""
   if [ "$reads_stdin" = 1 ]; then
