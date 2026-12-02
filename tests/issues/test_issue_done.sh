@@ -255,6 +255,67 @@ rc=0; ISSUES_DIR="$d210/issues" "$RUNTIMEOUT" 60 "$SCRIPT" 347 > "$work/fifo.log
 [ "$rc" -eq 0 ] || { cat "$work/fifo.log" >&2; fail "repo の中に FIFO があると落ちる (rc=$rc)"; }
 [ -f "$d210/issues/done/347-refactor-a.md" ] || fail "FIFO がある repo: 347 が done/ へ移っていない"
 [ -p "$d210/tmp/ff.md" ] || fail "FIFO がある repo: FIFO を消した・置き換えた"
+# ignore されていない場所 (docs/) の FIFO も同じ。git は未追跡の FIFO を ls-files に出さないので走査には渡らないが、
+# tmp/ は開発機でだけ global の ignore に当たるので、手元と CI で同じ形になる場所にも 1 つ置く
+d210b="$work/fifo-listed"; mkdir -p "$d210b"; make_fixture "$d210b"
+mkfifo "$d210b/docs/ff.md"
+rc=0; GIT_CONFIG_GLOBAL=/dev/null ISSUES_DIR="$d210b/issues" "$RUNTIMEOUT" 60 "$SCRIPT" 347 > "$work/fifo-listed.log" 2>&1 || rc=$?
+[ "$rc" -ne 124 ] || fail "docs/ の FIFO を開いて止まった (60 秒で時間切れ)"
+[ "$rc" -eq 0 ] || { cat "$work/fifo-listed.log" >&2; fail "docs/ に FIFO があると落ちる (rc=$rc)"; }
+
+# 2.11 git の repo では、ignore されたファイルの中の参照は探さない (node_modules のような大きい dir を歩かない)。
+#      ignore されていない未追跡のファイルの中の参照は張り直す。global の ignore は外して手元と CI を揃える
+d211="$work/ignored"; mkdir -p "$d211"; make_fixture "$d211"
+printf 'bigdeps/\n' > "$d211/.gitignore"
+git -C "$d211" add .gitignore && git -C "$d211" -c user.email=t@t -c user.name=t commit -qm ignore
+mkdir -p "$d211/bigdeps"
+printf -- '- [x](../issues/347-refactor-a.md)\n' > "$d211/bigdeps/ref.md"
+printf -- '- [x](../issues/347-refactor-a.md)\n' > "$d211/docs/untracked.md"
+GIT_CONFIG_GLOBAL=/dev/null ISSUES_DIR="$d211/issues" "$SCRIPT" 347 > "$work/ignored.log" 2>&1 ||
+  { cat "$work/ignored.log" >&2; fail "ignore された dir のある repo で done にできない"; }
+grep -qF '](../issues/347-refactor-a.md)' "$d211/bigdeps/ref.md" || fail "ignore されたファイルの中の参照を書き換えた"
+grep -qF '](../issues/done/347-refactor-a.md)' "$d211/docs/untracked.md" ||
+  fail "ignore されていない未追跡のファイルの中の参照を張り直していない"
+
+# 2.12 issues/ が ignore されている repo でも、issues/ の中は全部歩く (走査の一覧には載らない)。
+#      一覧の最後の行を symlink (zz.md) にしておく。一覧を読む関数が最後の行で rc≠0 を返すと、set -e で issues/ の find まで届かない
+d212="$work/issues-ignored"; mkdir -p "$d212"; make_fixture "$d212"
+git -C "$d212" rm -rq --cached issues && printf 'issues/\n' > "$d212/.gitignore"
+ln -s README.md "$d212/zz.md"
+git -C "$d212" add .gitignore zz.md && git -C "$d212" -c user.email=t@t -c user.name=t commit -qm ignore-issues
+last212="$(GIT_CONFIG_GLOBAL=/dev/null git -C "$d212" ls-files -z -co --exclude-standard | tr '\0' '\n' | tail -1)"
+[ "$last212" = zz.md ] || fail "2.12 の前提: 一覧の最後の行が zz.md でない ($last212)"
+GIT_CONFIG_GLOBAL=/dev/null ISSUES_DIR="$d212/issues" "$SCRIPT" 347 > "$work/issues-ignored.log" 2>&1 ||
+  { cat "$work/issues-ignored.log" >&2; fail "issues/ が ignore された repo で done にできない"; }
+grep -qF '](done/347-refactor-a.md)' "$d212/issues/345-retro-c.md" ||
+  fail "issues/ が ignore された repo: issues/ の中の参照を張り直していない"
+
+# 2.13 git の repo でない dir でも木を全部歩いて送れる
+d213="$work/nogit"; mkdir -p "$d213"; make_fixture "$d213"; rm -rf "$d213/.git"
+ISSUES_DIR="$d213/issues" "$SCRIPT" 347 > "$work/nogit.log" 2>&1 ||
+  { cat "$work/nogit.log" >&2; fail "git の repo でない dir で done にできない"; }
+grep -qF '](../issues/done/347-refactor-a.md)' "$d213/docs/g.md" ||
+  fail "git の repo でない dir: issues/ の外の参照を張り直していない"
+
+# 2.14 追跡された symlink は走査に渡さない。docs/0alias.md (docs/sub/z.md への link) を渡すと、z.md の中身を
+#      docs/ から解いて書き込む。z.md の参照を docs/ から解くと移した issue を指す形にしておく
+d214="$work/symlink"; mkdir -p "$d214/docs/sub"; make_fixture "$d214"
+printf -- '- [x](../issues/347-refactor-a.md)\n' > "$d214/docs/sub/z.md"
+ln -s sub/z.md "$d214/docs/0alias.md"
+git -C "$d214" add docs && git -C "$d214" -c user.email=t@t -c user.name=t commit -qm alias
+GIT_CONFIG_GLOBAL=/dev/null ISSUES_DIR="$d214/issues" "$SCRIPT" 347 > "$work/symlink.log" 2>&1 ||
+  { cat "$work/symlink.log" >&2; fail "symlink のある repo で done にできない"; }
+grep -qF '](../issues/347-refactor-a.md)' "$d214/docs/sub/z.md" ||
+  fail "symlink 越しに、指す先のファイルを symlink の dir から解いて書き換えた"
+
+# 2.15 ISSUES_DIR の親が、外側の repo の ignore された dir の中にある (repo の root でない) なら、木を全部歩く。
+#      外側の repo の一覧を使うと、ls-files は rc=0 で空を返し、issues/ の外の参照を探さないまま緑になる
+d215="$work/outer"; mkdir -p "$d215"; git -C "$d215" init -q; printf 'inner/\n' > "$d215/.gitignore"
+mkdir -p "$d215/inner"; make_fixture "$d215/inner"; rm -rf "$d215/inner/.git"
+GIT_CONFIG_GLOBAL=/dev/null ISSUES_DIR="$d215/inner/issues" "$SCRIPT" 347 > "$work/outer.log" 2>&1 ||
+  { cat "$work/outer.log" >&2; fail "外側の repo の ignore された dir の中で done にできない"; }
+grep -qF '](../issues/done/347-refactor-a.md)' "$d215/inner/docs/g.md" ||
+  fail "外側の repo の ignore された dir の中: issues/ の外の参照を張り直していない"
 
 # ---------------------------------------------------------------------------
 # 3. 着手前に既に赤いなら何も動かさない (自分の変更のせいに見える赤を作らない)
@@ -314,8 +375,13 @@ check_mutant abort-before-verdict 's|^  verdict=0$|  exit 3|' \
 # 母集合の走査を空にする → **触る前に** canary が落とす。
 # 🚨 これが無いと、手順 4 も事後条件も「何もせず 0 件 = 緑」になる。オラクル側の awk にだけ
 # canary があり、母集合の破損は誰も見ていなかった
-check_mutant empty-scan 's|^  grep -rlF --binary-files=without-match .*|  return 0|' \
+check_mutant empty-scan 's|^  scan_files \| grep_files "$1"$|  return 0|' \
   '母集合の走査が壊れている'
+
+# 一覧のパスの結合を壊す → 一覧の側だけで引く canary が **触る前に** 落とす (元の canary は src を issues/ の find から見つけて通る)
+check_mutant list-join-broken \
+  's|printf .%s\\0. "$BASE_DIR/$p"; done < "$scan_rel"|printf "%s\\0" "$BASE_DIR/x$p"; done < "$scan_rel"|' \
+  '一覧の側で自分自身を見つけられない'
 
 # ③ のバナー除去を外す → done/ にバナーが残る。issue_done.sh 自身の判定 (リンク検査) は見ないので緑のまま終わり、
 #    捕まえるのは上の banner_check とバナー検査 (目印の無いバナー) の 2 つ
@@ -371,4 +437,4 @@ grep -qF "$(cd "$d6" && pwd -P)/bin/issue-done を使う" "$work/owntool.log" ||
   { cat "$work/owntool-explicit.log" >&2; fail "ISSUES_DIR を指定したのに repo の完了の道具へ案内した"; }
 [ -f "$d6/issues/done/347-refactor-a.md" ] && [ ! -e "$d6/issues/347-refactor-a.md" ] || fail "ISSUES_DIR を指定したのに 347 を done/ へ移していない"
 
-printf '✓ issue_done.sh: 正常系 (global / group / 4 桁の番号 / repo root からの参照 / 追跡外 claim / repo の中の FIFO で止まらない / epic の深い置き場を拒否 / --help / ISSUES_DIR なしは cwd の repo・repo の外は拒否・継承した GIT_DIR を無視) / 入れ子の issues/ の案内 / repo の完了の道具への案内 / baseline 赤の拒否 / 変異 8 本 (claim 削除・本文の張り直し・参照の張り直し・走査範囲・判定前の中断・母集合の空振り・canary・バナー除去) すべて red (バナー除去は検査側で red。それ以外は rollback 済み)\n'
+printf '✓ issue_done.sh: 正常系 (global / group / 4 桁の番号 / repo root からの参照 / 追跡外 claim / repo の中の FIFO で止まらない / 参照探しは git の一覧 (ignore を除き未追跡を含む・issues/ は全部・symlink を渡さない・git の外と repo の root でない dir は木を全部) / epic の深い置き場を拒否 / --help / ISSUES_DIR なしは cwd の repo・repo の外は拒否・継承した GIT_DIR を無視) / 入れ子の issues/ の案内 / repo の完了の道具への案内 / baseline 赤の拒否 / 変異 9 本 (claim 削除・本文の張り直し・参照の張り直し・走査範囲・判定前の中断・母集合の空振り・一覧の結合・canary・バナー除去) すべて red (バナー除去は検査側で red。それ以外は rollback 済み)\n'

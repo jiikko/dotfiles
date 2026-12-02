@@ -59,6 +59,7 @@
 # しかも 2 本のリンク検査は `issues/` しか見ないので **rc=0 の ✓ のまま壊れる**。
 # よって走査は repo 全体へ広げ、**「移動前のパスを指す参照が repo に 0 件」**を移動後の
 # 事後条件として自前で確かめる (検査側の射程は issues/ に閉じたまま)。
+# git の repo では ignore されたファイル (node_modules・tmp/ など) は歩かない (`SCAN_LIST` の注記)。
 #
 # ## 塞いだ 2 件 (2026-09-10)
 #
@@ -97,6 +98,8 @@ usage: scripts/issue_done.sh <NNN> [<NNN>...]
 
   issue を done/ へ送る (移動 / claim symlink の削除 / 本文リンクの張り直しと担当者バナーの削除 /
   他 issue からの参照の張り直し) を 1 コマンドで行い、リンク検査が落ちたら移動を戻す。
+  参照は repo 全体から探す。git の repo では ignore されたファイル (node_modules・tmp/ など) の中の参照は張り直さない
+  (issues/ は ignore されていても全部探す)。
 
   ISSUES_DIR=<dir>   検査・操作の対象ディレクトリ (未設定なら cwd の git repo の root の issues)
 
@@ -233,9 +236,45 @@ relbase() {
   printf '%s' "${d#/}"
 }
 
-# 手順 4 / 事後条件の母集合: repo 全体から「そのファイル名を含むテキストファイル」
+# 手順 4 / 事後条件の母集合: repo の中の「そのファイル名を含むテキストファイル」。
+# 歩く範囲は scan_files。issues/ は移動でファイルが動くので毎回 find で歩き直し、それ以外は起動時に控えた一覧 ($SCAN_LIST) を使う
 scan_candidates() {
-  grep -rlF --binary-files=without-match --exclude-dir=.git -D skip -- "$1" "$BASE_DIR" 2>/dev/null | sort || true
+  scan_files | grep_files "$1"
+}
+
+# 名指ししたファイル (NUL 区切り) のうち $1 を含むテキストファイル
+grep_files() {
+  xargs -0 grep -lF --binary-files=without-match -D skip -- "$1" 2>/dev/null | sort -u || true
+}
+
+# 🚨 symlink を渡さない。grep は引数に名指ししたファイルの symlink をたどるので、指す先の中身が symlink の
+# パスで候補に入り、手順 4 が相対リンクを symlink の置き場の dir から解いて、指す先へ書き込む (指す先自身は別に候補に入る)。
+# FIFO・device も `-f` で外す (grep は FIFO を開くと書き手が来るまで待ち続ける)
+scan_files() {
+  if [ -n "$SCAN_LIST" ]; then
+    scan_list_files
+    find "$ISSUES_DIR" -type f -print0
+  else
+    find "$BASE_DIR" -path "$BASE_DIR/.git" -prune -o -type f -print0
+  fi
+}
+
+# 起動時に控えた一覧のうち、今在る通常ファイル (symlink を除く)。消えたファイル・submodule や入れ子の repo の dir の行もここで落ちる
+# 🚨 `[ … ] && printf` で書かない。最後の行が通常ファイルでないと関数が rc=1 で終わり、`< <(scan_candidates …)` の中
+# (set -e を引き継ぐ) で scan_files がそこで止まって、後ろの issues/ の find が走らない
+scan_list_files() {
+  local p
+  while IFS= read -r -d '' p; do
+    if [ -f "$p" ] && [ ! -L "$p" ]; then printf '%s\0' "$p"; fi
+  done < "$SCAN_LIST"
+}
+
+# $1 (BASE_DIR の下の絶対パス) が git の一覧に載っているか。結合する前の一覧 (BASE_DIR 相対) と比べる。
+# 結合した方 ($SCAN_LIST) と比べると、結合の誤りでこの判定も外れ、一覧の側の canary が黙って飛ばされる
+in_scan_list() {
+  local p rel="${1#"$BASE_DIR/"}"
+  while IFS= read -r -d '' p; do [ "$p" != "$rel" ] || return 0; done < "$scan_rel"
+  return 1
 }
 
 # 事後条件のオラクル: want (repo 相対) を指す参照がまだ残っていれば列挙する。
@@ -354,6 +393,25 @@ BASE_DIR="$(cd "$ISSUES_DIR/.." && pwd -P)"
 ISSUES_REL="$(basename "$ISSUES_DIR")"
 GIT_DIR_ARG=(-C "$BASE_DIR")
 
+# 参照探しの歩く範囲。git の作業ツリーなら「追跡されているもの + ignore されていない未追跡のもの」に絞る
+# (node_modules のような ignore された dir まで歩くと、大きい repo で 1 回の走査に 35 秒かかった)。
+# ignore されたファイルの中の参照は張り直さない。issues/ は ignore されていても scan_files が全部歩く。
+# git の外と、BASE_DIR が repo の root でないときは、木を全部歩く (SCAN_LIST を空にする)。
+# 🚨 一覧を取れなかったら止める。空の一覧で続けると issues/ の外の参照を探さず、事後条件も同じ一覧を見るので緑になる
+# 🚨 一覧を使うのは BASE_DIR が repo の root のときだけ。外側の repo の ignore された dir (tmp/ の下の fixture など) では
+# ls-files が rc=0 で空を返し、issues/ の外を探さないまま緑になる。repo の root でなければ木を全部歩く
+SCAN_LIST=""
+scan_top="$(git "${GIT_DIR_ARG[@]}" rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -n "$scan_top" ] && [ "$(cd "$scan_top" && pwd -P)" = "$BASE_DIR" ]; then
+  SCAN_LIST="$TESTLOG/scan_list"
+  scan_rel="$TESTLOG/scan_list.rel"
+  if ! git "${GIT_DIR_ARG[@]}" ls-files -z -co --exclude-standard > "$scan_rel"; then
+    printf '✗ 参照を探すファイルの一覧 (git ls-files) を取れない (何も動かしていない)\n' >&2
+    exit 1
+  fi
+  while IFS= read -r -d '' p; do printf '%s\0' "$BASE_DIR/$p"; done < "$scan_rel" > "$SCAN_LIST"
+fi
+
 # --- baseline: 触る前に赤いなら着手しない (自分の変更のせいに見える赤を作らない) -----------
 if ! run_link_tests; then
   printf '✗ 着手前のリンク検査が既に赤い。先にそちらを直すこと (何も動かしていない)\n' >&2
@@ -428,6 +486,14 @@ for num in "$@"; do
     printf '  手順 4 と事後条件が空振りするので着手しない (何も動かしていない)\n' >&2
     exit 1
   fi
+  # 一覧の側 (scan_list_files) は上の canary を通らずに壊れうる (src は issues/ の find からも見つかる)。
+  # src が一覧に載っていれば、一覧の側だけで引いても自分が出ることを確かめる。issues/ が ignore された repo では src が一覧に載らないので、この確かめはできない
+  if [ -n "$SCAN_LIST" ] && in_scan_list "$src" &&
+     ! grep -Fxq "$src" <<< "$(scan_list_files | grep_files "$needle")"; then
+    printf '✗ 母集合の走査が壊れている (git の一覧の側で自分自身を見つけられない): %s\n' "$src" >&2
+    printf '  手順 4 と事後条件が空振りするので着手しない (何も動かしていない)\n' >&2
+    exit 1
+  fi
 
   # --- 手順 1: 移動 ------------------------------------------------------------------------
   # ここから判定を通るまでが「半端な状態になりうる窓」。trap もこのフラグを見る
@@ -474,7 +540,7 @@ for num in "$@"; do
   esac
 
   # --- 手順 4: 他の md からの「この issue への参照」を張り直す --------------------------------
-  # 🚨 走査は **repo 全体**。issues/ に閉じると、外から issue を指す参照 (docs/ など) が
+  # 🚨 走査は **repo 全体** (ignore されたファイルを除く)。issues/ に閉じると、外から issue を指す参照 (docs/ など) が
   # 黙って切れる (実測: docs/nvim-ruby-lsp.md が 332 の移動で切れていた)。
   # 母集合は「ファイル名を含むファイル」に絞る (awk は `](…)` の形しか書き換えないので、
   # コメント等に名前が出るだけのファイルを通しても無害)
