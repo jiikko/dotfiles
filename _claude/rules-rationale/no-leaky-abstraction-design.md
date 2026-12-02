@@ -1,6 +1,6 @@
 # 抽象が漏れる設計を選ばない — なぜ・例
 
-ルール本文: `~/dotfiles/_claude/rules/no-leaky-abstraction-design.md`（`~/.claude/rules/` に link され、毎セッション起動時に読まれる）。
+ルール本文: `~/dotfiles/_claude/rules/no-leaky-abstraction-design.md`（`~/.claude/rules/` に link され、`paths:` に当たるコードのファイルを読み書きしたときに読み込まれる）。
 この文書は起動時には読まれない。ルールの根拠・例を保存し、ルールを疑う・改訂するときに読む。
 
 ## なぜ (ユーザー指示 2026-12-02)
@@ -17,6 +17,14 @@ repo ごとの寄せ先 (その repo の仕組みの名前) は各 repo の rule
 常時読み込みの指示ファイルの合計 (`scripts/check_instruction_budget.sh`) の global 層の余りが 139 字しかなく、375 字に詰めた本文でも収まらなかった。
 interface の設計はコードのファイルに触れて進むので、コードの拡張子で条件ロードにした。コードに触れずに設計を議論する場面の入口は
 `_claude/CLAUDE.md`「設計方針」の 1 行。常時読み込みに戻すなら、他の rule の実例・根拠を rationale へ移して余りを作ってから。
+
+## 種別を足すときの書き漏れの項 (2026-12-02)
+
+audit skill の polymorphism の D1 (散らばった種別の分岐)・D3 (種別の表の書き漏れ) を、書くときの規範として引き上げた。
+監査で見つけるより、種別の分岐や表を書く時点で書き漏れを止める形を選ぶ方が安い。obaket では provider の種別の switch が
+抽象の層の 53 か所に散らばっていたのを、どの監査も発見にしていなかった (dotfiles issue 1105)。
+exhaustive な switch が止めるのは 1 つの switch の case の書き漏れだけで、同じ判別子の分岐が何か所にあるかは止めない。
+監査での判定 (各件に書くこと・数えないもの) は audit skill の polymorphism が持つ。
 
 ## 例 (obaket)
 
