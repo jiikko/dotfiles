@@ -17,7 +17,7 @@ paths:
 
 - **macOS / iOS アプリの UI 動作確認に osascript (AppleScript / System Events) を検証の主役として使うことを禁止する**
 - UI の動作確認は **XCTest / XCUITest ベース** で行う。標準手順:
-  1. UI テストしたい画面要素に `accessibilityIdentifier` を追加する
+  1. UI テストしたい画面要素に `accessibilityIdentifier` を追加する (label の文字列で照合しない。ローカライズで壊れる)
   2. XCTest / XCUITest でその ID を使って存在確認する (`waitForExistence`)
   3. クリック (タップ) 後の状態変化を assert する
   4. `xcodebuild test` で確認する
@@ -37,10 +37,10 @@ paths:
 | 2 | Unit Test | ロジックの正しさ |
 | 3 | XCUITest (`xcodebuild test`) | UI 要素の存在・操作後の状態変化 |
 | 4 | スクリーンショット成果物 (XCUITest attachment / `xcrun simctl io screenshot`) | 見た目 (人間のレビュー用に残す) |
+| 5 | osascript | 起動・終了・activate 等の軽い補助のみ |
 
 - 🚨 **人が使っているアプリ・画面を撮る前に、何が写るかを決める**。隔離した起動 (別の bundle id・別の HOME・別のデータ) で撮るか、写す対象のウィンドウだけを
   名指しして撮る。全体やメインのウィンドウを「確かめるために」撮らない (人の私的なファイル名・サムネイルが写る。撮りたいものが別のウィンドウやシートに出ていることもある)
-| 5 | osascript | 起動・終了・activate 等の軽い補助のみ |
 
 > **iOS の場合**: 優先度3の `xcodebuild test`（XCUITest）はシミュレータを使うため [`no-ios-simulator-verification.md`](no-ios-simulator-verification.md) が優先し、その**実行はユーザーに委ねる**（osascript も使わない）。iOS で自発的にやってよい範囲・macOS の扱いは同ルールを一次情報とする。
 
@@ -60,16 +60,3 @@ paths:
 
 例外ケースでも曖昧な失敗のまま再試行を重ねない。**2 回失敗したら別の手段 (スクリーンショット / ユーザーへの確認依頼) に切り替える**。
 
-## やること / やらないこと
-
-- ✓ `accessibilityIdentifier` を付与して XCUITest を書き、`xcodebuild test` で機械的に確認する
-- ✓ 見た目はスクリーンショットを成果物として残し、人間に見てもらう
-- ✓ verify スクリプトがあればそれだけを叩く
-- ✗ osascript / System Events で UI 要素を探索・クリック・状態読み取りする
-- ✗ osascript の失敗に対してセレクタや待ち時間を変えながら再試行ループに入る
-- ✗ accessibilityIdentifier なしで label 文字列マッチに頼る (ローカライズで壊れる)
-
-## 関連
-
-- [`instrument-before-second-fix.md`](instrument-before-second-fix.md) — 「精度の低い観測に頼らず構造化された観測に切り替える」同じ精神 (あちらは修正イテレーションの wire/計測、こちらは UI 検証手段としての XCUITest)
-- [`escalate-to-forge-after-failed-tries.md`](escalate-to-forge-after-failed-tries.md) — 確認手段も 2 回失敗したら手段自体を見直す

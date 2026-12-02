@@ -13,12 +13,11 @@
 
 ## 「2 回」が境界の理由
 
-1 回目 = 主仮説の検証 (妥当)。2 回目 = 補正/別角度 (まだ自前で OK)。3 回目を考え始めた = 「もう少しで分かる」という認知バイアスのサインで客観性が落ちている。
+1 回目 = 主仮説の検証 (妥当)。2 回目 = 観測を足してからの修正。3 回目を考え始めた = 「もう少しで分かる」という認知バイアスのサインで客観性が落ちている。
 
 ## 即 escalate するシグナル (1 つでも該当したら forge へ)
 
 - 同じ hypothesis で 2 回連続「直らない」
-- ユーザーが「治っていない」と明示 (build キャッシュ問題でない限り)
 - 自分の仮説と症状の説明が部分的に矛盾している
 - framework 内部挙動が絡む (AttributeGraph cycle / actor isolation / KVO race 等)
 - platform-specific bug で他 platform の参照実装を見ていない (`check-other-platform-reference.md`)

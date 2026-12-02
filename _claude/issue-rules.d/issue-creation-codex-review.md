@@ -5,7 +5,7 @@
 - **issue を新規作成 / 大幅改訂したら、コミット前に必ず codex review を通す**
 - **依頼は「妥当性の確認」ではなく「反証」で投げる**。「この issue の主張は誤りだという前提で、事実と食い違う箇所を挙げて」と敵対側に立たせる (肯定形で聞くと追認が返ってくる)
 - codex 指摘 (P1/P2/P3) は無視せず、根拠の弱い断定 / カウント / 関連 issue 参照を訂正する
-- レビュー後の訂正は別 commit として残す (事実誤認の修正履歴を後追いできる形)
+- 本文の commit 前にレビューした訂正は、本文と同じ commit に入れてよい。**commit 済みの issue を後からレビューしたときの訂正は別 commit として残す** (事実誤認の修正履歴を後追いできる形)
 - 流れ: **ぼやき / audit 出力 → issue 化 → codex review → 訂正 commit** を 1 セットとする
 - **codex を使わない環境では、観点を分けたサブエージェント (read-only) の反証レビューで代替する** (作法は
   `~/.claude/CLAUDE.md`「レビュー方針」。実績: dotfiles 2026-08-22 は 3 体・重複除去 14 件 → 対応 11 / 記録 3、
@@ -23,7 +23,7 @@
 ```bash
 # 1. issue を書く (まだ commit しない)
 # 2. codex に通す
-cat > tmp/codex_review/prompt_issue_NNN.md <<EOF
+cat > tmp/issue-NNN-review-YYYYMMDD/prompt.md <<EOF
 issue のレビュー依頼。この issue の記述は間違っているという前提で、現コードと突き合わせて反証してほしい。
 
 ## 聞きたいこと
@@ -34,8 +34,8 @@ issue のレビュー依頼。この issue の記述は間違っているとい�
 問題のあるものだけ重要度順 (P1/P2/P3) に。反証できなかった主張は「反証できなかった」と明記して。
 ---
 EOF
-cat issues/NNN-*.md >> tmp/codex_review/prompt_issue_NNN.md   # 必要なら関連コードも
-cat tmp/codex_review/prompt_issue_NNN.md | codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" -s read-only --skip-git-repo-check --color never -
+cat issues/NNN-*.md >> tmp/issue-NNN-review-YYYYMMDD/prompt.md   # 必要なら関連コードも
+cat tmp/issue-NNN-review-YYYYMMDD/prompt.md | codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" -s read-only --skip-git-repo-check --color never -
 
 # 3. 指摘を反映して issue を訂正してから commit
 ```
