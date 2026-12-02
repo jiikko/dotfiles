@@ -1,5 +1,7 @@
 # 1144 (bug): pro-con の wtclean の inBase が、patch-id の一致だけで中身が master にあると読み、worktree とブランチを消しうる
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-03〜）
+
 起票日: 2026-12-03
 
 ## 概要
