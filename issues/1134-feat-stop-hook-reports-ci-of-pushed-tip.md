@@ -14,6 +14,15 @@
 
 rule の文はもう足りている。抜けるのは「打つのを思い出す」所で、ここを Stop hook で取る。
 
+## ユーザーの意見 (2026-12-02)
+
+「dotfiles は CI の費用が無料なので緑が前提だが、private な obaket などは CI が落ちていても普通。ensure (block) にするのは too much かも」。
+これを受けて、この issue の方針を次の 2 つに決める:
+
+- **block しない。知らせるだけ** (Stop の注入)。完了の報告に CI の状態を書かせる材料を渡すところまで
+- **対象は CI が緑であるのが前提の repo に限る**。dotfiles で有効にし、他の repo は明示して有効にしたときだけ見る (有効にする方法は設計時に決める。repo の中の設定ファイルか、hook の側の一覧)。
+  CI が赤いのが普通の repo で毎回知らせると、知らせが読まれなくなる
+
 ## 設計の前提 (反証レビューで分かった制約)
 
 - **Stop の時点では、最後の push の run はまだ走っているか、取り消されていることが多い**。`.github/workflows/` の 38 本のうち 37 本が
@@ -25,7 +34,7 @@ rule の文はもう足りている。抜けるのは「打つのを思い出す
 
 ## 対応方針 (案。設計時に上の前提で詰める)
 
-Stop hook が:
+Stop hook が (対象の repo だけ):
 
 1. このセッションが push した commit の範囲 (repo ごとの先端) を知る。transcript の `git push` から拾う案は、1133 の道具が push すると見えなくなる
    (`commit_followup_check.py` の冒頭は、別の道具が作った commit を検出しないと書く)。道具が session の印を残す形にするかを 1133 と一緒に決める
@@ -36,19 +45,20 @@ Stop hook が:
    - 緑 → 無言
 3. 赤を知らせるのは同じ run で 1 セッション 1 回
 
-止めない: push していないセッション・GitHub に remote が無い repo・`gh` が無い / 認証切れ (warn を残して通す。`warn-log-on-unexpected-behavior.md`)。
+止めない (知らせもしない): 対象でない repo・push していないセッション・GitHub に remote が無い repo・`gh` が無い / 認証切れ (warn を残して通す。`warn-log-on-unexpected-behavior.md`)。
 
 ## 受け入れ条件
 
 - [ ] `gh` を差し替えたテストで: 赤 / 走っている (次の Stop でも見る) / 取り消し / 緑 / gh の失敗、の 5 つの扱いを確かめる
+- [ ] 対象でない repo では何も出さないことを確かめる
 - [ ] 他のセッションが後から push した場合に、他人の commit だけが原因の赤で止めないことを確かめる
 - [ ] settings の hook の `timeout` に収まる (gh の呼び出しは repo ごとに 1〜2 回)。超えたときに Stop を止めないことを確かめる
 - [ ] 実装をわざと壊して確かめる: 赤の判定を外すと、赤の場面を作るテストが落ちる / 「走っている」で印を付ける形に戻すと、2 回目の Stop で赤を見るテストが落ちる
 
 ## 決めること
 
-- 赤のときに block するか注入だけにするか。block すると、ユーザーが「後で見る」と決めていた赤でも 1 回止まる
-- 新設か、既存の Stop の block (`issue-progress-check`・`commit-followup-check`) に相乗りか。複数の hook が同じ Stop で block したときの届き方は未実測 (`commit_followup_check.py` の冒頭)
+- 対象の repo を有効にする方法 (repo の中の設定ファイル / hook の側の一覧)
+- 新設か、既存の Stop hook (`issue-progress-check`・`commit-followup-check`) に相乗りか
 - 1133 の `bin/land` が CI を待つ形を取るなら、役割が重ならないようにする
 
 ## 関連ファイル
