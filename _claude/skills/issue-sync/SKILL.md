@@ -16,7 +16,7 @@ Open Issues の中から、実際にはコードベース上で対応済み（do
 
 **状態の正本はディレクトリ**: どの issue が open かは**ファイルの置き場所**が決める
 （`issues/` 直下 / `next/` / `epic/<name>/` / `epic/<name>/next/` = open、`pending/` = 着手保留、
-`done/` = 完了）。readme の一覧テーブルは
+`waiting/` = 外部の事象待ち、`done/` = 完了）。readme の一覧テーブルは
 **任意の派生物**で、持つ repo と持たない repo がある（例: dotfiles の `issues/README.md` は
 命名規約ドキュメントで一覧表を持たない）。テーブルを起点にすると、テーブルの無い repo で
 空振りし、ある repo でもテーブルの記載漏れがそのまま検査漏れになる。
@@ -54,7 +54,7 @@ find issues -name done -prune -o -type f -name '*.md' -print0 \
 
 ### Step 1: ディレクトリから対象集合を作る
 
-**ファイルの置き場所が状態の正本**。まず実体を列挙する（`pending/` / `next/` /
+**ファイルの置き場所が状態の正本**。まず実体を列挙する（`pending/` / `waiting/` / `next/` /
 `epic/<name>/` / `epic/<name>/next/` を含み、`done/` だけ除外する）:
 
 ```sh
@@ -64,6 +64,7 @@ find issues -name done -prune -o -type f -name '*.md' -print0   # 起点は repo
 - **`issues/` 直下 / `issues/epic/<name>/` = open**（検証対象）
 - **`issues/epic/<name>/pending/` = 着手保留**（global の `issues/pending/` と同じ扱い。完了先は group 内の `done/`）
 - **`issues/pending/` = 着手保留**（open だが着手条件待ち。検証はするが、報告では open と分けて出す）
+- **`issues/waiting/` / `issues/epic/<name>/waiting/` = 外部の事象待ち**（着手済みで、こちらから起こせない再現・観測を待つ。pending と同じく検証して分けて出す）
 - **`issues/next/` / `issues/epic/<name>/next/` = claim 中の open**（検証対象。完了時は global issue が `issues/done/`、
   **group issue は `issues/epic/<name>/done/`** へ移す。2026-09-06 / issue 291。group の完了を global へ出すと
   パスから epic 所属が消え、viewer が epic の進捗を出せなくなる）。
@@ -165,8 +166,8 @@ AskUserQuestion で「これらの issue を `done/` へ移動しますか？」
    移動後は **本文の相対リンクが 1 段ずれる**ので張り直し、**他の issue が `](NNN-x.md)` で
    この issue を指していれば `](done/NNN-x.md)` へ直す**（どちらも切れるとリンク検査が赤くなる）。
    🚨 **宛先は issue の居場所で決まる**（2026-09-06 / issue 291。epic の外へ出さない）:
-   - `issues/` 直下・`issues/next/`・`issues/pending/` → `issues/done/`
-   - **`issues/epic/<name>/` とその `next/` `pending/`** → **`issues/epic/<name>/done/`**
+   - `issues/` 直下・`issues/next/`・`issues/pending/`・`issues/waiting/` → `issues/done/`
+   - **`issues/epic/<name>/` とその `next/` `pending/` `waiting/`** → **`issues/epic/<name>/done/`**
      （無ければ `mkdir -p issues/epic/<name>/done` してから `git mv`）
    - `issues/epic/<name>/<予約外の名前>/`（`closed/` 等。viewer では迷子 `?`）→ その group の
      `issues/epic/<name>/done/`。`issues/epic/*.md`（group 名の無い迷子）→ `issues/done/`

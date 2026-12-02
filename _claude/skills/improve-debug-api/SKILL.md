@@ -44,7 +44,7 @@ audit skill の `entry-parity` の N3 (debug API の点検が無い・古い) �
 
 ### 0. 準備
 
-1. 対象 repo の CLAUDE.md・`.claude/rules/` と、debug API の docs (口の一覧と「improve-debug-api の値」節) を Read する
+1. 対象 repo の CLAUDE.md・`.claude/rules/` と、debug API の docs (口の一覧と「improve-debug-api の値」節) を Read する。節が無ければ、下の「値の節に書くもの」に沿って書く
 2. 値の節にある作業の場所 (worktree) を作る
 3. 前回の点検の issue を探して読む: `grep -rln 'improve-debug-api\|debug-api-parity' <issue の置き場所>`。決着した口 (debug 専用のまま残すと決めた口) は理由ごと引き継ぐ
 4. 口が多ければ範囲を決める (route のファイル・口の群で区切る)。範囲は issue に書く

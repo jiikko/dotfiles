@@ -22,7 +22,7 @@ CI の runner / OS / 依存を差し替えたら、緑どうしの比較で終�
 自分が思いつく形しか見つからないので弱い。
 
 **手元と CI で toolchain のバージョンが違うなら、push の前に CI と同じバージョンでも 1 回回す** (CI が go.mod の `go` 行・`.tool-versions` 等から
-バージョンを決める repo。Go なら `GOTOOLCHAIN=go<版> go test ./...`)。そのバージョンでだけ出る不具合は、CI が赤くなるまで見えない
+バージョンを決める repo。Go なら `GOTOOLCHAIN=go<バージョン> go test ./...`)。そのバージョンでだけ出る不具合は、CI が赤くなるまで見えない
 (dotfiles の chromecookie: go1.25.0 でだけ `os.Root` 由来の `DirEntry.Info()` が失敗した。esa-cli issue 014)。
 **依存を足す・上げる commit では、処理系のバージョンの要求 (go.mod の `go` / `toolchain` 行・engines・required_ruby_version) が差分に入っていないかを見る**。
 最新のバージョンを取る指定 (`go get <依存>@latest`) は、その依存が要求する処理系へ気づかないうちに引き上げ、CI と配布先のバージョンまで変える。既に依存グラフにあるバージョンを指定する。
