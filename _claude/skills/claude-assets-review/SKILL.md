@@ -1,6 +1,6 @@
 ---
 name: claude-assets-review
-description: Claude Code の資産 (settings の hooks・rules・skills・agents・CLAUDE.md) を、最新の公式ドキュメントと手元の claude のバージョンに照らして評価し、使っていない機能・公式の推奨とのずれ・効き目の薄い設定を、優先度と「変えると失うもの」つきの改善提案として返す。対象の dir を引数で指定できる (省略時は dotfiles の _claude)。読み取りだけで、直すのはユーザーが選んだ提案を issue にした後。「Claude の資産を評価して」「claude 系の設定を見直して」「hooks や skills を公式ドキュメントと照らして改善点を出して」「claude-assets-review」で発火。CLAUDE.md・README と実体のずれを直すのは claude-md-refresh、常時読み込みを縮めるのは claude-md-compact。
+description: Claude Code の資産 (settings の hooks・rules・skills・agents・CLAUDE.md) を、最新の公式ドキュメントと手元の claude のバージョンに照らして評価し、使っていない機能・公式の推奨とのずれ・効き目の薄い設定を、優先度と「変えると失うもの」つきの改善提案として返す。対象の dir を引数で指定できる (省略時は dotfiles の _claude)。読み取りだけで、直すのはユーザーが選んだ提案を issue にした後。「Claude の資産を評価して」「claude 系の設定を見直して」「hooks や skills を公式ドキュメントと照らして改善点を出して」「claude-assets-review」で発火。CLAUDE.md・README と実体のずれを直すのは claude-md-refresh、常時読み込みを縮めるのは claude-md-compact、rule・skill の文どうしの矛盾・古い記述を直すのは claude-assets-health。
 ---
 
 # Claude Assets Review

@@ -33,8 +33,8 @@ hook が注入する文 (`_claude/issue-rules*`) と agent の定義は対象外
 ## Step 1: 機械で候補を出す
 
 ```sh
-python3 -I ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶対パス> >"$W/scan.txt" 2>"$W/scan.err"; echo rc=$?
-<repo>/scripts/check_instruction_budget.sh >"$W/budget.txt" 2>&1; echo rc=$?
+python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶対パス> >"$W/scan.txt" 2>"$W/scan.err"; echo rc=$?
+<repo>/scripts/check_instruction_budget.sh >"$W/budget.txt" 2>&1; echo rc=$?   # dotfiles にだけ在る
 ```
 
 `scan.py` は 4 つの節を出す (中身と検出しないものは冒頭の docstring)。rc=2 は対象の取り違えか解決の較正の失敗なので、stderr を読んで止まる。
@@ -65,8 +65,9 @@ python3 -I ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶対�
 
 ### モデル (最新モデルへの追従)
 
-- 先に、公式の prompting の推奨を読ませる (`claude-code-guide` agent か web-fetch agent に、Anthropic の prompt engineering の
-  ドキュメントから今のモデル向けの best practices を読ませる)。結果は `$W/model-guidance.md` に main が書く
+- この観点のサブエージェントを起こす前に、main が公式の prompting の推奨を用意する: `claude-code-guide` agent か web-fetch agent に、
+  Anthropic の prompt engineering のドキュメントから今のモデル向けの best practices を読ませ、main が検閲して `$W/model-guidance.md` に書く。
+  観点のサブエージェントには、このファイルを読ませる
 - 推奨と照らして、強調 (🚨・太字・「必ず」) が密な rule (`scan.txt` の 2 節)・理由の無い禁止・「しない」だけで代わりの行動が無い文・
   例が特定のケースに寄りすぎて一般化を誤らせる文を挙げさせる
 - 候補には、推奨の該当箇所の引用を添えさせる (推奨に無い好みは出させない)
@@ -95,8 +96,8 @@ python3 -I ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶対�
 ## Step 4: 直す
 
 - 「直す」に分けたものを直す。「聞く」は、選択肢ごとに「何が起きるか」と「今の文から失われるもの」を添えてユーザーに聞き、答えに従う
-- 規範の文を消す・短くするときは、`claude-md-compact` の関門 (`fidelity.py --base <直す前の rev> -- <直したファイル>`) を回し、消えた部品を 1 件ずつ説明できるか確かめる
-- 常時読み込みの rule と `_claude/CLAUDE.md` を変えたら `scripts/check_instruction_budget.sh` を回す。上限を超えるなら、足した文を縮めるか Step 6 で compact に渡す
+- 規範の文を消す・短くするときは、`claude-md-compact` の関門 (`python3 -I ~/.claude/skills/claude-md-compact/fidelity.py --base <直す前の rev> -- <直したファイル>`) を回し、消えた部品を 1 件ずつ説明できるか確かめる
+- 常時読み込みの rule と `_claude/CLAUDE.md` を変えたら `scripts/check_instruction_budget.sh` (dotfiles) を回す。上限を超えるなら、足した文を縮めるか Step 6 で compact に渡す
 - 新しい規範を足さない (この skill は今ある文の精度を上げる。新しい規範は `rule-harvest` か issue で足す)
 
 ## Step 5: 反証レビュー

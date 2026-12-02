@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
 """rule・skill・CLAUDE.md を読み取りだけで走査し、モデルに読ませる前の機械の候補を出す (claude-assets-health の Step 1)。
 
-使い方: python3 -I scan.py --root <repo の絶対パス>
-  対象 = <root>/CLAUDE.md・<root>/_claude/CLAUDE.md・<root>/_claude/rules/*.md・<root>/.claude/rules/*.md・
-         <root>/_claude/skills/*/SKILL.md (在るものだけ。dotfiles の配置を前提にする)
+使い方: python3 -I -B scan.py --root <repo の絶対パス>
+  対象 = <root>/CLAUDE.md・<root>/_claude/CLAUDE.md・<root>/_claude/rules/*.md・<root>/_claude/rules-checklists/*.md
+         (rule が「Read する」と指す規範)・<root>/.claude/rules/*.md・<root>/_claude/skills/*/SKILL.md (在るものだけ。dotfiles の配置を前提にする)
 出す節:
-  1. 実在しない参照の候補: コードスパンと Markdown のリンクのうちパスの形をしたもの・裸の rule のファイル名・
-     `issue NNN` / `retro NNN` / `epic NNN` の番号で、この repo に見つからないもの。別の repo のものも混ざるので候補であり、判定はモデルが行う
-  2. 強調の密度: ファイルごとの 🚨・強い語 (必ず / 絶対 / 禁止 / MUST / NEVER)・太字の数を 1000 字あたりで並べる
-  3. skill の発火語の重なり: description の「」の語のうち、2 つ以上の skill に出るもの
-  4. skill-eval のケースが無い skill (<root>/_claude/skill-evals/<name>/ が無い)
+  1. 実在しない参照の候補: コードスパン (全部の語)・fence の中の語・Markdown のリンクのうちパスの形をしたもの、裸の rule のファイル名、
+     `issue NNN` / `retro NNN` / `epic NNN` の番号で、この repo に見つからないもの。別の repo のもの・例・出力のファイル名も混ざるので候補であり、
+     判定はモデルが行う
+  2. 強調の密度: ファイルごとの 🚨・強い語 (必ず / 絶対 / 禁止 / MUST / NEVER / CRITICAL)・太字の数を 1000 字あたりで並べる
+  3. skill の発火語: description の「」の語が 2 つ以上の skill に出る・片方の語を含む組と、「」の語を持たない skill
+  4. skill-eval のケースが無い skill (<root>/_claude/skill-evals/<name>/ にファイルが無い)
 rc: 0 = 走査を終えた (候補の有無は問わない。末尾の「候補の合計」を読む) /
-    2 = 使い方の誤り・対象の群が空・参照を 1 件も解決できなかった群がある・解決の較正 (canary) が外れた
-検出しないもの: 文の意味の古さ (消えた決定に依存した文)・規範どうしの矛盾・別の repo にある参照先の実在・
-  コードスパンに入っていないパス・`~/.claude/` の下で dotfiles に実体を持たないもの (実際の ~/.claude で確かめる)
+    2 = 使い方の誤り・対象の群が空・参照を 1 件も解決できなかった群か種類がある・抽出か解決の較正 (canary) が外れた
+検出しないもの:
+  - 文の意味の古さ (消えた決定に依存した文)・規範どうしの矛盾 (SKILL.md の観点でモデルが読む)
+  - 別の repo にある参照先の実在。`~/.claude/` は repo の `_claude/` だけで解決する (実際の ~/.claude は本体の checkout を指すので、
+    worktree で消したものも在ると読んでしまう)。~/.claude にだけ在るものは候補に出る
+  - issue 番号は「最大番号以下で欠番」か「最大番号より上」しか見分けられない (番号はほぼ詰まっている。別の repo の番号も在ると読む)
+  - パスの形をしていない参照 (接頭辞もスラッシュも拡張子も無い語)
+  - 入れ子の CLAUDE.md・skill の補助の md (claude-md-refresh と各 skill の担当)
+  - 強調の数は目安: 行をまたぐ太字は数えず、コードスパンの中の強い語も数える
 """
 import argparse
 import os
@@ -23,13 +30,16 @@ import sys
 
 PATH_PREFIXES = ("~/dotfiles/", "~/.claude/", ".claude/", "_claude/", "scripts/", "bin/", "tests/",
                  "src/", "docs/", "issues/", "devtool/", "mac/")
-UNRESOLVABLE = re.compile(r"[*<>{}$\[\]|…]|\.\.\.|NNN|YYYY|<|XXX")
+FILE_EXT = re.compile(r"\.(md|sh|py|go|yml|yaml|json|toml|zsh|rb|swift|js|ts)$")
+UNRESOLVABLE = re.compile(r"[*<>{}$\[\]|…\"'=]|\.\.\.|NNN|YYYY|XXX")
 # 別の repo の issue・retro を指す文脈。これに続く番号はこの repo で探さない
 EXTERNAL_REPO = re.compile(r"(obaket|vlc-multi-video-player|my-products|SnapTrim|good-chrome-extensions|"
                            r"dropbox-multi-video-player|pro-con)[^\n。]{0,12}$")
-ISSUE_REF = re.compile(r"(?<![\w-])(issue|retro|epic)[ /]?(\d{3,4})(?!\d)")
+ISSUE_REF = re.compile(r"(?<![\w-])(issue|retro|epic)[ /#-]{0,2}(\d{3,4})(?!\d)", re.I)
 STRONG = re.compile(r"必ず|絶対|禁止|MUST|NEVER|CRITICAL")
 QUOTED = re.compile(r"「([^」]{2,40})」")
+IGNORED_NAMES = ("CLAUDE.md", "SKILL.md", "README.md", "MEMORY.md")
+KINDS = ("パス", "rule のファイル名", "issue の番号")
 
 
 def die(msg):
@@ -40,88 +50,114 @@ def die(msg):
 def targets(root):
     groups = {
         "CLAUDE.md": [root / "CLAUDE.md", root / "_claude" / "CLAUDE.md"],
-        "rules": sorted((root / "_claude" / "rules").glob("*.md")) + sorted((root / ".claude" / "rules").glob("*.md")),
+        "rules": sorted((root / "_claude" / "rules").glob("*.md")) + sorted((root / "_claude" / "rules-checklists").glob("*.md"))
+        + sorted((root / ".claude" / "rules").glob("*.md")),
         "skills": sorted((root / "_claude" / "skills").glob("*/SKILL.md")),
     }
     return {g: [p for p in ps if p.is_file()] for g, ps in groups.items()}
 
 
 def resolve_path(token, src, root):
-    """参照のパスを実体へ解決できれば True。~/.claude/ は dotfiles の _claude/ に link されている前提で読む。"""
-    home = pathlib.Path.home()
-    cands = []
+    """参照のパスを repo の中の実体へ解決できれば True。~/.claude/ は dotfiles の _claude/ に link されている前提で読む。"""
     if token.startswith("~/dotfiles/"):
-        cands.append(root / token[len("~/dotfiles/"):])
+        cands = [root / token[len("~/dotfiles/"):]]
     elif token.startswith("~/.claude/"):
-        rest = token[len("~/.claude/"):]
-        cands += [root / "_claude" / rest, home / ".claude" / rest]
+        cands = [root / "_claude" / token[len("~/.claude/"):]]
     else:
-        cands += [root / token, src.parent / token]
+        cands = [root / token, src.parent / token, root / "_claude" / token]
     return any(c.exists() for c in cands)
 
 
-def rule_file_index(root):
-    names = set()
-    for d in ("_claude/rules", "_claude/rules-rationale", "_claude/rules-checklists", "_claude/issue-rules.d",
-              ".claude/rules", "_claude"):
-        for p in (root / d).glob("*.md"):
-            names.add(p.name)
-    for p in list((root / "_claude" / "skills").glob("*/*.md")) + list((root / "_claude" / "agents").glob("*.md")):
-        names.add(p.name)
-    return names
+def resolve_rule_name(name, src, root):
+    """裸の md のファイル名を、rule の置き場と参照元と同じ dir で探す (rationale は rule と同じ名前なので数えない)。"""
+    dirs = [root / "_claude" / "rules", root / "_claude" / "rules-checklists", root / "_claude" / "issue-rules.d",
+            root / ".claude" / "rules", root / "_claude" / "agents", root / "_claude", src.parent]
+    if any((d / name).is_file() for d in dirs):
+        return True
+    # skill は補助のファイルを下の dir (forge の _common/ など) に置き、短い名前で呼ぶ
+    return src.name == "SKILL.md" and any(p.is_file() for p in src.parent.rglob(name))
 
 
 def issue_index(root):
     nums = set()
-    for p in (root / "issues").rglob("*"):
-        m = re.match(r"(\d{3,4})(?:-|$)", p.name)
+    for p in (root / "issues").rglob("*.md"):
+        m = re.match(r"(\d{3,4})-", p.name)
         if m:
             nums.add(int(m.group(1)))
     return nums
 
 
-def path_tokens(text):
-    for m in re.finditer(r"`([^`\n]+)`|\]\(([^)\s]+)\)", text):
-        raw = (m.group(1) or m.group(2)).strip()
-        yield m.start(), raw.split()[0] if raw else raw
+def classify(tok):
+    """語を照合の種類に分ける。照合しない語は None。"""
+    tok = re.sub(r"[:#].*$", "", tok).rstrip(".,、。)")
+    if not tok or UNRESOLVABLE.search(tok) or tok.startswith(("http", "-", "/")):
+        return None, tok
+    if tok.startswith(PATH_PREFIXES) or ("/" in tok and FILE_EXT.search(tok)):
+        return "パス", tok
+    if re.fullmatch(r"[a-z0-9][a-z0-9-]*\.md", tok) and tok not in IGNORED_NAMES:
+        return "rule のファイル名", tok
+    return None, tok
+
+
+def ref_tokens(text):
+    """(位置, 語) を返す: コードスパンの全部の語・fence の中の全部の語・リンクの先。"""
+    fence = re.compile(r"^```.*?^```", re.M | re.S)
+    spans = [(m.start(), m.group(0)) for m in fence.finditer(text)]
+    body = fence.sub(lambda m: " " * len(m.group(0)), text)
+    spans += [(m.start(), m.group(1)) for m in re.finditer(r"`([^`\n]+)`", body)]
+    for start, s in spans:
+        # 日本語の文に続けて書いたパスもあるので、空白で切った語ではなく ASCII のパスの字の並びを取る
+        for w in re.finditer(r"[A-Za-z0-9_.~/@+$<>{}*\[\]|=-]+", s):
+            yield start + w.start(), w.group(0)
+    for m in re.finditer(r"\]\(([^)\s]+)\)", body):
+        yield m.start(), m.group(1)
+
+
+def canary(root, src):
+    """抽出と解決が既知の入力で既知の答えを返すこと (本走査と同じ関数を通す)。"""
+    probe = "a `bash scripts/x.sh` b [l](../y.md) `z-rule.md`\n```\nrun bin/w\n```\nissue 977, Issue #978"
+    toks = [t for _, t in ref_tokens(probe)]
+    kinds = {classify(t)[1]: classify(t)[0] for t in toks}
+    want = {"scripts/x.sh": "パス", "../y.md": "パス", "z-rule.md": "rule のファイル名", "bin/w": "パス"}
+    issues = [int(m.group(2)) for m in ISSUE_REF.finditer(probe)]
+    return (all(kinds.get(k) == v for k, v in want.items()) and issues == [977, 978]
+            and resolve_path("_claude/CLAUDE.md", src, root) and not resolve_path("_claude/__scan_canary_absent__", src, root))
 
 
 def scan_refs(groups, root):
-    rule_names = rule_file_index(root)
-    issues = issue_index(root)
-    found, checked, resolved = [], {}, {}
+    has_issues = (root / "issues").is_dir()
+    issues = issue_index(root) if has_issues else set()
+    top = max(issues) if issues else 0
+    found = []
+    checked = {(g, k): 0 for g in groups for k in KINDS}
+    resolved = dict(checked)
     for g, files in groups.items():
-        checked[g] = resolved[g] = 0
         for f in files:
             text = f.read_text(encoding="utf-8")
             line_of = lambda pos: text.count("\n", 0, pos) + 1
-            for pos, tok in path_tokens(text):
-                tok = re.sub(r"[:#].*$", "", tok).rstrip(".,、。)")
-                if not tok or UNRESOLVABLE.search(tok) or tok.startswith(("http", "-")):
+            for pos, raw in ref_tokens(text):
+                kind, tok = classify(raw)
+                if kind is None:
                     continue
-                if tok.startswith(PATH_PREFIXES):
-                    checked[g] += 1
-                    if resolve_path(tok, f, root):
-                        resolved[g] += 1
-                    else:
-                        found.append((f, line_of(pos), "パス", tok))
-                elif re.fullmatch(r"[a-z0-9][a-z0-9-]*\.md", tok) and tok not in ("CLAUDE.md", "SKILL.md", "README.md", "MEMORY.md"):
-                    checked[g] += 1
-                    if tok in rule_names:
-                        resolved[g] += 1
-                    else:
-                        found.append((f, line_of(pos), "rule のファイル名", tok))
-            if not (root / "issues").is_dir():
+                checked[g, kind] += 1
+                ok = resolve_path(tok, f, root) if kind == "パス" else resolve_rule_name(tok, f, root)
+                if ok:
+                    resolved[g, kind] += 1
+                else:
+                    found.append((f, line_of(pos), kind, tok))
+            if not has_issues:
                 continue
             for m in ISSUE_REF.finditer(text):
                 if EXTERNAL_REPO.search(text[max(0, m.start() - 40):m.start()]):
                     continue
-                checked[g] += 1
-                if int(m.group(2)) in issues:
-                    resolved[g] += 1
+                n = int(m.group(2))
+                checked[g, "issue の番号"] += 1
+                if n in issues:
+                    resolved[g, "issue の番号"] += 1
                 else:
-                    found.append((f, line_of(m.start()), "issue の番号", m.group(0)))
-    return found, checked, resolved
+                    why = "最大番号より上" if n > top else "欠番"
+                    found.append((f, line_of(m.start()), f"issue の番号 ({why})", m.group(0)))
+    return found, checked, resolved, has_issues
 
 
 def emphasis(groups):
@@ -141,11 +177,22 @@ def description(skill_md):
 
 
 def trigger_overlap(skills):
-    by_phrase = {}
-    for s in skills:
-        for ph in set(QUOTED.findall(description(s))):
-            by_phrase.setdefault(ph.strip(), set()).add(s.parent.name)
-    return sorted((ph, sorted(names)) for ph, names in by_phrase.items() if len(names) > 1)
+    phrases = {s.parent.name: {p.strip() for p in QUOTED.findall(description(s))} for s in skills}
+    rows = set()
+    for a, pa in phrases.items():
+        for b, pb in phrases.items():
+            if a >= b:
+                continue
+            for x in pa:
+                for y in pb:
+                    if x == y:
+                        rows.add(("同じ語", f"「{x}」", f"{a}, {b}"))
+                    elif len(x) >= 3 and x in y:
+                        rows.add(("含む", f"「{x}」⊂「{y}」", f"{a} ⊂ {b}"))
+                    elif len(y) >= 3 and y in x:
+                        rows.add(("含む", f"「{y}」⊂「{x}」", f"{b} ⊂ {a}"))
+    no_phrase = sorted(n for n, p in phrases.items() if not p)
+    return sorted(rows), no_phrase
 
 
 def main():
@@ -159,20 +206,26 @@ def main():
     for g, files in groups.items():
         if not files:
             die(f"対象の群 {g} が空 (--root の取り違え?)")
-    # 較正: 必ず在るパスが解決でき、無いパスが解決できないこと (同じ関数を通す)
-    src = groups["CLAUDE.md"][0]
-    if not resolve_path("_claude/CLAUDE.md", src, root) or resolve_path("_claude/__scan_canary_absent__", src, root):
-        die("参照の解決の較正が外れた (resolve_path が壊れている)")
+    if not canary(root, groups["CLAUDE.md"][0]):
+        die("抽出か解決の較正が外れた (ref_tokens / classify / ISSUE_REF / resolve_path が壊れている)")
 
     rel = lambda p: os.path.relpath(p, root)
-    found, checked, resolved = scan_refs(groups, root)
+    found, checked, resolved, has_issues = scan_refs(groups, root)
     for g in groups:
-        if resolved[g] == 0:
-            die(f"群 {g} で参照を 1 件も解決できなかった (照合 {checked[g]} 件。抽出か解決が壊れている)")
+        if sum(resolved[g, k] for k in KINDS) == 0:
+            die(f"群 {g} で参照を 1 件も解決できなかった (照合 {sum(checked[g, k] for k in KINDS)} 件。抽出か解決が壊れている)")
+    for k in KINDS:
+        if k == "issue の番号" and not has_issues:
+            continue
+        if sum(resolved[g, k] for g in groups) == 0:
+            die(f"種類 {k} を 1 件も解決できなかった (照合 {sum(checked[g, k] for g in groups)} 件。抽出か解決が壊れている)")
 
-    print(f"# 対象: {', '.join(f'{g} {len(fs)} 本' for g, fs in groups.items())}")
     found = sorted(set(found), key=lambda r: (str(r[0]), r[1], r[3]))
-    print(f"\n## 1. 実在しない参照の候補 ({len(found)} 件。照合 {sum(checked.values())} 件・解決 {sum(resolved.values())} 件)")
+    print(f"# 対象: {', '.join(f'{g} {len(fs)} 本' for g, fs in groups.items())}")
+    per_kind = " / ".join(f"{k} {sum(checked[g, k] for g in groups)}→{sum(resolved[g, k] for g in groups)}" for k in KINDS)
+    print(f"\n## 1. 実在しない参照の候補 ({len(found)} 件。照合→解決: {per_kind})")
+    if not has_issues:
+        print("(issues/ が無いので issue の番号は照合していない)")
     for f, ln, kind, tok in found:
         print(f"{rel(f)}:{ln}\t{kind}\t{tok}")
 
@@ -183,13 +236,16 @@ def main():
     tot = [sum(r[i] for r in rows) for i in (2, 3, 4, 5)]
     print(f"合計: {tot[0]} 字 / 🚨 {tot[1]} / 強い語 {tot[2]} / 太字 {tot[3]}")
 
-    overlap = trigger_overlap(groups["skills"])
-    print(f"\n## 3. skill の発火語の重なり ({len(overlap)} 件)")
-    for ph, names in overlap:
-        print(f"「{ph}」\t{', '.join(names)}")
+    overlap, no_phrase = trigger_overlap(groups["skills"])
+    print(f"\n## 3. skill の発火語 (重なり {len(overlap)} 件 / 「」の語が無い skill {len(no_phrase)} 本)")
+    for kind, ph, names in overlap:
+        print(f"{kind}\t{ph}\t{names}")
+    if no_phrase:
+        print(f"「」の語が無い: {', '.join(no_phrase)}")
 
     evals = root / "_claude" / "skill-evals"
-    no_eval = [s.parent.name for s in groups["skills"] if not (evals / s.parent.name).is_dir()]
+    no_eval = [s.parent.name for s in groups["skills"]
+               if not any(p.is_file() for p in (evals / s.parent.name).rglob("*"))]
     print(f"\n## 4. skill-eval のケースが無い skill ({len(no_eval)} 本)")
     for n in no_eval:
         print(n)
