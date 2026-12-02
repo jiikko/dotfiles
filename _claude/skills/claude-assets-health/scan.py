@@ -105,19 +105,28 @@ def classify(tok):
 
 def fence_blocks(text):
     """fence の (開始, 終わり) の位置を返す。CommonMark と同じく、開きの印 (``` か ~~~ の 3 つ以上) と同じ字で、開きの長さ以上の行で閉じる。
-    字下げは開きと閉じで揃っていなくてよく (箇条書きの中の fence)、行末の CR も許す。
-    閉じ忘れの fence は fence として扱わない (文書の終わりまでをコードとして照合すると、散文の語が雑音の候補になる)。"""
-    blocks, pos, opened = [], 0, None
-    for line in text.splitlines(keepends=True):
-        s = line.rstrip("\r\n")
-        if opened is None:
-            m = re.match(r"[ \t]*(`{3,}|~{3,})", s)
-            if m and not (m.group(1)[0] == "`" and "`" in s[m.end():]):
-                opened = (pos, m.group(1)[0], len(m.group(1)))
-        elif re.fullmatch(r"[ \t]*" + re.escape(opened[1]) + "{%d,}[ \t]*" % opened[2], s):
-            blocks.append((opened[0], pos + len(line)))
-            opened = None
-        pos += len(line)
+    字下げは開きと閉じで揃っていなくてよく (箇条書きの中の fence)、行末の CR も許す。行は \\n でだけ切る (U+2028 などで切らない)。
+    閉じの無い開きは fence として扱わず、次の行から読み直す (後ろの fence を見落とさない。文書の終わりまでを照合すると散文が雑音になる)。"""
+    lines = text.split("\n")
+    offs, p = [], 0
+    for line in lines:
+        offs.append(p)
+        p += len(line) + 1
+    marks = []  # 各行が印だけの行なら (字, 長さ)
+    for line in lines:
+        m = re.fullmatch(r"[ \t]*(`{3,}|~{3,})[ \t]*", line.rstrip("\r"))
+        marks.append((m.group(1)[0], len(m.group(1))) if m else None)
+    blocks, i = [], 0
+    while i < len(lines):
+        m = re.match(r"[ \t]*(`{3,}|~{3,})", lines[i].rstrip("\r"))
+        if m and not (m.group(1)[0] == "`" and "`" in lines[i][m.end():]):
+            ch, n = m.group(1)[0], len(m.group(1))
+            j = next((k for k in range(i + 1, len(lines)) if marks[k] and marks[k][0] == ch and marks[k][1] >= n), None)
+            if j is not None:
+                blocks.append((offs[i], min(offs[j] + len(lines[j]) + 1, len(text))))
+                i = j + 1
+                continue
+        i += 1
     return blocks
 
 
@@ -141,11 +150,11 @@ def canary(root, src):
     """抽出と解決が既知の入力で既知の答えを返すこと (本走査と同じ関数を通す)。"""
     probe = ("a `bash scripts/x.sh` b [l](../y.md) `z-rule.md`\n```\nrun bin/w\n```\n"
              "1. x\n   ```sh\n   run bin/v\n  ```\n~~~\nrun bin/u\n~~~\n````md\n```sh\nrun bin/t\n```\n````\r\n"
-             "```\r\nrun bin/s\r\n```\r\nissue 977, Issue #978")
+             "```\r\nrun bin/s\r\n```\r\n~~~~ 閉じ忘れ\n```\nrun bin/r\n```\nissue 977, Issue #978")
     toks = [t for _, t in ref_tokens(probe)]
     kinds = {classify(t)[1]: classify(t)[0] for t in toks}
     want = {"scripts/x.sh": "パス", "../y.md": "パス", "z-rule.md": "rule のファイル名", "bin/w": "パス", "bin/v": "パス",
-            "bin/u": "パス", "bin/t": "パス", "bin/s": "パス"}
+            "bin/u": "パス", "bin/t": "パス", "bin/s": "パス", "bin/r": "パス"}
     issues = [int(m.group(2)) for m in ISSUE_REF.finditer(probe)]
     return (all(kinds.get(k) == v for k, v in want.items()) and issues == [977, 978]
             and resolve_path("_claude/CLAUDE.md", src, root) and not resolve_path("_claude/__scan_canary_absent__", src, root))

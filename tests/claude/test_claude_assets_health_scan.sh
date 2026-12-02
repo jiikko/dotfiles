@@ -66,6 +66,7 @@ run scripts/nested_fence_gone.sh
 本文の `scripts/present.sh`
 EOF
   printf '```\r\nrun scripts/crlf_fence_gone.sh\r\n```\r\n' >> "$R/_claude/rules/a.md"
+  printf '~~~~ 閉じ忘れの開き\n\n```\nrun scripts/after_unclosed_gone.sh\n```\n' >> "$R/_claude/rules/a.md"
   printf '# b\n\n- 🚨 **必ず** 確かめる\n' > "$R/_claude/rules/b.md"
   printf -- '---\nname: alpha\ndescription: 「差分を見直して」「alpha」で発火\n---\n\n`scripts/present.sh` と `helper.md`\n' > "$R/_claude/skills/alpha/SKILL.md"
   printf -- '---\nname: beta\ndescription: 「差分を見直して」「beta の差分を見直して」で発火\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/beta/SKILL.md"
@@ -88,7 +89,8 @@ grep -q '欠番.*issue 413' <<<"$sec1" && ok "欠番の issue 番号を欠番と
 grep -q 'issue 412' <<<"$sec1" && bad "在る issue 番号 (0 埋めのファイル名) を出した" || ok "在る issue 番号は出さない"
 grep -q '1161' <<<"$sec1" && bad "別の repo の文脈の番号を出した" || ok "別の repo の文脈の番号は出さない"
 for t in scripts/second_word_gone.sh only_home.md link_gone.md scripts/fenced_gone.sh scripts/indented_fence_gone.sh \
-  scripts/tilde_fence_gone.sh scripts/nested_fence_gone.sh scripts/crlf_fence_gone.sh 'Issue #2001'; do
+  scripts/tilde_fence_gone.sh scripts/nested_fence_gone.sh scripts/crlf_fence_gone.sh \
+  scripts/after_unclosed_gone.sh 'Issue #2001'; do
   grep -qF "$t" <<<"$sec1" && ok "候補に出す: $t" || bad "候補に無い: $t"
 done
 for t in '~/.claude/rules/b.md' here.md helper.md; do
