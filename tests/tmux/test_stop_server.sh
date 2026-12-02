@@ -33,14 +33,16 @@ cleanup() { tt_tmux_stop_server "${T[@]}" >/dev/null 2>&1; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 # (1) session-closed の hook のジョブ (少し遅れて印を書く) が済むまで返らない
+# sleep-ok: dummy: kill-server で閉じるセッションの中身
 "${T[@]}" new-session -d -s a 'sleep 300' || { ng "隔離サーバを起こせない"; exit 1; }
 pid="$("${T[@]}" display -p '#{pid}')"
+# sleep-ok: window: hook のジョブがサーバより遅れて書く窓を作る
 "${T[@]}" set-hook -g session-closed "run-shell 'sleep 0.5; : > \"$WORK/hook-done\"'"
 tt_tmux_stop_server "${T[@]}"; rc=$?
 if [ "$rc" -eq 0 ] && [ -e "$WORK/hook-done" ]; then
   ok "hook のジョブが印を書き終えてから返る"
 else
-  ng "hook のジョブを待たずに返った (rc=$rc、印: $([ -e "$WORK/hook-done" ] && echo あり || echo なし))"
+  ng "hook のジョブを待たずに返った (rc=${rc}、印: $([ -e "$WORK/hook-done" ] && echo あり || echo なし))"
 fi
 if pgrep -g "$pid" >/dev/null 2>&1; then
   ng "返った後もサーバ ($pid) のプロセスグループが残っている"; ps -o pid,pgid,command -g "$pid"

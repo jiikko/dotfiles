@@ -181,7 +181,7 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 - `tests/tmux/lib/isolate_env.sh` は HOME / XDG / **TMPDIR** / ロケールの隔離で、socket は対象外
   (TMPDIR は issue 325 で足した。`make test` の runner も各テストへ使い捨ての TMPDIR を配るので、
   これは「isolate_env を source する tmux テストが単体実行されたとき」の受け皿)
-- 実サーバを止めてから隔離 dir を消すときは、`kill-server` の直後に `rm -rf` せず `tests/tmux/lib/stop_server.sh` の `tt_tmux_stop_server` で止める (bash / zsh 両用)。サーバは抜けるときに history-file を書き、hook のジョブも後から観測ログを書くので、消した dir が `$TMPDIR` に作り直される。socket ファイルまで片付けるなら `tests/tmux/lib/kill_socket.sh` (bash だけ)
+- 実サーバを止めてから隔離 dir を消すときは、`kill-server` の直後に `rm -rf` せず `tests/tmux/lib/stop_server.sh` の `tt_tmux_stop_server` で止める (bash / zsh 両用)。サーバは抜けるときに history-file を書き、hook のジョブも後から観測ログを書くので、消した dir が `$TMPDIR` に作り直される。socket ファイルも片付けるなら、その後に `tests/tmux/lib/kill_socket.sh` の `tt_tmux_kill_socket` を呼ぶ (bash だけ。これ単独ではサーバの hook のジョブを待たない)
 - scripts/ の unit テストは stub 方式 (PATH 先頭に偽 tmux / gum / fzf を置いて呼び出しを記録。共有アサートは tests/tmux/lib/stub_assert_helper.sh)。実サーバが要るテストだけ Darwin skip
 - shim を PATH 先頭に置くときは実体を絶対パスで解決してから exec する (相対名は自分自身に解決して無音で無限再帰。`~/.claude/rules/path-shim-must-resolve-real-binary.md`)
 

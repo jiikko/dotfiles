@@ -16,9 +16,16 @@ TMP_DIR="$(mktemp -d)"
 FAKE_PIDS=()
 WD_PIDS=()
 track_wd() { WD=$!; WD_PIDS+=("$WD"); }  # 背景で起こした watchdog の pid を控える (起こす関数は exec して $! を watchdog 自身にする)
+# 生死は kill -0 でなく「まだ動いている自分の背景ジョブか」で見る。wait 済みの pid も WD_PIDS に残り、
+# OS が別のプロセスに使い回すと、kill -0 は真のまま後始末がそれを KILL する
+wd_running() {
+  local j
+  for j in $(jobs -pr); do [ "$j" = "$1" ] && return 0; done
+  return 1
+}
 wd_alive() {
   local p
-  for p in "${WD_PIDS[@]:-}"; do [ -n "$p" ] && kill -0 "$p" 2>/dev/null && return 0; done
+  for p in "${WD_PIDS[@]:-}"; do [ -n "$p" ] && wd_running "$p" && return 0; done
   return 1
 }
 # 偽のサーバを止めたら、watchdog が抜けるのを待ってから TMP_DIR を消す。watchdog は TERM を無視し
@@ -29,7 +36,7 @@ cleanup() {
   for p in "${FAKE_PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
   if wd_alive && ! tt_wait_until negate wd_alive; then
     printf '🚨 偽のサーバを止めても抜けない watchdog を KILL した:' >&2
-    for p in "${WD_PIDS[@]}"; do kill -0 "$p" 2>/dev/null && { printf ' %s' "$p" >&2; kill -KILL "$p" 2>/dev/null; }; done
+    for p in "${WD_PIDS[@]}"; do wd_running "$p" && { printf ' %s' "$p" >&2; kill -KILL "$p" 2>/dev/null; }; done
     printf '\n' >&2
   fi
   if declare -F stop_toasts >/dev/null; then stop_toasts; fi

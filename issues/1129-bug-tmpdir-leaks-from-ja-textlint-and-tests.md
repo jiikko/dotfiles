@@ -57,5 +57,15 @@ mtime が全部 2026-11-20 で、`src/ja-writing/check` のテスト。同じ日
   - 確かめた: 直した後の `test_tmux` 2 回・`test_smooth_scroll` 2 回で `home/` は 0
   - `tests/tmux/test_stop_server.sh`: hook のジョブが印を書き終えてから返ることを見る。helper から待ちを外すと red になることを、実装をわざと壊して確かめた (mutate-verify-list rc=0。2 つの検査が落ち、ほかは巻き添えなし)
 - [x] `test_tt.sh` の `XDG_DATA_HOME` を `$HOME` (= 後始末が消す TMP_HOME) の下に作る。直す前は 1 回で 1 件残り、直した後は 0
+- [x] 反証レビュー (opus 1 体) の結果を当てた (fix(tests): 反証レビューの指摘を当てる)。採ったもの:
+  - P2: watchdog のテストの後始末が `kill -0` で生死を見ていた。`wait` 済みの pid が OS に使い回されると、無関係なプロセスを KILL しうる。`jobs -pr` で「まだ動いている自分の背景ジョブ」だけを見る形にした
+  - P2: `test_window_fade_render.sh` が `tt_tmux_kill_socket` の直後に消していた (probe では残らなかった)。`tt_tmux_stop_server` の後に `tt_tmux_kill_socket` を呼ぶ順にし、`tests/CLAUDE.md` の案内も直した
+  - P3: `tt__tmux_pgrp_empty` が pgrep の失敗を「空」と読んでいた。rc 1 だけを空にした
+  - P3: helper のコメントの「サーバの pid だけを待つと取り逃がす」は言い過ぎだった。pid だけを待つ変異は緑のままだった。tmux 3.7c は同期の run-shell が終わるまで抜けず、`-b` のジョブは抜けるときに止める (隔離サーバで実測)。コメントを測った事実に直し、グループで待つ形は残した
+- 直さずに記録したもの:
+  - `test_fork_scratch.sh` も同じ形 (本物の conf と隔離 HOME で `kill-server` の直後に消す)。CI でしか走らず runner ごと捨てられる。手元で確かめるには本番と同じ素の `kill-server` を打つ形になるので触らない
+  - 待ちきれなかったとき (10 秒) は 🚨 を出して消すので、その後に書くジョブがあれば dir は残る。`"$@" display -p` に時間の上限が無い (前の `kill-server` も上限なしだった)
+  - `bench_tmux.sh` は `trap cleanup EXIT` だけで、zsh は TERM で死ぬと EXIT の trap を走らせない。この commit より前からの形
+  - `test_schedule_keys.sh` の、TERM を無視して最大 30 秒走る stub が後で `mkdir -p` する形は未確認
 - [ ] 残課題: 空の `tmp.*` (5 件) の出元は未特定
 - [ ] 残課題 (別の形): 新しい worktree で tmux のテスト (`test_tmux` など 3 本) を直接回すと、go の道具が自動でビルドされる。そのとき module cache が隔離した HOME の下にできる (`home/go/<バージョン>/pkg/mod`。goenv が HOME から GOPATH を組む)。読み取り専用のファイルを `rm -rf` が消せず、dir ごと残る。今の一時領域にある同じ形は自分の probe の分だけ。make test の経路で起きるかは未確認

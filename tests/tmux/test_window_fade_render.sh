@@ -33,10 +33,12 @@ source "$ROOT_DIR/tests/tmux/lib/isolate_env.sh"
 # shellcheck source=tests/tmux/lib/kill_socket.sh
 . "$ROOT_DIR/tests/tmux/lib/kill_socket.sh"
 . "$ROOT_DIR/tests/lib/wait_until.sh"
+# shellcheck source=tests/tmux/lib/stop_server.sh
+. "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
 SOCK="dffade-$$"
 REAL_TMUX="$(command -v "$TMUX_BIN_PATH")"
 T=("$REAL_TMUX" -L "$SOCK" -f "$CONF_FILE")
-cleanup() { tt_tmux_kill_socket "$SOCK" >/dev/null 2>&1; rm -rf "$TMUX_TMPDIR"; }
+cleanup() { tt_tmux_stop_server "${T[@]}" >/dev/null 2>&1; tt_tmux_kill_socket "$SOCK" >/dev/null 2>&1; rm -rf "$TMUX_TMPDIR"; }
 trap cleanup EXIT
 
 iso="$("$REAL_TMUX" -L "$SOCK" ls 2>&1)"
