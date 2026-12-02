@@ -1,4 +1,4 @@
-# 1133 (feat): mutate-verify が --expect に一致しない (rc=7) とき、xcodebuild の「Failing tests」の一覧も出す
+# 1137 (feat): mutate-verify が --expect に一致しない (rc=7) とき、xcodebuild の「Failing tests」の一覧も出す
 
 起票日: 2026-12-02
 
