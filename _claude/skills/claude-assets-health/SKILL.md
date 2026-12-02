@@ -38,7 +38,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 ```
 
 `scan.py` は 4 つの節を出す (中身と検出しないものは冒頭の docstring)。rc=2 は対象の取り違え・抽出か解決の較正の失敗・参照を 1 件も解決できなかった群か種類 (パス / rule のファイル名 / issue の番号) なので、stderr を読んで止まる。
-出力は**候補**で、skill が書き出すファイル名・例のパス・名前の一覧に無い別の repo の参照も混ざる (直前に別の repo の名前がある参照と、その名前で始まるパスは出さない。名前の一覧は `scan.py` の `EXTERNAL_REPO_NAMES`)。
+出力は**候補**で、skill が書き出すファイル名・例のパス・名前の一覧に無い別の repo の参照も混ざる (直前に別の repo の名前がある参照と、その名前で始まるパスは出さない。`~/dotfiles/`・`~/.claude/`・`_claude/` で始まるパスは出す。名前の一覧は `scan.py` の `EXTERNAL_REPO_NAMES`)。
 
 ## Step 2: 観点ごとに読ませる
 

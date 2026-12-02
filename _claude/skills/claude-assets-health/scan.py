@@ -36,7 +36,7 @@ PATH_PREFIXES = ("~/dotfiles/", "~/.claude/", ".claude/", "_claude/", "scripts/"
                  "src/", "docs/", "issues/", "devtool/", "mac/")
 FILE_EXT = re.compile(r"\.(md|sh|py|go|yml|yaml|json|toml|zsh|rb|swift|js|ts)$")
 UNRESOLVABLE = re.compile(r"[*<>{}$\[\]|…\"'=]|\.\.\.|NNN|YYYY|XXX")
-# 別の repo の issue・retro を指す文脈。これに続く番号はこの repo で探さない
+# 別の repo を指す文脈。これに続く issue の番号とパスはこの repo で探さない
 EXTERNAL_REPO_NAMES = ("obaket", "vlc-multi-video-player", "VLCMultiVideoPlayer", "my-products", "SnapTrim",
                        "good-chrome-extensions", "dropbox-multi-video-player", "pro-con", "ThumbnailThumb")
 # 名前と参照のあいだを句読点・リンクの閉じで切る。切らないと「SnapTrim、`bin/x`」「[obaket の手順](docs/x.md)」の dotfiles のパスまで隠れる
