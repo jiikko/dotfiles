@@ -96,7 +96,7 @@ issues_for() {
   key="${key##*/}"
   [ -n "$key" ] && [ -d "$dir" ] || return 0
   local hits h rel num open="" closed=0
-  hits=$(grep -rlFw --include='*.md' -- "$key" "$dir" 2>/dev/null)
+  hits=$(grep -rlFw -D skip --include='*.md' -- "$key" "$dir" 2>/dev/null)
   [ -n "$hits" ] || return 0
   # 状態は issues からの相対パスで決める (checkout の置き場所のパスに done が入っていても取り違えない)
   while IFS= read -r h; do

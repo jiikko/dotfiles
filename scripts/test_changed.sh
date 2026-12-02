@@ -134,7 +134,7 @@ add_test_dirs_referencing() {  # $1=変更されたパス
     _ref_d="${_ref_d%/}"
     [ -d "$_ref_d" ] || continue
     dir_has_tests "$_ref_d" || continue
-    grep -rqlF -- "$_ref_base" "$_ref_d" 2>/dev/null
+    grep -rqlF -D skip -- "$_ref_base" "$_ref_d" 2>/dev/null
     _ref_rc=$?
     case "$_ref_rc" in
       0) add_test_dir "$_ref_d"; ref_found=1 ;;

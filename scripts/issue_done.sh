@@ -235,7 +235,7 @@ relbase() {
 
 # 手順 4 / 事後条件の母集合: repo 全体から「そのファイル名を含むテキストファイル」
 scan_candidates() {
-  grep -rlF --binary-files=without-match --exclude-dir=.git -- "$1" "$BASE_DIR" 2>/dev/null | sort || true
+  grep -rlF --binary-files=without-match --exclude-dir=.git -D skip -- "$1" "$BASE_DIR" 2>/dev/null | sort || true
 }
 
 # 事後条件のオラクル: want (repo 相対) を指す参照がまだ残っていれば列挙する。

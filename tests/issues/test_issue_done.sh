@@ -244,6 +244,18 @@ before_o="$(snapshot "$do_")"
 [ "$before_o" = "$(snapshot "$do_")" ] || fail "継承した GIT_DIR の repo の issue を動かした"
 [ -z "$(git -C "$do_" status --porcelain)" ] || fail "継承した GIT_DIR の repo の index / 作業ツリーを変えた"
 
+# 2.10 repo の中に名前付きパイプ (FIFO) が在っても止まらずに送れる。参照探しの grep -r は FIFO を開くと
+#      書き手が来るまで待ち続ける (検証の残骸が tmp/ に .md の名前で残っていた形)。
+#      🚨 上限を付けて流す。退行すると grep が永久に待ち、上限が無いと suite ごと止まって赤にもならない
+. "$ROOT_DIR/bin/lib/runtimeout.sh" && runtimeout_resolve "$ROOT_DIR" || fail "runtimeout を解決できない"
+d210="$work/fifo"; mkdir -p "$d210"; make_fixture "$d210"
+mkdir -p "$d210/tmp" && mkfifo "$d210/tmp/ff.md"
+rc=0; ISSUES_DIR="$d210/issues" "$RUNTIMEOUT" 60 "$SCRIPT" 347 > "$work/fifo.log" 2>&1 || rc=$?
+[ "$rc" -ne 124 ] || fail "repo の中の FIFO を開いて止まった (60 秒で時間切れ)"
+[ "$rc" -eq 0 ] || { cat "$work/fifo.log" >&2; fail "repo の中に FIFO があると落ちる (rc=$rc)"; }
+[ -f "$d210/issues/done/347-refactor-a.md" ] || fail "FIFO がある repo: 347 が done/ へ移っていない"
+[ -p "$d210/tmp/ff.md" ] || fail "FIFO がある repo: FIFO を消した・置き換えた"
+
 # ---------------------------------------------------------------------------
 # 3. 着手前に既に赤いなら何も動かさない (自分の変更のせいに見える赤を作らない)
 # ---------------------------------------------------------------------------
@@ -359,4 +371,4 @@ grep -qF "$(cd "$d6" && pwd -P)/bin/issue-done を使う" "$work/owntool.log" ||
   { cat "$work/owntool-explicit.log" >&2; fail "ISSUES_DIR を指定したのに repo の完了の道具へ案内した"; }
 [ -f "$d6/issues/done/347-refactor-a.md" ] && [ ! -e "$d6/issues/347-refactor-a.md" ] || fail "ISSUES_DIR を指定したのに 347 を done/ へ移していない"
 
-printf '✓ issue_done.sh: 正常系 (global / group / 4 桁の番号 / repo root からの参照 / 追跡外 claim / epic の深い置き場を拒否 / --help / ISSUES_DIR なしは cwd の repo・repo の外は拒否・継承した GIT_DIR を無視) / 入れ子の issues/ の案内 / repo の完了の道具への案内 / baseline 赤の拒否 / 変異 8 本 (claim 削除・本文の張り直し・参照の張り直し・走査範囲・判定前の中断・母集合の空振り・canary・バナー除去) すべて red (バナー除去は検査側で red。それ以外は rollback 済み)\n'
+printf '✓ issue_done.sh: 正常系 (global / group / 4 桁の番号 / repo root からの参照 / 追跡外 claim / repo の中の FIFO で止まらない / epic の深い置き場を拒否 / --help / ISSUES_DIR なしは cwd の repo・repo の外は拒否・継承した GIT_DIR を無視) / 入れ子の issues/ の案内 / repo の完了の道具への案内 / baseline 赤の拒否 / 変異 8 本 (claim 削除・本文の張り直し・参照の張り直し・走査範囲・判定前の中断・母集合の空振り・canary・バナー除去) すべて red (バナー除去は検査側で red。それ以外は rollback 済み)\n'

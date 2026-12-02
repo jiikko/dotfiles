@@ -185,7 +185,7 @@ for n in $nums; do
       ro=$(rel "$other")
       is_changed "$ro" && continue
       add "- $ro: issue $n を参照している open issue だが未変更 (残課題として指しているなら「$n で解消 / 継続」を 1 行追記する)"
-    done < <(grep -rlwE "$n" "$d" --include='*.md' 2>/dev/null)
+    done < <(grep -rlwE -D skip "$n" "$d" --include='*.md' 2>/dev/null)
   done <<<"$ISSUE_HOOK_DIRS"
 done
 [ -n "$findings" ] || exit 0
