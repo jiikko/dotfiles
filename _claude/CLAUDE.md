@@ -188,6 +188,7 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | issue-sync, issue同期, 完了漏れ, done移動 | `issue-sync` |
 | issue-writeback, issue更新漏れ, 書き戻し漏れ, issue更新した? | `issue-writeback` (本文の追記漏れ。done 移動は issue-sync) |
 | improve-debug-api, debug API と人の操作の経路の差, debug API 専用の処理を減らす | `improve-debug-api` (repo の値は各 repo の debug API の docs の節) |
+| verify-branch, ブランチの動作確認, 差分が動くか確かめて, 修正の動作確認 | `verify-branch` (種類ごとの動かし方は同じ dir の rails.md / go-server.md / swift-app.md、repo の値は各 repo の `.claude/verify-branch.md` など) |
 | dupscan, 重複したメソッド, 既にあるヘルパー, 書く前に探す, セルフレビューで写し, 呼び出し元 (Swift / Go) | `dupscan` (Swift と Go。def / refs は Swift だけ) |
 | start-issues-ops, issue運用を始める, issuesディレクトリを作る | `start-issues-ops` |
 | mac-healthcheck, Mac の健康診断, 暴走プロセス, メモリリーク, 買い替えの判断 | `mac-healthcheck` |
