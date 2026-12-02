@@ -501,6 +501,46 @@ func TestJudgeKeepsWhatRemoveWouldLose(t *testing.T) {
 	}
 }
 
+// patch-id は行番号を見ない。同じ patch が master の別の場所に入った・入った後に戻されたものは、git cherry が全部 - でも中身が master に無い。
+func TestJudgeKeepsWhenPatchMatchesButContentIsNotInBase(t *testing.T) {
+	f := newFixture(t, sandbox)
+	block := "a1\na2\na3\na4\na5\na6\n"
+	write(t, filepath.Join(f.repo, "b.txt"), block+"s1\ns2\ns3\ns4\ns5\ns6\ns7\ns8\n"+block)
+	git(t, f.repo, "add", "b.txt")
+	git(t, f.repo, "commit", "-qm", "blocks")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	withNew := "a1\na2\na3\nNEW\na4\na5\na6\n"
+
+	other := f.add("C-001") // 1 つ目の塊に足したが、master には 2 つ目の塊に同じ patch が入った
+	write(t, filepath.Join(other, "b.txt"), withNew+"s1\ns2\ns3\ns4\ns5\ns6\ns7\ns8\n"+block)
+	git(t, other, "commit", "-qam", "new")
+	f.commit(f.repo, "unrelated-other.txt")
+	write(t, filepath.Join(f.repo, "b.txt"), block+"s1\ns2\ns3\ns4\ns5\ns6\ns7\ns8\n"+withNew)
+	git(t, f.repo, "commit", "-qam", "new")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+
+	reverted := f.add("C-002") // master に cherry-pick された後、revert された
+	f.land(f.commit(reverted, "gone.txt"), true)
+	git(t, f.repo, "revert", "--no-edit", "HEAD")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+
+	landed := f.add("C-003") // 正しく取り込まれた後、master が同じ行をさらに変えた (重ねると衝突する) ものは消してよい
+	f.land(f.commit(landed, "edited.txt"), true)
+	write(t, filepath.Join(f.repo, "edited.txt"), "edited later\n")
+	git(t, f.repo, "commit", "-qam", "edit")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+
+	got := f.scan()
+	for _, name := range []string{"pc-c-001", "pc-c-002"} {
+		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, "重ねると木が変わる") {
+			t.Errorf("%s = %s / %q, want 消さない / 重ねると木が変わる", name, v.Action, v.Why)
+		}
+	}
+	if v := got["pc-c-003"]; v.Action != RemoveAll {
+		t.Errorf("取り込んだ後に master が変えた pc-c-003 = %s / %q, want %s", v.Action, v.Why, RemoveAll)
+	}
+}
+
 // 取り込む先は origin/master。origin/HEAD が作業用のブランチを指していても、そこにあるだけのものは消さない。
 func TestJudgeIgnoresOriginHEAD(t *testing.T) {
 	f := newFixture(t, sandbox)

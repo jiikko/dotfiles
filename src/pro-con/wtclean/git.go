@@ -233,6 +233,34 @@ func patchIDs(ctx context.Context, repo, rng string) (map[string]bool, error) {
 	return ids, nil
 }
 
+// mergeChangesTree は head を base に重ねて (git merge-tree --write-tree) 木が base と変わるか。衝突したら木を比べられないので false。
+// 重ねる木の object は repo に書かれる (参照されないので gc で消える)。
+func mergeChangesTree(ctx context.Context, repo, base, head string) (bool, error) {
+	out, rc, err := gitx.RunLazyFetch(ctx, repo, "merge-tree", "--write-tree", "--no-messages", base, head)
+	if err != nil {
+		return false, err
+	}
+	switch rc {
+	case 0:
+	case 1:
+		return false, nil
+	default:
+		return false, fmt.Errorf("git merge-tree が rc=%d", rc)
+	}
+	baseTree, rc, err := gitx.Run(ctx, repo, "rev-parse", "--verify", "--quiet", base+"^{tree}")
+	if err != nil {
+		return false, err
+	}
+	if rc != 0 {
+		return false, fmt.Errorf("%s の木を読めない (rc=%d)", base, rc)
+	}
+	merged, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	if merged == "" {
+		return false, errors.New("git merge-tree が木を返さない")
+	}
+	return merged != strings.TrimSpace(baseTree), nil
+}
+
 // cherry は `git cherry base head` の + (base に無い) と - (同じ patch が base にある) の本数。
 func cherry(ctx context.Context, repo, base, head string) (plus, minus int, err error) {
 	out, _, err := gitx.Run(ctx, repo, "cherry", base, head)

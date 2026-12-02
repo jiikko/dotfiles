@@ -17,7 +17,8 @@
 //     例外は設定の disposable_tmp に書いた repo の、worktree の直下の tmp/ の下の無視されたファイル: 使い捨てとみなし、
 //     状態の置き場の wtclean-tmp/<repo>/<名前>/ へ退避してから消す (Verdict.Tmp。退避は TmpKeep の間残す。stash.go)
 //   - 先端が取り込む先 (origin/master。無ければ origin/main) の祖先か、`git cherry` が全部 - で、かつ空白まで同じ patch
-//     (git patch-id --verbatim) が取り込む先にある (rebase / cherry-pick で入った。🚨 git cherry の patch-id は空白の違いを無視する)
+//     (git patch-id --verbatim) が取り込む先にあり、取り込む先に重ねても (git merge-tree) 木が変わらないか衝突する
+//     (rebase / cherry-pick で入った。🚨 git cherry の patch-id は空白の違いと行番号を無視する)
 //
 // ブランチを消すのはそのうえで、pro-con が作った名前 (worktree-pc-<カード>) で、ほかの worktree が使っていないときだけ。
 // master に無い commit があるもの・記録に無いカードのものは worktree もブランチも消さない。ほかの止め具を全部通っていれば
@@ -355,6 +356,16 @@ func inBase(ctx context.Context, repo, base, baseName, head string) (bool, strin
 	}
 	if missing > 0 {
 		return false, fmt.Sprintf("git cherry は全部 - だが、空白まで比べると %s に無い変更が %d 本ある", baseName, missing), nil
+	}
+	// patch-id は行番号を見ないので、同じ patch が別の場所に入った・入った後に戻された base でも一致する。重ねて木が変わるなら中身は無い。
+	// 衝突したら patch の一致を採る (取り込んだ後に base が同じ行を変えたものを残さないため。上の 36 個中 17 個)。
+	// 🚨 衝突し、かつ同じ patch が別の場所にしかないものは、消す側に判定されたまま残る
+	changes, err := mergeChangesTree(ctx, repo, base, head)
+	if err != nil {
+		return false, "", err
+	}
+	if changes {
+		return false, fmt.Sprintf("git cherry は全部 - だが、%s に重ねると木が変わる (同じ patch が別の場所に入った・入った後に戻された)", baseName), nil
 	}
 	return true, fmt.Sprintf("中身は全部 %s にある (git cherry の %d 本が全部 - で、空白まで同じ)", baseName, minus), nil
 }
