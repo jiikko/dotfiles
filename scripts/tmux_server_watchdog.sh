@@ -108,6 +108,8 @@ check_health() {
   fi
   case "$rc" in
     0) state=ok ;;
+    # 保存の途中で判定を見送った回 (tmux_snapshot_health.sh の exit 3)。ok とも ng とも数えず、状態を変えない
+    3) health_timeouts=0; return 0 ;;
     124)
       # 1 回の時間切れは ok / ng のどちらでもない (固まったサーバが答えなかっただけ)。状態は変えず、起きたことだけ残す。
       # ただし続くなら異常に数える: 時間切れを黙って流し続けると、保存経路が止まっていても誰も気づかない

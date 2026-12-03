@@ -229,7 +229,7 @@ set -g @resurrect-hook-post-restore-all '... 所要秒を記録し @tt-restore-c
 
 | スクリプト | いつ走る | 何を見る | 出力先 |
 |---|---|---|---|
-| `scripts/tmux_snapshot_health.sh` | watchdog が `TT_HEALTH_CHECK_INTERVAL`（既定 300 秒）ごとに `--quiet` で呼ぶ | スナップショット機構そのものの健全性（保存が実際に走っているか、成果物が使えるか） | 観測ログ |
+| `scripts/tmux_snapshot_health.sh` | watchdog が `TT_HEALTH_CHECK_INTERVAL`（指定しないときは 300 秒）ごとに `--quiet` で呼ぶ | スナップショット機構そのものの健全性（保存が実際に走っているか、成果物が使えるか）。保存の途中で archive の判定を見送っただけの回は exit 3 を返し、watchdog は ok にも ng にも数えない | 観測ログ |
 | `scripts/tmux_verify_restore.sh` | `tmux_restore_runner.sh` が復元の完走後に呼ぶ | 保存ファイルに載っているセッションが**全部**復元されたかの突合。「完走した」と「全部復元された」は別で、rc=0 でも部分復元はありうる | 観測ログ + toast |
 | `scripts/tmux_reap_orphan_servers.sh` | `tt()`（`zshlib/_tmux_session.zsh`）が起動時に呼ぶ | socket ファイルが消えたのにプロセスだけ生きている孤児サーバ。放置すると continuum の Gate2（`^tmux` プロセス数で「他サーバ在り」を判定する）が誤判定し、**auto-restore を丸ごと skip する** | 回収（kill） |
 

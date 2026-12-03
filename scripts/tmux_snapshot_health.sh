@@ -7,7 +7,7 @@
 #   途中死したのも無記録だった。個別のバグは直したが、同型の再発を防ぐには
 #   「壊れていることが見える」機構自体が要る。それが本スクリプト。
 #
-# 判定項目 (どれか 1 つでも NG なら exit 1):
+# 判定項目 (どれか 1 つでも NG なら exit 1。NG が無く、保存の途中で 3 を見送っただけなら exit 3):
 #   1. last スナップショットの鮮度 — 保存間隔の 2 倍 (最低 30 分) を超えて古ければ NG。
 #      保存経路が全部死んでいる / ガードで恒久 reject されている等をまとめて捕まえる。
 #   2. 常駐プロセスの生存 — 周期保存と watchdog が居るか (lock の owner pid で判定)。
@@ -18,7 +18,7 @@
 #      差自体は正常な場合もあるので NG にはせず、常に数値を出す。
 #
 # 使い方:
-#   scripts/tmux_snapshot_health.sh          人間向けに全項目を表示 (exit 0/1)
+#   scripts/tmux_snapshot_health.sh          人間向けに全項目を表示 (exit 0/1/3)
 #   scripts/tmux_snapshot_health.sh --quiet  NG のときだけ 1 行出力 (自動チェック用)
 #
 # 呼び出し元: watchdog の定期チェック (scripts/tmux_server_watchdog.sh) と手動。
@@ -34,7 +34,8 @@ TT_WATCHDOG_DIR="${TT_WATCHDOG_DIR:-$HOME/.cache/tt-watchdog}"
 TT_PERIODIC_STATE_DIR="${TT_PERIODIC_STATE_DIR:-$HOME/.cache/tt-periodic-save}"
 # 鮮度 NG の下限 (秒)。保存間隔が短く設定されていても、これより厳しくは判定しない
 TT_HEALTH_MIN_STALE_SECONDS="${TT_HEALTH_MIN_STALE_SECONDS:-1800}"
-# archive が layout より古いとき、layout の書き込みからこの秒数のうちは保存の途中 (pane の中身を集めている) とみなす (下の 3 節)
+# archive が layout より古く、vendor が pane の中身を集める dir が空でないとき、layout の書き込みからこの秒数のうちは
+# 保存の途中とみなす (下の 3 節)。保存が途中で殺されると dir は空にならないので、時間の上限を外さない
 TT_HEALTH_ARCHIVE_SKEW_SECONDS="${TT_HEALTH_ARCHIVE_SKEW_SECONDS:-600}"
 # archive の最後の書き込みからこの秒数のうちは、中身の検査が落ちても保存の途中とみなす (下の 3 節)
 TT_HEALTH_ARCHIVE_WRITING_SECONDS="${TT_HEALTH_ARCHIVE_WRITING_SECONDS:-30}"
@@ -63,8 +64,11 @@ archive="$rdir/pane_contents.tar.gz"
 if [ -z "$last_target" ] || [ ! -f "$rdir/$last_target" ]; then
   problems+=("last スナップショットが無い (保存が一度も成功していない)")
   lines+=("last: なし")
-  last_age=-1
+  have_last=0
 else
+  # last の有無は経過秒の符号で持たない: last の mtime が未来 (時計の巻き戻し) だと経過秒が負になり、last が無いのと
+  # 区別できず、下の pane の照合とセッション数の集計を飛ばす
+  have_last=1
   last_mtime="$(tt_mtime_of "$rdir/$last_target")"
   # 🚨 鮮度の入力は「last の mtime」だけにしないこと。upstream は状態無変化のとき新 layout を
   #   捨てて last を据え置く (dedup) ため、保存が成功していても last の mtime は前進しない。
@@ -72,9 +76,10 @@ else
   #   保存が走ったことは archive の mtime に現れるので、両者の新しい方を「最後に保存が成功した
   #   時刻」として使う。
   fresh_mtime="${last_mtime:-0}"
+  # 未来の mtime (時計の巻き戻し) の archive は採らない。採ると、ずれた秒数のあいだ鮮度の NG が出ない
   if [ -f "$archive" ]; then
     a_m="$(tt_mtime_of "$archive")"
-    [ "${a_m:-0}" -gt "$fresh_mtime" ] && fresh_mtime="$a_m"
+    [ "${a_m:-0}" -gt "$fresh_mtime" ] && [ "${a_m:-0}" -le "$now" ] && fresh_mtime="$a_m"
   fi
   last_age=$(( now - fresh_mtime ))
   lines+=("last: $last_target (最後の保存 $(( last_age / 60 )) 分前 / 閾値 $(( threshold / 60 )) 分)")
@@ -113,12 +118,15 @@ daemon_alive "$TT_WATCHDOG_DIR" "watchdog"
 # 🚨 vendor の保存は同じ archive へ `tar | gzip >` で上書きするので、書き込みの途中を読むと壊れている・空に見える
 #   (watchdog は 300 秒ごとにここを呼ぶ)。読んでいる間に archive が変わったか、最後の書き込みが
 #   TT_HEALTH_ARCHIVE_WRITING_SECONDS 以内なら、この回は判定を見送る。本当に壊れていれば次の回 (書き込みが止まった後) に出る。
-#   vendor の save_all は layout を書いて last を進めてから全 pane の中身を集め、最後に archive を書く。その間は
-#   archive が前の世代のままで、新しい last の pane が「入っていない」に見えるので、archive が last より古く、last の
-#   書き込みが TT_HEALTH_ARCHIVE_SKEW_SECONDS 以内のときも見送る。
+#   vendor の save_all は layout を書いて last を進めてから、pane の中身を $rdir/save/pane_contents/ に集め、archive を
+#   書き、その dir を空にする。その間は archive が前の世代のままで、新しい last の pane が「入っていない」に見えるので、
+#   archive が last より古く、その dir が空でなく、last の書き込みが TT_HEALTH_ARCHIVE_SKEW_SECONDS 以内のときも見送る。
+#   dir を見ずに時間だけで見送らない: archive の書き込みに失敗した保存 (wrapper が前の archive を戻す) も archive が
+#   last より古く残るので、保存が 10 分に 1 回より多いと毎回見送り、壊れた状態を一度も報告しない
 #   未来の mtime (時計の巻き戻し) は「書き込みの直後」に数えない。数えると壊れた archive の報告が、ずれた秒数のあいだ止まる
 #   保存の lock は見ない (書式を知っているのは tmux_resurrect_save.sh だけで、ここで読むと書式を 2 か所に持つ)
 arch_problems=()
+arch_deferred=0
 arch_fp() { [ -f "$archive" ] && printf '%s:%s' "$(tt_mtime_of "$archive")" "$(wc -c < "$archive" 2>/dev/null | tr -d ' ')"; }
 if tt_capture_contents_on; then
   arch_fp_before="$(arch_fp)"
@@ -133,7 +141,7 @@ if tt_capture_contents_on; then
     lines+=("archive: entry $entries 個")
     if [ "${entries:-0}" -eq 0 ]; then
       arch_problems+=("pane_contents.tar.gz に pane が 1 つも入っていない — scrollback が復元されない")
-    elif [ "$last_age" -ge 0 ]; then
+    elif [ "$have_last" -eq 1 ]; then
       # last の pane 行が archive の entry に含まれているか (世代不一致・部分欠落の検出)
       want="$(awk -F'\t' '$1=="pane"{printf "pane-%s:%s.%s\n", $2, $3, $6}' "$rdir/$last_target" 2>/dev/null | sort -u)"
       have="$(tar tzf "$archive" 2>/dev/null | sed -E 's|^\./pane_contents/||' | sort -u)"
@@ -151,9 +159,11 @@ if tt_capture_contents_on; then
     l_age=-1; [ -n "${last_mtime:-}" ] && l_age=$(( $(date +%s) - last_mtime ))
     if [ "$arch_fp_after" != "$arch_fp_before" ] \
       || { [ "$a_age" -ge 0 ] && [ "$a_age" -le "$TT_HEALTH_ARCHIVE_WRITING_SECONDS" ]; } \
-      || { [ -n "$a_m" ] && [ "$l_age" -ge 0 ] && [ "$a_m" -lt "$last_mtime" ] && [ "$l_age" -le "$TT_HEALTH_ARCHIVE_SKEW_SECONDS" ]; }; then
+      || { [ -n "$a_m" ] && [ "$l_age" -ge 0 ] && [ "$a_m" -lt "$last_mtime" ] && [ "$l_age" -le "$TT_HEALTH_ARCHIVE_SKEW_SECONDS" ] \
+             && [ -n "$(ls -A "$rdir/save/pane_contents" 2>/dev/null)" ]; }; then
       lines+=("archive: 書き込み中に見えるので、この回は判定を見送り")
       arch_problems=()
+      arch_deferred=1
     fi
   fi
 fi
@@ -165,7 +175,7 @@ if sessions="$(tmux list-sessions -F '#{session_name}' 2>/dev/null)"; then
   live="$(printf '%s\n' "$sessions" | grep -cv "^${TT_HOLD_PREFIX}" || true)"
 fi
 saved=0
-if [ "$last_age" -ge 0 ]; then
+if [ "$have_last" -eq 1 ]; then
   saved="$(awk -F'\t' '$1=="pane"{s[$2]=1} END{n=0; for(k in s) n++; print n}' "$rdir/$last_target" 2>/dev/null || echo 0)"
 fi
 lines+=("セッション数: 実 $live / last に $saved")
@@ -174,11 +184,18 @@ if [ "$saved" -gt 0 ] && [ "$live" -gt 0 ] && [ "$saved" -gt "$live" ]; then
 fi
 
 # --- 出力 -------------------------------------------------------------------------------
+# 見送っただけの回は 0 (ok) と別の値で返す。0 に畳むと watchdog が「回復した」と読み、続いている異常の ng と ok を
+# 保存のたびに行き来する
 if [ "${#problems[@]}" -eq 0 ]; then
   if [ "$quiet" -eq 0 ]; then
-    printf 'スナップショット機構: OK\n'
+    if [ "$arch_deferred" -eq 1 ]; then
+      printf 'スナップショット機構: 判定を見送り (保存の途中に見える。少し後にもう一度確かめる)\n'
+    else
+      printf 'スナップショット機構: OK\n'
+    fi
     printf '  %s\n' "${lines[@]}"
   fi
+  [ "$arch_deferred" -eq 1 ] && exit 3
   exit 0
 fi
 

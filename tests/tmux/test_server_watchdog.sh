@@ -252,6 +252,7 @@ rm -f "$TMP_DIR/health_ok"
 cat > "$TMP_DIR/bin/fake_health.sh" <<'EOS'
 #!/bin/sh
 [ -f "$HEALTH_OK_FLAG" ] && exit 0
+if [ -f "$HEALTH_DEFER_FLAG" ]; then echo x >> "$HEALTH_DEFER_RAN"; exit 3; fi
 echo "スナップショット異常: セッション 0 件"
 exit 1
 EOS
@@ -266,12 +267,23 @@ TT_TRIGGER_LOG="$LOG" TT_WATCHDOG_DIR="$TMP_DIR/wd" TT_PSLOG_DIR="$TMP_DIR/pslog
   TT_WATCHDOG_INTERVAL=0.05 TT_VERDICT_WINDOW=120 STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" \
   TT_HEALTH_CHECK_INTERVAL=1 TT_HEALTH_SCRIPT="$TMP_DIR/bin/fake_health.sh" \
   TT_TOAST="$TMP_DIR/bin/nonexistent-toast" HEALTH_OK_FLAG="$TMP_DIR/health_ok" \
+  HEALTH_DEFER_FLAG="$TMP_DIR/health_defer" HEALTH_DEFER_RAN="$TMP_DIR/health_defer_ran" \
   PATH="$STUB_PATH" "$SCRIPT" "$FAKE" "/fake/socket" "1234567890" & track_wd
 wait_for_line "${TT_TAB}snapshot-health ng epoch=[0-9]+ detail=.+" "異常を検知したら記録する"
 printf '✓ スナップショット異常を観測ログに記録する\n'
 : > "$TMP_DIR/health_ok"
 wait_for_line "${TT_TAB}snapshot-health ok epoch=[0-9]+" "回復も記録する"
 printf '✓ 回復したときも観測ログに記録する (状態遷移だけ書く)\n'
+# 保存の途中で判定を見送った回 (health の exit 3) は ok とも ng とも数えない。ok の後に見送りが 2 回走ったのを見てから、
+# ng の行が増えていないことを見る (ng に数えると、保存のたびに toast が出る)
+ng_before="$(grep -c "${TT_TAB}snapshot-health ng " "$LOG" || true)"
+# 印は見送りを先に置いてから ok を外す (逆の順だと、間の 1 回が本物の ng を返す)
+: > "$TMP_DIR/health_defer"; rm -f "$TMP_DIR/health_ok"
+defer_ran_twice() { [ "$(wc -l < "$TMP_DIR/health_defer_ran" 2>/dev/null | tr -d ' ')" -ge 2 ] 2>/dev/null; }
+wait_log "health の見送りが 2 回走らない" defer_ran_twice
+ng_after="$(grep -c "${TT_TAB}snapshot-health ng " "$LOG" || true)"
+[ "$ng_after" = "$ng_before" ] || { printf '✗ 判定を見送った回 (exit 3) を ng として記録した:\n'; cat "$LOG"; exit 1; }
+printf '✓ health が判定を見送った回 (exit 3) は ng として記録しない\n'
 kill "$FAKE" 2>/dev/null
 wait "$WD" 2>/dev/null || true
 

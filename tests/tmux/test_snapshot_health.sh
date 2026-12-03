@@ -7,7 +7,8 @@
 #   (2) last が古い → NG (保存経路が止まっている)
 #   (3) last が無い → NG
 #   (4) 常駐プロセス不在 → NG
-#   (5) archive が壊れている・pane が欠けている → NG。ただし保存の途中 (archive の書き込みの直後・last を進めてから archive を書くまで) は見送る
+#   (5) archive が壊れている・pane が欠けている → NG。ただし保存の途中 (archive の書き込みの直後・last を進めてから archive を書くまで) は
+#       見送って exit 3 (ok とも NG とも数えない)
 #   (6) 非 default socket → 判定対象外で exit 0 (隔離テストサーバを NG にしない)
 #   (7) --quiet は NG のときだけ 1 行出す
 #   (8) 保存の間隔 (@continuum-save-interval) が 0 / 数字でないなら既定の間隔から閾値を出す
@@ -130,6 +131,14 @@ health --quiet
 grep -q 'スナップショット異常' "$RUN_OUT" || { printf '✗ --quiet が NG を 1 行で出さない:\n'; cat "$RUN_OUT"; exit 1; }
 printf '✓ --quiet は NG のときだけ 1 行出力\n'
 
+# 未来の mtime (時計の巻き戻し) の archive を「最後の保存」に採らない
+mk_snapshot snap_old.txt 3 7200
+mk_archive 3
+touch -t "$(date -v+3600S '+%Y%m%d%H%M.%S')" "$RDIR/pane_contents.tar.gz"
+health
+grep -q '古い' "$RUN_OUT" || { printf '✗ archive の mtime が未来だと、last が古いのを報告しない:\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ archive の mtime が未来でも、last が古ければ NG\n'
+
 # --- (3) last が無い → NG --------------------------------------------------------------
 rm -f "$RDIR/last"
 health
@@ -165,18 +174,46 @@ printf '✓ archive に last の pane が欠けていると NG (その pane は�
 mk_snapshot snap_now.txt 3 0
 printf '\037\213broken' > "$RDIR/pane_contents.tar.gz"   # mtime は今
 health
-[[ "$RC" -eq 0 ]] || { printf '✗ 書き込み直後の archive を壊れていると報告した (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+[[ "$RC" -eq 3 ]] || { printf '✗ 書き込み直後の archive を見送らなかった (RC=%s。3 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q '判定を見送り' "$RUN_OUT" || { printf '✗ 見送ったことが表示されない:\n'; cat "$RUN_OUT"; exit 1; }
 printf '✓ 書き込み直後の壊れた archive はこの回は見送る (保存の途中を読んだ誤報を出さない)\n'
 
-# --- (5d) last を進めた直後で archive がまだ前の世代 → 見送る (pane の中身を集めている途中) -------
-mk_snapshot snap_now.txt 5 0
+# --- (5d) last を進めた後で、vendor が pane の中身を集めている途中 (archive はまだ前の世代) → 見送る -------
+# last は書き込みの窓 (30 秒) より前、保存の途中の窓 (600 秒) の中にする (2 つの窓を取り違えると赤くなる)
+mk_snapshot snap_now.txt 5 120
 mk_archive 2
-backdate "$RDIR/pane_contents.tar.gz" 60
+backdate "$RDIR/pane_contents.tar.gz" 180
+mkdir -p "$RDIR/save/pane_contents"; : > "$RDIR/save/pane_contents/pane-sess1:1.1"
 health
-[[ "$RC" -eq 0 ]] || { printf '✗ last を進めた直後の pane の欠落を報告した (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+[[ "$RC" -eq 3 ]] || { printf '✗ pane の中身を集めている途中の欠落を見送らなかった (RC=%s。3 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q '判定を見送り' "$RUN_OUT" || { printf '✗ 見送ったことが表示されない (5d):\n'; cat "$RUN_OUT"; exit 1; }
-printf '✓ last を進めた直後で archive がまだ前の世代なら、この回は見送る\n'
+printf '✓ pane の中身を集めている途中で archive がまだ前の世代なら、この回は見送る (exit 3)\n'
+
+# --- (5f) 同じ形でも、集める dir が空 (archive の書き込みに失敗して前の世代が戻された) なら報告する ---------
+rm -f "$RDIR/save/pane_contents/"*
+health
+[[ "$RC" -eq 1 ]] || { printf '✗ 保存が終わったのに前の世代の archive を見送った (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+grep -q 'last の pane が 3 個入っていない' "$RUN_OUT" || { printf '✗ pane の欠落が報告されない (5f):\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ pane の中身を集める dir が空なら、archive が前の世代のままでも報告する\n'
+
+# --- (5h) archive が last より新しい (書き終わった後) のに pane が欠けていれば、last が窓の中でも報告する -------
+: > "$RDIR/save/pane_contents/pane-sess1:1.1"
+backdate "$RDIR/pane_contents.tar.gz" 60   # last (120 秒前) より新しく、書き込みの窓 (30 秒) の外
+health
+[[ "$RC" -eq 1 ]] || { printf '✗ 書き終わった archive の pane 欠落を見送った (RC=%s。1 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+grep -q 'last の pane が 3 個入っていない' "$RUN_OUT" || { printf '✗ pane の欠落が報告されない (5h):\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ archive が last より新しいのに pane が欠けていれば、保存の途中とみなさずに報告する\n'
+
+# --- (5g) last の mtime が未来 (時計の巻き戻し) なら、保存の途中に数えない ----------------------------
+mk_snapshot snap_now.txt 5 0
+touch -t "$(date -v+3600S '+%Y%m%d%H%M.%S')" "$RDIR/snap_now.txt"
+mk_archive 2
+backdate "$RDIR/pane_contents.tar.gz" 180
+: > "$RDIR/save/pane_contents/pane-sess1:1.1"
+health
+grep -q 'last の pane が 3 個入っていない' "$RUN_OUT" || { printf '✗ last の mtime が未来だと pane の欠落を見送った:\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ last の mtime が未来なら、保存の途中とみなさずに報告する\n'
+rm -rf "$RDIR/save"
 
 # --- (5e) archive の mtime が未来 (時計の巻き戻し) でも、壊れていれば報告する ---------------
 mk_snapshot snap_now.txt 3 120
