@@ -1336,3 +1336,34 @@ func TestIssuesRestoreDroppedAfterUserKeyed(t *testing.T) {
 		t.Error("キーを押した後に着いた復元で issues が開いた")
 	}
 }
+
+// Y で詳細の取得を待っている間に poll で job の状態だけが変わると、開き直した新しい鍵の結果でコピーする。
+// 入れ替わって別の job になったら、取りやめをトーストで知らせる (どちらも何も出さずに予約が消えない)。
+func TestBrowseCopyJobContextSurvivesStateChangeWhileFetching(t *testing.T) {
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	m.statuses = statusesFor(m, gitdata.StateFailure)
+	withFailedJob(m, 0, 7, gitdata.StatePending)
+	copied := testenv.StubClipboard(t)
+	m.openPanel()
+	m.handleKey("j")
+	m.handleKey("Y")
+	oldKey := m.detailKey()
+	withFailedJob(m, 0, 7, gitdata.StateFailure) // poll で完了した
+	m.syncOpenDetail()
+	m.Update(commitview.NewJobDetailMsg(oldKey, []string{"✗ step", "running log"}, nil))
+	m.Update(commitview.NewJobDetailMsg(m.detailKey(), []string{"✗ step", "final log"}, nil))
+	if !strings.Contains(*copied, "final log") {
+		t.Fatalf("状態が変わった job の詳細をコピーしない:\n%q", *copied)
+	}
+
+	*copied = ""
+	m.detailOv.Reset()
+	m.openPanel()
+	m.handleKey("j")
+	m.handleKey("Y")
+	m.details[m.commits[0].SHA] = []gitdata.CheckDetail{{Name: "build", State: gitdata.StateFailure, CheckID: 8}}
+	m.syncOpenDetail()
+	if m.copyOnDetail != "" || *copied != "" || !strings.Contains(m.toast.Text(), "コピーを取りやめ") {
+		t.Fatalf("別の job に入れ替わったのに取りやめを知らせない: pending=%q copied=%q toast=%q", m.copyOnDetail, *copied, m.toast.Text())
+	}
+}

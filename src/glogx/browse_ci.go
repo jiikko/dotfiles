@@ -562,7 +562,32 @@ func (m *browseModel) syncOpenDetail() tea.Cmd {
 	if !m.detailOv.Visible() || m.detailKey() == m.detailShownKey {
 		return nil
 	}
+	// 🚨 Y のコピー予約は開いていた鍵に結んである。開き直すと着く結果の鍵が変わるので、予約を移すか取りやめを知らせる
+	// (何もしないと、前の鍵の結果は今の job と違うのでコピーせず、新しい鍵の結果には予約が無く、何も出ないまま消える)
+	if m.copyOnDetail != "" && m.copyOnDetail == m.detailShownKey {
+		m.copyOnDetail = ""
+		if !sameDetailJob(m.detailShownKey, m.detailKey()) {
+			m.toast.Show("job が入れ替わったので Y のコピーを取りやめました", false)
+			return m.openJobDetail()
+		}
+		cmd := m.openJobDetail()
+		if job, ok := m.focusedJob(); ok {
+			if lines := m.detailOv.Lines(m.detailKey()); len(lines) > 0 {
+				m.copyJobContextLines(job, lines)
+			} else {
+				m.copyOnDetail = m.detailKey()
+			}
+		}
+		return cmd
+	}
 	return m.openJobDetail()
+}
+
+// sameDetailJob は 2 つの detailKey が状態だけ違う同じ job (SHA・CheckRun の id・名前が同じ) を指すか。
+// 状態は detailKey の最後の要素で、"/" を含まない。
+func sameDetailJob(a, b string) bool {
+	ia, ib := strings.LastIndex(a, "/"), strings.LastIndex(b, "/")
+	return ia >= 0 && ib >= 0 && a[:ia] == b[:ib]
 }
 
 // focusedJob はパネルでフォーカス中の job を返す (タイトル行フォーカス・範囲外・
