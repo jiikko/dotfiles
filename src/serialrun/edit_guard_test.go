@@ -25,6 +25,9 @@ type guardResult struct {
 func runGuard(t *testing.T, state string, in map[string]any) guardResult {
 	t.Helper()
 	t.Setenv("SERIAL_RUN_STATE_DIR", state)
+	// edit-guard が呼ぶ git に人の global の設定 (excludesfile の tmp/ など) を読ませない。読むと tmp/ の除外の退行が check-ignore に隠れ、CI と手元で結果が変わる
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	b, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)
@@ -80,10 +83,9 @@ func waitRunStart(f *fixture, seq int64) {
 	})
 }
 
-// worktreeOf は repo の worktree を作る
-func worktreeOf(t *testing.T, repo string) string {
+// worktreeOf は repo の worktree を wt に作る
+func worktreeOf(t *testing.T, repo, wt string) string {
 	t.Helper()
-	wt := filepath.Join(t.TempDir(), "wt")
 	cmd := exec.Command("git", "-C", repo, "worktree", "add", "-q", "--detach", wt)
 	cmd.Env = gitTestEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -113,8 +115,10 @@ func TestEditGuardDeniesOwnRunningTreeOnly(t *testing.T) {
 	f := newFixture(t)
 	repo := realRepo(t, "a")
 	other := realRepo(t, "b")
-	wt := worktreeOf(t, repo)
-	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.log\n"), 0o644); err != nil {
+	wt := worktreeOf(t, repo, filepath.Join(t.TempDir(), "wt"))
+	// repo の dir の中に置いた worktree (dotfiles の .claude/worktrees/ の形)。cwd の下かだけで見ると、repo の root の run がこの中まで止める
+	nested := worktreeOf(t, repo, filepath.Join(repo, ".wt", "n"))
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.log\n.wt/\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	g := startHeldIn(f, repo, "S1", "A")
@@ -130,12 +134,13 @@ func TestEditGuardDeniesOwnRunningTreeOnly(t *testing.T) {
 		}
 	}
 	for name, p := range map[string]string{
-		"別の worktree":    filepath.Join(wt, "x.go"),
-		"別の repo":        filepath.Join(other, "x.go"),
-		"tmp の下":         filepath.Join(repo, "tmp", "report.md"),
-		"ignore されたファイル": filepath.Join(repo, "out.log"),
-		"repo の外":        filepath.Join(t.TempDir(), "x.go"),
-		"tmp で始まる別の dir": filepath.Join(repo, "tmpx", "y.go"), // tmp の除外が前方一致で広がっていないか
+		"別の worktree":       filepath.Join(wt, "x.go"),
+		"repo の中の worktree": filepath.Join(nested, "x.go"),
+		"別の repo":           filepath.Join(other, "x.go"),
+		"tmp の下":            filepath.Join(repo, "tmp", "report.md"),
+		"ignore されたファイル":    filepath.Join(repo, "out.log"),
+		"repo の外":           filepath.Join(t.TempDir(), "x.go"),
+		"tmp で始まる別の dir":    filepath.Join(repo, "tmpx", "y.go"), // tmp の除外が前方一致で広がっていないか
 	} {
 		got := runGuard(t, f.state, editInput("S1", p))
 		want := ""
@@ -235,13 +240,22 @@ func TestEditGuardResolvesPathSpellings(t *testing.T) {
 	if err := os.Symlink(repo, link); err != nil {
 		t.Fatal(err)
 	}
+	// ファイルの symlink (~/.claude/rules/x.md → dotfiles の _claude/rules/x.md の形)。リンクの置き場は repo の外
+	if err := os.WriteFile(filepath.Join(repo, "rule.md"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileLink := filepath.Join(t.TempDir(), "rule.md")
+	if err := os.Symlink(filepath.Join(repo, "rule.md"), fileLink); err != nil {
+		t.Fatal(err)
+	}
 	g := startHeldIn(f, repo, "S1", "A")
 	waitRunStart(f, 1)
 	cases := map[string]map[string]any{
-		"symlink 越し":   editInput("S1", filepath.Join(link, "x.go")),
-		"まだ無い dir":     editInput("S1", filepath.Join(repo, "new", "deep", "x.go")),
-		"相対パス":         {"tool_name": "Write", "session_id": "S1", "cwd": repo, "tool_input": map[string]any{"file_path": "sub/x.go"}},
-		"NotebookEdit": {"tool_name": "NotebookEdit", "session_id": "S1", "cwd": "/", "tool_input": map[string]any{"notebook_path": filepath.Join(repo, "n.ipynb")}},
+		"symlink 越し":    editInput("S1", filepath.Join(link, "x.go")),
+		"ファイルの symlink": editInput("S1", fileLink),
+		"まだ無い dir":      editInput("S1", filepath.Join(repo, "new", "deep", "x.go")),
+		"相対パス":          {"tool_name": "Write", "session_id": "S1", "cwd": repo, "tool_input": map[string]any{"file_path": "sub/x.go"}},
+		"NotebookEdit":  {"tool_name": "NotebookEdit", "session_id": "S1", "cwd": "/", "tool_input": map[string]any{"notebook_path": filepath.Join(repo, "n.ipynb")}},
 	}
 	for name, in := range cases {
 		if got := runGuard(t, f.state, in); got.decision != "deny" {

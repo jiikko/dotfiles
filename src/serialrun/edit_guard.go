@@ -28,7 +28,7 @@ type runningTicket struct {
 }
 
 // runEditGuard は Claude Code の PreToolUse(Write / Edit / MultiEdit / NotebookEdit) hook として、検証が走っている作業ツリーの中への書き込みを止める。
-// 止めるのは、この hook を呼んだ session が起こした run の木だけ (他の session・Claude の外の run は知らせるだけ。その run を止める手がこちらに無い)。
+// 止めるのは、この hook を呼んだ session が起こした run の木だけ (他の session・Claude の外の run と、持ち主の serial-run が死んだ孤児は知らせるだけ。その run を止める手がこちらに無い)。
 // 🚨 判定できないとき (札を開けない・読めない・git が答えない) は通して hook.log に理由を残す。これは make test の指紋の比べ (scripts/tree_fingerprint.sh)
 // の前に置く網で、止め損ねても最後の網が残る。止めすぎると Edit ができなくなる方が害が大きい
 func runEditGuard(stdin io.Reader, stdout io.Writer) int {
@@ -359,7 +359,7 @@ func denyReason(raw, root string, own, others []runningTicket) string {
 
 func othersNote(root string, others []runningTicket) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "serial-run の知らせ: 同じ作業ツリー (%s) で、別の session か Claude の外から起こした検証が走っている: ", printable(root))
+	fmt.Fprintf(&b, "serial-run の知らせ: 同じ作業ツリー (%s) で、このセッションからは止められない検証 (別の session・Claude の外から起こした run か、持ち主の serial-run が終わった run) が走っている: ", printable(root))
 	for i, r := range others {
 		if i > 0 {
 			b.WriteString(" / ")
