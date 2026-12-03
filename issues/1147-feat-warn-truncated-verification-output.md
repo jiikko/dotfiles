@@ -81,3 +81,9 @@ P1 なし / P2 3 件 (全部直した) / P3 8 件 (2 件直した・6 件は記�
   - P3 `make test | grep -q PASS` も知らせになる (rc だけ見る形で、出力を失う心配が無い)。知らせの文に「数えるだけなら進めてよい」を書いてある
   - P3 `go -C src version | head` のように、最初の引数の前にオプションがあると外す一覧に当たらない
   - P3 照合の上限 200 回を使い切った後ろの検査は見ない / 同じ並びを長く繰り返す入力 (`x=1 ` を 1000 個 + `go version | head`) は /bin/bash 3.2 で 4.5 秒。どれも知らせが出ないだけ (fail-open) で、待ちは 10 秒の timeout まで
+- 検証: worktree で root の `make test` を回し、赤は test-instruction-budget の 1 件だけ。
+  - 1 回目は global 層が 49 字超えていた。原因は、この issue で rule に足した行。行を縮めて 110976 字 (上限 111000) にした。
+  - 2 回目に残ったのは「他の repo の層が定数 OTHER_REPO_RESERVE (39000) を 7 字超える」。数えた repo は my-products の apps/dropbox-multi-video-player-electron。
+    - その層は 2 回の実行の間に 38910 字から 39007 字へ増えていて、この変更とは関係ない。
+    - global 層と合わせた量は 149983 字で、Claude Code の上限 150000 の内側。
+    - 直し方 (定数を上げて global 層を縮める) は issue 1044 の範囲で、ここでは触っていない。
