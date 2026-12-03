@@ -279,7 +279,7 @@ printf '✓ 回復したときも観測ログに記録する (状態遷移だけ
 ng_before="$(grep -c "${TT_TAB}snapshot-health ng " "$LOG" || true)"
 # 印は見送りを先に置いてから ok を外す (逆の順だと、間の 1 回が本物の ng を返す)
 : > "$TMP_DIR/health_defer"; rm -f "$TMP_DIR/health_ok"
-defer_ran_twice() { [ "$(wc -l < "$TMP_DIR/health_defer_ran" 2>/dev/null | tr -d ' ')" -ge 2 ] 2>/dev/null; }
+defer_ran_twice() { [ -f "$TMP_DIR/health_defer_ran" ] && [ "$(wc -l < "$TMP_DIR/health_defer_ran" | tr -d ' ')" -ge 2 ]; }
 wait_log "health の見送りが 2 回走らない" defer_ran_twice
 ng_after="$(grep -c "${TT_TAB}snapshot-health ng " "$LOG" || true)"
 [ "$ng_after" = "$ng_before" ] || { printf '✗ 判定を見送った回 (exit 3) を ng として記録した:\n'; cat "$LOG"; exit 1; }
