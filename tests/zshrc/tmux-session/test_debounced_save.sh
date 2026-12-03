@@ -181,6 +181,21 @@ OUT="$(
     _T_INPROGRESS=""; _T_SESSIONS="proj"; _T_SAVE_SCRIPT="$fail_save"
     if tt_debounced_save_main; then rc=0; else rc=1; fi
     printf "CASE:main_fail_silent rc=%s\n" "$rc"
+
+    # (f) 保存しなかった理由を trigger log に残す (出力は無音の契約で捨てるので、観測はログだけ)
+    _TL="$HOME/.cache/tt-restore-trigger.log"
+    _T_SAVE_SCRIPT=""
+    if tt_debounced_save_main; then rc=0; else rc=1; fi
+    logged=no; grep -q "debounced-save skipped reason=save-script-unset-or-not-executable" "$_TL" 2>/dev/null && logged=yes
+    printf "CASE:main_noscript_logged rc=%s logged=%s\n" "$rc" "$logged"
+    _T_SAVE_SCRIPT="$fake_save"
+    _SAVED_TOKEN_FILE="$TT_DEBOUNCE_TOKEN_FILE"
+    TT_DEBOUNCE_TOKEN_FILE="$HOME/no-such-dir/token"
+    : > "'"$TMP_HOME"'/save_runs"
+    if tt_debounced_save_main; then rc=0; else rc=1; fi
+    logged=no; grep -q "debounced-save skipped reason=token-write" "$_TL" 2>/dev/null && logged=yes
+    printf "CASE:main_token_fail_logged rc=%s logged=%s runs=%s\n" "$rc" "$logged" "$(wc -l < "'"$TMP_HOME"'/save_runs" | tr -d " ")"
+    TT_DEBOUNCE_TOKEN_FILE="$_SAVED_TOKEN_FILE"
   ' 2>/dev/null
 )"
 
@@ -218,5 +233,7 @@ assert_eq_line main_superseded "runs=0" "待機中に後続イベントが来た
 assert_eq_line main_guarded    "runs=0" "自分が最後でも復元中なら保存しない"
 assert_eq_line main_second_server "runs=0 token=sentinel" "第 2 サーバは token に参加しない (default サーバの token を横取りしてイベントを取りこぼさない)"
 assert_eq_line main_fail_silent   "rc=0"  "保存失敗でも hook へは exit 0 (run-shell エラーの view-mode 化防止)"
+assert_eq_line main_noscript_logged   "rc=0 logged=yes"        "保存の wrapper が未設定なら理由を trigger log に書く (exit 0 のまま)"
+assert_eq_line main_token_fail_logged "rc=0 logged=yes runs=0" "token を書けなければ保存せず、理由を trigger log に書く (exit 0 のまま)"
 
 printf '\nAll debounced-save tests passed successfully!\n'

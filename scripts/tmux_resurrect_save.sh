@@ -247,6 +247,7 @@ tt_reject_streak_set() {
 # （tmux_resurrect_debounced_save.sh と同方式。tests/zshrc/tmux-session/test_resurrect_save_lock.sh）。
 tt_save_main() {
   if [ ! -x "$REAL_SAVE" ]; then
+    tt_save_log "save-skipped reason=real-save-not-executable path=$REAL_SAVE"
     return 1
   fi
   mkdir -p "$TT_SAVE_STATE_DIR" 2>/dev/null
@@ -281,6 +282,7 @@ tt_save_main() {
   #   （= 実害は軽微）。TT_SAVE_LOCK_WAIT_SECONDS は実保存最大時間より十分長く、continuum
   #   interval より十分短く保つこと（15s: 通常保存<1s と、指定が無いときの continuum の 900s の中間）。
   if [ -z "$acquired" ]; then
+    tt_save_log "save-skipped reason=lock-timeout wait=${TT_SAVE_LOCK_WAIT_SECONDS}s owner=${observed:-none}"
     return 1
   fi
   trap 'tt_save_release_own_lock' EXIT

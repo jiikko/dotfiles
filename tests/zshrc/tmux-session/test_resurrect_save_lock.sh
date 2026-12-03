@@ -401,7 +401,8 @@ WRAP_OUT="$(
     # REAL_SAVE が存在しない / 実行不可なら即 非 0 で「保存せず」を返す (冒頭ガード)
     reset; _T_SOCKET=""
     ( REAL_SAVE="$RDIR/missing_save.sh"; tt_save_main quiet ); rc=$?
-    printf "CASE:w_no_realsave rc=%s runs=%s\n" "$rc" "$(runs)"
+    logged=no; grep -q "save-skipped reason=real-save-not-executable" "$HOME/.cache/tt-restore-trigger.log" 2>/dev/null && logged=yes
+    printf "CASE:w_no_realsave rc=%s runs=%s logged=%s\n" "$rc" "$(runs)" "$logged"
 
     # 生存 owner の lock は奪わない: bounded-wait timeout (=0 で即時化) で保存せず非 0、
     # lock は残る (呼び出し側 debounce が timestamp を進めない契約の前提)
@@ -411,7 +412,8 @@ WRAP_OUT="$(
     printf "%s %s\n" "$$" "$(tt_proc_starttime "$$")" > "$TT_SAVE_LOCK_DIR/pid"
     ( tt_save_main quiet ); rc=$?
     lock=absent; [ -d "$TT_SAVE_LOCK_DIR" ] && lock=present
-    printf "CASE:w_lock_busy rc=%s runs=%s lock=%s\n" "$rc" "$(runs)" "$lock"
+    logged=no; grep -q "save-skipped reason=lock-timeout" "$HOME/.cache/tt-restore-trigger.log" 2>/dev/null && logged=yes
+    printf "CASE:w_lock_busy rc=%s runs=%s lock=%s logged=%s\n" "$rc" "$(runs)" "$lock" "$logged"
 
     # dead owner の取り残し lock は横取りして保存し、終了時に自分の lock を解放する
     reset
@@ -487,7 +489,7 @@ assert_eq_line w_hold_only      "rc=1 runs=0" "hold のみ (bootstrap) は wrapp
 assert_eq_line w_hold_with_real "rc=0 runs=1" "hold 残置でも実セッションがあれば保存する"
 assert_eq_line w_second_server  "rc=1 runs=0" "第 2 サーバ (別 socket) からは保存しない"
 assert_eq_line w_default_server "rc=0 runs=1" "default socket のサーバは保存する"
-assert_eq_line w_no_realsave    "rc=1 runs=0" "REAL_SAVE が実行不可なら保存せず非 0 を返す"
+assert_eq_line w_no_realsave    "rc=1 runs=0 logged=yes" "REAL_SAVE が実行不可なら保存せず非 0 を返し、理由を trigger log に書く"
 
 printf '\n## 同一秒再保存ガード (last dangling 化の遮断)\n'
 assert_eq_line ss_same   "slept=1" "last の実体名が現在秒と同名なら次の秒まで待つ"
@@ -495,7 +497,7 @@ assert_eq_line ss_old    "slept=0" "過去秒の last では待たない"
 assert_eq_line ss_nolast "slept=0" "last が無ければ待たない"
 
 printf '\n## wrapper の lock 取得ループ (bounded-wait)\n'
-assert_eq_line w_lock_busy  "rc=1 runs=0 lock=present" "生存 owner の lock は奪わず、待ち切れなければ保存せず非 0 (lock は残す)"
+assert_eq_line w_lock_busy  "rc=1 runs=0 lock=present logged=yes" "生存 owner の lock は奪わず、待ち切れなければ保存せず非 0 (lock は残す)。待ち切れなかったことを trigger log に書く"
 assert_eq_line w_lock_stale "rc=0 runs=1 lock=absent"  "dead owner の取り残し lock は横取りして保存し、終了時に解放する"
 assert_eq_line w_same_second "rc=0 runs=1 slept=1" "tt_save_main は同一秒ガードを経由してから保存する (配線検証)"
 

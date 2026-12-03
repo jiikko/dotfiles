@@ -130,8 +130,15 @@ tt_debounced_save_main() {
   token="$(tt_make_token)"
   # 原子的に最新トークンを書き込む（同一 fs で mv は atomic、last writer wins）
   tmp="$TT_DEBOUNCE_TOKEN_FILE.tmp.$$"
-  printf '%s\n' "$token" > "$tmp" 2>/dev/null || return 0
-  mv -f "$tmp" "$TT_DEBOUNCE_TOKEN_FILE" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  if ! printf '%s\n' "$token" > "$tmp" 2>/dev/null; then
+    tt_trigger_log "debounced-save skipped reason=token-write path=$tmp"
+    return 0
+  fi
+  if ! mv -f "$tmp" "$TT_DEBOUNCE_TOKEN_FILE" 2>/dev/null; then
+    rm -f "$tmp"
+    tt_trigger_log "debounced-save skipped reason=token-mv path=$TT_DEBOUNCE_TOKEN_FILE"
+    return 0
+  fi
 
   sleep "$(tt_debounce_seconds)"
 
@@ -152,8 +159,13 @@ tt_debounced_save_main() {
   # run-shell -b はエラーをアクティブ pane の view-mode として積む (tmux 3.4 では
   # copy-mode スクロールまで壊す。bin/tmux-toast の fallback 冒頭コメントと同じ実害)。
   # rc の消費者は居らず (fire-and-forget)、失敗時に timestamp を進めない規律は
-  # tt_run_resurrect_save 内で完結している。
-  tt_run_resurrect_save || true
+  # tt_run_resurrect_save 内で完結している。rc=1 の理由は wrapper が trigger log に書く。
+  local rc=0
+  tt_run_resurrect_save || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    tt_trigger_log "debounced-save skipped reason=save-script-unset-or-not-executable"
+  fi
+  return 0
 }
 
 # source 時（テスト）は main を実行しない。直接実行時のみ走らせる。
