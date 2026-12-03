@@ -6,40 +6,41 @@
 
 ## 概要
 
-doctor の一時領域のタブ (`internal/doctorview/doctor_tmp.go`) は、数えられなかった分を合計から黙って外したまま
-「✅ ok」を出しうる。1151 の深い監査 (doctorview と issues のエラー処理の読み手) で見つかった。
+doctor の「一時領域」タブは、数えられなかったもの (読めなかった項目・数えなかった $TMPDIR) を画面に出さず、
+数えた分だけの合計で ✅ ok を出す。1151 の深い監査で見つかり、workflow の反証 (opus) で次の訂正が入った上で残った。
 
 ## 詳細
 
-(a) 読めなかった項目: `tmpclean.countArea` (`src/tmpclean/count.go`) は読めない dir を `Unreadable` に数えて `SkipDir` する。
-その dir の中の件数は `Total` に入らない (`Unreadable` は `de.Info()` に失敗したファイルも数えるが、そちらは `Total` に入っている)。glogx の src で `Unreadable` を読む箇所は 0 件 (2026-12-03 に `grep -rn Unreadable src/glogx`)。
-保護された dir の下に大量のファイルがあっても、合計が閾値 (`tmpWarnTotal`) の手前なら見出しもタブ行も「✅ ok」になり、
-`Y` の片付けのプロンプト (`tmpPrompt`) にも出ない。
+- 読めなかった項目: `src/tmpclean/count.go` の `countArea` は `AreaCount.Unreadable` を数えるが、`doctor_tmp.go` はこの値を読まない
+  - 反証の訂正: 読めない dir 自体は `Total` に数えられ、抜けるのはその中身だけ。`Unreadable > 0` は普通の状態で、
+    このマシンでは macOS が保護している `TemporaryItems` などで 59 件 (2026-12-03)。なので、これだけで印を変えるのは誤り
+- 数えなかった $TMPDIR: `resolveRoots(needTmpdir=false)` は、TMPDIR が空・実パスにできない・形が違う・使えないときに
+  理由を捨てて `Tmpdir=nil` を返す。`doctor_tmp.go` はその行と合計への寄与を落とし、`tmpMark` / `tmpTabSummary` は ✅ ok を出す
+  - `bin/tmpclean count` (`cli.go` の `runCount`) は既に「tmpdir: (TMPDIR が無い・形が違うので数えない)」と `unreadable` を出している。
+    doctor だけが黙っていた
 
-(b) 数えなかった $TMPDIR: `tmpclean` の `resolveRoots` は、`TMPDIR` が空・`EvalSymlinks` の失敗・`/private/var/folders/*/*/T` の形でない、
-・`realDir` の失敗 (dir でない・経路に symlink) のどれでも `Counts.Tmpdir` を nil にする (形の検査は `strictRoots` のときだけで、glogx が使う `prodDeps` は true)。glogx は `c.Tmpdir == nil` のとき $TMPDIR の行を出さず、合計 (`tmpBootTotal`) からも外す。
-理由はどこにも出ない。`TMPDIR` を別の場所へ向けた環境では、起動時に消える本物の `T/` が数えられないまま ok になる。
+## 対応方針 (ユーザー決定 2026-12-03: 「理由の行 + $TMPDIR 抜けは ❓」)
 
-根そのものが読めないときは `countArea` が err を返して「❓ 判定不能」になるので、黙って ok になるのは根の下の dir だけ。
-本物の `$TMPDIR` で `Unreadable > 0` になり、閾値を動かすほどの件数が隠れることがあるかは未実測。
+- 読めなかった項目: 件数の行を足す (「読めなかった項目 N 件 (中身は合計に入っていません)」)。印は変えない
+- $TMPDIR を数えなかった: 理由の行を足す (「$TMPDIR は数えていません: <理由>」)。合計が注意の閾値未満なら印を ❓ にする
+  (数えた分だけで ✅ と言えないため)。閾値以上なら 🚨 / ⛔ のまま (数えた分だけで既に多い)
+- Y でコピーするプロンプト (`tmpPrompt`) にも同じ文を入れる
+- 理由は `tmpclean.Counts` に持たせる (`resolveRoots` が捨てていた理由を残す。JSON は omitempty)
+- タブ行の印は 2 桁のまま (`no-mixed-width-columns-in-terminal-ui.md`)
 
-1148 で直した「repo の tmp/ を数えられない理由」(`repoErr`) とは別の欄 (Session・Tmpdir 側)。
+## 状態 × 読み手
 
-## 対応方針 (見た目はユーザーが決める)
-
-候補:
-
-1. 行に「読めない N 件は数えていない」を黄色で添え、`Unreadable > 0` なら合計の印を「✅ ok」でなく「❓」にする。$TMPDIR を数えなかったら行を残して「数えていない (理由)」と出す
-2. 印は変えず、行の注記だけ足す (合計は下限だと読める形にする)
-
-どちらでも、`tmpclean.Counts` に $TMPDIR を外した理由を持たせる変更が要る (今は nil だけで理由を持たない)。
-
-## 関連ファイル
-
-- `src/glogx/internal/doctorview/doctor_tmp.go` (`tmpSection` / `tmpTabSummary` / `tmpBootTotal` / `tmpPrompt`)
-- `src/tmpclean/count.go` (`countArea` / `AreaCount.Unreadable`)、`src/tmpclean/roots.go` (`resolveRoots`)
+| 状態 | 見出しの印 | タブの印 | 行 | プロンプト |
+|---|---|---|---|---|
+| 全部数えた・読めない 0 | 閾値どおり | 閾値どおり | 今まで | 今まで |
+| 読めない項目あり | 閾値どおり | 閾値どおり | 件数の行を足す | 件数を足す |
+| $TMPDIR を数えず・合計 < 注意 | ❓ | ❓ | 理由の行 | 理由を足す |
+| $TMPDIR を数えず・合計 ≥ 注意 | 🚨 / ⛔ | 🚨 / ⛔ | 理由の行 | 理由を足す |
+| 数えられない (err) | ❓ 判定不能 | ❓ | 今まで | — |
 
 ## 進捗
 
-- [ ] 見た目の候補をユーザーに選んでもらう
-- [ ] Unreadable と $TMPDIR を外した場合のテストを書いて red を見る
+- [ ] `tmpclean` に数えなかった理由を持たせる
+- [ ] `doctor_tmp.go` の行・印・プロンプト
+- [ ] 回帰テストと変異検証
+- [ ] 敵対的レビュー
