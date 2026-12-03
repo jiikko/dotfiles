@@ -128,7 +128,7 @@ func MoveToSubdir(iss *Issue, subdir string) (string, error) {
 	if iss.Status == StatusNext && subdir != NextDirName {
 		// next から出る (pending / done / 旧運用の実ファイルを直下へ戻す)。バナーは動かした後に外す (上の doc)
 		if err := clearClaimBanner(dest); err != nil {
-			if rerr := os.Rename(dest, iss.Path); rerr != nil {
+			if rerr := renameNoReplace(dest, iss.Path); rerr != nil {
 				return "", fmt.Errorf("担当者バナーを外せず、元の場所へも戻せません: %w (戻し: %w)", err, rerr)
 			}
 			return "", undo(fmt.Errorf("担当者バナーを外せないため移動していません: %w", err))
@@ -137,7 +137,7 @@ func MoveToSubdir(iss *Issue, subdir string) (string, error) {
 	// バナーは next にいる間だけの表示。入るときは動かした後に書く (出るときは上で先に外している)
 	if subdir == NextDirName {
 		if err := writeClaimBanner(dest); err != nil {
-			if rerr := os.Rename(dest, iss.Path); rerr != nil {
+			if rerr := renameNoReplace(dest, iss.Path); rerr != nil {
 				return "", fmt.Errorf("担当者バナーを書けず、元の場所へも戻せません: %w (戻し: %w)", err, rerr)
 			}
 			return "", fmt.Errorf("担当者バナーを書けないため claim を取り消しました: %w", err)
@@ -190,7 +190,9 @@ func removeNextLink(iss *Issue) (removed bool, err error) {
 }
 
 // renameNoReplace は宛先が無いときだけ移す (renameatx_np の RENAME_EXCL。macOS 専用)。MoveToSubdir の Stat は失敗を早く返すための
-// 確認で、確かめてから移すまでの間に同名が現れたら、os.Rename は黙って置き換える。
+// 確認で、確かめてから移すまでの間に同名が現れたら、os.Rename は黙って置き換える。失敗したときの戻しも同じ理由でこれを通す。
+// RENAME_EXCL を受け付けない FS (SMB など) では ENOTSUP で失敗する。issues/ はローカルの APFS に置く前提なので os.Rename に切り替えない
+// (切り替えると置き換えの窓が戻る)。ネットワークの FS に置く repo で使うことになったら、Link + Remove の形を再評価する。
 func renameNoReplace(from, to string) error {
 	if err := unix.RenameatxNp(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_EXCL); err != nil {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
