@@ -49,6 +49,8 @@ unset SERIAL_RUN_HELD SERIAL_RUN_HOOK_DISABLE SERIAL_RUN_SCOPE
 REPO="$TMP_DIR/repo"
 git init -q "$REPO"
 git -C "$REPO" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
+# 人の global の除外 (tmp/ を ignore する設定) に tmp/ の判定を隠させない: repo の .gitignore で打ち消す (global より強い)
+printf '!tmp/\n' >"$REPO/.gitignore"
 REPO="$(cd "$REPO" && pwd -P)"
 
 # decision <session_id> <file_path> [env…]: hook の判断 (deny / note / 空) を出す。hook の rc≠0 は失敗にする

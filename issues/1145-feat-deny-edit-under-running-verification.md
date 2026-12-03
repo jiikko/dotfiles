@@ -32,7 +32,7 @@ PreToolUse (Edit / Write / NotebookEdit) の hook で、書く先のファイル
   入力に `session_id` が無ければ「他」と扱う (環境の値へは落とさない。継いだ値を拾う経路になる)。subagent・workflow は親と同じ id なので、互いの run で止め合う。
   worktree を使わない repo (obaket など) では、別の session の検証の札で自分の編集が数分止まり、その run を `TaskStop` で止める手も無い。他の session の run の木への編集は、止めずにその run を名指しして知らせる
 - 孤児 (持ち主の serial-run が死に、子だけが走っている札) は、自分の session の札でも知らせるだけにする (Bash の task が終わっていて `TaskStop` の対象が無く、開始時刻を確かめられない札は最長 6 時間孤児と読まれる)
-- 札の cwd が toplevel より下なら、その下だけを止める。cwd 自身が `tmp/` の下・ignore された dir の run は数えない (`cd src/foo && go test` で issues/ まで止めない。使い捨ての実験の dir の run が外の木を止めない)
+- 札の cwd が toplevel より下なら、その下だけを止める (`cd src/foo && go test` で issues/ まで止めない。`tmp/` の下で起こした使い捨ての実験の run も外の木を止めない)
 - 札が生きているかは serial-run の生死の確かめ (`queue.go` の probe・ChildPid の照合) を使う。落ちた run の札で編集が止まり続けないように
 - deny の文に、走っている run (`serial-run status` と同じ「<cwd> の <コマンド> (<経過>)」) と、取れる手 (終わりを待つ・`TaskStop` で止めてから直す・別の worktree で直す) を書く
 - serial-run が無い・札を読めない・git が答えないときは通す (この hook は事後の検出の前に置く網で、最後の網は 1041 の指紋)。通したことは hook のログに残す
@@ -91,6 +91,22 @@ PreToolUse (Edit / Write / NotebookEdit) の hook で、書く先のファイル
 - `run_start` の書き込みに失敗した run は終わるまで通る (P3): ディスクフル・EIO のときだけで、最後の網 (指紋・rc=9) が残る
 - 自分の run と他の run が同じ木で重なる組のテスト (P3): `-l` の列と repo の列が重なるときだけ。deny の文の並びの変異は見た目の退行で、判定は変わらない
 
+## 直した差分への敵対的レビュー (2 周目。opus 1 体。P1・P2 なし)
+
+採ったもの:
+- P3-1 (直した差分が入れた退行): `covers` から `realPath(cwd)` を外したため、札の cwd に repo の中の dir の symlink が挟まると、cwd を check-ignore に掛けたときに
+  「beyond a symbolic link」(rc 128) で fail-open になり、hook.log にも残らなかった。cwd を check-ignore に掛ける分岐 (「cwd 自身が指紋の外の run は数えない」) ごと外した:
+  cwd の下だけに絞った後は、cwd が tmp/ や ignore された dir の下なら書く先も指紋の外として先に通るので、残る効き目は「ignore された dir の中の追跡済みファイル」だけで、それは止める方が正しい。
+  cwd と書く先は `relUnder` / `sameFile` が (dev, ino) で比べるので、`realPath(cwd)` も要らない
+- P3-2: 持ち主の pid を確かめ直したときの子の判定を、重ならない経路と同じ `orphanChild` (開始時刻の照合) にした
+- P3-3: 大小違いの `TMP/` は字面では tmp/ に当たらない。`root/tmp` と (dev, ino) でも比べる (まだ無い tmp/ の最初のファイルは字面で通す)
+- P3-4: 大小違いの root・`TMP/`・symlink を挟んだ cwd・tmp/ の下で起こした run のテストを足した
+- P3-5: nohup などで切り離した自分の run は TaskStop の対象でないので、deny の文に「上の pid を kill」を戻した (別の agent の run の pid は kill しない、は残す)
+- P3-6: shell のテストの repo の `.gitignore` に `!tmp/` を書き、人の global の除外に tmp/ の判定を隠させない
+
+採らなかったもの:
+- 持ち主の pid の使い回し (札が残ったまま pid が一周し、かつ probe が重なったときだけ死んだ札が生きて見える): 開始時刻で見分けるには ps を Edit のたびに呼ぶことになる。重なりと一周が揃うときだけで、出ても 1 回の deny で、打ち直せば通る
+
 ## 受け入れ条件
 
 - [x] 走っている run の木の中のファイルへの Edit / Write が deny され、文に run の cwd とコマンドが出る
@@ -111,4 +127,6 @@ PreToolUse (Edit / Write / NotebookEdit) の hook で、書く先のファイル
 - 実装の敵対的レビューの指摘を直した (上節)。変異は 15 本 (元の 9 本を今のコードに合わせて当て直し + probe の確かめ直し・`relUnder` を文字列の比べに戻す・`./` を外す・環境の値への fallback・MultiEdit の欄・default の列だけを見る)。
   `relUnder` を文字列の比べに戻す変異は 1 回目に緑だった (テストの子が親の PWD を継ぎ、札の cwd が getcwd の綴りに戻っていた)。子に PWD を渡して red を確かめた
 
-残り: 直した差分への敵対的レビューの 2 周目・root の `make test`・land・land の後に本体の hook で止まるのを見る (未着手)
+- 2 周目の指摘を直した (上節)。変異: `TMP/` を (dev, ino) で見るのを外す / `relUnder` を文字列の比べに戻す (symlink を挟んだ cwd のテストでも red) / cwd の下に絞るのを外す / tmp/ の字面の判定を外す (shell のテストで red)
+
+残り: root の `make test`・land・land の後に本体の hook で止まるのを見る (未着手)

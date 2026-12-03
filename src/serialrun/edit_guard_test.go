@@ -122,6 +122,9 @@ func TestEditGuardDeniesOwnRunningTreeOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.log\n.wt/\n/x.md\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(repo, "tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	g := startHeldIn(f, repo, "S1", "A")
 	waitRunStart(f, 1)
 
@@ -153,7 +156,50 @@ func TestEditGuardDeniesOwnRunningTreeOnly(t *testing.T) {
 			t.Errorf("%s: decision=%q context=%q (want %q)", name, got.decision, got.context, want)
 		}
 	}
+	// 大小を区別しない FS では、綴りの大小が違う root・tmp/ でも同じ dir と読む (tmp/ の下は通し、木の中は止める)
+	if upper := filepath.Join(filepath.Dir(repo), "A"); sameFile(upper, repo) {
+		for name, c := range map[string]struct{ p, want string }{
+			"大小違いの root の tmp": {filepath.Join(upper, "tmp", "r.md"), ""},
+			"大小違いの TMP":        {filepath.Join(repo, "TMP", "r.md"), ""},
+			"大小違いの root の木":    {filepath.Join(upper, "y.go"), "deny"},
+		} {
+			if got := runGuard(t, f.state, editInput("S1", c.p)); got.decision != c.want {
+				t.Errorf("%s: decision=%q (want %q): %s", name, got.decision, c.want, got.raw)
+			}
+		}
+	}
 	f.release(g)
+}
+
+// 札の cwd の綴りに repo の中の dir の symlink が挟まっても、symlink の先の木を止める。tmp/ の下で起こした run は外の木を止めない
+func TestEditGuardRunCwdSpellings(t *testing.T) {
+	t.Setenv(sessionEnv, "")
+	f := newFixture(t)
+	repo := realRepo(t, "a")
+	for _, d := range []string{filepath.Join(repo, "src", "foo"), filepath.Join(repo, "tmp", "exp")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("src", filepath.Join(repo, "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	g := startHeldIn(f, filepath.Join(repo, "lnk", "foo"), "S1", "A")
+	waitRunStart(f, 1)
+	if got := runGuard(t, f.state, editInput("S1", filepath.Join(repo, "src", "foo", "a.go"))); got.decision != "deny" {
+		t.Errorf("symlink を挟んだ cwd の run の木を止めない: %q", got.raw)
+	}
+	if got := runGuard(t, f.state, editInput("S1", filepath.Join(repo, "docs", "a.md"))); got.raw != "" {
+		t.Errorf("symlink を挟んだ cwd の外まで止めた: %q", got.raw)
+	}
+	f.release(g)
+
+	g2 := startHeldIn(f, filepath.Join(repo, "tmp", "exp"), "S1", "B")
+	waitRunStart(f, 2)
+	if got := runGuard(t, f.state, editInput("S1", filepath.Join(repo, "x.go"))); got.raw != "" {
+		t.Errorf("tmp/ の下で起こした run で木を止めた: %q", got.raw)
+	}
+	f.release(g2)
 }
 
 // 他の session・Claude の外 (Session の無い札) の run の木は止めずに知らせる。session_id の無い入力は誰の run とも一致させない

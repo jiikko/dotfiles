@@ -156,12 +156,21 @@ func runningTickets(base string) []runningTicket {
 			}
 			orphan := p.state == stateOrphan
 			// probe は読むだけでも LOCK_EX を取るので、別の hook の probe が同じ死んだ札を見ている間は、こちらには生きて見える
-			// (並列の Edit・他の session の Edit で起きる)。持ち主の pid で確かめ直し、居なければ子の有無で孤児か死んだ札に戻す
+			// (並列の Edit・他の session の Edit で起きる)。持ち主の pid で確かめ直し、居なければ重ならない経路と同じ子の判定 (orphanChild) で
+			// 孤児か死んだ札に戻す。持ち主の pid の使い回しは見分けない (札が残ったまま pid が一周し、かつ probe が重なったときだけ死んだ札が生きて見える)
 			if !orphan && !pidExists(info.Pid) {
-				if info.ChildPid <= 0 || !pidExists(info.ChildPid) {
+				if info.ChildPid <= 0 {
 					continue
 				}
-				orphan = true
+				switch orphanChild(info, false) {
+				case stateOrphan:
+					orphan = true
+				case stateUnknown:
+					appendHookLog("edit-guard:pass", "孤児の子を ps で確かめられない: "+printable(q.ticketPath(p.seq)))
+					continue
+				default:
+					continue
+				}
 			}
 			out = append(out, runningTicket{info: info, orphan: orphan})
 		}
@@ -283,8 +292,9 @@ func gitToplevel(dir string) (string, error) {
 
 // covers は、cwd で起こした run が real (root の作業ツリーのファイル) を検査しうるかを返す。
 // 同じ作業ツリー (root を (dev, ino) で比べる) で、run の cwd が root ならツリー全体、サブディレクトリならその下だけ
-// (`cd src/foo && go test ./...` の間に docs/ や issues/ を止めない。別の module の依存の書き換えは止めない)。
-// cwd 自身が指紋の外 (tmp/ の下・ignore された dir) の run は数えない (使い捨ての実験の dir で走らせたものが、外の木を止めない)
+// (`cd src/foo && go test ./...` の間に docs/ や issues/ を止めない。別の module の依存の書き換えは止めない。
+// tmp/ の下で起こした使い捨ての実験の run も外の木を止めない)。cwd と real は (dev, ino) で比べるので、cwd の綴りに symlink が挟まってもよい。
+// cwd 自身を check-ignore に掛けない (symlink を挟んだ cwd は git が「beyond a symbolic link」で拒む。cwd の下の書く先は、指紋の外なら呼び出し側が先に通している)
 func (g *gitCache) covers(cwd, root, real string) bool {
 	if cwd == "" {
 		return false
@@ -295,12 +305,6 @@ func (g *gitCache) covers(cwd, root, real string) bool {
 		return false
 	}
 	if runRoot == "" || !sameFile(runRoot, root) {
-		return false
-	}
-	if sameFile(cwd, root) {
-		return true
-	}
-	if skip, err := notFingerprinted(root, cwd); err != nil || skip {
 		return false
 	}
 	_, under := relUnder(cwd, real)
@@ -340,7 +344,11 @@ func notFingerprinted(root, real string) (bool, error) {
 	if !under || rel == "." {
 		return false, nil
 	}
+	// 字面で見る (まだ無い tmp/ に最初のファイルを書く) のと、(dev, ino) で見る (TMP/ のような大小違いの綴り) の両方
 	if rel == "tmp" || strings.HasPrefix(rel, "tmp/") {
+		return true, nil
+	}
+	if _, under := relUnder(filepath.Join(root, "tmp"), real); under {
 		return true, nil
 	}
 	// ./ を付ける: check-ignore は `:` で始まる引数を pathspec の magic と読む (`:x.md` を x.md として判定する)。
@@ -383,7 +391,7 @@ func denyReason(raw, root string, own, others []runningTicket) string {
 		}
 	}
 	b.WriteString("。走っている間に書き換えると、その run の結果はどの時点の木も検査していないことになる (make test は前後の指紋の比べで赤、mutate-verify は rc=9)。" +
-		"Bash で書いても同じ。取れる手: run の終わりを待つ / 自分の Bash で起こした run なら TaskStop で止めてから直して回し直す (subagent など別の agent が起こした run の pid は kill しない) / 別の worktree で直す。" +
+		"Bash で書いても同じ。取れる手: run の終わりを待つ / 自分の Bash で起こした run なら TaskStop (nohup などで切り離した自分の run なら上の pid を kill) で止めてから直して回し直す (subagent など別の agent が起こした run の pid は kill しない) / 別の worktree で直す。" +
 		"tmp/ の下と ignore されたファイルは書ける。この hook を止める: Claude Code の環境に SERIAL_RUN_HOOK_DISABLE=1 (issue 1145)")
 	return b.String()
 }

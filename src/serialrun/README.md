@@ -64,7 +64,7 @@ serial-run -h                                                       # usage (rc=
 
 - 走っている札だけを見る: 順番が来て子を起こした札 (`run_start` がある) と孤児。待っている札は数えない (`make test` は待ちの後に指紋を取るので、待っている間の編集は検査に混ざる)
 - 同じ木: 書く先を実パスに直し (symlink を解く。まだ無いファイルは在る祖先で解く)、その toplevel と札の cwd の toplevel が同じ dir か (`os.SameFile`) で見る。
-  札の cwd が toplevel より下なら、その下だけ。cwd 自身が `tmp/` の下・ignore された dir の run は数えない (使い捨ての実験の dir の run が外の木を止めない)
+  札の cwd が toplevel より下なら、その下だけ (`tmp/` の下で起こした使い捨ての実験の run も外の木を止めない)
 - `tmp/` の下と git に ignore されたファイルは止めない (指紋が見ない。走っている間に報告やログを書くのは正当)
 - 誰の run か: serial-run は起動時の `CLAUDE_CODE_SESSION_ID` を札の `session` に書く (札の v 4)。hook の入力の `session_id` と同じなら deny し、
   違う・空 (Claude の外で打った run・v 3 以前の札) なら止めずに `additionalContext` で知らせる。孤児は持ち主の serial-run が死んでいて `TaskStop` で止められないので、知らせるだけ
