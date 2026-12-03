@@ -41,15 +41,17 @@ type doctorDelete struct {
 	plan      *disk.DeleteReport // 下見の結果 (確認プロンプトの材料。表示用に無害化した後)
 	// planRaw は無害化する前の下見の結果。y で本番へ渡す対象の絞り込み (disk.ConsentedTargets) はこちらで照合する
 	// (無害化はパスを書き換えるので、表示用の plan のパスは鍵にならない)
-	planRaw  *disk.DeleteReport
-	confirm  bool // y/N の確認中
-	running  bool // 削除の実行中 (キーを飲む)
-	result   *disk.DeleteReport
-	kind     doctorJob         // 何の仕事か (既定 = jobDisk)
-	cmdPlan  []doctorCmdAction // jobCmd: 実行するコマンド (確認画面の材料)
-	cmdRep   *cmdRunReport     // jobCmd: 実行の結果
-	err      string
-	progress doctorProgress // 「2/3 Xcode DerivedData」+「走査中 12s」
+	planRaw *disk.DeleteReport
+	confirm bool // y/N の確認中
+	running bool // 削除の実行中 (キーを飲む)
+	result  *disk.DeleteReport
+	kind    doctorJob         // 何の仕事か (既定 = jobDisk)
+	cmdPlan []doctorCmdAction // jobCmd: 実行するコマンド (確認画面の材料)
+	cmdRep  *cmdRunReport     // jobCmd: 実行の結果
+	err     string
+	// forgetErr は前回の走査結果を消せなかった理由 (trackMutation)。結果の画面に 1 行出す
+	forgetErr string
+	progress  doctorProgress // 「2/3 Xcode DerivedData」+「走査中 12s」
 
 	// log は実行したコマンドとその出力 (実行中は垂れ流し、終わった後も残す)。
 	// 失敗したときに LLM へ投げられるよう、y でまるごとコピーできる
@@ -239,6 +241,8 @@ type doctorDeleteEvent struct {
 	rep    *disk.DeleteReport
 	err    string
 	dryRun bool
+	// forgetErr は forgetDoctorResults の失敗 (前回の走査結果を消せなかった)。結果の画面に出す
+	forgetErr string
 }
 
 type doctorDeleteMsg struct {
@@ -287,8 +291,12 @@ func (v *DoctorView) startDelete(targets []disk.Result, dryRun bool) tea.Cmd {
 		// 記録) が終了・再起動で watchdog ごと消えて走り続ける。CmdTimeout は 5 分ある
 		var rep disk.DeleteReport
 		var err error
-		doctorTrack(func() { rep, err = run(ctx, targets, opt) })
 		ev := doctorDeleteEvent{rep: &rep, dryRun: dryRun}
+		if dryRun {
+			doctorTrack(func() { rep, err = run(ctx, targets, opt) })
+		} else {
+			ev.forgetErr = trackMutation(func() { rep, err = run(ctx, targets, opt) })
+		}
 		if err != nil {
 			ev.err = err.Error()
 		}
@@ -366,7 +374,7 @@ func (v *DoctorView) startCmdRun(acts []doctorCmdAction) tea.Cmd {
 		var recs []disk.CommandRecord
 		// 🚨 削除と同じ latch に載せる。brew install は数分かかるので、
 		// 終了・再起動で走行中のプロセスが watchdog ごと消えないようにする
-		doctorTrack(func() {
+		forgetErr := trackMutation(func() {
 			for i, a := range acts {
 				if ctx.Err() != nil {
 					break // 中断: ここまでの結果を返す (何が走ったかは残す)
@@ -389,9 +397,26 @@ func (v *DoctorView) startCmdRun(acts []doctorCmdAction) tea.Cmd {
 				}
 			}
 		})
-		done <- doctorDeleteEvent{cmdRep: &cmdRunReport{records: recs}}
+		done <- doctorDeleteEvent{cmdRep: &cmdRunReport{records: recs}, forgetErr: forgetErr}
 		return nil
 	})
+}
+
+// trackMutation は実体を変える処理を latch に載せて走らせ、その前と後に前回の走査結果を消す
+// (forgetDoctorResults)。前で消すのは、走っている間に閉じて開き直したときに削除前の snapshot を戻さないため。
+// 後でも消すのは、走っている間に完走した別の走査が、途中まで消えた状態を snapshot に書くため。
+// 返すのは消せなかったときの文 ("" = 消せた)。
+func trackMutation(f func()) (forgetErr string) {
+	doctorTrack(func() {
+		if err := forgetDoctorResults(); err != nil {
+			forgetErr = err.Error()
+		}
+		f()
+		if err := forgetDoctorResults(); err != nil {
+			forgetErr = err.Error()
+		}
+	})
+	return forgetErr
 }
 
 // sendLatestProgress は相を 1 バッファへ「最新優先」で入れる (古い相は捨てる)。
@@ -540,6 +565,9 @@ func (v *DoctorView) receiveDelete(msg doctorDeleteMsg) tea.Cmd {
 	// 書いた文字列。パネルに描くだけでなく `y` でまるごとコピーできるので、無害化せずに
 	// 持つと**貼った先の端末**で発火する。CLI と同じ関数を通す。
 	ev := msg.ev
+	if ev.forgetErr != "" {
+		v.del.forgetErr = term.SanitizePlainLine(ev.forgetErr)
+	}
 	if ev.cmd != nil {
 		rec := disk.SanitizeCommandRecordForDisplay(*ev.cmd)
 		v.del.log = append(v.del.log, commandLogLines(rec)...)
@@ -1004,6 +1032,14 @@ func (v *DoctorView) beginDelete() doctorAction {
 	return DoctorRunDelete
 }
 
+// forgetNote は前回の走査結果を消せなかったときの 1 行 (消せたら nil)。
+func (d *doctorDelete) forgetNote(o DoctorRenderOpts) []string {
+	if d.forgetErr == "" {
+		return nil
+	}
+	return []string{"", doctorColor(o.Colored, term.AnsiYellow, d.forgetErr)}
+}
+
 // deletePanel は確認 / 進捗 / 結果の全画面パネル。doctor 自体が全画面なので、重ねずに差し替える
 // (重ねると狭い幅で下の行が透けて「どれを消すのか」が読めなくなる)。
 func (v *DoctorView) deletePanel(o DoctorRenderOpts) []string {
@@ -1015,12 +1051,21 @@ func (v *DoctorView) deletePanel(o DoctorRenderOpts) []string {
 			body = append(body, "", " 実行したコマンド:")
 			body = append(body, d.log...)
 		}
+		body = append(body, d.forgetNote(o)...)
 		return doctorPanel(o, "削除できませんでした", append(body, "", "y: 出力をコピー   他のキー: 閉じてもう一度スキャン"))
 	case d.result != nil:
 		blocks, tail := doctorDeleteResultLines(o, *d.result, d.log)
+		if note := d.forgetNote(o); note != nil {
+			blocks = append(blocks, note)
+		}
 		return assembleDeletePanel(o, "削除の結果", blocks, tail, nil)
 	case d.cmdRep != nil:
-		return doctorPanel(o, "実行の結果", cmdResultLines(o, *d.cmdRep, d.cmdPlan, d.log))
+		lines := cmdResultLines(o, *d.cmdRep, d.cmdPlan, d.log)
+		if note := d.forgetNote(o); note != nil {
+			// 最後の 2 行 (空行と操作の説明) の前に置く
+			lines = append(lines[:len(lines)-2:len(lines)-2], append(note, lines[len(lines)-2:]...)...)
+		}
+		return doctorPanel(o, "実行の結果", lines)
 	case d.blocking():
 		head := "削除しています"
 		switch {

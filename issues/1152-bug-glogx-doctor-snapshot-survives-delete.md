@@ -47,5 +47,10 @@ doctor で削除 (y) や brew / Docker のコマンドの実行 (x → y) をし
 ## 進捗
 
 - [x] `forgetDoctorResults` と `trackMutation` を足し、`startDelete` (本番だけ) と `startCmdRun` から呼ぶ
-- [ ] 回帰テスト (`doctor_forget_test.go`) と変異検証
+- [x] 回帰テスト (`doctor_forget_test.go` の 4 本) と変異検証。次の 6 本の変異がどれも想定のテストで red (`mutate-verify`、2026-12-03):
+  - `trackMutation` の前の消去を外す / 後の消去を外す → `TestDoctorDeleteForgetsResultsWhenClosedMidDelete`
+  - 下見 (DryRun) でも消す → `TestDoctorDeleteForgetsPreviousResults`
+  - 起動トーストのキャッシュで既読時刻を残さない → 同上 (他の 2 本も落ちる)
+  - `startCmdRun` で消さない → `TestDoctorCmdRunForgetsPreviousResults`
+  - 結果の画面に消せなかった行を足さない → `TestDoctorDeleteShowsForgetFailure` (root では権限で落とせないので skip。`skipAllowlist` に足した)
 - [ ] 敵対的レビュー

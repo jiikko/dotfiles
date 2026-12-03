@@ -693,10 +693,11 @@ func TestWatchChainStateWrittenOnlyByItsMethods(t *testing.T) {
 // それ以外の「この環境では前提を作れない」skip は testenv.SkipEnv を通す (CI では落ちる。-v の無い CI の出力では
 // skip に化けても見えない)。
 var skipAllowlist = map[string]string{
-	"filer_view_test.go:TestFilerOpenFailureIsReportedAsError":               "cwd を消しても開けるファイルシステムがある",
-	"issues/filelink_test.go:TestResolveLinkCaseInsensitivePathStillChecked": "大文字小文字を区別するファイルシステムでは迂回が起きない",
-	"issues/parse_test.go:TestScanWarnsUnreadableDir":                        "root は権限で読めなくならない",
-	"internal/doctorview/doctor_tmp_test.go:TestTmpRepoCountErrorIsShown":    "root は権限で読めなくならない",
+	"filer_view_test.go:TestFilerOpenFailureIsReportedAsError":                     "cwd を消しても開けるファイルシステムがある",
+	"issues/filelink_test.go:TestResolveLinkCaseInsensitivePathStillChecked":       "大文字小文字を区別するファイルシステムでは迂回が起きない",
+	"issues/parse_test.go:TestScanWarnsUnreadableDir":                              "root は権限で読めなくならない",
+	"internal/doctorview/doctor_tmp_test.go:TestTmpRepoCountErrorIsShown":          "root は権限で読めなくならない",
+	"internal/doctorview/doctor_forget_test.go:TestDoctorDeleteShowsForgetFailure": "root は権限で書けなくならない",
 }
 
 // TestSkipsAreAllowlisted はテストの t.Skip / Skipf / SkipNow の直接の呼び出しが skipAllowlist の関数にだけあることを確かめる。

@@ -458,6 +458,35 @@ func loadDoctorSnapshotAny() (doctorSnapshot, bool) {
 	return sn, true
 }
 
+// forgetDoctorResults は実体を変える操作 (削除・コマンドの実行) の前と後に呼ぶ。それより前に測った値を、
+// 次に開いたときの復元 (loadDoctorSnapshot)・重いエントリの再利用 (doctorReuseFrom)・起動のトースト
+// (doctor-disk.json) から出さない。
+//
+// 🚨 削除の後の再スキャンが書き直すのに任せない。再スキャンは svc と brew doctor (最長 60 秒) を待つので、
+// その前に閉じる (C-g の popup・結果の画面のまま閉じる) と、削除前の snapshot が TTL の間は丸ごと、
+// 再利用では最長 1 時間戻る。削除の途中で閉じると結果の Msg が捨てられるので、呼ぶのは削除を走らせる
+// goroutine の側 (receiveDelete の側に置かない)。
+//
+// doctor-disk.json は消さずに中身だけ空にする: LastNotifiedAt (再通知の抑止) を残さないと、
+// 次の完走でトーストの cooldown が切れる。空のキャッシュは Total 0・Failed 0 なので、トーストは出ない。
+func forgetDoctorResults() error {
+	var errs []string
+	if path, err := doctorSnapshotPath(); err != nil {
+		errs = append(errs, err.Error())
+	} else if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		errs = append(errs, err.Error())
+	}
+	if c, ok := loadDoctorDiskCache(); ok {
+		if err := saveDoctorDiskCache(doctorDiskCache{ScannedAt: c.ScannedAt, Partial: true, LastNotifiedAt: c.LastNotifiedAt}); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("前回の走査結果を消せませんでした (次に開いたとき削除前の値が出ることがあります): %s", strings.Join(errs, " / "))
+	}
+	return nil
+}
+
 // sanitizeRestoredBrew は保存から読み戻した brew doctor の結果を絞る。
 // 警告本文は `brew doctor` の自由文なので中身は検査できないが、**形**は固定できる:
 // `Warning:` で始まる塊だけを残し、制御文字 (ANSI エスケープ・復帰) を落として長さと件数を切る。
