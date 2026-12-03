@@ -186,6 +186,38 @@ func TestLinkJumpDocSurvivesRescanAndScreenSavesRoot(t *testing.T) {
 	if s, ok := e.v.screen(time.Now()); !ok || s.Open != issuePath {
 		t.Fatalf("画面の記憶が底の issue でない: %+v ok=%v", s, ok)
 	}
+	e.press("h")
+	if out := strings.Join(e.v.Lines(renderOpts(20)), "\n"); !strings.Contains(out, "仕様") {
+		t.Fatalf("再スキャンの後に戻った本文が底の issue のものでない (doc の本文が戻り先へ入った):\n%s", out)
+	}
+}
+
+// doc を開いている間に底の issue が移動と同時に書き換わっても、開いている doc の本文はそのまま。読み直した本文は戻り先に入る。
+func TestLinkJumpDocKeepsBodyWhileRootIssueMoves(t *testing.T) {
+	e := newJumpEnv(t, "# 001\n\n[仕様](../docs/spec.md)\n")
+	before := e.v.open
+	e.press("tab")
+	e.v.HandleKey("enter", vp(10))
+	if len(e.v.docStack) != 1 {
+		t.Fatal("前提: doc が積まれていない")
+	}
+	doc := e.v.open
+	dir := filepath.Dir(before.Path)
+	after := issuesviewtest.WriteRealIssue(t, dir, "done/001-feat-jump.md", "# 001\n\n移動後の本文\n")
+	if err := os.Remove(before.Path); err != nil {
+		t.Fatal(err)
+	}
+	e.v.Receive(IssuesScanMsg{dirs: []string{dir}, issues: []*issues.Issue{after}})
+	if e.v.open != doc {
+		t.Fatalf("開いている doc が差し替わった: %+v", e.v.open)
+	}
+	if out := strings.Join(e.v.Lines(renderOpts(20)), "\n"); strings.Contains(out, "移動後の本文") {
+		t.Fatalf("doc の本文が issue の本文で上書きされた:\n%s", out)
+	}
+	e.press("h")
+	if out := strings.Join(e.v.Lines(renderOpts(20)), "\n"); !strings.Contains(out, "移動後の本文") {
+		t.Fatalf("戻った本文が移動先から読み直されていない:\n%s", out)
+	}
 }
 
 // doc から底の issue を編集して戻っても古い本文を出さない / 画面の記憶は底の位置 / J・K で積んだものを捨てる /
