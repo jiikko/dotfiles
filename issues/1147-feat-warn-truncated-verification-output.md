@@ -62,3 +62,22 @@ deny にしない理由: 検査の出力を `grep -c` で数えるだけ・短�
   2. 検査でないものを外す判定 (NONCHECK) を無効にする → `go version` など 5 件が赤
   3. パイプの先を削る道具に限らず何でも当てる → `tee で保存`・`less`・`jq` の 3 件が赤
 - 補足 (取りこぼし): 1136 の調べのとおり 784 の形 (検査でないコマンドの出力を数える) は範囲の外
+
+### 敵対的レビュー (opus 1 本、2026-12-03)
+
+P1 なし / P2 3 件 (全部直した) / P3 8 件 (2 件直した・6 件は記録)。
+
+- 直した (commit「fix(hooks): 1147 の hook の敵対的レビューの指摘を直す」):
+  - P2 パイプの直後で改行する形 (`make test |` 改行 `tail`) が素通り → パイプの後ろの空白に改行を含めた
+  - P2 引用符の中に空白がある `VAR="a b"` の前置きが素通り (deny-piped にも前からあった) → lib の前置きの値に `"…"` を許した
+  - P2 `mutate-verify --help | head` が知らせになる (実際の transcript の 7309 件中、知らせ 987 件のうち 70 件) → どの語でも `-h` / `--help` / `--version` を外す
+  - P3 `go run` / `go tool` / `go fmt` / `go work` / `npm run` (一覧) / `cargo tree` / `golangci-lint linters` / `make -s help` を外す一覧に足した
+  - P3 deny-piped のテストに serial-run・mutate-verify・引用符の VAR= の形を足した
+  - 変異: 引用符の対応を外すと両 hook のテストが赤、改行の対応を外すと改行のケースが赤 (mutate-verify rc=0)
+  - P3 性能: /bin/bash 3.2 は `>&` が数千個の 6KB で 5 秒かかる → 入力の上限を 131072 から 32768 に下げた (上限の中でも病的な形では timeout に届きうる。下記)
+- 記録だけ (直さない):
+  - P3 `mutate-verify-list --help | head && git commit` が deny-piped で新しく deny になる。--help の後ろで commit を && で繋ぐ形は稀で、止めても書き直せば済む
+  - P3 前置き・道具が一覧に無い形: `serial-run --max-wait 600 --`、`/usr/bin/time -l`、`xcrun swift`、`caffeinate -i`、`{ make test; } |`、`xcodebuild … | xcbeautify | tail` (間に整形の道具を挟む形)。字面の一覧を伸ばす形で、使って困ったら足す
+  - P3 `make test | grep -q PASS` も知らせになる (rc だけ見る形で、出力を失う心配が無い)。知らせの文に「数えるだけなら進めてよい」を書いてある
+  - P3 `go -C src version | head` のように、最初の引数の前にオプションがあると外す一覧に当たらない
+  - P3 照合の上限 200 回を使い切った後ろの検査は見ない / 同じ並びを長く繰り返す入力 (`x=1 ` を 1000 個 + `go version | head`) は /bin/bash 3.2 で 4.5 秒。どれも知らせが出ないだけ (fail-open) で、待ちは 10 秒の timeout まで

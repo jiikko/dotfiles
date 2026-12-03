@@ -62,6 +62,8 @@ expect warn 'sed -n で削る' 'golangci-lint run ./... 2>&1 | sed -n 1,20p'
 expect warn '同じ文の後ろの検査' 'go version; go test ./... | tail -3'
 expect warn '改行の後の検査' $'echo start\nmake test 2>&1 | tail -3'
 expect warn 'mutate-verify' "mutate-verify --apply 'x' --expect 'make test' 2>&1 | tail -20"
+expect warn 'パイプの直後の改行' $'make test 2>&1 |\n  tail -3'
+expect warn '引用符の中に空白がある VAR=' 'GOFLAGS="-mod=mod -v" go test ./... | tail'
 expect warn 'heredoc の後の行' $'cat <<EOF > a\nbody\nEOF\nmake test 2>&1 | tail -3'
 
 # --- 知らせない形 ----------------------------------------------------------------------------------
@@ -72,6 +74,9 @@ expect quiet 'go version' 'go version | head -1'
 expect quiet 'go env' 'go env | grep GOPATH'
 expect quiet 'go list' 'go list ./... | grep internal'
 expect quiet 'make -n' 'make -n test | head'
+expect quiet '新しい語の --help' 'mutate-verify --help 2>&1 | head -30'
+expect quiet 'go run' 'go run ./cmd/x | head'
+expect quiet 'go tool' 'go tool cover -func=c.out | tail -1'
 expect quiet 'npm ls' 'npm ls | grep react'
 expect quiet 'パイプが無い' 'make test'
 expect quiet '削る道具でない先' 'make test 2>&1 | less'

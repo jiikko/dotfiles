@@ -69,6 +69,9 @@ expect deny "grep の引用符の中に | がある形" 'make test 2>&1 | grep -
 expect deny "パイプが 2 段の形 (grep -v | head)" 'go test ./... 2>&1 | grep -v "^ok" | head -20 && git commit -m x -- a' # pipefail-grep-q: allow 検査に渡すコマンドの文字列 (実行しない)
 expect deny "tee を挟んだ形" 'make lint | tee log | tail -1 && git commit -m x -- a'
 expect deny "runtimeout の前置き" 'bin/runtimeout 600 make test | tail && git commit -m x -- a'
+expect deny "serial-run の前置き" 'serial-run -l test -- make test | tail && git commit -m x -- a'
+expect deny "mutate-verify" "mutate-verify --apply x --expect y 2>&1 | tail && git push origin HEAD:master"
+expect deny "引用符の中に空白がある VAR=" 'GOFLAGS="-mod=mod -v" go test ./... | tail && git commit -m x -- a'
 expect deny "env の前置き" 'env GOFLAGS=-mod=readonly go test ./... | tail && git commit -m x -- a'
 expect deny "絶対パスの検査" '/opt/homebrew/bin/golangci-lint run | tail && git push origin HEAD:master'
 expect allow "検査と && の間に ; がある形" 'make lint | tail -1; echo done && git commit -m x -- a'

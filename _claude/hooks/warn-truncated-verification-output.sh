@@ -42,8 +42,9 @@ hook_read_bash_command || exit 0
 cmd=$HOOK_CMD
 case "$cmd" in *'|'*) ;; *) exit 0 ;; esac
 
-# 大きすぎる入力は見ない (/bin/bash 3.2 の置換が入力長の 2 乗で遅く、timeout で殺されても知らせが出ないだけなので、先に諦める)
-[ "${#cmd}" -le 131072 ] || exit 0
+# 大きすぎる入力は見ない。/bin/bash 3.2 の置換は `>&` が数千個並ぶ 6KB 程度の入力でも 5 秒かかり、10 秒の timeout まで Bash の呼び出しを待たせる
+# (殺されても知らせが出ないだけ)。知らせるだけの hook なので、普段のコマンドに足りる 32KB で諦める
+[ "${#cmd}" -le 32768 ] || exit 0
 
 cmd="${cmd//\\$'\n'/ }"
 body=$(hook_strip_heredocs "$cmd") || exit 0
@@ -57,9 +58,9 @@ text="${text//&>/ >}"
 NL=$'\n'
 TRUNC='(head|tail|grep|egrep|fgrep|rg|sed|awk|cut)'
 # BASH_REMATCH: [4] 以降の番号は CHECK_CMD_PREFIX の中の括弧の数で動くので、検査の語と引数は名前の付いた位置を数えずに後で切り出す
-RE="(^|[;&|(\\{${NL}])[[:blank:]]*${CHECK_CMD_PREFIX}([^[:space:]|;&]*/)?${CHECK_CMD_WORDS}(([[:blank:]][^|;&${NL}]*)?)\\|&?[[:blank:]]*([^[:space:]|;&]*/)?${TRUNC}([^[:alnum:]_.-]|\$)"
+RE="(^|[;&|(\\{${NL}])[[:blank:]]*${CHECK_CMD_PREFIX}([^[:space:]|;&]*/)?${CHECK_CMD_WORDS}(([[:blank:]][^|;&${NL}]*)?)\\|&?[[:space:]]*([^[:space:]|;&]*/)?${TRUNC}([^[:alnum:]_.-]|\$)"
 # 検査の語で始まるが検査でないもの: 語と最初の引数の組
-NONCHECK='^(go[[:blank:]]+(version|env|list|doc|mod|help)|make[[:blank:]]+(-n|-p|-q|--dry-run|--just-print|-v|--version|help)|(npm|pnpm|yarn)[[:blank:]]+(view|info|ls|list|why|outdated|config|bin|root|-v|--version)|(swift|xcodebuild|cargo|tsc|eslint|ruff|mypy|pytest|bats|shellcheck|golangci-lint)[[:blank:]]+(-v|--version|-version|-help|--help|-showsdks|-list))([^[:alnum:]_-]|$)'
+NONCHECK='^([^[:space:]]+[[:blank:]]+(-h|--help|-help|-v|--version|-version)|go[[:blank:]]+(version|env|list|doc|mod|help|run|tool|fmt|work|generate|install|get|clean)|make[[:blank:]]+(-s[[:blank:]]+)?(-n|-p|-q|--dry-run|--just-print|help)|(npm|pnpm|yarn)[[:blank:]]+(view|info|ls|list|why|outdated|config|bin|root|run[[:blank:]]*$)|cargo[[:blank:]]+(--list|tree)|swift[[:blank:]]+package[[:blank:]]+(describe|show-dependencies|dump-package)|golangci-lint[[:blank:]]+linters|xcodebuild[[:blank:]]+(-showsdks|-list|-showBuildSettings))([^[:alnum:]_-]|$)'
 
 hit=""
 rest="$text"

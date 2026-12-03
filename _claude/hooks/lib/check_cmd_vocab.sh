@@ -15,4 +15,4 @@ CHECK_CMD_WORDS='(make|go|golangci-lint|shellcheck|swift|xcodebuild|npm|pnpm|yar
 
 # shellcheck disable=SC2034
 # 検査の前に置かれる前置き (runtimeout <秒> / env … / time / nice / VAR=値 / serial-run [-l <名>] [--])。0 個以上
-CHECK_CMD_PREFIX='(([^[:space:]|;&]*/)?runtimeout[[:blank:]]+[0-9.]+[[:blank:]]+|([^[:space:]|;&]*/)?serial-run([[:blank:]]+-l[[:blank:]]+[^[:space:]|;&]+)?([[:blank:]]+--)?[[:blank:]]+|env([[:blank:]]+-u[[:blank:]]+[^[:space:]]+|[[:blank:]]+-[^[:space:]]+)*([[:blank:]]+[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)*[[:blank:]]+|time([[:blank:]]+-p)?[[:blank:]]+|nice([[:blank:]]+-n?[[:blank:]]*-?[0-9]+)?[[:blank:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:blank:]]+)*'
+CHECK_CMD_PREFIX='(([^[:space:]|;&]*/)?runtimeout[[:blank:]]+[0-9.]+[[:blank:]]+|([^[:space:]|;&]*/)?serial-run([[:blank:]]+-l[[:blank:]]+[^[:space:]|;&]+)?([[:blank:]]+--)?[[:blank:]]+|env([[:blank:]]+-u[[:blank:]]+[^[:space:]]+|[[:blank:]]+-[^[:space:]]+)*([[:blank:]]+[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[^[:space:]"])*)*[[:blank:]]+|time([[:blank:]]+-p)?[[:blank:]]+|nice([[:blank:]]+-n?[[:blank:]]*-?[0-9]+)?[[:blank:]]+|[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|[^[:space:]"])*[[:blank:]]+)*'
