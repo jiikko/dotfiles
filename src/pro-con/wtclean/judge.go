@@ -321,9 +321,9 @@ func trunk(ctx context.Context, repo string) (string, string, error) {
 }
 
 // inBase は head の中身が取り込む先 base にあるか。祖先なら確か。祖先でなければ git cherry の patch の同一性で見て
-// (rebase / cherry-pick で入ったものは祖先にならない)、さらに空白まで同じ patch が base にあるかを確かめる (verbatimMissing)。
-// 🚨 head を base へ merge した tree と base の tree を比べる形にはしない: 取り込んだ後に master が同じ行をさらに変えていると衝突し、
-// 正しく取り込まれたものまで残す (2026-09-26 の実物で 36 個中 17 個)。🚨 git cherry は merge commit を比べないので、base に無い merge commit が 1 本でもあれば
+// (rebase / cherry-pick で入ったものは祖先にならない)、さらに空白まで同じ patch が base にあり、戻す commit が無いかを確かめる (comparePatches)。
+// 🚨 木の比較 (head を base へ merge した tree と base の tree) だけで判定しない: 取り込んだ後に master が同じ行をさらに変えていると衝突し、
+// 正しく取り込まれたものまで残す (2026-09-26 の実物で 36 個中 17 個。2026-12-03 の実物では 150 本が全部衝突した)。木は衝突しないときにだけ足して見る。🚨 git cherry は merge commit を比べないので、base に無い merge commit が 1 本でもあれば
 // 「示せない」側に倒す (merge の解決で足した中身を見落とさない)。
 func inBase(ctx context.Context, repo, base, baseName, head string) (bool, string, error) {
 	anc, err := gitx.IsAncestor(ctx, repo, head, base)
@@ -350,12 +350,15 @@ func inBase(ctx context.Context, repo, base, baseName, head string) (bool, strin
 	if minus == 0 { // 祖先でないのに比べる commit が 0 本 (起きないはず)。示せていないので消さない
 		return false, baseName + " の祖先ではないが、git cherry が commit を返さない", nil
 	}
-	missing, err := verbatimMissing(ctx, repo, base, head)
+	missing, reverted, err := comparePatches(ctx, repo, base, head)
 	if err != nil {
 		return false, "", err
 	}
 	if missing > 0 {
 		return false, fmt.Sprintf("git cherry は全部 - だが、空白まで比べると %s に無い変更が %d 本ある", baseName, missing), nil
+	}
+	if reverted > 0 {
+		return false, fmt.Sprintf("git cherry は全部 - だが、%s に戻す commit (逆向きの同じ patch) が %d 本ある", baseName, reverted), nil
 	}
 	// patch-id は行番号を見ないので、同じ patch が別の場所に入った・入った後に戻された base でも一致する。重ねて木が変わるなら中身は無い。
 	// 衝突したら patch の一致を採る (取り込んだ後に base が同じ行を変えたものを残さないため。上の 36 個中 17 個)。

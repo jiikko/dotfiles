@@ -530,14 +530,66 @@ func TestJudgeKeepsWhenPatchMatchesButContentIsNotInBase(t *testing.T) {
 	git(t, f.repo, "commit", "-qam", "edit")
 	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
 
+	// 戻された後に master が近くの行を変えると、重ねると衝突して木を比べられない。戻す commit (逆向きの patch) で見る
+	write(t, filepath.Join(f.repo, "c.txt"), "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n")
+	git(t, f.repo, "add", "c.txt")
+	git(t, f.repo, "commit", "-qm", "c")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	revEdited := f.add("C-004") // 取り込まれて戻された後、master が隣の行を変えた
+	write(t, filepath.Join(revEdited, "c.txt"), "l1\nl2\nNEW\nl3\nl4\nl5\nl6\nl7\nl8\n")
+	git(t, revEdited, "commit", "-qam", "new")
+	f.land(git(t, revEdited, "rev-parse", "HEAD"), true)
+	git(t, f.repo, "revert", "--no-edit", "HEAD")
+	write(t, filepath.Join(f.repo, "c.txt"), "l1\nl2 edited\nl3\nl4\nl5\nl6\nl7\nl8\n")
+	git(t, f.repo, "commit", "-qam", "edit l2")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	partial := f.add("C-005") // 2 本のうち後の 1 本だけ戻され、前の 1 本の行を master が後で変えた
+	write(t, filepath.Join(partial, "c.txt"), "l1\nl2 edited\nl3\nA\nl4\nl5\nl6\nl7\nl8\n")
+	git(t, partial, "commit", "-qam", "A")
+	write(t, filepath.Join(partial, "c.txt"), "l1\nl2 edited\nl3\nA\nl4\nl5\nl6\nl7\nB\nl8\n")
+	git(t, partial, "commit", "-qam", "B")
+	f.commit(f.repo, "unrelated-partial.txt")
+	git(t, f.repo, "cherry-pick", git(t, partial, "rev-parse", "HEAD~1"), git(t, partial, "rev-parse", "HEAD"))
+	git(t, f.repo, "revert", "--no-edit", "HEAD")
+	write(t, filepath.Join(f.repo, "c.txt"), "l1\nl2 edited\nl3\nA2\nl4\nl5\nl6\nl7\nl8\n")
+	git(t, f.repo, "commit", "-qam", "A2")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+	revDeleted := f.add("C-006") // 既にあるファイルへの変更が戻された後、master がそのファイルを消した (modify/delete の衝突)
+	write(t, filepath.Join(revDeleted, "a.txt"), "a\nNEW\n")
+	git(t, revDeleted, "commit", "-qam", "new a")
+	f.land(git(t, revDeleted, "rev-parse", "HEAD"), true)
+	git(t, f.repo, "revert", "--no-edit", "HEAD")
+	git(t, f.repo, "rm", "-q", "a.txt")
+	git(t, f.repo, "commit", "-qm", "rm a")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+
 	got := f.scan()
 	for _, name := range []string{"pc-c-001", "pc-c-002"} {
-		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, "重ねると木が変わる") {
-			t.Errorf("%s = %s / %q, want 消さない / 重ねると木が変わる", name, v.Action, v.Why)
+		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, "重ねると木が変わる") && !strings.Contains(v.Why, "戻す commit") {
+			t.Errorf("%s = %s / %q, want 消さない", name, v.Action, v.Why)
+		}
+	}
+	for _, name := range []string{"pc-c-004", "pc-c-005", "pc-c-006"} {
+		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, "戻す commit") {
+			t.Errorf("%s = %s / %q, want 消さない / 戻す commit", name, v.Action, v.Why)
 		}
 	}
 	if v := got["pc-c-003"]; v.Action != RemoveAll {
 		t.Errorf("取り込んだ後に master が変えた pc-c-003 = %s / %q, want %s", v.Action, v.Why, RemoveAll)
+	}
+}
+
+// patch が全部一致しても、重ねる比較 (merge-tree) が失敗したら消さない。歴史が繋がらない取り込む先では merge-tree が rc=128 で断る。
+func TestJudgeKeepsWhenMergeTreeFails(t *testing.T) {
+	f := newFixture(t, sandbox)
+	wt := f.add("C-001")
+	head := f.commit(wt, "x.txt")
+	root := git(t, f.repo, "commit-tree", "-m", "base2", "master^{tree}")
+	other := git(t, f.repo, "commit-tree", "-m", "x2", "-p", root, head+"^{tree}")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", other)
+
+	if v := f.scan()["pc-c-001"]; v.Action != Keep || !strings.Contains(v.Why, "比較に失敗した") {
+		t.Errorf("pc-c-001 = %s / %q, want 消さない / 比較に失敗した", v.Action, v.Why)
 	}
 }
 

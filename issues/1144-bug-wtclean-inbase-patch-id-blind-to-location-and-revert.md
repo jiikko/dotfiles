@@ -25,8 +25,18 @@ patch が一致した後に、head を取り込む先へ `git merge-tree --write
 衝突したら今までどおり patch の一致を採る。木を比べる形だけにしないのは、取り込んだ後に master が同じ行をさらに変えたものが衝突し、
 正しく取り込まれたものまで残すため (judge.go の inBase のコメント。2026-09-26 の実物で 36 個中 17 個)。
 
-残る穴: 衝突し、かつ同じ patch が別の場所にしかないものは消す側に判定されたまま。衝突したときに分岐点からの patch を数え直す bin/land の形は、
-patch の一致を見る点で同じ穴を持つので、ここでは足さない。
+木の比較だけでは足りない: 実物の取り込み済みのブランチ 150 本を今の origin/master に重ねると、150 本とも衝突した (反証レビューが 2026-12-03 に測定)。
+master が同じファイルを触り続けるので、取り込んでから日が経つと木の判定は効かず、revert された後に近くの行が編集されたものも patch の一致で消していた。
+そこで patch の比較に、head の commit を逆向きにした patch-id (git log -R) が取り込む先の側にあるかを足す。あれば「戻す commit がある」として消さない
+(revert は元の patch の逆向き。`-R` は見出しの a/ b/ も入れ替えるので、`--src-prefix=b/ --dst-prefix=a/` で順向きと同じ見出しに揃える。揃えないと patch-id が一致しない)。
+
+残る穴 (消す側に判定されたまま):
+- 衝突し、かつ同じ patch が別の場所にしかないもの。衝突したときに分岐点からの patch を数え直す bin/land の形は、patch の一致を見る点で同じ穴を持つので足さない
+- `.gitattributes` に merge driver (`merge=ours` など) を書いた repo。merge-tree が driver に従い、別の場所に入った形でも木が変わらない。dotfiles の .gitattributes には merge= の行が無く、core.attributesFile も無い (2026-12-03)
+- 手で書き戻した revert (逆向きの patch と空白・文脈が違う形)。patch-id が一致しないので戻す commit と見なせない
+
+残しすぎる側: head の中で自分を戻した commit と、戻した後にもう一度入れた (revert の revert) ものは「戻す commit がある」で残す。実物の 196 本 (worktree-pc-* と refs/pro-con/removed/*) では
+新しく残すものは 0 本・エラー 0 本で、「消してよい」の判定は 152 本のまま (2026-12-03。`inBase` を直接呼ぶ使い捨てのテストで測定)
 
 ## 関連ファイル
 
@@ -38,4 +48,10 @@ patch の一致を見る点で同じ穴を持つので、ここでは足さな�
 - [x] 再現するテストと修正 (fix(pro-con): wtclean が patch-id の一致だけで中身が master にあると読み、worktree とブランチを消すのを止める)。
   変異で red を確認: 木の判定を外す (pc-c-001・002 を消す) / 衝突を「木が変わる」とみなす (pc-c-003 を残す)
 - [x] 同じ仕組み (patch の一致で消す・取り込み済みとみなす) を src・bin・scripts・hooks で grep: wtclean と bin/land のほかに無い
-- [ ] 敵対的レビュー (opus)
+- [x] 敵対的レビュー (opus) 1 周目: 指摘 5 件 → 直した 4 件 / 記録 1 件
+  - P2-1 revert の後に近くの行を master が変える・P2-2 2 本のうち後の 1 本だけ revert・P3-1 既存のファイルへの変更の revert の後にファイルを消す:
+    どれも衝突して patch の一致に戻り、消していた (修正の前からある)。戻す commit (逆向きの patch-id) を見る判定を足した (fix(pro-con): wtclean が戻された commit を patch の一致で消さない)
+  - P3-3 merge-tree が失敗した経路をテストが守っていない: 歴史の繋がらない取り込む先 (merge-tree が rc=128) で「比較に失敗した」になるテストを足した
+  - P3-2 merge driver の repo (記録): 上の「残る穴」
+  - 変異で red を確認: 逆向きの見出しを揃えない (pc-c-004 を消す) / 戻す commit の判定を外す (pc-c-005 を消す) / merge-tree の err を捨てる (比較に失敗しない)
+- [ ] 敵対的レビュー 2 周目 (直した差分)
