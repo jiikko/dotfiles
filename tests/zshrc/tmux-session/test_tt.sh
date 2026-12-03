@@ -362,7 +362,7 @@ RELOAD_OUT="$(env -u TMUX -u TMUX_PANE HOME="$TMP_HOME" TMUX_TMPDIR="$TMP_HOME/t
   tt                                          # ラッパーが temp を source → V1
   print "_tt_impl() { print RELOAD_V2 }" > "'"$LIVE_LIB"'"
   tt                                          # 再 source → 最新の V2
-' 2>&1)"
+' 2>&1)" || true   # 🚨 rc で抜けない: 退行で本物の _tt_impl が走ると非 0 で終わり、set -e が下の検証の前に理由を出さずに抜ける
 
 # ---- 検証 -------------------------------------------------------------------
 # 共通 assertion ヘルパー (case_line / assert_eq_line) は lib へ集約 (3 テストで verbatim 重複していた)。
