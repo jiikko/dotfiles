@@ -457,7 +457,7 @@ issue の読み方 (状態 = ファイルの位置、`epic/<name>/` の 2 段、
 操作 (画面は置き場ごとの隔離した tmux サーバ `-L pro-con-e2e-<hash>` で動く。ユーザーの tmux の設定は読まない):
 
 ```sh
-bin/pro-con e2e scenario ./tmp/e2e      # 依頼 → 質問 → 回答 → テストの係 → レビュー → Q → quit を通しで確かめる (約 30 秒)
+bin/pro-con e2e scenario ./tmp/e2e      # 依頼 → 質問 → 回答 → テストの係 → レビュー → Q → quit を通しで確かめる (CI の runner で 10 秒ほど。2026-12-03 の run で `test_e2e_scenario.sh` が約 8 秒)
 bin/pro-con e2e start ./tmp/e2e         # 手で動かすとき: 起動
 bin/pro-con e2e keys ./tmp/e2e n        # tmux のキー名で送る (Enter / Escape / Q / r / l ...)
 bin/pro-con e2e text ./tmp/e2e "依頼の文"
