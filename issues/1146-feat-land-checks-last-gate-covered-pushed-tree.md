@@ -104,7 +104,10 @@ P1 2 件 / P2 5 件 / P3 9 件。P1・P2 は全部直した。
   - 記録を並行で詰めると行が消える (偽の赤の向き。4000 行で詰める処理はテストに無い)
   - 文書だけの判定は新しい方から 50 本まで (偽の赤の向き)
   - `git_location_env_unset` が検査のコマンドにも効く (GIT_DIR を持ったまま make test を回すと別の repo を見る方が害が大きい。`git -c` を注入する呼び出し元は見つからなかった)
-- 検証: worktree で root の `make test` を回した (結果は下)
+- 検証: worktree で root の `make test` を回した (2026-12-03、最後の commit「fix(land): verified_trees.sh の pipefail 下の `| grep -q` を here-string にし、…」の木)。
+  1 回目は自分の変更の赤が 2 つ出た (test-pipefail-grep-q が verified_trees.sh の `| grep -q` 4 か所を落とした / test_run_make_targets_parallel.sh の配線の検査が
+  run で包んだ test-lint を知らなかった)。直した後の 2 回目は test-instruction-budget だけが赤 (他の repo の層 jiikko/dropbox-multi-video-player-electron が
+  OTHER_REPO_RESERVE を 7 字超えている。この変更と関係なく、着手前から赤)。そのため `test` の記録は書かれず、land は `--untested` に理由を書いて通した
 
 ### 敵対的レビュー 2 周目 (opus 1 本、直した差分に対して)
 
