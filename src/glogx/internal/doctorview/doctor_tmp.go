@@ -332,7 +332,11 @@ func tmpPrompt(rep tmpReport) string {
 	case rep.repoTmp != "" && rep.repoErr != "":
 		b.WriteString("- この repo の tmp/ (" + termsafe.PlainLine(rep.repoTmp) + "): 数えられません (" + rep.repoErr + ")\n")
 	case rep.repoTmp != "":
-		b.WriteString("- この repo の tmp/ (" + termsafe.PlainLine(rep.repoTmp) + "): " + tmpCount(rep.repo.Total) + " (起動時の削除には関係しない)\n")
+		b.WriteString("- この repo の tmp/ (" + termsafe.PlainLine(rep.repoTmp) + "): " + tmpCount(rep.repo.Total) + " (起動時の削除には関係しない)")
+		if text := tmpUnreadableText(rep.repo); text != "" {
+			b.WriteString("。" + text)
+		}
+		b.WriteString("\n")
 	}
 	b.WriteString("消す前に、種類ごとの件数と失うものを見せて確認して。")
 	return b.String()

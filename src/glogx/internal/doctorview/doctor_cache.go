@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"doctor/cachedir"
@@ -457,6 +458,12 @@ func loadDoctorSnapshotAny() (doctorSnapshot, bool) {
 	sn.Brew = sanitizeRestoredBrew(sn.Brew)
 	return sn, true
 }
+
+// doctorMutationGen は実体を変える操作 (trackMutation) の前と後で進める世代。走査の結果は、走査を始めた時点の世代から
+// 変わっていたら保存しない (DoctorView.resultsPredateMutation)。消すだけでは足りない: 削除の後に遅れて届いた
+// brew doctor / svc / disk の結果を受けると、削除の前に測ったメモリの値で snapshot と起動トーストを書き直す。
+// プロセスの中で 1 つ (別の glogx のプロセスの書き込みは防がない)。
+var doctorMutationGen atomic.Int64
 
 // forgetDoctorResults は実体を変える操作 (削除・コマンドの実行) の前と後に呼ぶ。それより前に測った値を、
 // 次に開いたときの復元 (loadDoctorSnapshot)・重いエントリの再利用 (doctorReuseFrom)・起動のトースト

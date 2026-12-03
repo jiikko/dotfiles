@@ -89,9 +89,11 @@ type DoctorView struct {
 	// ssd は nil = 走査中。docker と同じくキャッシュに載せない (doctor_ssd.go の冒頭)
 	ssd *ssd.Report
 	// tmp は nil = 数えている途中。ssd と同じくキャッシュに載せない (doctor_tmp.go の冒頭)
-	tmp        *tmpReport
-	startedAt  time.Time
-	snapshotAt time.Time // 前回の結果をそのまま出しているときの走査時刻 (zero = 今回走査した)
+	tmp       *tmpReport
+	startedAt time.Time
+	// scanMutationGen は走査を始めたときの doctorMutationGen
+	scanMutationGen int64
+	snapshotAt      time.Time // 前回の結果をそのまま出しているときの走査時刻 (zero = 今回走査した)
 
 	// enterDetail は「Enter で今開いた行」。次の描画でカーソルをその中の最初の対象パスへ移す
 	// (開いてから j を何度も押さずに、消したいディレクトリへ直接行けるようにする)
@@ -337,6 +339,7 @@ func (v *DoctorView) start(force bool) tea.Cmd {
 	v.del.reset()
 	v.diskResults, v.diskRep, v.svcRep, v.brew, v.docker, v.ssd, v.tmp = nil, nil, nil, nil, nil, nil, nil
 	v.startedAt = app.TimeNow()
+	v.scanMutationGen = doctorMutationGen.Load()
 	v.snapshotAt = time.Time{}
 	if !force {
 		if sn, ok := loadDoctorSnapshot(app.TimeNow()); ok {
@@ -493,6 +496,9 @@ func (v *DoctorView) Stop() {
 //	                     恒久的に測れない Mac」でキャッシュが永久に凍結する。沈黙は Failed 件数を
 //	                     キャッシュに持たせ、トースト側で「N 件は診断できず」を出して防ぐ
 func (v *DoctorView) saveCache(rep disk.Report) {
+	if v.resultsPredateMutation() {
+		return
+	}
 	prev, _ := loadDoctorDiskCache()
 	_ = saveDoctorDiskCache(doctorCacheFromReport(rep, prev)) // 保存失敗は表示に影響しない
 }
@@ -545,10 +551,16 @@ func (v *DoctorView) receiveBrew(msg doctorBrewMsg) {
 // 🚨 snapshot から復元した画面 (snapshotAt が立っている) では書かない。復元後に取り直した brew が
 // 届いたときに書くと、走査していない disk / svc を新しい ScannedAt で保存し直し、TTL を延ばし続ける。
 func (v *DoctorView) maybeSaveSnapshot() {
-	if v.diskRep == nil || v.svcRep == nil || v.brew == nil || v.diskRep.Partial || !v.snapshotAt.IsZero() {
+	if v.diskRep == nil || v.svcRep == nil || v.brew == nil || v.diskRep.Partial || !v.snapshotAt.IsZero() || v.resultsPredateMutation() {
 		return
 	}
 	_ = saveDoctorSnapshot(doctorSnapshot{ScannedAt: app.TimeNow(), Disk: *v.diskRep, Svc: *v.svcRep, Brew: *v.brew})
+}
+
+// resultsPredateMutation は、今の結果の一部でも走査を始めた後の削除・コマンドの実行より前に測ったものかを返す
+// (保存すると、forgetDoctorResults が消した削除前の値を書き戻す)。走査し直し (start) で揃う。
+func (v *DoctorView) resultsPredateMutation() bool {
+	return doctorMutationGen.Load() != v.scanMutationGen
 }
 
 // doctorAction は handleKey の結果 (rlDash と同じ語彙)。

@@ -298,17 +298,18 @@ func TestTmpUnreadableIsShownButMarkKept(t *testing.T) {
 	tmpdir.Unreadable = 3
 	c.Tmpdir = &tmpdir
 	v, _ := openTmpTab(t, c, nil)
+	v.tmp.repoTmp, v.tmp.repo = "/repo/tmp", tmpclean.AreaCount{Total: 10, Unreadable: 7}
 	if got := v.tmpTabSummary(testOpts(20)); got != "✅" {
 		t.Errorf("タブ行の印 %q (✅ のまま)", got)
 	}
 	out := testText(v, 30)
 	prompt := tmpPrompt(*v.tmp)
-	for _, want := range []string{"✅ ok", "読めなかった項目 59件 (中身は合計に入っていません)", "読めなかった項目 3件"} {
+	for _, want := range []string{"✅ ok", "読めなかった項目 59件 (中身は合計に入っていません)", "読めなかった項目 3件", "読めなかった項目 7件"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("画面に %q が無い:\n%s", want, out)
 		}
 	}
-	for _, want := range []string{"読めなかった項目 59件", "読めなかった項目 3件"} {
+	for _, want := range []string{"読めなかった項目 59件", "読めなかった項目 3件", "読めなかった項目 7件"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("プロンプトに %q が無い:\n%s", want, prompt)
 		}

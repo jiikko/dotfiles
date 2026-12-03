@@ -45,4 +45,5 @@ doctor の「一時領域」タブは、数えられなかったもの (読め�
 - [x] 回帰テスト (`TestTmpSkippedTmpdirIsShown` / `TestTmpUnreadableIsShownButMarkKept` / `TestCountReportsWhyTmpdirSkipped`) と変異検証。次の 8 本の変異がどれも想定のテストで red (`mutate-verify`、2026-12-03):
   ❓ の分岐を消す / 理由の行を消す / プロンプトの理由を消す / 理由の無害化を外す / ❓ の分岐を閾値より前に置く /
   作業場所の読めなかった行を消す / プロンプトの読めなかった件数を消す / `count` で理由を渡さない
-- [ ] 敵対的レビュー
+- [x] 敵対的レビュー (1152 と同じ run)。1153 で壊せたのは 1 件: repo の tmp/ の読めなかった件数が画面にだけ出てプロンプトに無かった → 直した (変異で red を確認)。
+  壊せなかったもの: ❓ / 🚨 の分岐、理由の無害化、`resolveRoots` の止める経路の文言と rc、`tmpclean count` の出力に依存する skill / bin / tests は無い

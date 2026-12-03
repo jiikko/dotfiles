@@ -13,16 +13,19 @@ import (
 )
 
 // seedDoctorResults は削除前の走査結果 (snapshot と起動トーストのキャッシュ) を置き、トーストの既読時刻を返す。
+// snapshot には重いエントリを入れる (再利用の経路が削除前の値を返せる状態から始める)。
 func seedDoctorResults(t *testing.T) time.Time {
 	t.Helper()
-	writeTestSnapshot(t, doctorSnapshot{ScannedAt: time.Now()})
+	heavy := disk.Result{Entry: disk.Entry{ID: "thing", Label: "Thing キャッシュ"}, Status: disk.StatusOK, Size: 4096,
+		Elapsed: 2 * doctorHeavyElapsed, MeasuredAt: time.Now()}
+	writeTestSnapshot(t, doctorSnapshot{ScannedAt: time.Now(), Disk: disk.Report{ScannedAt: time.Now()}.WithResults([]disk.Result{heavy})})
 	notified := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if err := saveDoctorDiskCache(doctorDiskCache{ScannedAt: time.Now(), Total: 4096, LastNotifiedAt: notified,
 		Entries: []doctorDiskCacheEntry{{ID: "thing", Label: "Thing キャッシュ", Size: 4096}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := loadDoctorSnapshotAny(); !ok {
-		t.Fatal("前提: snapshot を置けていない")
+	if sn, ok := loadDoctorSnapshotAny(); !ok || doctorReuseFrom(sn, ok, time.Now()) == nil {
+		t.Fatal("前提: 重いエントリを再利用できる snapshot を置けていない")
 	}
 	return notified
 }
@@ -31,8 +34,11 @@ func seedDoctorResults(t *testing.T) time.Time {
 // 起動トースト) が全部空になり、トーストの既読時刻だけが残ったことを見る。
 func assertDoctorResultsForgotten(t *testing.T, notified time.Time) {
 	t.Helper()
-	if _, ok := loadDoctorSnapshotAny(); ok {
+	if sn, ok := loadDoctorSnapshotAny(); ok {
 		t.Error("削除の後に削除前の snapshot が残っている (開き直すと消したはずの値が出る)")
+		if doctorReuseFrom(sn, ok, time.Now()) != nil {
+			t.Error("削除前の重いエントリを再利用する")
+		}
 	}
 	c, ok := loadDoctorDiskCache()
 	if !ok {
@@ -72,9 +78,6 @@ func TestDoctorDeleteForgetsPreviousResults(t *testing.T) {
 	assertDoctorResultsForgotten(t, notified)
 	if out := testText(v, 30); strings.Contains(out, "前回の走査結果を消せませんでした") {
 		t.Errorf("消せたのに失敗を出している:\n%s", out)
-	}
-	if got := doctorReuseFrom(doctorSnapshot{}, false, time.Now()); got != nil {
-		t.Error("再利用の元が残っている")
 	}
 }
 
@@ -143,11 +146,10 @@ func TestDoctorCmdRunForgetsPreviousResults(t *testing.T) {
 	assertDoctorResultsForgotten(t, notified)
 }
 
-// 前回の走査結果を消せなかったら、削除の結果の画面にそれを出す (黙ると、開き直したときに削除前の値が出る理由が分からない)。
-func TestDoctorDeleteShowsForgetFailure(t *testing.T) {
-	f := &fakeDelete{}
-	v := deleteTestView(t, f)
-	seedDoctorResults(t)
+// lockDoctorCacheDir はキャッシュの dir から書き込みを外す (snapshot も起動トーストのキャッシュも消せなくなる)。
+// root は権限で書けなくならないので skip する (呼び出し元のテストは structure_ratchet_test.go の skipAllowlist に載せる)。
+func lockDoctorCacheDir(t *testing.T) {
+	t.Helper()
 	path, err := doctorSnapshotPath()
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +162,23 @@ func TestDoctorDeleteShowsForgetFailure(t *testing.T) {
 	if err := os.Remove(path); err == nil {
 		t.Skip("書き込みを外した dir の中を消せてしまう (root で走っている)")
 	}
+}
+
+// 前回の走査結果を消せなかったら、削除の結果の画面にそれを出す (黙ると、開き直したときに削除前の値が出る理由が分からない)。
+func TestDoctorDeleteShowsForgetFailure(t *testing.T) {
+	f := &fakeDelete{}
+	v := deleteTestView(t, f)
+	seedDoctorResults(t)
+	lockDoctorCacheDir(t)
+	deleteThing(t, v, f)
+	if out := testText(v, 30); !strings.Contains(out, "前回の走査結果を消せませんでした") {
+		t.Errorf("消せなかったことを結果の画面に出していない:\n%s", out)
+	}
+}
+
+// deleteThing は「thing」を下見 (d) してから本番 (y) で削除し、結果の画面まで進める。
+func deleteThing(t *testing.T, v *DoctorView, f *fakeDelete) {
+	t.Helper()
 	v.HandleKey(" ", 20)
 	f.rep = disk.DeleteReport{DryRun: true, Entries: []disk.EntryOutcome{
 		{ID: "thing", Label: "Thing キャッシュ", Method: "rm", Outcome: disk.OutcomePlanned, BeforeSize: 4096,
@@ -170,7 +189,78 @@ func TestDoctorDeleteShowsForgetFailure(t *testing.T) {
 		{ID: "thing", Label: "Thing キャッシュ", Outcome: disk.OutcomeDeleted}}}
 	v.HandleKey("y", 20)
 	_ = runDeleteCmds(t, v, v.TakeDeleteCmd())
+	if v.del.result == nil {
+		t.Fatalf("結果の画面に来ていない: %+v", v.del)
+	}
+}
+
+// 削除の後に遅れて届いた走査 (brew doctor は最長 60 秒) の結果で、削除の前に測ったメモリの値を snapshot に書かない。
+// 走査し直した結果は書く (止めるのは、削除より前に始まった走査の結果だけ)。
+func TestDoctorLateScanAfterDeleteDoesNotRestorePreDeleteValues(t *testing.T) {
+	f := &fakeDelete{}
+	v := deleteTestView(t, f)
+	notified := seedDoctorResults(t)
+	v.brew = nil // brew doctor がまだ返っていない (d / y はディスクの結果だけで通る)
+	deleteThing(t, v, f)
+	v.Receive(doctorBrewMsg{gen: v.gen, res: brewDoctorResult{}})
+	assertDoctorResultsForgotten(t, notified)
+	v.close()
+	runCmds(t, v, v.open())
+	for _, r := range v.diskResults {
+		if r.FromSnapshot {
+			t.Errorf("開き直しで削除前の snapshot を復元した: %s size=%d", r.Entry.ID, r.Size)
+		}
+	}
+	if _, ok := loadDoctorSnapshotAny(); !ok {
+		t.Error("削除の後に始めた走査の結果を snapshot に書いていない")
+	}
+}
+
+// コマンドの実行 (x → y) の後に完走したディスクの走査は、実行の前に測った値を起動トーストと snapshot に書かない。
+func TestDoctorLateDiskScanAfterCmdRunIsNotSaved(t *testing.T) {
+	v := deleteTestView(t, &fakeDelete{})
+	pre := *v.diskRep
+	notified := seedDoctorResults(t)
+	v.diskRep = nil // ディスクの走査がまだ終わっていない
+	v.deps.BrewRun = func(context.Context, string, ...string) (string, string, int, error) { return "", "", 0, nil }
+	_ = runDeleteCmds(t, v, v.startCmdRun([]doctorCmdAction{{label: "掃除", cmd: "brew cleanup"}}))
+	v.Receive(doctorDiskMsg{gen: v.gen, ev: doctorDiskEvent{rep: &pre}})
+	assertDoctorResultsForgotten(t, notified)
+}
+
+// 消せなかったことは、コマンドの実行の結果の画面にも出す。
+func TestDoctorCmdRunShowsForgetFailure(t *testing.T) {
+	v := deleteTestView(t, &fakeDelete{})
+	seedDoctorResults(t)
+	lockDoctorCacheDir(t)
+	v.deps.BrewRun = func(context.Context, string, ...string) (string, string, int, error) { return "", "", 0, nil }
+	_ = runDeleteCmds(t, v, v.startCmdRun([]doctorCmdAction{{label: "掃除", cmd: "brew cleanup"}}))
 	if out := testText(v, 30); !strings.Contains(out, "前回の走査結果を消せませんでした") {
-		t.Errorf("消せなかったことを結果の画面に出していない:\n%s", out)
+		t.Errorf("消せなかったことを実行の結果の画面に出していない:\n%s", out)
+	}
+}
+
+// snapshot だけを消せない (起動トーストのキャッシュは書ける) ときも、消せなかったと出す。
+func TestDoctorDeleteShowsSnapshotOnlyForgetFailure(t *testing.T) {
+	f := &fakeDelete{}
+	v := deleteTestView(t, f)
+	seedDoctorResults(t)
+	path, err := doctorSnapshotPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 中身のある dir に置き換えると os.Remove が失敗する (dir は書けるので起動トーストのキャッシュは書ける)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deleteThing(t, v, f)
+	if c, ok := loadDoctorDiskCache(); !ok || len(c.Entries) != 0 {
+		t.Fatalf("前提: 起動トーストのキャッシュは空にできているはず: %+v", c)
+	}
+	if out := testText(v, 30); !strings.Contains(out, "前回の走査結果を消せませんでした") {
+		t.Errorf("snapshot を消せなかったことを出していない:\n%s", out)
 	}
 }

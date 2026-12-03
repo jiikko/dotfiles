@@ -402,19 +402,21 @@ func (v *DoctorView) startCmdRun(acts []doctorCmdAction) tea.Cmd {
 	})
 }
 
-// trackMutation は実体を変える処理を latch に載せて走らせ、その前と後に前回の走査結果を消す
-// (forgetDoctorResults)。前で消すのは、走っている間に閉じて開き直したときに削除前の snapshot を戻さないため。
-// 後でも消すのは、走っている間に完走した別の走査が、途中まで消えた状態を snapshot に書くため。
+// trackMutation は実体を変える処理を latch に載せて走らせ、その前と後に世代を進めて (doctorMutationGen) 前回の
+// 走査結果を消す (forgetDoctorResults)。前で消すのは、走っている間に閉じて開き直したときに削除前の snapshot を
+// 戻さないため。後でも進めて消すのは、走っている間に始まって完走した走査が、途中まで消えた状態を書くため。
 // 返すのは消せなかったときの文 ("" = 消せた)。
 func trackMutation(f func()) (forgetErr string) {
+	forget := func() {
+		doctorMutationGen.Add(1)
+		if err := forgetDoctorResults(); err != nil {
+			forgetErr = err.Error()
+		}
+	}
 	doctorTrack(func() {
-		if err := forgetDoctorResults(); err != nil {
-			forgetErr = err.Error()
-		}
+		forget()
 		f()
-		if err := forgetDoctorResults(); err != nil {
-			forgetErr = err.Error()
-		}
+		forget()
 	})
 	return forgetErr
 }

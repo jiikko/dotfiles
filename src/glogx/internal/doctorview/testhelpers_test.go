@@ -19,7 +19,9 @@ import (
 // testView はテスト用の DoctorView (外への口は doctortest.FakeDeps)。
 func testView(t *testing.T) *DoctorView {
 	t.Helper()
-	v := &DoctorView{}
+	// 走査を始めた時点の世代を控える (本番は start が控える)。他のテストの削除で世代が進んでいるので、
+	// 控えないと saveCache・maybeSaveSnapshot を直接呼ぶテストで保存が止まる
+	v := &DoctorView{scanMutationGen: doctorMutationGen.Load()}
 	v.SetDeps(Deps(doctortest.FakeDeps(t)))
 	return v
 }
