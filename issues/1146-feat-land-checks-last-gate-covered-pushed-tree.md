@@ -44,19 +44,17 @@ push の入口は今は `bin/land` に寄っている (1133)。`bin/land` は pu
 - 緑だった検査が、CI の検査を全部含んでいるか (CI だけの workflow・paths filter の検査)。CI と手元の差は `use-ci-log-for-ci-inspection.md` の範囲
 - 記録を書き換える・別の木の記録を写すような意図的な迂回
 
-## 未決 (実装の前にユーザーに聞く)
+## 決定 (ユーザー決定 2026-12-03)
 
-- 記録が無いとき、push の前で止める (rc=1。worktree は残る) か、知らせるだけにするか
-  - 止める: 7 回のどれも、検査を回していないか rc を見ていないので、赤い出力そのものが無い。知らせる文が出ても、読み飛ばす同じ形が残る
-  - 知らせるだけ: memory `ci-cost-push-trigger-only.md` と 1134 は「CI の赤で作業や Stop を止める仕組みは作らず知らせるだけ」と書いている。文面は CI の話だが、「作業を止めない」の趣旨は手元の確かめにも当てはまりうる
-  - どちらにするかはユーザーが決める
+- 記録が無いときは push の前で止める (rc=1。worktree は残る)。止めたくない場面は `--untested '<理由>'` で通す。
+  memory `ci-cost-push-trigger-only.md` の「CI の赤で止めず知らせるだけ」は CI の話で、push の前の手元の確かめには当てない
 
 ## 受け入れ条件
 
 - [ ] 緑の `make test` の後に全部を commit して land すると通る (未 commit の木で記録しても、commit した木と照合して一致する)
 - [ ] memory の代わりの組 (module の lint / test + `make test-lint test-unused-excluding-tests`) が全部緑の木でも通る
 - [ ] README・issues/ だけを足して land しても通る。`_claude/rules` の md を変えたら通らない
-- [ ] 検査の後に .go / .sh を 1 行変えて land すると、差のファイルが出る (止めるか知らせるかは未決の答えに従う)
+- [ ] 検査の後に .go / .sh を 1 行変えて land すると、差のファイルが出る 、push の前で止まる (rc=1)
 - [ ] 赤だった検査・指紋が変わった run の木は記録されない
 - [ ] rebase で取り込みがあり `--check` が無いとき、組み合わせが未検査だと出る
 - [ ] `--untested '<理由>'` で通り、理由が出力に残る
