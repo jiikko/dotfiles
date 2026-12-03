@@ -50,7 +50,9 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - tmux_server_watchdog.sh は `trap '' TERM` が生命線 (サーバは終了時に run-shell 子プロセスへ
   SIGTERM を送る。3.7b 実測 2026-07-30)。外すと肝心の死亡瞬間に watchdog ごと死ぬ
 - 共有の観測ログ (~/.cache/tt-restore-trigger.log) に書くスクリプトは default socket ゲート
-  (lib/tmux_resurrect_guards.sh の tt_on_default_server) を通す。-L テストサーバも conf を source して同じ hook を
+  (lib/tmux_resurrect_guards.sh の tt_on_default_server) を、本番の lock を待つ・観測ログに書くより前に通す。ゲートはサーバに届かないと
+  通すので、サーバが消えた後にも走る書き手 (popup の end) は、呼ぶ前に $TMUX の socket の字面を比べる (tmux_scratch_popup_log.sh)。
+  -L テストサーバも conf を source して同じ hook を
   持つため、ゲート無しだとテストのイベントが本番の死因分類 (watchdog の verdict) を汚す。
   **書き手は lib/tmux_resurrect_guards.sh の `tt_trigger_log` だけ**にする (行書式の正本を 1 箇所に保つため)。
   直接 append する箇所は `make test-trigger-log-writers` (`scripts/check_trigger_log_writers.sh`)
@@ -114,3 +116,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
   「高さ == window 高さ」も受理せず (実測)、失敗は呼び出し側で無音になるため、2 箇所に
   分かれていた間は panel 側だけが境界を許して幅 150 以下の window で出なくなっていた
   (issue 377)。現在の利用者は bin/tmux-toast と tmux_agent_panel.sh
+- scripts/ の下で mkdir の lock を取るスクリプトは lib/tmux_resurrect_guards.sh の `tt_lock_acquire`・`tt_lock_release_if_owner`・
+  `tt_lock_dir_older_than`・`tt_lock_sweep_stale` を通し、奪取と古さの判定を自前で書かない (消す → 作るの 2 手は、同時に来た 2 本が
+  両方取る。issue 103)。戻り値 (0/1/2) の受け方と、stale の政策を呼び出し側に残す理由は `tt_lock_acquire` の冒頭。stale の政策が違う lock は
+  先に bin/lockman (`with --wait --ttl`) を見る
