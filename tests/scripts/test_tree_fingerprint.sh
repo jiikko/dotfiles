@@ -86,7 +86,7 @@ fi
 # test-guarded の rc: 本体の赤を潰さない・変わったら赤・比べられなくても赤 (本体を差し替えた Makefile で実際に走らせる)
 guarded_rc() { # $1=本体の rc $2=本体の間にすること → test-guarded の rc
   { printf 'test-all:\n\t@%s; exit %s\n\n' "$2" "$1"
-    sed -n '/^test-guarded:/,/^$/p' "$ROOT_DIR/Makefile" | sed "s#\./scripts/tree_fingerprint\.sh#$FP#g"
+    sed -n '/^test-guarded:/,/^$/p' "$ROOT_DIR/Makefile" | sed -e "s#\./scripts/tree_fingerprint\.sh#$FP#g" -e "s#\./scripts/verified_trees\.sh#$ROOT_DIR/scripts/verified_trees.sh#g"
   } > "$WORK/Makefile" # $(MAKE) は -f を引き継がないので、本体の差し替えは既定の名前で置く
   local rc=0
   ( cd "$WORK" && make -s test-guarded >/dev/null 2>&1 ) || rc=$?

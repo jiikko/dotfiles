@@ -53,12 +53,55 @@ push の入口は今は `bin/land` に寄っている (1133)。`bin/land` は pu
 
 ## 受け入れ条件
 
-- [ ] 緑の `make test` の後に全部を commit して land すると通る (未 commit の木で記録しても、commit した木と照合して一致する)
-- [ ] memory の代わりの組 (module の lint / test + `make test-lint test-unused-excluding-tests`) が全部緑の木でも通る
-- [ ] README・issues/ だけを足して land しても通る。`_claude/rules` の md を変えたら通らない
-- [ ] 検査の後に .go / .sh を 1 行変えて land すると、差のファイルが出る 、push の前で止まる (rc=1)
-- [ ] 赤だった検査・指紋が変わった run の木は記録されない
-- [ ] rebase で取り込みがあり `--check` が無いとき、組み合わせが未検査だと出る
-- [ ] `--untested '<理由>'` で通り、理由が出力に残る
-- [ ] 記録の照合・文書だけの例外の判定を外す変異で、テストが赤になる
-- [ ] `bin/land --help` と `.claude/rules/worktree-per-session.md` の land の行に、この確かめを書く
+- [x] 緑の `make test` の後に全部を commit して land すると通る (未 commit の木で記録しても、commit した木と照合して一致する)
+- [x] memory の代わりの組 (module の lint / test + `make test-lint test-unused-excluding-tests`) が全部緑の木でも通る
+- [x] README・issues/ だけを足して land しても通る。`_claude/rules` の md を変えたら通らない
+- [x] 検査の後に .go / .sh を 1 行変えて land すると、差のファイルが出る 、push の前で止まる (rc=1)
+- [x] 赤だった検査・指紋が変わった run の木は記録されない
+- [x] rebase で取り込みがあり `--check` が無いとき、組み合わせが未検査だと出る
+- [x] `--untested '<理由>'` で通り、理由が出力に残る
+- [x] 記録の照合・文書だけの例外の判定を外す変異で、テストが赤になる
+- [x] `bin/land --help` と `.claude/rules/worktree-per-session.md` の land の行に、この確かめを書く
+
+## 進捗
+
+- 実装 (commit「feat(land): push する木を最後に緑で終わった検査が見ていたかを確かめる (1146)」と「fix(land): 1146 の敵対的レビューの指摘を直す」):
+  - `scripts/verified_trees.sh` を足した。`run <label> -- <cmd>` が検査を包み、緑で、走っている間に指紋が変わっていなければ、検査の前に取った作業ツリー全体の木を
+    git の共通 dir の `verified-trees` に記録する。`check <tree> <base>` で照合する
+  - root の Makefile: `test` (test-guarded)・`test-lint`・`test-unused-excluding-tests` を run で包み、`make test-module M=src/<m>` (module の lint と test) を足した
+  - `bin/land` の段 1.5: rebase の前の `HEAD^{tree}` を照合し、無ければ差のファイルと回すコマンドを出して rc=1 で止める。`--untested '<理由>'` で通し、理由を出す。
+    取り込みがあり `--check` が無いときは、合わせた木を誰も検査していないと出す
+  - 文書だけの例外: issues/ の md・.keep・audit-log と root の README.md。docs/ は入れない (issue のパスの参照を tests/issues/test_issue_path_refs_not_stale.sh が見て、
+    CI の Tests が回す)。`_claude/` の md・各 dir の README.md も入れない
+  - 代わりの組は、差に Go の module の変更が 1 つ以上あり、module の外の差が文書だけのときに限る。変えた module を go.mod の replace で使う module も求める
+  - memory `make-lint-test-before-commit.md` の代わりの組の module の lint / test を `make test-module M=src/<dir>` で回すよう直した
+    (`make -C` を直に打つと記録が残らず land が止まる)
+- テスト: `tests/bin/test_land.sh` の 21 節 (検査の記録 15 場面)、`tests/scripts/test_verified_trees_wiring.sh` (Makefile の包みと包んだ先のコマンドの実在)。
+  既存の land の場面は、打つ直前の木を記録する補助 (`land`) を通し、照合だけを見る場面は `land_raw` で打つ
+- 変異 (mutate-verify、どれも rc=0 で、狙ったケースが赤):
+  1. 記録の照合で木を見ない → 検査の後に .sh を変えた land が通る
+  2. 文書だけの判定を常に真 → `_claude/rules` の md の land が通る
+  3. Makefile の test-lint の包んだ先の空白を落とす → 配線のテストが赤
+  4. 代わりの組の「module の外の差」の判定を外す → module の外の変更の land が通る
+  5. run の指紋の照合を外す → 走っている間に書き換えて元に戻した木が記録される
+
+### 敵対的レビュー (opus 1 本、2026-12-03)
+
+P1 2 件 / P2 5 件 / P3 9 件。P1・P2 は全部直した。
+
+- P1 Makefile の test-lint の行で、包んだ先のコマンドと最初の target の間の空白が落ちていた (Edit の置換で末尾の空白が消えた)。`make test` と CI の Lint が常に赤になり、
+  記録が書かれない → 直し、配線のテスト (上) を足した。最後の編集の後に make test を回していれば出た形で、このゲートが防ぐ形そのもの
+- P1 代わりの組が、module を変えていない変更 (shell・hook・Makefile) にも当たった → module の外の差が文書だけのときに限った
+- P2 `docs/` の md は issue のパスの参照の検査で赤くなりうる → 文書の例外から外した
+- P2 `issues/` の md 以外 (.sh・.yml) も文書に数えていた → md・.keep・audit-log に絞った (issues.yml の stray の判定と同じ形)
+- P2 共有の module (testwait など) を変えたとき、replace で使う module を求めなかった → 辿って求める
+- P2 21f の後半が空の検査だった → 記録の木を検査の前に取る形 (下の P3) に変え、走っている間に書き換えて元に戻す手順にした (変異 5)
+- P2 test_land.sh が Makefile の配線を通らない → 配線のテストを足した
+- P3 で直したもの: 記録の木を検査の前に取る (指紋を比べた後の編集が記録に入らない)、日本語のパスを `core.quotePath=false` で読む、
+  `M=./src/x` の label を揃える、git の外では検査を回して記録だけを飛ばす、skip-worktree / assume-unchanged の印があると記録しない、消した module を求めない
+- P3 で記録だけにしたもの:
+  - `mutate-verify-list` などの判定は無い (対象外)
+  - 記録を並行で詰めると行が消える (偽の赤の向き。4000 行で詰める処理はテストに無い)
+  - 文書だけの判定は新しい方から 50 本まで (偽の赤の向き)
+  - `git_location_env_unset` が検査のコマンドにも効く (GIT_DIR を持ったまま make test を回すと別の repo を見る方が害が大きい。`git -c` を注入する呼び出し元は見つからなかった)
+- 検証: worktree で root の `make test` を回した (結果は下)

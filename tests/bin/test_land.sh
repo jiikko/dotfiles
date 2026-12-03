@@ -518,9 +518,21 @@ printf 'r\n' >"$work/vt_rules/wt/_claude/rules/x.md"
 git -C "$work/vt_rules/wt" add _claude && git -C "$work/vt_rules/wt" commit -qm rule
 land_raw vt_rules
 expect_rc "記録の後に _claude/rules の md を変えると止まる" vt_rules 1
+# docs/ の md (issue のパスの参照を make test が検査する) と issues/ の md 以外は文書に数えない
+for p in docs/x.md issues/x.sh; do
+  n="vt_nondoc_${p//[\/.]/_}"
+  setup "$n"
+  vrun "$n" test -- true
+  mkdir -p "$work/$n/wt/$(dirname "$p")"
+  printf 'd\n' >"$work/$n/wt/$p"
+  git -C "$work/$n/wt" add "$p" && git -C "$work/$n/wt" commit -qm nondoc
+  land_raw "$n"
+  expect_rc "記録の後に $p を足すと止まる" "$n" 1
+done
 
 # 21e. 代わりの組: test-lint・test-unused-excluding-tests・変えた module が同じ木で緑なら通る。module が欠けると止まる
 setup vt_alt
+git -C "$work/vt_alt/wt" push -q origin HEAD:master # setup の mine.txt (module の外) を自分の差から外す
 mkdir -p "$work/vt_alt/wt/src/m"
 printf 'module m\n' >"$work/vt_alt/wt/src/m/go.mod"
 git -C "$work/vt_alt/wt" add src && git -C "$work/vt_alt/wt" commit -qm m
@@ -531,14 +543,34 @@ expect_rc "代わりの組で module が欠けると止まる" vt_alt 1
 vrun vt_alt module:src/m -- true
 land_raw vt_alt
 expect_rc "代わりの組が揃うと通る" vt_alt 0
+# 変えた module を replace で使う module も要る。module の外の (文書でない) 変更があると代わりの組では通らない
+setup vt_alt_use
+mkdir -p "$work/vt_alt_use/wt/src/m" "$work/vt_alt_use/wt/src/c"
+printf 'module m\n' >"$work/vt_alt_use/wt/src/m/go.mod"
+printf 'module c\nreplace m => ../m\n' >"$work/vt_alt_use/wt/src/c/go.mod"
+git -C "$work/vt_alt_use/wt" add src && git -C "$work/vt_alt_use/wt" commit -qm base
+git -C "$work/vt_alt_use/wt" push -q origin HEAD:master
+printf 'module m // x\n' >"$work/vt_alt_use/wt/src/m/go.mod"
+git -C "$work/vt_alt_use/wt" commit -qam m2
+for l in test-lint test-unused-excluding-tests module:src/m; do vrun vt_alt_use "$l" -- true; done
+land_raw vt_alt_use
+expect_rc "変えた module を使う module が欠けると止まる" vt_alt_use 1
+vrun vt_alt_use module:src/c -- true
+printf 'y\n' >"$work/vt_alt_use/wt/tool.sh"
+git -C "$work/vt_alt_use/wt" add tool.sh && git -C "$work/vt_alt_use/wt" commit -qm tool
+for l in test-lint test-unused-excluding-tests module:src/m module:src/c; do vrun vt_alt_use "$l" -- true; done
+land_raw vt_alt_use
+expect_rc "module の外の変更があると代わりの組では止まる" vt_alt_use 1
 
 # 21f. 赤だった検査・走っている間に作業ツリーが変わった run の木は記録しない
 setup vt_red
 vrun vt_red test -- false || true
 land_raw vt_red
 expect_rc "赤だった検査の木は記録しない" vt_red 1
-vrun vt_red test -- sh -c 'printf z >"$0"' "$work/vt_red/wt/changed.txt"
-rm -f "$work/vt_red/wt/changed.txt"
+# 走っている間に追跡済みのファイルを書き換え、後で元に戻す (記録の木は検査の前に取るので、元に戻した木と一致する。
+# 検査は途中の中身を読んだかもしれないので、記録しないのが正しい)
+vrun vt_red test -- sh -c 'printf z >"$0"' "$work/vt_red/wt/mine.txt"
+git -C "$work/vt_red/wt" checkout -q -- mine.txt
 land_raw vt_red
 expect_rc "走っている間に作業ツリーが変わった run の木は記録しない" vt_red 1
 
