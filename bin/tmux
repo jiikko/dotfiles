@@ -63,7 +63,7 @@ esac
 # 叩く。この行より前でサブシェルを 1 つも起こさないこと (計測は tests 側で pin)。
 # tmux は subcommand を前方一致で受けるので kill-server/kill-session は必ず "kill-s" を含む。
 case " $* " in
-  *' kill-s'*|*'kill-s'*) ;;   # kill かもしれない → 慎重な経路へ
+  *'kill-s'*) ;;   # kill かもしれない → 慎重な経路へ
   *) exec "$REAL" "$@" ;;
 esac
 

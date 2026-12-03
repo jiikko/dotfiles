@@ -604,7 +604,10 @@ sed -i.bak '1s/.*/%%9/' "$TMUX_SCHEDULE_KEYS_DIR/bbb.job" && rm -f "$TMUX_SCHEDU
 chmod 000 "$TMUX_SCHEDULE_KEYS_DIR/bbb.job"
 STUB_UI_RESULT="" run "$STUB_PATH" "$SCRIPT" wizard
 chmod 644 "$TMUX_SCHEDULE_KEYS_DIR/bbb.job"
-if grep -q 'git push --force' <<< "$(grep '^bbb' "$STUB_UI_JOBS_COPY" 2>/dev/null || true)"; then
+# 一覧が作られ、開ける job は並んでいることを先に確かめる (UI の前で止まると、漏れの検査は空の一覧を見て通る)
+grep -q '^aaa	' "$STUB_UI_JOBS_COPY" 2>/dev/null \
+  || { printf '✗ [前提] 開ける job (aaa) が一覧に無い:\n%s\n' "$(cat "$STUB_UI_JOBS_COPY" 2>/dev/null)"; exit 1; }
+if grep -q 'git push --force' <<< "$(grep '^bbb' "$STUB_UI_JOBS_COPY" || true)"; then
   printf '✗ 開けない job の行に別の予約の値が漏れた:\n%s\n' "$(cat "$STUB_UI_JOBS_COPY")"; exit 1
 fi
 printf '✓ 開けない job は一覧に出さない (前の値を引きずらない)\n'
@@ -701,17 +704,12 @@ printf '\n## prune: 猶予の境界 (両側を見る)\n'
 # 🚨 「作った直後は消さない」だけでは、猶予を 0 にしても 99999999 にしても緑になる (監査 2026-08-28)。
 # mtime を back-date して両側を通す
 reset_state; mkdir -p "$TMUX_SCHEDULE_KEYS_DIR"
-# 🚨 epoch → 日時の変換は BSD と GNU で別物。BSD (macOS) は `date -r <epoch>` だが、GNU
-#   (Linux = CI) の -r は「参照ファイルの時刻」なので epoch をファイル名として探して失敗し、
-#   stdout は空・rc=1 になる (実測 2026-08-28)。素の `date -r` だけだと `touch -t ''` になり、
-#   **CI でだけこのテストが死ぬ** (run 33136841310)。両方試して先に成功した方を採る
-#   (`_claude/statusline-command.sh` の fmt_epoch と同じ形)。
 backdate() { # $1=対象パス $2=何秒前にするか
   local at=$(( $(/bin/date +%s) - $2 )) stamp
-  stamp="$(/bin/date -r "$at" +%Y%m%d%H%M.%S 2>/dev/null || /bin/date -d "@$at" +%Y%m%d%H%M.%S 2>/dev/null)"
+  stamp="$(/bin/date -r "$at" +%Y%m%d%H%M.%S 2>/dev/null)"
   # 変換できないまま touch を撃たない。backdate が no-op になると、猶予の内側/外側を分ける
   # 検査が「どちらも作りたて」を見ることになり意味を失う
-  [[ -n "$stamp" ]] || { printf '✗ backdate: epoch を日時へ変換できない (BSD/GNU どちらの date でもない)\n'; exit 1; }
+  [[ -n "$stamp" ]] || { printf '✗ backdate: epoch を日時へ変換できない\n'; exit 1; }
   touch -t "$stamp" "$1"
 }
 write_job inside "$(( $(/bin/date +%s) + 3600 ))" "make test"; backdate "$TMUX_SCHEDULE_KEYS_DIR/inside.job" 30
@@ -803,7 +801,7 @@ printf '\n## pane 表示: 予約の有無を pane オプション @schedkeys-at 
 #    fire の claim・drop / prune) で set / unset が一致していないと、予約が無い pane に
 #    幽霊表示が残る。1 経路ずつ見るのはそのため (どれか 1 つで unset を落とすと red になる)。
 # 🚨 値の HH:MM は `date -r <epoch>` (BSD) で作る。この repo は macOS 専用 (CLAUDE.md)
-fmt_hm() { /bin/date -r "$1" '+%H:%M' 2>/dev/null || /bin/date -d "@$1" '+%H:%M' 2>/dev/null; }
+fmt_hm() { /bin/date -r "$1" '+%H:%M' 2>/dev/null; }
 
 reset_state
 sk_at=$(( $(/bin/date +%s) + 3600 )); sk_hm="$(fmt_hm "$sk_at")"
@@ -963,14 +961,24 @@ printf '\n## pane 表示: 別サーバの予約は同じ pane id でも数えな
 # 🚨 $STATE_DIR は全サーバで共有 (-L の隔離サーバも同じディレクトリ)。pane id はサーバごとに
 #    振り直されるので、文字列一致だけで数えると別サーバの予約の時刻をこちらの枠に出す。
 #    同一性は job の socket + サーバ pid で見る
+# 🚨 サーバ pid は今のサーバと同じにし、本物の sleeper を付ける。pid が違うか sleeper が居ないと、
+#    wizard の冒頭の prune が先に job を消し、照合を外しても緑になる (別 socket + 同 pid が照合の到達経路)
 reset_state; mkdir -p "$TMUX_SCHEDULE_KEYS_DIR"
 sk_other=$(( $(/bin/date +%s) + 300 ))
-write_job other "$sk_other" "echo other" "/tmp/other-sock" "7777"   # 同じ %5 だが別サーバ
+spawn_sleeper other
+write_job other "$sk_other" "echo other" "/tmp/other-sock" "${STUB_SRVPID:-4242}"   # 同じ %5 だが別サーバ
 sk_mine=$(( $(/bin/date +%s) + 3600 ))
 STUB_UI_RESULT="new	$sk_mine	make test" run "$STUB_PATH" "$SCRIPT" wizard
 assert_called "tmux set-option -p -t %5 @schedkeys-at $(fmt_hm "$sk_mine")" "自サーバの予約だけを数える"
 assert_not_called "@schedkeys-at $(fmt_hm "$sk_other")" "別サーバの予約の時刻を出さない"
 assert_not_called "ほか1件" "別サーバの予約を件数に数えない"
+[[ -f "$TMUX_SCHEDULE_KEYS_DIR/other.job" ]] || { printf '✗ [前提] 別サーバの予約が prune で消え、照合まで届いていない\n'; exit 1; }
+
+printf '\n## 2 行目: 正規表現の記号を含むセッション名でも件数を数える\n'
+# tt はセッション名の . : # しか置き換えないので、[ ] * などは dir 名から入りうる
+reset_state
+STUB_SESSION='p[1]' STUB_SESSIONS='p[1]' STUB_UI_RESULT="new	$(( $(/bin/date +%s) + 3600 ))	make test" run "$STUB_PATH" "$SCRIPT" wizard
+assert_called "tmux set-option -t p[1] status 2" "記号を含むセッション名でも予約のあるセッションを 2 行にする"
 
 printf '\n## pane 表示: サーバを同定できなければ何も書かない (fail-closed)\n'
 # 🚨 socket / サーバ pid が取れないときに書くと、どのサーバの pane を触っているのか

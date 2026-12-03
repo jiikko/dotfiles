@@ -280,7 +280,7 @@ refresh_session_status() {
   while IFS= read -r sess; do
     [[ -n "$sess" ]] || continue
     [[ "$sess" == scratch ]] && continue
-    n=$(printf '%s' "$tally" | grep -cx -- "$sess" 2>/dev/null || true)
+    n=$(printf '%s' "$tally" | grep -cxF -- "$sess" 2>/dev/null || true)
     case "$n" in ''|*[!0123456789]*) n=0 ;; esac
     if (( n > 0 )); then
       tmux set-option -t "$sess" status 2 2>/dev/null || true
@@ -377,7 +377,7 @@ ui_run() {
 # new_reservation は UI が返した発火 epoch と文字列で予約を作る。
 # 成功時に何も表示しないのは、UI 側がトーストを出してから閉じているため (二重に出さない)
 new_reservation() {
-  local pane=$1 label=$2 at=$3 text=$4 sock id
+  local pane=$1 at=$2 text=$3 sock id
   [[ "$at" =~ ^[0-9]+$ && -n "$text" ]] || { log "new: 不正な UI 結果 at=$at text=$text"; return 1; }
   # fire は run-shell -b の子 (サーバ環境を継承) なので、bare tmux がどの socket へ行くか保証が無い。
   # 予約時の socket を job に残し、fire 側で $TMUX にして同じサーバへ向ける
@@ -645,7 +645,7 @@ cmd_wizard() {
         if [[ -z "$f3" || -n "$extra" ]]; then log "wizard: new の形が違う: $REPLY_UI"; return 0; fi
         # UI は確定した時点で「予約しました」とトーストを出して閉じている。ここで失敗したら
         # その表示が嘘になるので、失敗だけを目立つ形で知らせる (成功は UI のトーストが担当)
-        new_reservation "$pane" "$label" "$f2" "$f3" \
+        new_reservation "$pane" "$f2" "$f3" \
           || notify "予約に失敗しました (~/.cache/tt-schedule-keys.log)"
         return 0
         ;;
