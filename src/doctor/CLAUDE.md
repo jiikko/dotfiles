@@ -12,7 +12,7 @@
 - `uninstall/` — アプリと brew の formula の片付け (`mac-uninstall`。skill mac-uninstall の本体)。`inventory.go` (候補の一覧)・`leftovers.go` (残骸を bundle ID の完全一致と cask の zap で探し、段に分ける。🚨 動かしてよい置き場の一覧 cacheDirs / dataDirs もここ)・`plan.go` (計画と ID)・`apply.go` (**動かす経路を持つ唯一のファイル**。brew uninstall と safefs.TrashMove だけ)。apply は候補を作り直して計画との交わりだけを動かす
 - `brewledger/` — Homebrew の formula/cask 台帳。`disk` と `svc` が同じ集合を引くための共有パッケージ
 - `cachedir/` — キャッシュ置き場 (`~/.cache/glog`。ディレクトリ名は `glogx` ではなく `glog`) の解決
-- `internal/displaycheck/` — 表示用構造体への文字列フィールド追加で無害化通し忘れを止める検査の本体 (`disk` / `svc` / `docker` / `ssd` / `health` / `uninstall` の `display_coverage_test.go` が使う。production のコードからは呼ばない)
+- `internal/displaycheck/` — 表示用構造体への文字列フィールド追加で無害化通し忘れを止める検査の本体 (各 package の `display_coverage_test.go` が使う。呼ぶ package は `scripts/go_module_consumers.sh -p doctor/internal/displaycheck`。production のコードからは呼ばない)
 - `runner/` — 外部コマンド実行口 (stdout / stderr / exit code を分けて返す。テストではここを差し替える)。`LookPath` もここ
 - `exitcode/` — 4 CLI 共通の終了コード語彙 (`NoFindings` / `Findings` / `Undiagnosed` / `EnvFailure`)。値を変えたら README と各 CLI の `--help` も同じ変更で直す
 - `internal/homepath/` — ホームの下のパスを `~` で始まる形にする (レポート・表示にユーザー名を出さない。`health` と `uninstall` が共有)

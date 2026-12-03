@@ -80,8 +80,21 @@ sparse checkout の漏れはビルドが落ちる実害があるので、他よ�
 ## 進捗
 
 - [x] 案 A / B / C を決める: **案 A** (道具を作り、文書は道具を指す)。sparse checkout の一覧の検査も同じ作業で作る (ユーザー決定 2026-12-04)
-- [ ] 道具か検査を作り、`make test-lint` か入口の文書に配線する
-- [ ] sparse checkout の一覧の検査を作る
-- [ ] 上の表の一覧を、決めた形に揃える
+- [x] 道具を作る: `scripts/go_module_consumers.sh [-p] <dir>[/<package>]`。.go の import 宣言を字句で読み (go list は build tag の合わないファイルを落とし、依存の解決も要るので使わない)、
+  本番コードで import / テストだけで import / go.mod にだけ持つ / replace せず require だけ、に分けて出す。入口は `src/README.md` の冒頭と各 module の文書
+- [x] sparse checkout の一覧の検査を作る: `scripts/check_skill_sparse_checkout.sh` (`make test-skill-sparse-checkout`、test-lint に配線)。repo に無いパス・入口 `/bin/<x>` の本体 `/src/<x>/` の抜け・
+  一覧の module の replace の閉包 (辿った先も) の抜け・行頭が git でない set の行を落とす。go.mod の replace を読む関数は `scripts/lib/go_mod_replace.sh` に移し、`check_go_project_lanes.sh` と共有した
+- [x] 上の表の一覧を道具を指す文に置き換えた (src/README.md・atomicfile・subproc・ctxwait・safefs・doctor・termsafe・userdirs・proctree・tuikit の README / CLAUDE.md)
+- 変異で red を確かめた (12 本): 道具 = コメントの取り除き・vendor の除外・入れ子の module の解決・コメントアウトした import・空白を含むファイル名、
+  検査 = 一覧ごとの判定・行頭が git の行だけ読む・入口の本体の抜け・コメントの後の `\`・`&&` の後と引用符・行頭が git でない set の行。
+  当てた変異のうち 2 本は最初に緑で通った: 文中の言及のテストの文が検査の読む形になっていなかった (書き直した) / match だけを `$0` に戻す変異は退行の形でなかった (行全体を戻して当て直した)
+- 反証レビュー (opus、2 周、2026-12-04):
+  - 1 周目: 入れ子の module の解決 (P2)・本体 `/src/<x>/` の抜けを見ない (P2)・括弧の中のコメント行と cgo の前文 (P3)・set が 2 つ・文中の言及・usage の文 (P3) を直した
+  - 2 周目: 行頭が git でない set の行を読み飛ばして緑 (P2)・コメントの後の `\` を続き行と読む・引用符と `&&` の偽の赤・空白を含むファイル名で rc=1・
+    コメントアウトした import をテストが見ていない (P3) を直した。gofmt していない 1 行の import は直さず、道具の「検出しない形」に書いた (gofmt 済みの repo では起きない)
+  - 却下・受容: import の括弧を閉じる判定をコメントを落とす前の行に戻す変異はテストが緑のまま。コメントを落としても落とさなくても `)` で始まる行の判定は変わらないので、退行の形が無い (等価)。
+    文書から消えた細かい情報 (ctxwait の `Sleep` / `Flock` の使い分け・proctree の `ParseEtime` だけを使う module・tuikit の利用者が termsafe の replace も持つかの一覧) は、
+    道具の package 単位の出力 (`-p`) と 2 つの module の出力の比較で作り直せるので受容した
+- `make test-lint` は test-instruction-budget だけが赤 (他の repo の層が予算を 7 字超える。master の 4bdb725cd でも同じく赤で、この変更と無関係)
 - 反証レビュー (opus、2026-12-03): 指摘 5 件。表に無かった漏れ 3 件 (doctor/README・tuikit の package の表) は docs で直して表に足した。
   replace と import の取り違え・require だけの利用者・sparse の別扱い・既存の検査 3 本・案 C は本文に入れた。種別は test のままにする (案 A なら chore に近い)

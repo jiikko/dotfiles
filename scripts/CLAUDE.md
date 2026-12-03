@@ -83,6 +83,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 | `check_var_before_multibyte.sh` | bash / sh で `$var` の直後に ASCII 以外の文字 (bash 3.2 が UTF-8 で全角の先頭バイトまで変数名に読む。`set -u` で死ぬか値が消える。zsh のファイルは除く。末尾で字句の状態が閉じないファイルも落とす。issue 633) | `var-multibyte: allow` |
 | `check_devtool_boundary.sh` | `devtool/` (別の repo へ切り出す前提の道具) の中から外を参照する書き方 (コードの行の `..`・`shellcheck source=` の `..`・`~/dotfiles` などの直書き・外を指す / リンク先の無い symlink)。0 件も落とす。止めない形は script の冒頭 (`make test-devtool-boundary`) | `devtool-boundary: allow <理由>` |
 | `check_instruction_budget.sh` | 毎セッション全文読まれる指示ファイル (CLAUDE.md と `paths:` の無い rule) の合計が Claude Code の上限 150k 字を超える (`make test-instruction-budget`) | — |
+| `check_skill_sparse_checkout.sh` | skill の文書の `sparse-checkout set` の一覧が、repo に無いパスを持つ / 入口 `/bin/<x>` の本体 `/src/<x>/` を欠く / 一覧の module の go.mod が replace (`=> ../<dir>`) で使う dir (辿った先も) を欠く (取り出した側の初回のビルドが落ちる)。set が 2 つあれば一覧ごとに見る。行頭が git でない set の行 (プロンプト付き・`cd … &&` の後)・文書・src/ の項目が 0 件も落とす (`make test-skill-sparse-checkout`) | — |
 
 `make test-lint` の外から回る check_*.sh が 2 本ある。`check_unused_excluding_tests.sh` は `make test-unused-excluding-tests`
 (`test-src` に含まれ、CI は `unused.yml`。全 push の lint.yml で Go 解析を回さないため test-lint に入れない)。

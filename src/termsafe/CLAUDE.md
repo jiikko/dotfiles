@@ -1,6 +1,6 @@
 # termsafe
 
-外部由来の文字列を端末へ出す前に無害化する単一の関門。各 module が go.mod の replace で取り込む共有 module (取り込み元は `grep -l 'github.com/jiikko/dotfiles/src/termsafe =>' src/*/go.mod`。`replace ( … )` のブロック形式の go.mod もあるので `replace` を前置しない)。使い方・関数の使い分け・通し忘れ検査の一次情報は README.md、仕様・トレードオフは `termsafe.go` のパッケージ doc。
+外部由来の文字列を端末へ出す前に無害化する単一の関門。各 module が go.mod の replace で取り込む共有 module (使う module は `scripts/go_module_consumers.sh termsafe` で出す)。使い方・関数の使い分け・通し忘れ検査の一次情報は README.md、仕様・トレードオフは `termsafe.go` のパッケージ doc。
 
 ## ファイルの地図
 
@@ -11,7 +11,7 @@
 ## 入口
 
 - 表の形で使い分けが決まっている (README.md「使い分け」表を見る)。迷ったら `PlainLine` が既定
-- 消費者は glogx・doctor・pro-con・ratelimit・tuikit・treefiler・mac-lan-manager・slack-bbs (`replace` で取り込む) と restartable (`go install` で配る module なので `replace` を使わず、疑似バージョンで require する。`grep -l 'src/termsafe =>'` には出ない)。doctor の CLI (`bin/diskdoctor` / `bin/svcdoctor`) は stdout へ直接書くので、描画層の後段の落としが無い
+- 消費者は `scripts/go_module_consumers.sh termsafe` で出す。`go install` で配る module (restartable) は `replace` を使わず疑似バージョンで require するので、go.mod の replace を grep しても出ない (道具は「replace せず require だけ」に出す)。doctor の CLI (`bin/diskdoctor` / `bin/svcdoctor`) は stdout へ直接書くので、描画層の後段の落としが無い
 
 ## ビルド・テスト
 

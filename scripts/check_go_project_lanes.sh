@@ -98,33 +98,8 @@ paths_has() {
   ' "$1"
 }
 
-# replace_dirs は go.mod の `replace <mod> => ../<dir>` から <dir> を取り出す
-# (単行と括弧ブロックの両方)。
-#
-# 🚨 `../` で始まる相対 replace だけを見る。バージョン置換 (`=> example.com/x v1.2.3`) は
-#    ローカルの dir 依存ではないので CI の paths とは関係しない
-replace_dirs() {
-  awk '
-    /^[[:space:]]*replace[[:space:]]*\(/ { inblk = 1; next }
-    inblk && /^[[:space:]]*\)/ { inblk = 0; next }
-    {
-      line = $0
-      sub(/[[:space:]]*\/\/.*$/, "", line)                  # 行末コメントを落とす
-      gsub(/["'"'"']/, "", line)                            # go.mod は引用付きの path も許す
-      if (!inblk) {
-        if (line !~ /^[[:space:]]*replace[[:space:]]/) next
-        sub(/^[[:space:]]*replace[[:space:]]+/, "", line)
-      }
-      if (line !~ /=>[[:space:]]*\.\.\//) next
-      sub(/.*=>[[:space:]]*\.\.\//, "", line)
-      sub(/[[:space:]].*$/, "", line)
-      sub(/\/+$/, "", line)
-      # 🚨 多段の ../ (= src/ の外) は「src/<dir>」に写せない。黙って変な行を出さず落とす
-      if (line ~ /(^|\/)\.\.(\/|$)/) { print "__OUTSIDE_SRC__"; next }
-      if (line != "") print line
-    }
-  ' "$1"
-}
+# shellcheck source=scripts/lib/go_mod_replace.sh
+. "$ROOT_DIR/scripts/lib/go_mod_replace.sh" || fail "scripts/lib/go_mod_replace.sh を読めない"
 
 # go_project_dirs は workflow の jobs: の下で _go-project.yml を呼ぶ job ごとに、渡している dir を 1 行ずつ出す
 # (dir を渡していない job は空行)。呼ぶ job が無ければ何も出さない。
@@ -222,8 +197,8 @@ rm -f "$ph_probe"
 # 🚨 canary: 抽出が壊れると「replace 0 件 = 違反 0 件」で**緑のまま素通り**する。
 #    本走査と同じ関数へ既知の入力を通して先に確かめる (合成入力なので repo の実体には依存しない)。
 canary_got=$(printf 'module x\n\nreplace foo => ../bar\n\nreplace (\n\tbaz => ../qux\n\tver => example.com/v v1.0.0\n)\n' \
-  | replace_dirs /dev/stdin | tr '\n' ' ')
-[ "$canary_got" = "bar qux " ] || fail "replace_dirs の canary が壊れている: got=[$canary_got] want=[bar qux ]"
+  | go_mod_replace_dirs /dev/stdin | tr '\n' ' ')
+[ "$canary_got" = "bar qux " ] || fail "go_mod_replace_dirs の canary が壊れている: got=[$canary_got] want=[bar qux ]"
 
 # 出典は Makefile と同じ `src/*/go.mod` (手で列挙しない)。
 # 🚨 glob + `-f` で見る。`find` は symlink を辿らないので、`src/<name>` が symlink のとき
@@ -327,11 +302,11 @@ while IFS= read -r name; do
           "$name" "$wf" "$trig" "$dep"; bad=$((bad + 1))
       fi
     done
-  done <<< "$(replace_dirs "src/$name/go.mod")"
+  done <<< "$(go_mod_replace_dirs "src/$name/go.mod")"
 done <<< "$projects"
 
 [ "$n" -gt 0 ] || fail "検査対象が 0 件 (発見が壊れている)"
-# 🚨 canary は replace_dirs の正しさを合成入力で保証するが、「実際の go.mod を読めているか」は
+# 🚨 canary は go_mod_replace_dirs の正しさを合成入力で保証するが、「実際の go.mod を読めているか」は
 #    保証しない (パスの typo / 読めないファイルは空を返し、deps は 0 のまま緑になる)
 [ "$deps" -gt 0 ] || fail "replace 依存が 1 件も見つからない (実 go.mod を読めていない可能性)"
 if [ "$bad" -gt 0 ]; then
