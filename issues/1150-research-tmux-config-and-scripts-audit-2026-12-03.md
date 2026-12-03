@@ -119,6 +119,14 @@ P1 0・P2 2・P3 4 (中の項目 11)。default socket ゲートを先頭へ動�
 - 未確認のリスクとして残す: 同じ pane に同じ HH:MM の予約が 2 件あると、2 つの fire が表示の書き直しで重なり、予約の無い pane に時刻の表示が残りうる (`tmux_schedule_keys.sh` の `refresh_pane_indicator`)。読んだだけで、再現していない。再提起するなら、同時刻の予約 2 件で表示が残ることを実測し、書いた後に件数を数え直す形で直す (コメントに書いた)
 - 直さない: 時計を戻した直後の保存の途中 (archive が前の世代で mtime が未来) は、WRITING でも SKEW でも見送られず、capture の数十秒だけ誤報が出る。変更前は見送られていた。未来の mtime を「書いたばかり」に数えると壊れた archive を見送り続ける (1 周目の P3 a) ので、時計の巻き戻しの直後の一時的な誤報の方を受け入れる
 
+## 残り (機械化の案。作るかはユーザーに諮った)
+
+rule-harvest の反証レビュー (観点 3) が、文で足した 2 項 (scripts/CLAUDE.md の mkdir の lock・default socket ゲート) を機械に移せる見込みを示した。どれも新しい安全機構で範囲が広がるので、このセッションでは作っていない。
+
+- [ ] `-p` の無い `mkdir` の字句の検査 (`scripts/check_trigger_log_writers.sh` と同じ形。guards.sh をファイルごと外し、`tmux_resurrect_save.sh` の自前の 1 行に allow の印)。今の木で誤検出 0 (観点 3 が全行を列挙)。範囲を bin・zshlib まで広げると、`bin/lib/go_autobuild.zsh` の `_go_autobuild_take_lock` の奪取 (時間切れで `rm -rf` → `mkdir`。103 と同じ形の窓。再現はしていない) も拾う。見ない形: 変数に入れた mkdir・`ln -s`・`set -C`・`mv` での奪取・`tt_lock_acquire` の前に自前で消す形
+- [ ] `$TMUX` の socket の字面の比較を `tt_on_default_server` の中へ移し、サーバに届かないと通す穴を構造で閉じる (run-shell の子に `$TMUX` が入るかは未検証)。移したら `tmux_scratch_popup_log.sh` の比較と scripts/CLAUDE.md の同じ句を消す
+- [ ] ゲートを試すテストが無い観測ログの書き手 3 本 (`tmux_restore_runner.sh`・`tmux_verify_restore.sh`・`tmux_log_conf_source.sh`) と、書き手全体を非 default の stub から起こして本番のログが増えないことを見るテスト
+
 ## 決定
 
 - D-6: `tmux_fzf_jump.sh` と `tmux_fzf_pane_move.sh get` は残し、冒頭の古い呼び出し元の記述だけを直す (ユーザー決定 2026-12-03)
@@ -127,3 +135,4 @@ P1 0・P2 2・P3 4 (中の項目 11)。default socket ゲートを先頭へ動�
 
 - 2026-12-03: 全タイプの監査を終えた。修正のうち D-2・TC-2 (save の lock)、B-1・Q-3・Q-4・TC-1・TC-4・TC-6 (予約入力・bin/tmux) を commit。5h 枠が尽きかけたため、残り (B-2・Q-1・Q-2・K-1・K-5・K-6・K-8・D-5・D-6 のコメント・T-1・T-3・T-4・T-6・TC-3・TP-1〜3・TD-1〜8 と変異の確認・敵対的レビュー・make test・push) は 23:10 のリセットの後に続ける
 - 2026-12-04: 残りの修正・変異の確認・1 周目の敵対的レビューと、その指摘の対応を commit。2 周目の敵対的レビュー (P2 2・P3 4) の指摘を直し、変異 10 本を当てて commit。残りは rule-harvest・make test・push
+- 2026-12-04: rule-harvest で scripts/CLAUDE.md に 2 項 (mkdir の lock は guards.sh の関数を通す・default socket ゲートは lock を待つ・書くより前に通す) を足した (5 観点の反証レビューを通した。`docs(scripts): mkdir の lock は guards.sh の関数を通し、default socket ゲートは lock を待つ・書くより前に通す`)。機械化の案 3 つは「残り」に書いてユーザーに諮る。残りは make test・push
