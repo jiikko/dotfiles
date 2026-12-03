@@ -98,12 +98,9 @@ tt_save_release_own_lock() {
   tt_save_release_lock_if_owner "$$ $(tt_proc_starttime "$$")"
 }
 
-# lock dir の mtime が指定秒数より「古い」とき真（stale 判定の共通部品）。
-# BSD/GNU 双方で -mmin -N = 「過去 N 分以内に変更=新しい」。find が空（=N 分以内に該当なし）= それより古い。
-# 秒→分の整数除算 +1 で切り上げるため、実効しきい値は名目より最大 ~1 分長い（安全側＝早すぎる解除をしない）。
+# 判定不能 (tt_lock_dir_older_than の rc=2) は「古くない」に倒す: 生きている保存の lock を奪わない。
 tt_save_lock_older_than() {
-  local secs="$1"
-  [ -z "$(find "$TT_SAVE_LOCK_DIR" -maxdepth 0 -mmin "-$(( secs / 60 + 1 ))" 2>/dev/null)" ]
+  tt_lock_dir_older_than "$TT_SAVE_LOCK_DIR" "$1"
 }
 
 # 🚨 起動時刻の指紋は **guards.sh の tt_proc_starttime が唯一の出典**。ここに独立実装を置くと、

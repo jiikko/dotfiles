@@ -15,8 +15,7 @@
 # スクリプトは TT_SAVE_SOURCE_ONLY=1 で source すると本体 (tt_save_main) を実行しないので、
 # 関数を直接呼んで検証する (debounced-save / tt の unit テストと同方式)。
 #
-# mtime のバックデートは固定の過去日付 (touch -t) で行い、date 演算の BSD/GNU 差を避ける
-# (CI は ubuntu-slim)。
+# mtime のずらしは固定の日付 (touch -t) で行う (date の演算を避ける)。
 set -euo pipefail
 unset CDPATH
 
@@ -43,11 +42,12 @@ OUT="$(
 
     LOCK="$TT_SAVE_LOCK_DIR"
     ANCIENT="200001010000"   # 2000-01-01: soft TTL を確実に超える過去日付
+    FUTURE="209901010000"    # 2099-01-01: 未来へずれた mtime
 
     # 生存 PID: 自分自身 (このサブシェル) を使う。kill -0 が必ず真。
     ALIVE=$$
     ALIVE_START="$(tt_proc_starttime "$ALIVE")"   # 記録と一致させる正しい起動時刻
-    # ps -o lstart= が使えるか（PID 再利用検出はこれに依存。使えない環境は fail-safe に縮退）。
+    # 起動時刻が取れないと PID 再利用の検出がまるごと縮退する。macOS では必ず取れるので、空は退行として落とす。
     if [ -n "$ALIVE_START" ]; then printf "CASE:lstart val=yes\n"; else printf "CASE:lstart val=no\n"; fi
     # 死亡 PID: 起動直後に終了させた子の PID。テストは <1s で終わるため再利用はまず起きない。
     sleep 100 & DEAD=$!; kill "$DEAD" 2>/dev/null; wait "$DEAD" 2>/dev/null || true  # sleep-ok: dummy: kill して死んだ pid を得るための常駐プロセス
@@ -91,6 +91,13 @@ OUT="$(
     # PID 不明 + mtime soft TTL 超過 → 取り残し
     reset_lock; touch -t "$ANCIENT" "$LOCK"
     printf "CASE:nopid_ancient stale=%s\n" "$(is_stale)"
+
+    # mtime が未来へずれた取り残し (時計の巻き戻し・スリープ復帰・バックアップからの復元) → 取り残し。
+    # 「新しい」と読むと永久に回収されず、全保存経路が lock 待ちで止まる。
+    reset_lock; touch -t "$FUTURE" "$LOCK"
+    printf "CASE:nopid_future stale=%s\n" "$(is_stale)"
+    reset_lock; printf "%s\n" "$ALIVE" > "$LOCK/pid"; touch -t "$FUTURE" "$LOCK"
+    printf "CASE:legacy_future stale=%s\n" "$(is_stale)"
 
     ##########################################################################
     # conditional release: owner 一致時のみ解除（別プロセスの新 lock を消さない）
@@ -440,21 +447,16 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/case_assert.sh"
 printf '\n## lock stale 判定 (保存直列化の不変条件)\n'
 assert_eq_line no_lock       "stale=no"  "lock dir が無ければ取り残しでない"
 assert_eq_line alive_fresh   "stale=no"  "owner 生存 + 新しい mtime は進行中 (奪わない)"
-# 起動時刻 (ps -o lstart=) が取れるかで、長時間保存の保護と PID 再利用検出の挙動が変わる:
-#   取れる   → 起動時刻で厳密同定 (一致=奪わない / 不一致=取り残し)
-#   取れない → 起動時刻で同定できず mtime hard TTL に縮退 (新しい=待つ / 過去=取り残し)
-if [[ "$(case_line lstart)" == "CASE:lstart val=yes" ]]; then
-  assert_eq_line alive_long   "stale=no"  "起動時刻一致なら mtime 過去でも奪わない (長時間保存を保護)"
-  assert_eq_line alive_reused "stale=yes" "起動時刻不一致 (PID 再利用) は取り残し"
-else
-  assert_eq_line alive_long   "stale=yes" "ps -o lstart= 非対応: 起動時刻同定不可で hard TTL 超過 → 取り残し"
-  assert_eq_line alive_reused "stale=no"  "ps -o lstart= 非対応: 再利用を識別できず生存 owner を尊重 (fail-safe)"
-fi
+assert_eq_line lstart       "val=yes"   "tt_proc_starttime が生存 pid の起動時刻を返す"
+assert_eq_line alive_long   "stale=no"  "起動時刻一致なら mtime 過去でも奪わない (長時間保存を保護)"
+assert_eq_line alive_reused "stale=yes" "起動時刻不一致 (PID 再利用) は取り残し"
 assert_eq_line dead          "stale=yes" "owner 死亡なら取り残し"
 assert_eq_line legacy_fresh   "stale=no"  "旧形式(起動時刻なし)+生存+新しい mtime は進行中 (hard TTL 内)"
 assert_eq_line legacy_ancient "stale=yes" "旧形式(起動時刻なし)+生存でも hard TTL 超過なら取り残し (再利用回復)"
 assert_eq_line nopid_fresh   "stale=no"  "PID 不明 + 新しい mtime は進行中 (待つ)"
 assert_eq_line nopid_ancient "stale=yes" "PID 不明 + soft TTL 超過なら取り残し"
+assert_eq_line nopid_future  "stale=yes" "PID 不明 + 未来へずれた mtime は取り残し (永久に回収されない形を防ぐ)"
+assert_eq_line legacy_future "stale=yes" "旧形式 + 生存 + 未来へずれた mtime は取り残し (hard TTL の backstop が働く)"
 
 printf '\n## conditional release (owner 一致時のみ解除)\n'
 assert_eq_line rel_match    "removed=yes" "owner 一致なら lock を解除する"
