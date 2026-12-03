@@ -31,7 +31,7 @@ error-handling・false-green (一部しか読まなかった: browse_anim / brow
 ### 束 C (internal/doctorview 14 ファイル + issues/ 9 ファイル)
 
 concurrency・resource-leaks (23 ファイル全部。候補 3):
-- 起票: 削除の後も削除の前の走査結果が snapshot・キャッシュ・起動時のトーストから戻る → [1152](../1152-bug-glogx-doctor-snapshot-survives-delete.md)
+- 起票: 削除の後も削除の前の走査結果が snapshot・キャッシュ・起動時のトーストから戻る → [1152](1152-bug-glogx-doctor-snapshot-survives-delete.md)
 - 直した: issue を状態ディレクトリへ移す rename が宛先を上書きしうる (Stat から Rename までの窓) → 「fix(glogx): issue を状態ディレクトリへ移すとき、宛先を上書きしない rename にする」
 - 直した: `WaitDoctorCleanup` の doc と待ちの文言が、ctx で止まらない削除 (`os.RemoveAll`) の待ちを言っていない → 「docs(glogx): WaitDoctorCleanup の待ちが削除にも掛かることを doc と待ちの文言に書く」
 
@@ -39,7 +39,7 @@ error-handling・false-green (doctortest だけ一部。候補 6 + 小 1):
 - 直した: サービスのタブ行が、診断できない (launchctl の失敗・読めない dir・中断) のに壊れた登録 0 件なら「0」を出す。直した commit は「fix(glogx): doctor のサービスのタブ行と、brew の無い snapshot の復元で「問題なし」に見せない」。
   同じ commit で、snapshot に復元できる brew の結果が無いとゼロ値を「警告 0 件」と出す件も直した。直す途中で、復元した画面が取り直した brew を受けて snapshot を新しい時刻で書き直す経路が見えたので、それも塞いだ
 - 直した: brew の非推奨の警告で、読めない名前を落とした件数が後ろの marker の 0 件で上書きされる → 「fix(glogx): brew の非推奨の警告で、読めない名前を落とした件数が後ろの marker で 0 に戻らないようにする」
-- 起票: 一時領域のタブが読めなかった項目 (`Unreadable`) と数えなかった $TMPDIR を ✅ ok に畳む → [1153](../1153-bug-glogx-doctor-tmp-tab-hides-uncounted.md)
+- 起票: 一時領域のタブが読めなかった項目 (`Unreadable`) と数えなかった $TMPDIR を ✅ ok に畳む → [1153](1153-bug-glogx-doctor-tmp-tab-hides-uncounted.md)
 - 却下: HOME が取れないとサービスの走査対象が空になる。見出しに「(0 件を走査)」と出るので、0 件が走査の結果でないことは画面から読める。HOME が空の起動は稀
 - 未確認: 削除の実行記録 (`y` でコピーする log) から、`OnCommand` の送り (`select default`、容量 16) が溢れたコマンドの記録を落としうる。確かめ方: fake の Run を即 err にして `cli:` の Item を 50 件渡し、log の `$ ` の行が 50 本あるか
 - 未確認 (小): ディスクのタブ行は解放できる量の合計だけで、走査に失敗したエントリがあっても印が付かない。中の行には ❓ が出る
