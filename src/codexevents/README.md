@@ -7,6 +7,7 @@
 codex-events inspect <events.jsonl> <最後の応答のファイル> <meta.json> <log>   # 完了なら rc=0、未完了・読めないなら 1
 codex-events is-object <file>                                                    # JSON のオブジェクトなら rc=0
 codex-events error-text <meta.json>                                              # 失敗の原因の文を起きた順に。無ければ rc=1
+codex-events help                                                                # 使い方 (-h・--help も同じ)
 ```
 
 `error-text` は、文を持つ `error` (`.message`) / `turn.failed` (`.error.message`) のイベントの文を起きた順に 1 行ずつ出す (続けて同じ文は 1 行)。

@@ -423,6 +423,7 @@ dupscan の json は `<` `>` `&` を escape しない (`->` は `-\u003e` にな
 | `internal/lang` | adapter が満たす形 (`Adapter` / `Parser`) と、adapter がコマンドへ返す結果の型 |
 | `internal/langs` | adapter の一覧と、拡張子でどの adapter が読むかの選び方 (コマンドはここだけを見る) |
 | `internal/lang/swift` | Swift の adapter (tree-sitter の node の種類の分類表・単位の取り出し・test の判定) |
+| `internal/lang/langtest` | adapter のテストが共有する helper (テストからだけ import する) |
 | `internal/lang/golang` | Go の adapter (標準の go/ast で読む。`TestConvKnowsEveryNode` が標準ライブラリの実物で、知らない節が無いかを見る) |
 | `internal/report` | text / JSON / Xcode の出力 (report と gate) |
 | `internal/jsonout` | dupscan が書く JSON の形 (`<` `>` `&` を escape しない。貼った設定と grep がずれないため) |

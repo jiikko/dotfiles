@@ -5,7 +5,8 @@
 `$RUNTIMEOUT` (バイナリの絶対パス) で呼ぶ。
 
 ```sh
-runtimeout [-f] [-k <猶予秒>] <秒> <コマンド> [引数…]
+runtimeout [-f] [-k <猶予秒>] [--] <秒> <コマンド> [引数…]
+runtimeout -h | --help   # 使い方を stdout に出して rc=0
 ```
 
 - `<秒>` は小数可。`0` は上限なし
