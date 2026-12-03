@@ -119,7 +119,10 @@ cleanup() {
   fi
   release_lock
 }
-trap cleanup TERM INT EXIT
+# シグナルでは後始末の後に終わる (trap から戻ると本体の続きが走り、restore-aborted を reason=rc-N でもう 1 行書く)。
+# 終了コードは 0 にする: run-shell -b で起動されるので、非 0 は「returned N」としてアクティブ pane に積まれる (scripts/CLAUDE.md の無音契約)
+trap 'cleanup; exit 0' TERM INT
+trap cleanup EXIT
 
 bash "$restore" >/dev/null 2>&1
 rc=$?

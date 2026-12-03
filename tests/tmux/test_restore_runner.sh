@@ -39,6 +39,9 @@ chmod +x "$TMP_DIR/bin/fake_restore.sh"
 
 STUB_PATH="$TMP_DIR/bin:/usr/bin:/bin"
 LOG="$TMP_DIR/trigger.log"
+# lock の置き場を指定しないケースが実 HOME の ~/.cache/tt-restore-run/lock を取りに行かないよう、HOME ごと使い捨てにする
+export HOME="$TMP_DIR/home"; mkdir -p "$HOME"
+export TT_RESTORE_STATE_DIR="$TMP_DIR/rstate-default"
 
 . "$ROOT_DIR/tests/tmux/lib/stub_assert_helper.sh"
 # owner は production と同じ書式で作る (書式をテスト側へ写すと、書式変更に追従できない fixture になる)
@@ -59,6 +62,12 @@ assert_called "restore ran" "restore.sh が実行される"
 grep -qE '	restore-manual-begin epoch=[0-9]+' "$LOG" || { printf '✗ restore-manual-begin が無い:\n'; cat "$LOG"; exit 1; }
 grep -qE '	restore-end rc=0 epoch=[0-9]+' "$LOG" || { printf '✗ restore-end が無い:\n'; cat "$LOG"; exit 1; }
 assert_not_called "set-option -g @tt-restore-in-progress 0" "正常完了ではフラグ掃除しない (post hook の責務)"
+# 前回の成功の印が残ったまま restore.sh が早く死ぬと「成功」に見えるので、実行の前に降ろす
+grep -n 'set-option -gu @tt-restore-complete' "$CALLS" | head -1 | cut -d: -f1 > "$TMP_DIR/unset_at"
+grep -n '^restore ran' "$CALLS" | head -1 | cut -d: -f1 > "$TMP_DIR/ran_at"
+[[ -s "$TMP_DIR/unset_at" && "$(cat "$TMP_DIR/unset_at")" -lt "$(cat "$TMP_DIR/ran_at")" ]] \
+  || { printf '✗ restore.sh の前に @tt-restore-complete を降ろしていない:\n'; cat "$CALLS"; exit 1; }
+[ ! -e "$TT_RESTORE_STATE_DIR/lock" ] || { printf '✗ 正常完了の後に lock が残った\n'; exit 1; }
 printf '✓ 正常完了: begin/end が記録される\n'
 
 # --- (2) 途中死 (complete 未設定のまま restore が返った) --------------------------------
@@ -179,5 +188,36 @@ assert_reached_archive_check "壊れた archive (off)"
 grep -q 'restore-archive-broken' "$LOG" \
   && { printf '✗ capture-contents=off なのに archive 破損を記録した:\n'; cat "$LOG"; exit 1; }
 printf '✓ archive 破損: capture-contents=off なら記録しない\n'
+
+# --- (7) 復元の途中で TERM を受けたら、後始末 (フラグ掃除・interrupted の記録・lock の解放) をしてから終わる ----
+# restore.sh は合図のファイルが消えるまで待つ。runner は前面の子を待っている間に受けた TERM の trap を、子が終わってから走らせる
+. "$ROOT_DIR/tests/lib/wait_until.sh"
+cat > "$TMP_DIR/bin/blocking_restore.sh" <<'EOS'
+#!/bin/sh
+echo "restore ran" >> "$CALLS"
+: > "$BLOCK"
+while [ -e "$BLOCK" ]; do sleep 0.05; done  # sleep-ok: poll: テストが合図のファイルを消すまで待つ刻み
+EOS
+chmod +x "$TMP_DIR/bin/blocking_restore.sh"
+reset_calls; : > "$LOG"
+STATE7="$TMP_DIR/rstate7"; rm -rf "$STATE7"
+export BLOCK="$TMP_DIR/block7"; rm -f "$BLOCK"
+TT_TRIGGER_LOG="$LOG" TT_RESTORE_STATE_DIR="$STATE7" STUB_RESTORE="$TMP_DIR/bin/blocking_restore.sh" STUB_COMPLETE="" \
+  PATH="$STUB_PATH" "$SCRIPT" >/dev/null 2>&1 &
+runner_pid=$!
+LIVE_PIDS+=("$runner_pid")
+block_ready() { [ -e "$BLOCK" ]; }
+tt_wait_until block_ready || { printf '✗ restore.sh が始まらない\n'; exit 1; }
+[ -d "$STATE7/lock" ] || { printf '✗ 復元の間に lock を持っていない\n'; exit 1; }
+kill -TERM "$runner_pid"
+rm -f "$BLOCK"
+wait "$runner_pid" 2>/dev/null || true
+grep -qE '	restore-aborted reason=interrupted epoch=[0-9]+' "$LOG" \
+  || { printf '✗ TERM の後に reason=interrupted が記録されない:\n'; cat "$LOG"; exit 1; }
+[[ "$(grep -c 'restore-aborted' "$LOG")" -eq 1 ]] \
+  || { printf '✗ TERM の後に restore-aborted を 1 行だけ書かない (trap の後に本体が続いた):\n'; cat "$LOG"; exit 1; }
+assert_called "set-option -g @tt-restore-in-progress 0" "TERM の後に in-progress フラグを掃除する"
+[ ! -e "$STATE7/lock" ] || { printf '✗ TERM の後に lock が残った (復元が二度と走らない)\n'; exit 1; }
+printf '✓ TERM: フラグ掃除 + interrupted の記録 + lock の解放\n'
 
 printf '\nAll restore-runner tests passed successfully!\n'
