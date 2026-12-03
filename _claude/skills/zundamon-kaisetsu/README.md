@@ -44,7 +44,7 @@ brew install go ffmpeg uv node        # uv は立ち絵の書き出し、node �
 D=~/src/zundamon-kaisetsu             # 置き場所は任意
 mkdir -p "$(dirname "$D")" && git clone --filter=blob:none --no-checkout https://github.com/jiikko/dotfiles.git "$D"
 git -C "$D" sparse-checkout set --no-cone \
-  /bin/zundamon-kaisetsu /bin/lib/go_autobuild.zsh /src/zundamon-kaisetsu/ /src/proctree/ /_claude/skills/zundamon-kaisetsu/
+  /bin/zundamon-kaisetsu /bin/lib/go_autobuild.zsh /src/zundamon-kaisetsu/ /src/proctree/ /src/ctxwait/ /src/testwait/ /_claude/skills/zundamon-kaisetsu/
 git -C "$D" checkout master
 mkdir -p ~/.claude/skills && ln -s "$D/_claude/skills/zundamon-kaisetsu" ~/.claude/skills/zundamon-kaisetsu   # Claude Code から skill が見える
 mkdir -p ~/.local/bin && ln -s "$D/bin/zundamon-kaisetsu" ~/.local/bin/                                      # 入口だけを PATH の dir に置く
@@ -52,7 +52,7 @@ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc   # ~/.local/bin が PAT
 ```
 
 - 取り出すのは、入口 (`bin/zundamon-kaisetsu`。zsh)・ビルドの仕組み (`bin/lib/go_autobuild.zsh`)・本体 (`src/zundamon-kaisetsu/`)・
-  依存する module (`src/proctree/`)・この skill の 5 つ。入口は symlink の先の実体の場所から skill と src を探すので、この並びのまま置く
+  依存する module (`src/proctree/`・`src/ctxwait/`・`src/testwait/`。`src/zundamon-kaisetsu/go.mod` の replace の先)・この skill の 7 つ。入口は symlink の先の実体の場所から skill と src を探すので、この並びのまま置く
 - 新しいシェルで `command -v zundamon-kaisetsu` がパスを返せばよい
 - 更新は `git -C "$D" pull` (取り出す範囲はそのまま)
 - 初回の起動で Go がビルドする (数十秒〜数分。`zundamon-kaisetsu: building...` と出る。バイナリは `$D/src/zundamon-kaisetsu/` の中にできる)。

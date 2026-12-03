@@ -28,13 +28,13 @@
 | [`treefiler`](treefiler/README.md) | 横に育つ木のファイラー `bin/treefiler`。glogx の `F` も同じ画面 (filer パッケージ) を取り込む |
 | [`slack-bbs`](slack-bbs/README.md) | 購読した Slack のチャンネルの会話を、話題ごとに組み直して掲示板風に読む CLI `bin/slack-bbs` (取得は slack-cli、分類は `claude -p`。issue 706) |
 | [`mac-lan-manager`](mac-lan-manager/README.md) | 手元の Mac 同士を内部の網で繋いで管理する道具 `bin/mac-lan-manager` (一覧・台帳・ssh / 画面共有・固定 IP と有線の名前の初期設定。glogx の `L` も同じ画面。issue 747) |
-| [`tuikit`](tuikit/README.md) | TUI の部品 (画面遷移・演出・幅計算・確認・入力欄)。glogx / pro-con / schedkeys / ratelimit / restartable / treefiler / mac-lan-manager が使う |
+| [`tuikit`](tuikit/README.md) | TUI の部品 (画面遷移・演出・幅計算・確認・入力欄)。glogx / pro-con / schedkeys / ratelimit / restartable / treefiler / mac-lan-manager / slack-bbs が使う |
 | [`termsafe`](termsafe/README.md) | 外から来た文字列を端末へ安全に出す無害化 |
 | [`subproc`](subproc/README.md) | 外部プロセス実行の安全弁 (WaitDelay と git の timeout) |
 | [`atomicfile`](atomicfile/README.md) | 途中の状態を残さないファイル書き込み (temp + rename) |
 | [`safefs`](safefs/README.md) | 上書きしない作成・名前の変更・ゴミ箱への移動 (doctor と treefiler と tmpclean が共有) |
 | [`proctree`](proctree/README.md) | プロセスの子孫を集めて止める (runtimeout・serialrun・zundamon-kaisetsu・doctor・tmpclean が使う)。`proctree/childrun` は子を 1 本起こして待つ道具 (runtimeout・serialrun) の共通部 (秒の引数・rc・死に直し) |
-| [`userdirs`](userdirs/README.md) | 道具ごとの設定の置き場 (`~/.config/<app>`) を 1 か所で決め、置き場を変えたときに 1 回だけ引っ越す (pro-con / treefiler / mac-lan-manager が使う) |
+| [`userdirs`](userdirs/README.md) | 道具ごとの設定の置き場 (`~/.config/<app>`) を 1 か所で決め、置き場を変えたときに 1 回だけ引っ越す (pro-con / treefiler / mac-lan-manager / slack-bbs が使う) |
 | [`ctxwait`](ctxwait/README.md) | 取り消しで抜けられる待ち: ctx 付きの sleep (`ctxwait.Sleep`) と、他のプロセスが持つ flock を取れるまで待つ (`ctxwait.Flock`)。slack-bbs・doctor・process_supervisor・ratelimit・zundamon-kaisetsu が使う |
 | [`testwait`](testwait/README.md) | Go のテストで条件が成り立つまで上限つきで待つ (`testwait.Until` / `Poll`)。時間切れで待った時間・子孫のプロセス・goroutine を出す。各 module のテストが replace で取り込む |
 
