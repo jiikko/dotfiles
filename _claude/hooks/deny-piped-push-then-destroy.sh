@@ -34,7 +34,7 @@
 #   - `set -o pipefail` / `PIPESTATUS[` があれば通す (push より後ろで set する・別の rc を見る、の誤用は見分けない)
 #   - `git` 以外の push (`hub push` 等)、引用符で書いた `"git"`、git のオプションの値に空白を含む形の一部
 #   - 算術の `<<n` の後ろに、区切り語と同じ語だけの行がある形 (heredoc と読んで、間の行を落とす)
-#   - 2 の形: 検査の語の一覧 (CHECK) に無いコマンド (自作のスクリプト・`bash tests/x.sh`・`bin/` の検査) / 前置きの一覧 (runtimeout・env・
+#   - 2 の形: 検査の語の一覧 (lib/check_cmd_vocab.sh) に無いコマンド (自作のスクリプト・`bash tests/x.sh`・`bin/` の検査) / 前置きの一覧 (runtimeout・serial-run・env・
 #     time・nice) に無い前置き / 検査と commit を `;` で繋いだ形 (成否で止める意図が無い) / `if 検査 | tail; then git commit; fi` のように && を
 #     使わずに成否で分ける形 / commit を変数・関数・別の呼び出しに分けた形
 #
@@ -55,6 +55,8 @@ set -uo pipefail
 
 # shellcheck source=_claude/hooks/lib/hook_io.sh
 . "$(dirname "$0")/lib/hook_io.sh" 2>/dev/null || exit 0
+# shellcheck source=_claude/hooks/lib/check_cmd_vocab.sh
+. "$(dirname "$0")/lib/check_cmd_vocab.sh" 2>/dev/null || exit 0
 # jq が無い・読めない環境では諦める (誤 deny させない。fail-open。テストは jq 不在を失敗として扱う)
 hook_read_bash_command || exit 0
 cmd=$HOOK_CMD
@@ -124,9 +126,9 @@ fi
 # 2. 検査の出力をパイプに通したまま && で commit / push。検査の語はパイプの左の単純コマンドの先頭の語で見る (git log / git diff --stat を
 # パイプに通して commit するのは止めない)。終端の道具を tail / head / grep に限らない: 検査の後ろにパイプがあれば、終端が何でも rc は隠れる
 # (限ると `| tee log | tail` / `|&` / `grep -E "a|b"` の引用符の中の | で素通りした)。検査と && の間に ; / 改行 / & 1 つを挟んだ形は見ない
-# (成否で止める意図が無い・背景に回した)。&& の後ろで ; / 改行を挟んだ commit も見ない。前置き (runtimeout <秒> / env / time / nice) と絶対パス・相対パスの検査も見る
-CHECK='(make|go|golangci-lint|shellcheck|swift|xcodebuild|npm|pnpm|yarn|npx|pytest|cargo|bats|ruff|mypy|eslint|tsc)'
-PREFIX='(([^[:space:]|;&]*/)?runtimeout[[:blank:]]+[0-9.]+[[:blank:]]+|env([[:blank:]]+-u[[:blank:]]+[^[:space:]]+|[[:blank:]]+-[^[:space:]]+)*([[:blank:]]+[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*)*[[:blank:]]+|time([[:blank:]]+-p)?[[:blank:]]+|nice([[:blank:]]+-n?[[:blank:]]*-?[0-9]+)?[[:blank:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:blank:]]+)*'
+# (成否で止める意図が無い・背景に回した)。&& の後ろで ; / 改行を挟んだ commit も見ない。前置き (lib/check_cmd_vocab.sh) と絶対パス・相対パスの検査も見る
+CHECK=$CHECK_CMD_WORDS
+PREFIX=$CHECK_CMD_PREFIX
 # `&` はパイプの `|&` としてだけ越える (背景に回す `&` は越えない)
 PIPED_CHECK="(^|[;&|(\\{${NL}])[[:blank:]]*${PREFIX}([^[:space:]|;&]*/)?${CHECK}([[:blank:]][^|;&${NL}]*)?\\|&?(\\|&|[^;&${NL}])*&&"
 # commit / push は git の副コマンドの位置だけで見る (間に置けるのは - で始まるオプションと -C / -c の値。`git stash push` / `git log -- commit` を止めない)

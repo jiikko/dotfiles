@@ -43,7 +43,22 @@ deny にしない理由: 検査の出力を `grep -c` で数えるだけ・短�
 
 ## 受け入れ条件
 
-- [ ] `make test 2>&1 | tail -3`・`go test ./... | grep FAIL` で知らせが出る
-- [ ] `make test > log 2>&1; rc=$?`・`make test 2>&1 | tee log | tail -3`・`git log | head` では出ない
-- [ ] 検査の語彙の一覧を `deny-piped-push-then-destroy.sh` と共有していることを、片方だけに語を足す変異で確かめる
-- [ ] `verify-execution-not-just-exit-code.md` の該当項に、この hook が知らせる範囲を 1 行で書く
+- [x] `make test 2>&1 | tail -3`・`go test ./... | grep FAIL` で知らせが出る
+- [x] `make test > log 2>&1; rc=$?`・`make test 2>&1 | tee log | tail -3`・`git log | head` では出ない
+- [x] 検査の語彙の一覧を `deny-piped-push-then-destroy.sh` と共有していることを、片方だけに語を足す変異で確かめる
+- [x] `verify-execution-not-just-exit-code.md` の該当項に、この hook が知らせる範囲を 1 行で書く
+
+## 進捗
+
+- 実装 (commit「feat(hooks): 検査の出力を保存せずに削る Bash を知らせる (1147)」):
+  - `_claude/hooks/warn-truncated-verification-output.sh` (PreToolUse(Bash)、additionalContext だけで止めない) を足し、settings.json の deny-piped の次に配線した
+  - 検査の語と前置きを `_claude/hooks/lib/check_cmd_vocab.sh` に出し、deny-piped-push-then-destroy.sh もそこから読む (語彙の写しは置かない)。
+    共有のついでに `mutate-verify` / `mutate-verify-list` と前置きの `serial-run [-l <名>] [--]` を足した (deny-piped にも効く)
+  - 検査の語で始まるが検査でないもの (`go version` / `go env` / `go list` / `make -n` / `npm ls` など) は最初の引数で外す
+- テスト `tests/claude/test_warn_truncated_verification_output.sh`: 知らせる 13 件 / 知らせない 14 件、すべて緑
+- 変異 (mutate-verify。3 本とも rc=0 で、想定どおりのケースが赤になった):
+  1. lib の `CHECK_CMD_WORDS` から `go` を外す → 新しいテストの go の 4 件と、deny-piped のテストの go の 5 件が両方赤 (語彙を共有している証拠。
+     一覧を 1 つにしたので、受け入れ条件の「片方だけに足す」変異は作れない。代わりに共有の一覧を変えて両方が動くことを見た)
+  2. 検査でないものを外す判定 (NONCHECK) を無効にする → `go version` など 5 件が赤
+  3. パイプの先を削る道具に限らず何でも当てる → `tee で保存`・`less`・`jq` の 3 件が赤
+- 補足 (取りこぼし): 1136 の調べのとおり 784 の形 (検査でないコマンドの出力を数える) は範囲の外

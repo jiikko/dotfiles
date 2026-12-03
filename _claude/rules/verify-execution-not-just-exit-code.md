@@ -25,7 +25,8 @@
     前段は `> log 2>&1; rc=$?` で取り、`[ $rc -eq 0 ] || exit 1` で止めてから出力を読む
     (検査 (make / go test / lint 等) の出力を tail / head / grep に通して `&&` で commit / push へ繋ぐ形は、PreToolUse の
     `_claude/hooks/deny-piped-push-then-destroy.sh` が止める。字面で見る粗い判定で、検出しない形は hook の冒頭)
-- **検証コマンドの出力を `tail` / `head` / `grep` で削って読まない。ファイルへ落としてから読む** (削ると失敗の原因そのものが消え、再実行で緑なら追えない)
+- **検証コマンドの出力を `tail` / `head` / `grep` で削って読まない。ファイルへ落としてから読む** (削ると失敗の原因そのものが消え、再実行で緑なら追えない)。
+  検査のコマンドの出力を最初のパイプで削る道具へ渡す形は PreToolUse の `_claude/hooks/warn-truncated-verification-output.sh` が知らせる (止めない。字面で見る判定で、知らせない形は hook の冒頭)
   - **stdout / stderr を分けたら両方読む**
   - **挙動を変えるときの影響範囲の検索 (呼び出し元・古い挙動を assert するテスト) も同じで、`head` で切らず件数を先に出す**。切ると「無い」と「見えていない」が
     区別できない
