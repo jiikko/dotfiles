@@ -227,6 +227,8 @@ cmd_follow() {
   local lock="${TT_AGENT_PANEL_LOCK:-$HOME/.cache/tt-agent-panel.lock}" lock_rc=0
   mkdir -p "$(dirname "$lock")" 2>/dev/null
   tt_lock_acquire "$lock" || lock_rc=$?
+  # rc=2 (取得できない) も rc=1 と同じく無音で退く: hook の無音契約で stderr は出せず、観測ログの書き手でもない。
+  #   panel が window を追わなくなるのは目に見える
   [ "$lock_rc" -eq 0 ] || exit 0
   kill_panel
   # hook (run-shell -b) 経由のため無音契約 (scripts/CLAUDE.md): 作成失敗 (window が

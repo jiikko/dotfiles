@@ -34,6 +34,7 @@ read-only のサブエージェント 1 体 (opus) が洗い出し、main が本
 - **ffprobe の csv の先頭行**: _ffprobe_helpers.zsh の冒頭が「csv=p=0 は形が違うので各所に残す」と決めている
 - **自分の置き場の解決 (約 40 か所)**: lib を読む前の 1 行で、helper にすると鶏と卵になる。CDPATH の罠は check_cdpath_before_cd_capture.sh が止めている
 - **tmux_agent_panel.sh の mkdir lock**: 経路ごとに lock の方針を分けると issue 078 と guards.sh の `tt_lock_acquire` の注記で決まっている
+  (2026-12-03 の 1150 の K-8 で `tt_lock_acquire` に寄せた。古さで奪う 2 手が二重取得を作る欠陥で、follow には長く握る正当な経路が無い。理由は 1150)
 - **schedule_keys の refresh_* の job の手読み**: `read_job` を使うと呼び出し側の REPLY_* を壊す (cancel_job の注記と同じ理由)
 - **tmux-pane-working.sh と tmux-pane-state.sh の working 分岐**: 起動時間のために意図して分けている (issue 622)
 - **tmux_reap_orphan_servers.sh の tt_trigger_log と TT_TRIGGER_LOG の手書き**: `#!/bin/sh` で guards.sh を読まない例外 (`trigger-log-writer: allow`)。

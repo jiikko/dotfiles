@@ -191,7 +191,7 @@ set-hook -g after-kill-pane    "run-shell -b '...scripts/tmux_resurrect_debounce
 set-hook -g pane-exited        "run-shell -b '...scripts/tmux_resurrect_debounced_save.sh'"
 ```
 
-debounce token・多重起動 lock・「復元中は保存しない」ガードは `scripts/tmux_resurrect_debounced_save.sh` 側に集約している。
+debounce token (最後に token を立てた起動だけが保存する)・「復元中は保存しない」ガードは `scripts/tmux_resurrect_debounced_save.sh` 側に集約している。保存の直列化 (lock) は debounce 側に持たず、次節の wrapper が持つ。
 
 ### 3. 全保存経路の直列化（単一 lock wrapper）
 
