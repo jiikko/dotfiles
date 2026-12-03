@@ -13,7 +13,7 @@ lint の土台と骨組み (issue 1075 の T1〜T4: 絵文字・文末の飾り�
 |---|---|
 | `main.go` `entry/` | プロセスの入口。`entry.Main` が subcommand を振り分け、`entry.Run` が subcommand ごとのシグナルの受け方と `Env` を整える (check のテストの子も同じ `entry.Run` を通る) |
 | `cmdenv/` | 各 subcommand が受け取る実行環境 `Env` (引数・標準入出力・cwd・環境変数 (全部を `Environ` の 1 つの並びで持ち、`Lookup`・`Getenv`・`Environment` はそこだけから読む。`Lookup` は本家の `os.environ` と同じく空の値と無いを分け、同じ名前が 2 つあれば先のもの。`Environ` が nil の `Env` は環境変数を 1 つも持たない。`Lookup` は本家の `os.environ` と同じ字を返す)。引数・cwd・環境変数の字は本家の `sys.argv`・`os.getcwd()`・`os.environ` と同じで、`FromProcess` が `os.fsdecode` の規則で読む。OS に渡すときは `internal/pyos` が `os.fsencode` のバイトに戻す)。check が lint と diff を子プロセスで動かすか関数で呼ぶかを後で選んでも `Main` の形は変わらない |
-| `lint/` `diff/` `check/` `hook/` | 各 subcommand の `Main(ctx, env cmdenv.Env) int` (hook の `Main` は `check.HookMain` を呼ぶだけ。下の「hook」。check の `Main` は `verify` と `--version` だけ。下の「check」)。`lint/` は本家の `yomiyasu_lint.py` の土台 (T1〜T3) と骨組み (T4)。下の「lint の土台」「lint の骨組みと群の足し方」。`diff/` は本家の `yomiyasu_diff.py` の Go 実装 (群 A〜AD の全部。下の「diff」) |
+| `lint/` `diff/` `check/` `hook/` | 各 subcommand の `Main(ctx, env cmdenv.Env) int` (hook の `Main` は `check.HookMain` を呼ぶだけ。下の「hook」。check の `Main` は `run`・`verify`・`start`・`export`・`end` と、subcommand の前の `-h`・`--version`。下の「check」)。`lint/` は本家の `yomiyasu_lint.py` の土台 (T1〜T3) と骨組み (T4)。下の「lint の土台」「lint の骨組みと群の足し方」。`diff/` は本家の `yomiyasu_diff.py` の Go 実装 (群 A〜AD の全部。下の「diff」) |
 | `internal/pycli/` | lint と diff が共有する CLI の部品: argparse の写し (`Spec.Parse`。位置引数とオプションを混ぜてよい形も同じ答え。choices の値の確かめは `CheckChoice` で、近い候補があれば Python 3.14 からの「maybe you meant」を添える。近い候補は `difflib.get_close_matches(値, choices, 1)` と同じもの)・使い方の誤りの文・`--fail-on` の値の正規化・出力先が閉じたときの終了コード・入力 (ファイルか標準入力) の読み。標準出力と標準エラーに書く口 (`PrintTo`・`Eprintln`・`UsageTo`。check も使う) は、本家の errors の規則で書く: 標準エラーは backslashreplace (単独のサロゲートを `\udcff` の 6 字にする)、標準出力は strict (サロゲートを含む print 1 回分を書かず、`UnicodeEncodeError` の内部エラーで rc 3。本家の main の `reconfigure(encoding="utf-8")` が errors を strict に戻すことを Python 3.15.0 で実測)。本家の lint・diff・check は同じ `_ArgumentParser` と `_read_input` を写しで持つ (ast が同じ) |
 | `internal/pyos/` | パスを受ける・返す os と syscall の関数の口 (`Stat`・`Open`・`ReadFile`・`ReadDir`・`Mkdir`・`Rename`・`Readlink`・`Getwd` など。消す口は本家の `os.unlink` と `os.rmdir` に合わせて `Unlink` と `Rmdir` に分ける: `os.Remove` は unlink に失敗すると rmdir に落ち、本家が PermissionError で止まる所で空のフォルダを消す)。渡されたパスを `pyfs.Encode` (`os.fsencode`) してから呼び、受けた名前・リンク先・cwd を `pyfs.Decode` (`os.fsdecode`) し、誤りの `Path` は渡された字に戻す。lint・diff・check・visibility はここだけを通す (`.golangci.local.yml` の forbidigo が os・syscall のパスの関数を直に呼ぶ形を止める。oracle とテストは除く) |
 | `internal/pyfs/` | `os.fsencode` と `os.fsdecode` (utf-8 と surrogateescape) の写し (`Encode`・`Decode`) と、WTF-8 の 1 字の読み書き。標準ライブラリだけに依存する: `cmdenv` が環境変数をこの規則で読み、`internal/pyunicode` の試験は oracle (→ `cmdenv`) を import するので、`pyunicode` に置くと循環する |
@@ -23,10 +23,10 @@ lint の土台と骨組み (issue 1075 の T1〜T4: 絵文字・文末の飾り�
 | `oracle/replay/` | 関数の記録 (digest) と Go の結果を突き合わせるテストの道具 (`ResultDigest`)。oracle 本体に置くと、oracle を import する `internal/pyjson` などの試験と循環する |
 | `oracle/` | 本家を正解として動かし、出力を記録して突き合わせる仕組み (下)。`oracle/cmd/golden` が記録を作り、`oracle/cmd/worstcase` が試す数の上限の最悪の組の所要を測る |
 | `testdata/corpus/` | 入力の集まり (下) |
-| `testdata/diff/` | diff の手で作った入力 (直す前 `old.md` と後 `new.md` の組 117 組と、`--material` に渡す資料)。検出の種類ごとに「当たる組」と「当たらない組」を作った。`testdata/corpus/` に足すと corpus を入力にする全部の記録が作り直しになるので別の置き場にしてある |
+| `testdata/diff/` | diff の手で作った入力 (直す前 `old.md` と後 `new.md` の組 118 組と、`--material` に渡す資料)。検出の種類ごとに「当たる組」と「当たらない組」を作った。`testdata/corpus/` に足すと corpus を入力にする全部の記録が作り直しになるので別の置き場にしてある |
 | `testdata/words/` | 語の一覧のフォルダの見本 (`allow.txt` / `flag.txt` / `flag-patterns.txt`)。本家の `--words` の経路を通すために使う |
 | `testdata/golden/` | 本家の出力の記録 (`make golden` が作る) |
-| `bench/` | ベンチマークの入力を組み立てる `gen.py` と、本家の所要を測る `pybench.sh` (使い方は `bench/README.md`。issue 1082) |
+| `bench/` | ベンチマークの入力を組み立てる `gen.py` と、本家の所要を測る `pybench.sh`、測った結果をまとめて比べる `summarize.py`・`compare.py`、文書 1 本の所要を測る `docbench.py` (使い方は `bench/README.md`。issue 1082) |
 | `LICENSE` `UNICODE-LICENSE.txt` | 本家のもの (MIT と Unicode License V3)。本家の SHA-256 と同じ。`_claude/skills/ja-writing/textlint/LICENSE-yomiyasu` は別の配布物に付くので残している |
 
 ## 本家の出力を正解にする仕組み (`oracle/`)
@@ -228,8 +228,8 @@ lint (1075) が `check_pattern` の `Required` (必ず当たる字の並び) で
 
 | ファイル | 中身 |
 |---|---|
-| `lint.go` | `Main`・`run` (本家の `_run`)・`--strict` / `--fail-on` の判定 (`failConditions`・`hitConditions`・`exitLine`)・入力の読み方 (`readInput`) |
-| `args.go`・`help.txt` | argparse の写し (`parseArgs`・`usageError`)。`-h` の文面は本家が出したものをそのまま持つ (`help.txt`) |
+| `lint.go` | `Main`・`run` (本家の `_run`)・`--strict` / `--fail-on` の判定 (`failConditions`・`hitConditions`・`exitLine`)・入力の読み方 (`pycli.ReadInput`) |
+| `args.go`・`help.txt` | argparse の写し (`parseArgs`・`spec`。共通部は `internal/pycli`)。`-h` の文面は本家が出したものをそのまま持つ (`help.txt`) |
 | `lint_text.go` | `lintText` (本家の `lint_text` 5512-5988)・`detect` (検出まで)・`eachRow` (行のループ)・`beginRow`・`bodySteps` |
 | `post.go`・`result.go`・`rules.go` | 検出の後 (種類で外す・allow・ダッシュの上限・点数・件数)・出力 (`--json` の値・text の `renderReport`)・種類ごとの扱い (`docTypeSkipRules` ほか) |
 | `g01_metrics.go` ほか `g02`〜`g20` | 群ごとの検出 (全部入っている)。G1 の指標 (`metricsAndListGate`) と G8 の窓 (`g08Window`) は骨組みも使う。G14 は `g14_calque.go` (型 1〜5・calque の message・手掛かりの行の絞り込み)・`g14_label.go` (metaphor_label)・`g14_lists.go` (一覧と手掛かりの語の正規表現)・`g14_tables.go` (本家が組み終えた表) |
@@ -474,7 +474,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     空の一致の規則は、次の探索を `(?:パターン)(?!\G)` で書いて再現する。後読みが固定幅でないパターンは `PatternError`。
   - regexp2 の癖: 先頭が `(?:\A|x)` のような「幅のない選択肢」のあとに「1 字以外」の集合が来ると、regexp2 は後戻りを間違えて当たりを落とす (`(?:^|;)[^a]` が `;ab` に当たらない)。
     補集合の形の集合は 0xFFFF で 2 つのクラスの選択肢に割って渡す (`emitSet`。`TestZeroWidthAlternativeBeforeComplementSet`)。regexp2 を上げるときはこの迂回を外して試す。
-  - 記録との突き合わせの重い検査 (パターンの `patterns_test.go`・lint の `cli_recording_test.go` と `raw_recording_test.go`・diff の `base_recording_test.go` と `cli_recording_test.go`) は `-race` で時間の上限を超えるので build tag で race から外し、`make test` が race なしで別に回す (`Makefile` の `NORACE_CHECKS`)。どれも 1 つの goroutine で順に呼ぶだけで、race で見つけられるものは無い。
+  - 記録との突き合わせの重い検査 (パターンの `patterns_test.go`・lint の `cli_recording_test.go` と `raw_recording_test.go`・diff の `base_recording_test.go` と `cli_recording_test.go` など) は `-race` で時間の上限を超えるので build tag (`//go:build !race`) で race から外し、`make test` が race なしで別に回す (`norace_tests.sh` が tag のファイルから集める)。どれも 1 つの goroutine で順に呼ぶだけで、race で見つけられるものは無い。
   - 照合に時間の上限は付けない (本家に無い)。入れ子の量指定子による破局的な後戻り (`(a+)+b` など) は本家と同じく戻らない。regexp2 の後戻りの深さの上限は外してある。
   - 本家 (CPython) の癖を写している所: 先頭が文字の集合のパターンの search の開始位置の絞り込みは、全体のフラグの規則で引かれる (`(?a:\W)` は "É" に当たらない。`searchFilter`)。
     空になれる本体の `{m,n}` は m 回のあとに必ず 1 回多く試す (`(a*?){1,2}` の group 1。`{m}` と `{0,n-m}` に割って書く。`unrollRepeat`)。
@@ -544,7 +544,7 @@ make -C src/ja-writing pin-upstream # 固定する commit を変えるときだ�
 
 テストの差し替え: 外部の `python3` を起こす経路は `oracle.Runner` だけで、`subproc.CommandContext` を使う (`exec_boundary_test.go` が見る)。
 
-## 今後 (別の issue)
+## 土台と、その上に載る subcommand
 
-`internal/pyre` (Python の `re` を regexp2 で写す) と、Markdown の構造を読む層 (`visibility/`。`markdown_visibility.py` と `flag-patterns.txt` の検査器) は作った。
-lint (1075。土台の T1〜T3 は入った)・diff (1076)・check と hook (1077) がこの 2 つの上に載る。このディレクトリの記録と `oracle.Digest` が、それらの突き合わせの基準になる。
+`internal/pyre` (Python の `re` を regexp2 で写す) と、Markdown の構造を読む層 (`visibility/`。`markdown_visibility.py` と `flag-patterns.txt` の検査器) が土台。
+lint (1075)・diff (1076)・check と hook (1077) はこの 2 つの上に載っている。このディレクトリの記録と `oracle.Digest` が、それらの突き合わせの基準になる。
