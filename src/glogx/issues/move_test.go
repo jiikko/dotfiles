@@ -380,3 +380,25 @@ func TestMoveOutOfNextRestoresLinkWhenRenameFails(t *testing.T) {
 		t.Fatalf("rename の失敗でバナーが外れた: %q", b)
 	}
 }
+
+// 移動の rename は宛先が無いときだけ移す。MoveToSubdir は先に宛先を Stat で確かめるが、確かめてから rename するまでの間に
+// 同名 (git pull で入った他のマシンの移動・別の glogx・issue_claim.sh) が現れても上書きしない。
+func TestRenameNoReplaceKeepsExistingDest(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "a.md"), filepath.Join(dir, "b.md")
+	if err := os.WriteFile(src, []byte("src"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("other"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := renameNoReplace(src, dst); err == nil {
+		t.Fatal("宛先があるのに移した")
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "other" {
+		t.Errorf("宛先を上書きした: %q", b)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Errorf("移動元が消えた: %v", err)
+	}
+}

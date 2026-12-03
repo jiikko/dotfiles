@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/sys/unix"
 )
 
 // issue ファイルを状態ディレクトリへ移す層 (viewer の n = 「次にやる」の目印)。
@@ -120,7 +122,7 @@ func MoveToSubdir(iss *Issue, subdir string) (string, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return "", undo(err)
 	}
-	if err := os.Rename(iss.Path, dest); err != nil {
+	if err := renameNoReplace(iss.Path, dest); err != nil {
 		return "", undo(err)
 	}
 	if iss.Status == StatusNext && subdir != NextDirName {
@@ -185,4 +187,13 @@ func removeNextLink(iss *Issue) (removed bool, err error) {
 		return false, err
 	}
 	return true, nil
+}
+
+// renameNoReplace は宛先が無いときだけ移す (renameatx_np の RENAME_EXCL。macOS 専用)。MoveToSubdir の Stat は失敗を早く返すための
+// 確認で、確かめてから移すまでの間に同名が現れたら、os.Rename は黙って置き換える。
+func renameNoReplace(from, to string) error {
+	if err := unix.RenameatxNp(unix.AT_FDCWD, from, unix.AT_FDCWD, to, unix.RENAME_EXCL); err != nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
+	}
+	return nil
 }
