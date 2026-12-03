@@ -38,7 +38,9 @@ func withSessionTotal(n int) tmpclean.Counts {
 }
 
 func TestTmpCount(t *testing.T) {
-	cases := map[int]string{0: "0件", 41: "41件", 7117: "7,117件", 10_000: "1万件", 16103: "1.6万件", 100_000: "10万件", 1_234_567: "123.5万件"}
+	cases := map[int]string{0: "0件", 41: "41件", 7117: "7,117件", 10_000: "1万件", 16103: "1.6万件", 100_000: "10万件", 1_234_567: "123.4万件",
+		// 切り捨てる: 丸めると閾値 (注意 10万 / 多い 30万) の手前が閾値と同じ数に見え、「10万件 ✅ ok」と並ぶ
+		99_999: "9.9万件", 299_999: "29.9万件"}
 	for n, want := range cases {
 		if got := tmpCount(n); got != want {
 			t.Errorf("tmpCount(%d) = %q, want %q", n, got, want)
@@ -230,5 +232,29 @@ func TestTmpUnstubbedDoesNotWalkRealTmp(t *testing.T) {
 	}
 	if !strings.Contains(msg.rep.err, "差し替えずに") || msg.rep.counts.Session.Total != 0 || msg.rep.repoTmp != "" {
 		t.Fatalf("本物を数えた・判定不能になっていない: %+v", msg.rep)
+	}
+}
+
+// repo の tmp/ を数えられなければ、行を消さずに理由を出す (消すと repo の外と見分けがつかない)。
+func TestTmpRepoCountErrorIsShown(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "tmp")
+	if err := os.Mkdir(dir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	if _, err := os.ReadDir(dir); err == nil {
+		t.Skip("権限 000 の dir を読めてしまう (root で走っている)")
+	}
+	v := testView(t)
+	v.deps.TmpCount = func(context.Context) (tmpclean.Counts, error) { return doctortest.FakeTmpCounts, nil }
+	v.deps.RepoTmpDir = func() string { return dir }
+	runCmds(t, v, v.open())
+	v.tab = TabTmp
+	out := testText(v, 30)
+	if !strings.Contains(out, "この repo の tmp/") || !strings.Contains(out, "数えられません") {
+		t.Errorf("repo の tmp/ を数えられない理由が出ていない:\n%s", out)
+	}
+	if p := tmpPrompt(*v.tmp); !strings.Contains(p, "この repo の tmp/") || !strings.Contains(p, "数えられません") {
+		t.Errorf("Y のプロンプトに repo の tmp/ を数えられないことが無い:\n%s", p)
 	}
 }

@@ -45,6 +45,7 @@ type tmpReport struct {
 	err     string
 	repoTmp string // この repo の tmp/ ("" = repo の外)
 	repo    tmpclean.AreaCount
+	repoErr string // repo の tmp/ を数えられなかった理由 ("" = 数えた)
 }
 
 type doctorTmpMsg struct {
@@ -79,8 +80,10 @@ func (v *DoctorView) tmpCmd(ctx context.Context, gen int) tea.Cmd {
 			}
 			rep.counts = c
 			if dir := repoFn(); dir != "" && err == nil {
-				if r, err := tmpclean.CountDir(ctx, dir); err == nil {
-					rep.repoTmp, rep.repo = dir, r
+				r, err := tmpclean.CountDir(ctx, dir)
+				rep.repoTmp, rep.repo = dir, r
+				if err != nil {
+					rep.repoErr = termsafe.PlainLine(err.Error())
 				}
 			}
 		})
@@ -138,9 +141,10 @@ func tmpMark(total int) string {
 }
 
 // tmpCount は件数を「1.6万件」「7,117件」の形にする。
+// 万の小数は切り捨てる: 四捨五入すると閾値の手前 (99,999) が閾値と同じ「10万件」になり、見出しで「✅ ok」と並ぶ。
 func tmpCount(n int) string {
 	if n >= 10_000 {
-		return strings.TrimSuffix(strconv.FormatFloat(float64(n)/10_000, 'f', 1, 64), ".0") + "万件"
+		return strings.TrimSuffix(strconv.Itoa(n/10_000)+"."+strconv.Itoa(n/1_000%10), ".0") + "万件"
 	}
 	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {
@@ -211,7 +215,10 @@ func (v *DoctorView) tmpSection(o DoctorRenderOpts) []doctorRow {
 	rows = append(rows, doctorRow{text: "/private/tmp のその他" +
 		term.PadSpaces(labelW-term.DispWidth("/private/tmp のその他")) + fmt.Sprintf("  %8s", tmpCount(c.OtherPrivate)) +
 		doctorColor(o.Colored, term.AnsiDim, "           (消さない)")})
-	if rep.repoTmp != "" {
+	if rep.repoTmp != "" && rep.repoErr != "" {
+		rows = append(rows, doctorRow{text: "この repo の tmp/" + term.PadSpaces(labelW-term.DispWidth("この repo の tmp/")) + "  " +
+			doctorColor(o.Colored, term.AnsiYellow, "数えられません: "+rep.repoErr)})
+	} else if rep.repoTmp != "" {
 		r := rep.repo
 		rows = append(rows, tmpAreaRow(tmpRepoRowKey, line("この repo の tmp/", r, doctorColor(o.Colored, term.AnsiDim, " (参考)")),
 			rep.repoTmp, nil, "", prompt, o))
@@ -281,7 +288,10 @@ func tmpPrompt(rep tmpReport) string {
 		area("$TMPDIR の直下", c.Tmpdir.Total, c.Tmpdir.Prefixes, "*", c.Tmpdir.EmptyDirs)
 	}
 	b.WriteString("- /private/tmp のその他: " + tmpCount(c.OtherPrivate) + " (消さない)\n")
-	if rep.repoTmp != "" {
+	switch {
+	case rep.repoTmp != "" && rep.repoErr != "":
+		b.WriteString("- この repo の tmp/ (" + termsafe.PlainLine(rep.repoTmp) + "): 数えられません (" + rep.repoErr + ")\n")
+	case rep.repoTmp != "":
 		b.WriteString("- この repo の tmp/ (" + termsafe.PlainLine(rep.repoTmp) + "): " + tmpCount(rep.repo.Total) + " (起動時の削除には関係しない)\n")
 	}
 	b.WriteString("消す前に、種類ごとの件数と失うものを見せて確認して。")
