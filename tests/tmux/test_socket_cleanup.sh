@@ -644,7 +644,9 @@ fi
 #
 # 🚨 ヘルパー単体の検査だけでは「呼び出し側が使っている」を 1 mm も守らない
 # (mutation-verify-new-tests.md の「計算が正しい ≠ 配線されている」)。
-WIRED=(tests/tmux/test_ctrl_v_paste.sh tests/claude/test_tmux_pane_state_bell.sh)
+# 隔離サーバを kill して後始末する実テストを全部並べる (socket を置き去りにする形へ戻るのを、一覧に無いテストでは止められない)
+WIRED=(tests/tmux/test_ctrl_v_paste.sh tests/claude/test_tmux_pane_state_bell.sh
+  tests/tmux/test_bell_band_passes_keys.sh tests/tmux/test_treefiler_popup_cd.sh tests/tmux/test_window_fade_render.sh)
 for t in "${WIRED[@]}"; do
   if grep -q 'tt_tmux_kill_socket' "$ROOT_DIR/$t"; then
     ok "$(basename "$t"): tt_tmux_kill_socket を使っている"

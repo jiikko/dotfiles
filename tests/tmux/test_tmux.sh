@@ -371,7 +371,7 @@ tf_after1=$(tf_count)
 tf_after2=$(tf_count)
 if (( tf_after1 != tf_before || tf_after2 != tf_before )); then
   print -u2 "[test-tmux:zsh] terminal-features が reload で増えた: ${tf_before} → ${tf_after1} → ${tf_after2}"
-  print -u2 "  set -as の前に `set -u terminal-features` が必要 (_tmux.conf の該当コメント参照)"
+  print -u2 '  set -as の前に `set -u terminal-features` が必要 (_tmux.conf の該当コメント参照)'
   "${TMUX_CMD[@]}" show -s terminal-features >&2
   exit 1
 fi
