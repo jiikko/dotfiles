@@ -56,6 +56,7 @@ bin/dupscan index -returns StorageLocation    # 書く前に引く: 戻り値の
 bin/dupscan index -name location -param-type String   # 名前の一部・引数の型の一部 (全部の条件に当たるものだけ)
 bin/dupscan index -doc bucket                 # doc comment (/// か /** */) の最初の行の語
 bin/dupscan index -file Sources/A.swift       # そのファイルの単位を行の順に (outline。件数で切らない)
+bin/dupscan index -name upload -kind func     # 単位の種類で絞る (カンマ区切り: func / init / property。property は computed property・subscript・deinit)
 bin/dupscan evidence bucket                   # index で見つからないとき: doc の全文・テスト・ソースの行にある語から候補を探す
 bin/dupscan callers 'make(x:_:)'              # 呼び出しの箇所と、それを囲む単位 (名前だけでも引ける)
 bin/dupscan def StorageOperationLockRegistry  # 定義の本体。型なら宣言とメンバー一覧
@@ -74,7 +75,7 @@ Goは比較対象外の `Test` / `Benchmark` / `Fuzz` / `Example` とtestify形�
 後置クロージャのある呼び出しは括弧の中のラベルが先頭に一致すれば当てる。位置引数を取るサブコマンドはflagを名前・パスの前後で受け付ける (`callers make -format json` / `dupscan . -v`)。`-` で始まる名前・パスは flag と読むので、`--` の後ろに書く (`dupscan -- a -v` は `-v` という dir も見る)。単値flagの繰り返しは最後の値を採用し、`--` 以降は名前・パスとして扱う (`callers make -- -literal-dir`)。値の必要なflagの直後の引数は、その値として扱う。
 
 
-`callers -typed <名前|Type.名前|import path.名前> [dir ...]` は、Go だけを go/packages で型を解決して読み (明示したときだけ。構文の近似より遅い。dotfiles の `src` の 25 module で約 13 秒、module 1 つで 0.5〜1 秒)、
+`callers -typed <名前|Type.名前|import path.名前> [dir ...]` は、Go だけを go/packages で型を解決して読み (明示したときだけ。構文の近似より遅い。dotfiles の `src` の 25 module (測った時点の数) で約 13 秒、module 1 つで 0.5〜1 秒)、
 呼ばれる関数を `package のパス.受け手の型.名前` の鍵で確定する (受け手の型が違う同名のメソッドを分け、名前だけの問い合わせは鍵ごとに分けて出す)。
 interface を通した呼び出しと、関数値・method value として渡した所は「呼び出し先を確定できない」に、型の検査が通らないパッケージと、この構成 (今の GOOS / GOARCH・build tag 無し) で
 読んでいない Go のファイルは別に名指しする (正常な 0 件にしない)。module は起点から上へ辿った go.mod と起点の下の go.mod (third_party・testdata の下は除く)。テストのファイルも読む。`-selector` とは一緒に使えない。
