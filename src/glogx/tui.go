@@ -102,20 +102,21 @@ type browseModel struct {
 	// showFrame は最外周フレーム (板 + ドロップシャドウ) 描画の有効フラグ。起動時固定
 	// (!opts.NoFrame)。🚨 下の frame (int) はスピナーのフレームカウンタで別物 (名前衝突回避のため
 	// bool 側を showFrame とした)。実際に描くかは frameActive() が端末サイズ下限も見て判定する。
-	showFrame    bool
-	frame        int
-	width        int
-	height       int
-	cursor       int    // コミット index
-	offset       int    // ビューポート先頭の行 index (論理 = カーソル可視化の着地点)
-	panelSHA     string // job パネルを表示中のコミット SHA ("" = パネルなし)
-	panelCursor  int    // パネル内で選択中の job index (-1 = タイトル行にフォーカス)
-	panelGrace   int    // rerun 直後、pending が見えなくてもパネル SHA を追従対象に留める残回数
-	copyOnDetail string // Y で詳細未取得だった detailKey。jobDetailMsg 到着時にコピーして消す ("" = 予約なし)
+	showFrame      bool
+	frame          int
+	width          int
+	height         int
+	cursor         int    // コミット index
+	offset         int    // ビューポート先頭の行 index (論理 = カーソル可視化の着地点)
+	panelSHA       string // job パネルを表示中のコミット SHA ("" = パネルなし)
+	panelCursor    int    // パネル内で選択中の job index (-1 = タイトル行にフォーカス)
+	panelGrace     int    // rerun 直後、pending が見えなくてもパネル SHA を追従対象に留める残回数
+	copyOnDetail   string // Y で詳細未取得だった detailKey。jobDetailMsg 到着時にコピーして消す ("" = 予約なし)
+	detailShownKey string // 詳細を開いたときの detailKey (開いたまま job が別物になったかを syncOpenDetail が比べる)
 	// job 詳細ポップアップ (annotations / ログ tail) の pager 状態と描画は commitview.JobDetailOverlay
 	// (internal/commitview/job_detail_overlay.go) に切り出す。panel-frame (panelSHA/panelCursor/panelGrace) と ETA・
 	// CI 取得は details/statuses/commits と構造的に結合するため browseModel に残す (詳細は同ファイル)。
-	// cache キー (detailKey) はパネルのカーソル座標から借りる (identity 非所有) ので呼び出し側で注入。
+	// cache キー (detailKey) はフォーカスの job から browseModel が作る (overlay は job を知らない) ので呼び出し側で注入。
 	detailOv commitview.JobDetailOverlay
 	prCache  map[string]*gitdata.PRRef // sha → 紐づく PR (nil 格納 = 確認済みで PR なし)
 	prBusy   map[string]bool           // PR 取得中の sha

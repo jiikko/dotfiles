@@ -224,7 +224,7 @@ func (m *browseModel) onCIResult(msg ciResultMsg) (tea.Model, tea.Cmd) {
 	// 一括取得で実行中コミットの Details が入った場合も ETA basis を補充する
 	// (パネルを取得中に開いていたケース)。pending が見えたらここで追従チェーンが張られる
 	// (起動直後に既に pending なコミットがある場合の開始点でもある)。
-	return m, tea.Batch(m.maybeFetchETABasis(), m.ensureCIPoll())
+	return m, tea.Batch(m.maybeFetchETABasis(), m.ensureCIPoll(), m.syncOpenDetail())
 }
 
 func (m *browseModel) onDetail(msg detailMsg) (tea.Model, tea.Cmd) {
@@ -239,7 +239,7 @@ func (m *browseModel) onDetail(msg detailMsg) (tea.Model, tea.Cmd) {
 	// ETA basis (同名完了 job) の補充と追従チェーンの開始をここで行う (openPanel 時点では
 	// details 未取得で pending かどうか判定できない)。ensureCIPoll は single-flight なので
 	// 既にチェーンが生きていれば nil を返す (二重 timer で加速しない)。
-	return m, tea.Batch(m.maybeFetchETABasis(), m.ensureCIPoll())
+	return m, tea.Batch(m.maybeFetchETABasis(), m.ensureCIPoll(), m.syncOpenDetail())
 }
 
 func (m *browseModel) onBasis(msg basisMsg) (tea.Model, tea.Cmd) {
@@ -254,7 +254,7 @@ func (m *browseModel) onBasis(msg basisMsg) (tea.Model, tea.Cmd) {
 			m.details[sha] = []gitdata.CheckDetail{}
 		}
 	}
-	return m, nil
+	return m, m.syncOpenDetail()
 }
 
 func (m *browseModel) onJobDetail(msg commitview.JobDetailMsg) (tea.Model, tea.Cmd) {
@@ -337,7 +337,7 @@ func (m *browseModel) onCIPollResult(msg ciPollResultMsg) (tea.Model, tea.Cmd) {
 	if m.panelSHA != "" && m.panelCursor >= len(m.details[m.panelSHA]) {
 		m.panelCursor = max(len(m.details[m.panelSHA])-1, -1)
 	}
-	return m, tea.Batch(m.maybeFetchETABasis(), m.ensureCIPoll())
+	return m, tea.Batch(m.maybeFetchETABasis(), m.ensureCIPoll(), m.syncOpenDetail())
 }
 
 func (m *browseModel) onRerun(msg rerunMsg) (tea.Model, tea.Cmd) {
@@ -543,9 +543,24 @@ func (m *browseModel) askRerun() {
 	})
 }
 
-// detailKey は job 詳細キャッシュのキー。詳細表示中は panelCursor が動かないため安定する。
+// detailKey は job 詳細キャッシュのキー。パネルの位置 (panelCursor) から作らない: 再実行で同じ行が新しい run に
+// なったときと、poll で job の並びが変わったときに、前の job のログを今の job の下に出す。状態を入れるのは、
+// 実行中に取ったログを完了の後に取り直すため。
 func (m *browseModel) detailKey() string {
-	return fmt.Sprintf("%s/%d", m.panelSHA, m.panelCursor)
+	job, ok := m.focusedJob()
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%s/%d/%s/%s", m.panelSHA, job.CheckID, job.Name, job.State)
+}
+
+// syncOpenDetail は、詳細を開いたまま details が書き換わってフォーカスの job が別物になった (再実行・状態の変化・並びの変化)
+// ときに、その job の詳細を開き直す。details を書き換える受け手は、panelCursor を範囲へ戻した後に呼ぶ。
+func (m *browseModel) syncOpenDetail() tea.Cmd {
+	if !m.detailOv.Visible() || m.detailKey() == m.detailShownKey {
+		return nil
+	}
+	return m.openJobDetail()
 }
 
 // focusedJob はパネルでフォーカス中の job を返す (タイトル行フォーカス・範囲外・
@@ -638,6 +653,7 @@ func (m *browseModel) openJobDetail() tea.Cmd {
 		return nil
 	}
 	key := m.detailKey()
+	m.detailShownKey = key
 	if !m.detailOv.StartOpen(key, m.visibleDetailRows()) {
 		return nil // cache ヒット (offset は末尾へ) / 取得中: 追加取得は不要
 	}

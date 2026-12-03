@@ -1340,3 +1340,45 @@ func firstChunk(shas []string) []string {
 	_, chunks := gitdata.PlanCIChunks(shas)
 	return chunks[0]
 }
+
+// job の詳細の cache は job そのもの (CheckRun の id・名前・状態) に結ぶ。位置 (パネルの何行目か) に結ぶと、
+// 再実行で同じ行が新しい run になったときと、poll で job の並びが変わったときに、前の job のログを今の job の下に出す。
+func TestJobDetailCacheFollowsJobNotPosition(t *testing.T) {
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	m.statuses = statusesFor(m, gitdata.StateFailure)
+	sha := m.commits[0].SHA
+	m.details[sha] = []gitdata.CheckDetail{
+		{Name: "build", State: gitdata.StateFailure, CheckID: 10},
+		{Name: "lint", State: gitdata.StateSuccess, CheckID: 20},
+	}
+	m.openPanel()
+	m.handleKey("j") // build へ
+	m.handleKey("enter")
+	m.Update(commitview.NewJobDetailMsg(m.detailKey(), []string{"old build failure log"}, nil))
+	m.handleKey("esc")
+
+	// 再実行: 同じ行の build が新しい CheckRun (別の id・実行中) になる
+	m.details[sha] = []gitdata.CheckDetail{
+		{Name: "build", State: gitdata.StatePending, CheckID: 11},
+		{Name: "lint", State: gitdata.StateSuccess, CheckID: 20},
+	}
+	_, cmd := m.handleKey("enter")
+	if cmd == nil || !m.detailOv.Fixture().Cache().Loading(m.detailKey()) {
+		t.Errorf("再実行で新しい run になった job の詳細を取り直さず、前の run のログを出す")
+	}
+	m.Update(commitview.NewJobDetailMsg(m.detailKey(), []string{"new build log"}, nil))
+	m.handleKey("esc")
+
+	// poll で並びが変わり、同じ行が別の job (lint) を指す
+	m.details[sha] = []gitdata.CheckDetail{
+		{Name: "lint", State: gitdata.StateSuccess, CheckID: 20},
+		{Name: "build", State: gitdata.StatePending, CheckID: 11},
+	}
+	_, cmd = m.handleKey("enter")
+	if cmd == nil || !m.detailOv.Fixture().Cache().Loading(m.detailKey()) {
+		t.Errorf("並びが変わって同じ行に来た lint の詳細を取りに行かない")
+	}
+	if strings.Contains(m.View().Content, "new build log") {
+		t.Errorf("lint の詳細に build のログが出ている:\n%s", m.View().Content)
+	}
+}
