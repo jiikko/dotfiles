@@ -596,7 +596,7 @@ expect_recorded() { # expect_recorded <MAKEFLAGS> <期待の check の rc> <説�
   expect_rc "$3" vt_flags "$2"
 }
 for mf in 's -- TEST_SHARD=1/2' ' --no-print-directory -n' 'sn -- M=src/x' ' -ni' 'i' ' --no-print-directory -e' 's -- TEST_SHARD:=1/2' \
-  'TEST_SHARD=1/2' 'GOFLAGS=-run=Foo M=src/x' 'DUPSCAN_GATE_FLAGS=-base\ HEAD' '--dry-run'; do
+  'TEST_SHARD=1/2' 'GOFLAGS=-run=Foo M=src/x' 'DUPSCAN_GATE_FLAGS=-base\ HEAD' '--dry-run' '--dry' 's --ign' '--no-print-directory --tou' '--env'; do
   expect_recorded "$mf" 1 "MAKEFLAGS='$mf' の run の木は記録しない"
 done
 expect_recorded ' --no-print-directory - --jobserver-fds=3,4 -j' 0 "-j だけの run の木は記録する"

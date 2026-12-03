@@ -34,7 +34,8 @@
 # 検出しないもの: 記録の手書き・別の木の記録の写し (意図的な迂回) / 緑の検査が CI の検査を全部含んでいるか (paths filter の workflow) /
 #   `run` を通さずに回した検査 (`make -C src/x test` を直に打った等。記録が無いので land は止まる。偽の赤の向き) /
 #   別の worktree と同時に詰めたときに消えた記録 (偽の赤の向き) / 印を付けて検査し、印を外して元に戻した中身 (land の段 1 が印を止める) /
-#   `-e` を付けずに環境変数で範囲を変えた run (`DUPSCAN_GATE_FLAGS='-base HEAD' make test-dupscan-gate`・GOFLAGS。make の命令行に出ないので見分けられない)
+#   `-e` を付けずに環境変数で範囲を変えた run (`DUPSCAN_GATE_FLAGS='-base HEAD' make test-dupscan-gate`・GOFLAGS。make の命令行に出ないので見分けられない) /
+#   命令行の `MAKEOVERRIDES=` で変数の上書きを MAKEFLAGS から消した run (`make GOFLAGS=-run=X MAKEOVERRIDES= test-module …`。わざと書かないと起きない)
 set -uo pipefail
 unset CDPATH
 
@@ -172,12 +173,17 @@ case "${1:-}" in
     # make が検査を回さずに緑を返すフラグ (-n・-t・-q は `+` の行だけを走らせ、-i は失敗を無視する。-e は環境の値で変数を上書きする) と、
     # 命令行で変数を上書きした make (TEST_SHARD=1/2・GO_PROJECT_DIRS:=…) は記録しない。M (test-module の対象) だけは label に入っている。
     # GNU Make 3.81 の MAKEFLAGS は `sn -- M=x` / ` -ni` / ` - --jobserver-fds=3,4 -j` / (フラグが無いと `--` も無く) `M=x X=1` の形。
-    # 命令行で `MAKEFLAGS=--dry-run` と書くと長い形のまま入る。語の位置でなく形で判定する (変数の値が空白で割れた残りは、1 語目でなければ読まない)
+    # 命令行で `MAKEFLAGS=--dry-run` と書くと長い形のまま入り、make は途中までの綴り (`--dry`・`--ign`・`--env`) も受け付けるので、名前の前方一致で数える。語の位置でなく形で判定する (変数の値が空白で割れた残りは、1 語目でなければ読まない)
     narrowed=$(printf '%s\n' "${MAKEFLAGS:-}" | awk '{
       for (i = 1; i <= NF; i++) {
         w = $i
         if (w == "--") continue
-        if (w ~ /^--/) { if (w ~ /^--(dry-run|just-print|recon|touch|question|ignore-errors|environment-overrides)$/) out = out " " w; continue }
+        if (w ~ /^--/) {
+          o = substr(w, 3); sub(/=.*/, "", o)
+          if (index("dry-run", o) == 1 || index("just-print", o) == 1 || index("recon", o) == 1 || index("touch", o) == 1 || \
+              index("question", o) == 1 || index("ignore-errors", o) == 1 || index("environment-overrides", o) == 1) out = out " " w
+          continue
+        }
         if (w ~ /^[A-Za-z_][A-Za-z0-9_.]*:{0,2}=/) { if (w !~ /^M:{0,2}=/) out = out " " w; continue }
         if (w ~ /^-/ || i == 1) { f = w; gsub(/[^ntqie]/, "", f); if (f != "") out = out " -" f }
       }
