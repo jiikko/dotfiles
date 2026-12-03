@@ -319,7 +319,7 @@ boot と reload を区別できない）は upstream 側に残る
 | `periodic-save-begin` / `periodic-save rc=...` | `tmux_periodic_save.sh` | 周期スナップショットの駆動開始と各回の結果 |
 | `periodic-save-aborted` / `watchdog-aborted`（`reason=lock-failed`） | `tmux_periodic_save.sh` / `tmux_server_watchdog.sh` | 状態ディレクトリに lock を作れず装置を張れなかった。**この行が出た後、その装置は不在**（先任が生きているだけの正常な退避は無音なので、この行とは別物） |
 | `regression-blocked prev_sessions=...` | 保存 wrapper の退行ガード | 貧弱な保存による last 上書きを拒否した |
-| `save-skipped reason=...` | 保存 wrapper (`tmux_resurrect_save.sh`) | 保存しなかった理由。`real-save-not-executable`（upstream の save.sh を実行できない）/ `lock-timeout`（先任の保存の lock を待ち切れなかった。`owner=` は見えた持ち主）。呼び出し元には rc=1 を返す |
+| `save-skipped reason=...` | 保存 wrapper (`tmux_resurrect_save.sh`) | 保存しなかった理由。`real-save-not-executable`（upstream の save.sh を実行できない）/ `lock-timeout`（先任の保存の lock を待ち切れなかった。`owner=` は見えた持ち主）。呼び出し元には rc=1 を返す。第 2 サーバ（default 以外の socket）からの保存は lock を待たず、この行も書かずに退く |
 | `debounced-save skipped reason=...` | `tmux_resurrect_debounced_save.sh` | 構成変化の保存を捨てた理由。`token-write` / `token-mv`（debounce の token を書けない）/ `save-script-unset-or-not-executable`（保存の wrapper が未設定か実行できない）。復元中・hold だけ・第 2 サーバでの見送りは正常なので書かない |
 
 `pid=` と `epoch=` は watchdog の死因分類が読む唯一のキー（サーバ世代の同定と時間窓判定）。
