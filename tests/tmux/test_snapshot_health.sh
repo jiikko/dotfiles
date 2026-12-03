@@ -7,7 +7,7 @@
 #   (2) last が古い → NG (保存経路が止まっている)
 #   (3) last が無い → NG
 #   (4) 常駐プロセス不在 → NG
-#   (5) archive が last より古い → NG (window は復元されるが pane 内容が別世代)
+#   (5) archive が壊れている・pane が欠けている → NG。ただし書き込みの直後は保存の途中とみなして見送る
 #   (6) 非 default socket → 判定対象外で exit 0 (隔離テストサーバを NG にしない)
 #   (7) --quiet は NG のときだけ 1 行出す
 #   (8) 保存の間隔 (@continuum-save-interval) が 0 / 数字でないなら既定の間隔から閾値を出す
@@ -18,9 +18,10 @@ unset TMUX TMUX_PANE 2>/dev/null || true
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT_DIR/scripts/tmux_snapshot_health.sh"
 TMP_DIR="$(mktemp -d)"
-HELPER_PIDS=()
+FAKE_PIDS=()   # stub_env.sh の tt_spawn_fake_proc が積む
 cleanup() {
-  for p in "${HELPER_PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
+  local p
+  for p in "${FAKE_PIDS[@]:-}"; do [ -n "$p" ] && { kill "$p" 2>/dev/null || true; }; done
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -58,10 +59,10 @@ mk_snapshot() {  # $1=名前 $2=セッション数 $3=何秒前にするか
     printf 'window\tsess%s\t1\t: zsh\t1\t:*\tlayout\t:\n' "$i" >> "$f"
   done
   ln -sfn "$1" "$RDIR/last"
-  # mtime を過去にずらす (touch -t は秒精度で十分)
-  if [ "${3:-0}" -gt 0 ]; then
-    touch -t "$(date -v-"$3"S '+%Y%m%d%H%M.%S' 2>/dev/null || date -d "-$3 seconds" '+%Y%m%d%H%M.%S')" "$f"
-  fi
+  if [ "${3:-0}" -gt 0 ]; then backdate "$f" "$3"; fi
+}
+backdate() {  # $1=ファイル $2=何秒前にするか (touch -t は秒精度で十分)
+  touch -t "$(date -v-"$2"S '+%Y%m%d%H%M.%S')" "$1"
 }
 
 # last の pane 行に対応する健全な archive を作る ($1=セッション数)
@@ -120,7 +121,7 @@ printf '✓ --quiet は正常時に無出力\n'
 # (dedup で last の mtime が動かない世代でも archive は更新されるため。誤検知防止の設計)
 mk_snapshot snap_old.txt 3 7200   # 2 時間前 (閾値 = 15 分 × 2 だが下限 30 分 → 30 分)
 mk_archive 3
-touch -t "$(date -v-7200S '+%Y%m%d%H%M.%S' 2>/dev/null || date -d '-7200 seconds' '+%Y%m%d%H%M.%S')" "$RDIR/pane_contents.tar.gz"
+backdate "$RDIR/pane_contents.tar.gz" 7200
 health
 [[ "$RC" -eq 1 ]] || { printf '✗ 古い last で exit %s (1 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q '古い' "$RUN_OUT" || { printf '✗ 鮮度異常が報告されない:\n'; cat "$RUN_OUT"; exit 1; }
@@ -137,10 +138,12 @@ grep -q 'last スナップショットが無い' "$RUN_OUT" || { printf '✗ las
 printf '✓ last が無いと NG\n'
 
 # --- (5a) archive が truncate されている → NG (mtime は新しいので中身で判定できるか) ----
-# 回帰テスト: mtime 比較だと、たった今 truncate された
+# 回帰テスト: mtime 比較だと、truncate された
 # 壊れた archive を「新しいから OK」と判定してしまう。復元すると全 pane の scrollback が空になる。
-mk_snapshot snap_now.txt 3 0
-printf '\037\213broken' > "$RDIR/pane_contents.tar.gz"   # gzip magic だけの壊れたファイル (mtime は今)
+# 書き込みの直後 (下の 5c) は見送るので、last より新しく、書き込みの窓 (30 秒) より古い mtime にする
+mk_snapshot snap_now.txt 3 120
+printf '\037\213broken' > "$RDIR/pane_contents.tar.gz"   # gzip magic だけの壊れたファイル
+backdate "$RDIR/pane_contents.tar.gz" 60
 health
 [[ "$RC" -eq 1 ]] || { printf '✗ 壊れた archive で exit %s (1 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q '壊れている' "$RUN_OUT" || { printf '✗ archive の破損が報告されない:\n'; cat "$RUN_OUT"; exit 1; }
@@ -149,11 +152,21 @@ printf '✓ archive が壊れていると NG (mtime が新しくても中身で�
 # --- (5b) archive に last の pane が入っていない → NG (世代不一致・部分欠落) -----------
 mk_snapshot snap_now.txt 5 0   # last は 5 セッション
 mk_archive 2                   # archive は 2 セッション分しか無い
+backdate "$RDIR/pane_contents.tar.gz" 60
 health
 [[ "$RC" -eq 1 ]] || { printf '✗ archive の pane 欠落で exit %s (1 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q 'last の pane が 3 個入っていない' "$RUN_OUT" \
   || { printf '✗ pane 欠落数が正しく報告されない:\n'; cat "$RUN_OUT"; exit 1; }
 printf '✓ archive に last の pane が欠けていると NG (その pane は復元しても空になる)\n'
+
+# --- (5c) 書き込みの直後の壊れた archive は、保存の途中とみなしてこの回は見送る ---------------
+# vendor の保存は同じ archive を `tar | gzip >` で上書きするので、watchdog の検査が書き込み中に当たると壊れて見える
+mk_snapshot snap_now.txt 3 0
+printf '\037\213broken' > "$RDIR/pane_contents.tar.gz"   # mtime は今
+health
+[[ "$RC" -eq 0 ]] || { printf '✗ 書き込み直後の archive を壊れていると報告した (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+grep -q '判定を見送り' "$RUN_OUT" || { printf '✗ 見送ったことが表示されない:\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ 書き込み直後の壊れた archive はこの回は見送る (保存の途中を読んだ誤報を出さない)\n'
 mk_snapshot snap_now.txt 3 0
 mk_archive 3
 
@@ -191,6 +204,10 @@ health
 [[ "$RC" -eq 1 ]] || { printf '✗ 周期保存不在で exit %s (1 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q '周期保存 が居ない' "$RUN_OUT" || { printf '✗ 常駐プロセス不在が報告されない:\n'; cat "$RUN_OUT"; exit 1; }
 printf '✓ 周期保存プロセスが居ないと NG\n'
+kill "$WATCH" 2>/dev/null; wait "$WATCH" 2>/dev/null || true
+health
+grep -q 'watchdog が居ない' "$RUN_OUT" || { printf '✗ watchdog の不在が報告されない:\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ watchdog が居ないと NG\n'
 
 # --- (6) 非 default socket → 判定対象外 ------------------------------------------------
 SOCK_OVERRIDE="/nowhere/tmux-501/lab" health

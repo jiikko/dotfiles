@@ -37,6 +37,8 @@ TT_HEALTH_MIN_STALE_SECONDS="${TT_HEALTH_MIN_STALE_SECONDS:-1800}"
 # archive が layout より古くても許す猶予 (秒)。保存は layout → archive の順なので
 # 正常時も僅かにずれる
 TT_HEALTH_ARCHIVE_SKEW_SECONDS="${TT_HEALTH_ARCHIVE_SKEW_SECONDS:-600}"
+# archive の最後の書き込みからこの秒数のうちは、中身の検査が落ちても保存の途中とみなす (下の 3 節)
+TT_HEALTH_ARCHIVE_WRITING_SECONDS="${TT_HEALTH_ARCHIVE_WRITING_SECONDS:-30}"
 
 quiet=0
 [ "${1:-}" = "--quiet" ] && quiet=1
@@ -109,18 +111,25 @@ daemon_alive "$TT_WATCHDOG_DIR" "watchdog"
 #   archive でも mtime 判定は OK を返した)。中身を読んで last の pane 集合を包含しているかだけが
 #   唯一この破損を捕まえる検査。壊れていれば「window は復元されるのに全 pane の scrollback が
 #   空」という silent なデータ喪失が確定している状態。
+# 🚨 vendor の保存は同じ archive へ `tar | gzip >` で上書きするので、書き込みの途中を読むと壊れている・空に見える
+#   (watchdog は 300 秒ごとにここを呼ぶ)。読んでいる間に archive が変わったか、最後の書き込みが
+#   TT_HEALTH_ARCHIVE_WRITING_SECONDS 以内なら、この回は判定を見送る。本当に壊れていれば次の回 (書き込みが止まった後) に出る。
+#   保存の lock は見ない (書式を知っているのは tmux_resurrect_save.sh だけで、ここで読むと書式を 2 か所に持つ)
+arch_problems=()
+arch_fp() { [ -f "$archive" ] && printf '%s:%s' "$(tt_mtime_of "$archive")" "$(wc -c < "$archive" 2>/dev/null | tr -d ' ')"; }
 if tt_capture_contents_on; then
+  arch_fp_before="$(arch_fp)"
   if [ ! -f "$archive" ]; then
-    problems+=("pane_contents.tar.gz が無い (capture-pane-contents on なのに pane 内容が復元できない)")
+    arch_problems+=("pane_contents.tar.gz が無い (capture-pane-contents on なのに pane 内容が復元できない)")
     lines+=("archive: なし")
   elif ! gzip -t "$archive" 2>/dev/null; then
-    problems+=("pane_contents.tar.gz が壊れている (gzip として読めない) — 復元すると全 pane の scrollback が失われる")
+    arch_problems+=("pane_contents.tar.gz が壊れている (gzip として読めない) — 復元すると全 pane の scrollback が失われる")
     lines+=("archive: 破損 ($(wc -c < "$archive" | tr -d ' ') bytes)")
   else
     entries="$(tar tzf "$archive" 2>/dev/null | grep -c 'pane-' || true)"
     lines+=("archive: entry $entries 個")
     if [ "${entries:-0}" -eq 0 ]; then
-      problems+=("pane_contents.tar.gz に pane が 1 つも入っていない — scrollback が復元されない")
+      arch_problems+=("pane_contents.tar.gz に pane が 1 つも入っていない — scrollback が復元されない")
     elif [ "$last_age" -ge 0 ]; then
       # last の pane 行が archive の entry に含まれているか (世代不一致・部分欠落の検出)
       want="$(awk -F'\t' '$1=="pane"{printf "pane-%s:%s.%s\n", $2, $3, $6}' "$rdir/$last_target" 2>/dev/null | sort -u)"
@@ -128,11 +137,21 @@ if tt_capture_contents_on; then
       miss="$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have") 2>/dev/null | grep -c . || true)"
       lines+=("archive: last の pane のうち未収録 $miss 個")
       if [ "${miss:-0}" -gt 0 ]; then
-        problems+=("archive に last の pane が $miss 個入っていない — その pane は復元しても中身が空になる")
+        arch_problems+=("archive に last の pane が $miss 個入っていない — その pane は復元しても中身が空になる")
       fi
     fi
   fi
+  if [ "${#arch_problems[@]}" -gt 0 ]; then
+    arch_fp_after="$(arch_fp)"
+    a_m="$(tt_mtime_of "$archive" 2>/dev/null)"
+    if [ "$arch_fp_after" != "$arch_fp_before" ] \
+      || { [ -n "$a_m" ] && [ $(( $(date +%s) - a_m )) -le "$TT_HEALTH_ARCHIVE_WRITING_SECONDS" ]; }; then
+      lines+=("archive: 書き込み中に見えるので、この回は判定を見送り")
+      arch_problems=()
+    fi
+  fi
 fi
+[ "${#arch_problems[@]}" -gt 0 ] && problems+=("${arch_problems[@]}")
 
 # --- 4. 保存内容と現状の乖離 (報告のみ) -------------------------------------------------
 live=0
