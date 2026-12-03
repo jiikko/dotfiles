@@ -71,6 +71,31 @@ issues/ の move と banner の部分失敗の戻し・doctor の brew / docker 
 
 - `DoctorRescan` の定数のコメントが「open() で起こす」と書いていた (実装は `Rescan()`)。1152 の反証レビューが見つけた → 「docs(glogx): DoctorRescan の説明を、browseModel が呼ぶ Rescan() に合わせる」
 
+### 修正の敵対的レビュー (opus、読み取りのみ、修正の 13 commit が対象)
+
+壊せたのは 1 本 (P1)、ほかに P3 が 5 件 (テストの穴 1 件を含む)。12 本は壊せなかった。
+
+- 直した (P1): 「issues viewer で、移動と同時に中身も変わった issue の本文を移動先から読み直す」が、リンクジャンプで doc を開いている間に
+  issue が移ると、doc の本文を issue の本文で上書きしていた (`rebindOpen` の docStack の枝が open だけを入れ替えていた) →
+  「fix(glogx): doc を開いている間に issue が移っても doc の本文を issue の本文で上書きしない」
+- 直した (P3): status viewer の poll が `startLoad` を呼ぶこと (poll で読み直しの番号を進めない) を守るテストが無かった →
+  「test(glogx): 読み込み中に来た poll が結果を捨てさせないことを固定する」
+- 直した (P3): issue の移動の失敗後の戻し (`clearClaimBanner` / `writeClaimBanner` の失敗後) が素の `os.Rename` のままで、移した後に元のパスへ
+  同名が現れると置き換えていた → 「fix(glogx): issue の移動の失敗後の戻しも、元のパスを上書きしない rename にする」 (戻しの失敗は dir の権限では作れないのでテストは無い)
+- 却下 (P3): `RENAME_EXCL` を受け付けない FS (SMB など) では移動が ENOTSUP で失敗する (以前は通った)。issues/ はローカルの APFS が前提で、
+  `os.Rename` に戻すと置き換えの窓が戻る。前提と再評価の条件は `issues/move.go` の `renameNoReplace` の doc に書いた
+- 直した (P3): CI の job 詳細で、取得前の job に `Y` を押し、取得中に poll で job の状態が変わると、コピーの予約がトーストも出さずに消えていた →
+  「fix(glogx): CI の job 詳細の取得を Y で待つ間に job の状態が変わっても、コピーの予約を消さない」
+- 却下 (P3、悪化ではないので直さない): 詳細を開いたまま job が details から消えると `detailKey()` が "" になり、popup は「(詳細なし)」のまま開き続ける。
+  以前は位置の鍵で別の job の旧いログを出していたので悪化ではない
+
+直した P1 (869f5a6f8) への 2 周目 (opus): 製品コードは壊せず、テストの穴が 2 件。
+- 直した: 入れ替えの前半 (底の body を v.body へ入れる側) を外しても緑だった。前半が無いと、同じパスで見つかる再スキャンで doc の本文が戻り先へ入る。
+  テストが docStack を手で積んでいたので、本番の積み方 (tab + enter) に置き換えた →
+  「test(glogx): doc を開いている間の再スキャンで、戻り先の本文が底の issue のものかを本番の積み方で確かめる」
+- 未確認 (以前からの挙動): リンクジャンプで開いた doc 自身が別の issue の .md のとき、その issue が done/ へ移っても doc は古いパスのまま繋ぎ直されず、
+  `ReloadAfterEdit` は読み直しの失敗を何も出さずに捨てるので古い本文が出続ける。確かめ方: issue A の本文から issue B へリンクジャンプし、B を done/ へ移して再スキャンを待ち、e / y の指すパスを見る
+
 ## 残り
 
-- 1152・1153 (起票済み)。未確認の 4 件は上に確かめ方を添えた。この issue の残課題は無いので done へ送る
+- 1152・1153 (起票済み)。未確認の 5 件は上に確かめ方を添えた。この issue の残課題は無いので done へ送る
