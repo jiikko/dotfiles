@@ -237,4 +237,34 @@ TT_TRIGGER_LOG="$LOG" TT_PERIODIC_STATE_DIR="$TMP_DIR/state" TT_PERIODIC_ONESHOT
 grep -q 'line-1$' "$LOG" || { printf '✗ 上限 10 の 1 割増し (11 行) に届かないのに刈った:\n'; cat "$LOG"; exit 1; }
 printf '✓ 観測ログは上限の 1 割増しを超えるまで刈らない\n'
 
+# 1 割増しを 1 行でも超えたら刈る (11 行で始めると判定のときに 12 行)
+reset_calls
+: > "$LOG"
+for i in $(seq 1 11); do printf 'line-%s\n' "$i" >> "$LOG"; done
+TT_TRIGGER_LOG="$LOG" TT_PERIODIC_STATE_DIR="$TMP_DIR/state" TT_PERIODIC_ONESHOT=1 \
+  TT_TRIGGER_LOG_MAX_LINES=10 \
+  STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" STUB_SAVE_SCRIPT="$TMP_DIR/bin/fake_save.sh" \
+  run "$STUB_PATH" "$SCRIPT" "$FAKE"
+grep -q 'line-1$' "$LOG" && { printf '✗ 上限 10 の 1 割増し (11 行) を超えたのに刈らなかった:\n'; cat "$LOG"; exit 1; }
+printf '✓ 観測ログは上限の 1 割増しを超えたら刈る\n'
+
+# 上限は環境変数から来る。先頭が 0 の値 (08) を算術に渡すと、bash は周期保存のループごと打ち切り、その回の保存も走らない
+# (stderr は exec で捨てているので、見るのは保存が走ったかと刈ったか)。整数でない値は刈らずに続ける
+prune_with_max() {  # $1=上限
+  reset_calls
+  : > "$LOG"
+  for i in $(seq 1 40); do printf 'line-%s\n' "$i" >> "$LOG"; done
+  TT_TRIGGER_LOG="$LOG" TT_PERIODIC_STATE_DIR="$TMP_DIR/state" TT_PERIODIC_ONESHOT=1 \
+    TT_TRIGGER_LOG_MAX_LINES="$1" \
+    STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" STUB_SAVE_SCRIPT="$TMP_DIR/bin/fake_save.sh" \
+    run "$STUB_PATH" "$SCRIPT" "$FAKE"
+}
+prune_with_max 08
+grep -qF 'save quiet' "$CALLS" || { printf '✗ 上限 08 で保存が走らなかった:\n'; cat "$LOG"; exit 1; }
+grep -q 'line-1$' "$LOG" && { printf '✗ 上限 08 を 8 と読んで刈らなかった:\n'; head -3 "$LOG"; exit 1; }
+prune_with_max abc
+grep -qF 'save quiet' "$CALLS" || { printf '✗ 上限 abc で保存が走らなかった:\n'; cat "$LOG"; exit 1; }
+grep -q 'line-1$' "$LOG" || { printf '✗ 整数でない上限 (abc) で刈った:\n'; head -3 "$LOG"; exit 1; }
+printf '✓ 上限が先頭が 0 の値でも 10 進で読んで刈り、整数でない値なら刈らずに、どちらも保存を続ける\n'
+
 printf '\nAll periodic-save tests passed successfully!\n'

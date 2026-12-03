@@ -354,13 +354,17 @@ tt_lock_release_if_owner() {
 #   書き込み (schedule_keys) か周期 (periodic_save) のたびに窓が開く。書き手に lock を足すと 1 行ごとに fork が乗るので採らない。
 #   watchdog の死因の分類がこの行を読むので、窓で落ちた行が分類を誤らせた実例が出たら書き手の lock を再評価する
 tt_prune_log_lines() {
-  local n tmp
+  local n tmp max
   [ -f "$1" ] || return 0
   n="$(wc -l < "$1" 2>/dev/null | tr -d ' ')"
   case "$n" in ''|*[!0123456789]*) return 0 ;; esac
-  [ "$n" -gt $(( $2 + $2 / 10 )) ] 2>/dev/null || return 0
+  # 上限は環境変数から来る。算術展開の失敗 (08 を 8 進と読む等) は、非対話の bash では呼び出し側の最上位のコマンド
+  # (周期保存の while ループ) ごと打ち切るので、展開の前に 10 進の整数か見て、先頭の 0 は 10# で読む (BSD の tail も 08 を拒む)
+  case "$2" in ''|*[!0123456789]*) return 0 ;; esac
+  max=$(( 10#$2 ))
+  [ "$n" -gt $(( max + max / 10 )) ] || return 0
   tmp="$1.prune.$$"
-  if tail -n "$2" "$1" > "$tmp" 2>/dev/null; then
+  if tail -n "$max" "$1" > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$1" 2>/dev/null || rm -f "$tmp" 2>/dev/null
   else
     rm -f "$tmp" 2>/dev/null
