@@ -9,22 +9,26 @@
 # 検査も掃除も気づかないうちに対象外にする。深さ制限を足すならここ 1 か所で、検査の canary A がそれを落とす。
 dotfiles_links_find_deep() {
   [ -d "$1" ] || return 0
-  find "$1" -type l 2>/dev/null
+  find "$1" -type l ! -path "$(dotfiles_links_nl_glob)" 2>/dev/null
   return 0
 }
+
+# 改行を含むパスに当たる find の -path の glob。列挙は 1 行 1 本で、改行を含むパスは分かれて別のパス (根の外の絶対パスにもなる) を作るので、列挙から外す。
+# 外したリンクは検査も掃除も見ない
+dotfiles_links_nl_glob() { printf '*\n*'; }
 
 # dotfiles_links_scan: setup.sh がリンクを張る場所の symlink を 1 行 1 本で出す。
 # setup.sh が $HOME 直下・~/.claude・~/.config 以外へ張り始めたら、ここに根を足す。
 # $HOME 直下だけ深さ 1 (ホーム全部の走査になるため)。
 dotfiles_links_scan() {
-  find "$HOME" -maxdepth 1 -type l 2>/dev/null
+  find "$HOME" -maxdepth 1 -type l ! -path "$(dotfiles_links_nl_glob)" 2>/dev/null
   dotfiles_links_find_deep "$HOME/.claude"
   dotfiles_links_find_deep "$HOME/.config"
   return 0
 }
 
 # dotfiles_link_state <パス>: 1 語を出す。
-#   other    絶対パスでない / symlink でない / リンク先の文字列が $HOME/dotfiles/ で始まらない / `.` `..` `//` の段を含む (dotfiles の外へ出うる)
+#   other    絶対パスでない (リンクか HOME) / symlink でない / リンク先の文字列が $HOME/dotfiles/ で始まらない / `.` `..` `//` の段を含む (dotfiles の外へ出うる)
 #   alive    リンク先が在る
 #   dangling リンク先が無いと言い切れる (消してよい)
 #   unknown  リンク先が在るか確かめられない (消さない)
@@ -32,24 +36,27 @@ dotfiles_links_scan() {
 # 中を辿れる (検索の権限がある) とき。辿れないディレクトリの下は [ -e ] が偽になるので、それを無いと読まない。
 dotfiles_link_state() {
   local link=$1 target p q
-  # 列挙は 1 行 1 本なので、改行を含む名前は分かれて相対パスの断片が来る。絶対パスでないものは判定しない
+  # 相対パスのリンクと HOME は判定しない (上へ辿るループが cwd を基準にし、リンクの置き場と食い違う)
   case "$link" in /*) ;; *) echo other; return 0 ;; esac
+  case "$HOME" in /*) ;; *) echo other; return 0 ;; esac
   if [ ! -L "$link" ]; then echo other; return 0; fi
   if ! target=$(readlink "$link"); then echo unknown; return 0; fi
+  # 末尾の / を 1 つ落とす (前の claude_links.sh が skill の dir へ `…/<名前>/` の形で張ったリンクが残っている)。
+  # 落とさずに判定すると、末尾 / 付きのパスへの -L が symlink を辿り、下の symlink の判定が抜ける
+  target=${target%/}
   case "$target" in
     "$HOME"/dotfiles/*) ;;
     *) echo other; return 0 ;;
   esac
-  # `//` と末尾の `/` も除く (末尾 `/` 付きのパスへの -L は symlink を辿るので、下の symlink の判定が抜ける)
+  # `//` (末尾の / を 2 つ以上含む) も除く。`…//` で上へ辿ると、末尾 / 付きの段への -L が symlink を辿って判定が抜ける
   case "$target/" in
     */./* | */../* | *//*) echo other; return 0 ;;
   esac
   if [ -e "$link" ]; then echo alive; return 0; fi
   p=$target
   while [ ! -e "$p" ] && [ ! -L "$p" ]; do
-    q=${p%/*}
-    [ -n "$q" ] && [ "$q" != "$p" ] || break
-    p=$q
+    p=${p%/*}
+    [ -n "$p" ] || break
   done
   case "$p" in
     "$HOME"/dotfiles | "$HOME"/dotfiles/*) ;;

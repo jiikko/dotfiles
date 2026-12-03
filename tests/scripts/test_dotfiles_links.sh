@@ -52,7 +52,9 @@ mkdir -p "$work/outside/real"
 ln -s "$work/outside" "$d/ext"                  # dotfiles の中から外へ出る symlink
 ln -s "$d/ext/real/gone" "$l/via_ancestor_symlink"   # 最初に在る段 (ext/real) の祖先が symlink
 ln -s "$d/subalias//gone" "$l/double_slash"       # 末尾 / 付きの -L は symlink を辿るので、// で抜けないこと
-ln -s "$d/gone/" "$l/trailing_slash"
+ln -s "$d/gone/" "$l/trailing_slash"           # 前の claude_links.sh が skill の dir へ張った形
+ln -s "$d/sub/" "$l/trailing_slash_alive"
+ln -s "$d/subalias/gone/" "$l/trailing_slash_via_symlink"
 touch "$work/outside/plain"
 expect dangling "$l/dangling_top"
 expect dangling "$l/dangling_sub"
@@ -71,7 +73,9 @@ expect unknown "$l/under_file"
 expect unknown "$l/via_symlink"
 expect unknown "$l/via_ancestor_symlink"
 expect other "$l/double_slash"
-expect other "$l/trailing_slash"
+expect dangling "$l/trailing_slash"
+expect alive "$l/trailing_slash_alive"
+expect unknown "$l/trailing_slash_via_symlink"
 # 名前に改行を含むリンクは列挙で分かれ、断片 (相対パス) が判定に来る。cwd の同名のリンクを判定しない
 mkdir -p "$work/cwd"
 ln -s "$d/gone" "$work/cwd/victim"
@@ -91,14 +95,15 @@ expect unknown "$l/via_symlink"
 rm "$d"
 mv "$work/repo" "$d"
 
-# HOME が相対パスでも上へ辿るループが止まる (`${p%/*}` は / の無い文字列を変えない)
-# shellcheck source=bin/lib/runtimeout.sh
-. "$ROOT_DIR/bin/lib/runtimeout.sh"
-runtimeout_resolve "$ROOT_DIR"
-rel=0
-(cd "$work" && ln -s "h/dotfiles/x" rel.link && HOME=h "$RUNTIMEOUT" 10 bash -c '. "$1"; dotfiles_link_state "$PWD/rel.link" >/dev/null' _ "$ROOT_DIR/scripts/lib/dotfiles_links.sh") || rel=$?
-if [ "$rel" -ne 0 ]; then
-  echo "FAIL: HOME が相対パスのとき dotfiles_link_state が戻らない (rc=$rel)" >&2
+# HOME が相対パスなら判定しない (上へ辿るループは cwd を基準にし、リンクの置き場を基準にする -e と食い違う)
+mkdir -p "$work/rd/h/dotfiles/s" "$work/rc/h/dotfiles/s"
+touch "$work/rd/h/dotfiles/s/real"
+ln -s "h/dotfiles/s/real" "$work/rd/lnk"
+chmod 000 "$work/rd/h/dotfiles/s"
+rel=$(cd "$work/rc" && HOME=h dotfiles_link_state "$work/rd/lnk")
+chmod 755 "$work/rd/h/dotfiles/s"
+if [ "$rel" != other ]; then
+  echo "FAIL: HOME が相対パスのとき other でない (got ${rel}。在るものを指すリンクを dangling と読みうる)" >&2
   fail=1
 fi
 
@@ -107,6 +112,11 @@ ln -s "$d/gone" "$HOME/.claude/.hidden"
 ln -s "$d/gone" "$HOME/.top"
 mkdir -p "$HOME/elsewhere"
 ln -s "$d/gone" "$HOME/elsewhere/not_scanned"
+# 改行で終わる名前のディレクトリの下のリンクは、列挙で分かれて根の外の絶対パス ($HOME/elsewhere/victim) を作る
+nl_dir="$HOME/.config/x$(printf '\n_')"
+nl_dir=${nl_dir%_}
+mkdir -p "$nl_dir$HOME/elsewhere"
+ln -s "$d/gone" "$nl_dir$HOME/elsewhere/victim"
 scan=$(dotfiles_links_scan)
 for want in "$l/dangling_deep" "$HOME/.claude/.hidden" "$HOME/.top"; do
   if ! grep -qxF "$want" <<<"$scan"; then
@@ -114,6 +124,10 @@ for want in "$l/dangling_deep" "$HOME/.claude/.hidden" "$HOME/.top"; do
     fail=1
   fi
 done
+if grep -qxF "$HOME/elsewhere/victim" <<<"$scan"; then
+  echo "FAIL: dotfiles_links_scan が改行を含むパスを分けて、根の外の $HOME/elsewhere/victim を出した" >&2
+  fail=1
+fi
 if grep -qxF "$HOME/elsewhere/not_scanned" <<<"$scan"; then
   echo "FAIL: dotfiles_links_scan が根の外 ($HOME/elsewhere) を拾った" >&2
   fail=1
