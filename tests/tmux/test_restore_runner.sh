@@ -6,6 +6,7 @@
 #   (1) 正常完了 (post-restore-all 到達 = @tt-restore-complete=1) → restore-end を記録
 #   (2) 途中死 (complete 未設定) → @tt-restore-in-progress を掃除し restore-aborted を記録
 #   (3) restore.sh 未解決 → restore-aborted reason=no-restore-script
+#   (7) 復元の途中の TERM → フラグを掃除し、restore-aborted reason=interrupted を 1 行だけ書き、lock を解放する
 set -euo pipefail
 unset CDPATH
 unset TMUX TMUX_PANE 2>/dev/null || true
@@ -63,8 +64,9 @@ grep -qE '	restore-manual-begin epoch=[0-9]+' "$LOG" || { printf '✗ restore-ma
 grep -qE '	restore-end rc=0 epoch=[0-9]+' "$LOG" || { printf '✗ restore-end が無い:\n'; cat "$LOG"; exit 1; }
 assert_not_called "set-option -g @tt-restore-in-progress 0" "正常完了ではフラグ掃除しない (post hook の責務)"
 # 前回の成功の印が残ったまま restore.sh が早く死ぬと「成功」に見えるので、実行の前に降ろす
-grep -n 'set-option -gu @tt-restore-complete' "$CALLS" | head -1 | cut -d: -f1 > "$TMP_DIR/unset_at"
-grep -n '^restore ran' "$CALLS" | head -1 | cut -d: -f1 > "$TMP_DIR/ran_at"
+# 🚨 当たらないと pipefail で grep の rc=1 が残り、set -e で理由を出さずに抜けるので || true で受け、下の判定で落とす
+{ grep -n 'set-option -gu @tt-restore-complete' "$CALLS" || true; } | head -1 | cut -d: -f1 > "$TMP_DIR/unset_at"
+{ grep -n '^restore ran' "$CALLS" || true; } | head -1 | cut -d: -f1 > "$TMP_DIR/ran_at"
 [[ -s "$TMP_DIR/unset_at" && "$(cat "$TMP_DIR/unset_at")" -lt "$(cat "$TMP_DIR/ran_at")" ]] \
   || { printf '✗ restore.sh の前に @tt-restore-complete を降ろしていない:\n'; cat "$CALLS"; exit 1; }
 [ ! -e "$TT_RESTORE_STATE_DIR/lock" ] || { printf '✗ 正常完了の後に lock が残った\n'; exit 1; }
