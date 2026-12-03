@@ -37,21 +37,10 @@ case "$1" in
   *) exit 1 ;;  # 想定外のサブコマンド = 契約違反として失敗させる
 esac
 EOS
-cat > "$TMP_DIR/bin/fzf" <<'EOS'
-#!/bin/sh
-cat > "$FZF_IN"
-echo "fzf $*" >> "$CALLS"
-case "${STUB_FZF_MODE:-first}" in
-  first)  head -1 "$FZF_IN" ;;
-  cancel) exit 130 ;;
-esac
-EOS
-cat > "$TMP_DIR/bin/date" <<'EOS'
-#!/bin/sh
-[ -n "${STUB_NOW:-}" ] && { printf '%s\n' "$STUB_NOW"; exit 0; }
-exec /bin/date "$@"
-EOS
-chmod +x "$TMP_DIR/bin/tmux" "$TMP_DIR/bin/fzf" "$TMP_DIR/bin/date"
+chmod +x "$TMP_DIR/bin/tmux"
+. "$ROOT_DIR/tests/tmux/lib/stub_bins.sh"
+tt_stub_fzf "$TMP_DIR/bin"
+tt_stub_date "$TMP_DIR/bin"
 STUB_PATH="$TMP_DIR/bin:/usr/bin:/bin"
 
 . "$ROOT_DIR/tests/tmux/lib/stub_assert_helper.sh"

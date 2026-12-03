@@ -63,14 +63,8 @@ exit "${STUB_GUM_EXIT:-1}"
 EOS
 chmod +x "$TMP_DIR/bin/gum"
 
-# stub date: STUB_NOW 指定時のみ固定 epoch を返す (境界ケースを実時計とのレースなしで
-# 決定論化する)。未指定なら実 date へ委譲
-cat > "$TMP_DIR/bin/date" <<'EOS'
-#!/bin/sh
-[ -n "${STUB_NOW:-}" ] && { printf '%s\n' "$STUB_NOW"; exit 0; }
-exec /bin/date "$@"
-EOS
-chmod +x "$TMP_DIR/bin/date"
+. "$ROOT_DIR/tests/tmux/lib/stub_bins.sh"
+tt_stub_date "$TMP_DIR/bin"
 cp "$TMP_DIR/bin/date" "$TMP_DIR/bin_nogum/date"
 
 export CALLS
