@@ -52,7 +52,7 @@ bin/pro-con monitor [--once] [--interval 1m]  # 見張り (issue 475)。dispatch
                          # 読むだけ (git fetch もしない) で、見つけた・消えたときだけ受付の箱に置き、dispatcher が出来事 (pro-con log の monitor) に書く。e2e モードと --once の dispatcher では起こさない
 bin/pro-con worktree clean [--yes]  # 閉じたカードの PG の worktree を片付ける (issue 492)。既定は一覧 (消してよい / 消さないと理由) を出すだけ。--yes で 1 個ずつ、記録・session・git を取り直して判定し直してから消す。
                          # 消すのは: カードが完了して PG を止め終え、その中に session もプロセス (lsof の cwd) も居らず、未 commit の変更・skip-worktree の印・下の worktree が無く、
-                         # 無視されたファイルが空のディレクトリか autobuild の産物だけで、先端が origin/master (origin/HEAD は見ない) の祖先か、git cherry が全部 - で空白まで同じ patch (patch-id --verbatim) があり、origin/master に重ねても木が変わらない (merge-tree。衝突したら patch の一致を採る) もの。
+                         # 無視されたファイルが空のディレクトリか autobuild の産物だけで、先端が origin/master (origin/HEAD は見ない) の祖先か、git cherry が全部 - で空白まで同じ patch (patch-id --verbatim) があり、それを戻す commit (逆向きの patch) が無く、origin/master に重ねても木が変わらない (merge-tree。衝突したら patch の一致を採る) もの。
                          # 設定の disposable_tmp の repo では、worktree の直下の tmp/ の無視されたファイルは残す理由にせず、状態の置き場の wtclean-tmp/<repo>/<名前>/ へ退避してから消す
                          # (結果の行に退避した先を出す。30 日を過ぎた退避は --yes のたびに消す。issue 552)。tmp/ の外の無視されたファイル (.env 等) は今までどおり残す。
                          # reflog にしか無い取り込んでいない版は refs/pro-con/removed/<名前>/<sha> に残してから消す (git for-each-ref refs/pro-con/removed で見る)。

@@ -563,13 +563,28 @@ func TestJudgeKeepsWhenPatchMatchesButContentIsNotInBase(t *testing.T) {
 	git(t, f.repo, "commit", "-qm", "rm a")
 	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
 
+	ctxEdited := f.add("C-007") // 取り込んだ後・戻す前に master が文脈の行を変えたので、git revert の patch の文脈が元の逆向きと違う
+	write(t, filepath.Join(ctxEdited, "d.txt"), "l1\nl2\nNEW\nl3\nl4\nl5\nl6\n")
+	git(t, ctxEdited, "add", "d.txt")
+	git(t, ctxEdited, "commit", "-qm", "d")
+	write(t, filepath.Join(ctxEdited, "d.txt"), "l1\nl2\nNEW2\nNEW\nl3\nl4\nl5\nl6\n")
+	git(t, ctxEdited, "commit", "-qam", "new2")
+	f.commit(f.repo, "unrelated-ctx.txt")
+	git(t, f.repo, "cherry-pick", git(t, ctxEdited, "rev-parse", "HEAD~1"), git(t, ctxEdited, "rev-parse", "HEAD"))
+	write(t, filepath.Join(f.repo, "d.txt"), "l1 edited\nl2\nNEW2\nNEW\nl3\nl4\nl5\nl6\n")
+	git(t, f.repo, "commit", "-qam", "edit l1")
+	git(t, f.repo, "revert", "--no-edit", "HEAD~1")
+	write(t, filepath.Join(f.repo, "d.txt"), "l1 edited\nl2 edited\nNEW\nl3\nl4\nl5\nl6\n")
+	git(t, f.repo, "commit", "-qam", "edit l2")
+	git(t, f.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+
 	got := f.scan()
 	for _, name := range []string{"pc-c-001", "pc-c-002"} {
 		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, "重ねると木が変わる") && !strings.Contains(v.Why, "戻す commit") {
 			t.Errorf("%s = %s / %q, want 消さない", name, v.Action, v.Why)
 		}
 	}
-	for _, name := range []string{"pc-c-004", "pc-c-005", "pc-c-006"} {
+	for _, name := range []string{"pc-c-004", "pc-c-005", "pc-c-006", "pc-c-007"} {
 		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, "戻す commit") {
 			t.Errorf("%s = %s / %q, want 消さない / 戻す commit", name, v.Action, v.Why)
 		}

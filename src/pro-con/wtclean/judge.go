@@ -17,7 +17,8 @@
 //     例外は設定の disposable_tmp に書いた repo の、worktree の直下の tmp/ の下の無視されたファイル: 使い捨てとみなし、
 //     状態の置き場の wtclean-tmp/<repo>/<名前>/ へ退避してから消す (Verdict.Tmp。退避は TmpKeep の間残す。stash.go)
 //   - 先端が取り込む先 (origin/master。無ければ origin/main) の祖先か、`git cherry` が全部 - で、かつ空白まで同じ patch
-//     (git patch-id --verbatim) が取り込む先にあり、取り込む先に重ねても (git merge-tree) 木が変わらないか衝突する
+//     (git patch-id --verbatim) が取り込む先にあり、それを戻す commit (逆向きの patch) が取り込む先に無く、
+//     取り込む先に重ねても (git merge-tree) 木が変わらないか衝突する
 //     (rebase / cherry-pick で入った。🚨 git cherry の patch-id は空白の違いと行番号を無視する)
 //
 // ブランチを消すのはそのうえで、pro-con が作った名前 (worktree-pc-<カード>) で、ほかの worktree が使っていないときだけ。

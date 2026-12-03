@@ -183,17 +183,23 @@ func countMerges(ctx context.Context, repo, base, head string) (int, error) {
 // git cherry と同じ組を比べるが、🚨 git cherry の patch-id は空白の違いを落とすので、インデントだけ違う変更 (Python・YAML・Makefile では
 // 中身の違い) を「同じ」と読む。こちらで空白まで比べ直す。中身の無い commit (空の commit) は比べる patch が無いので数えない。
 // 戻す commit は、取り込んだ後に base が近くの行を変えると merge-tree が衝突して木で見られないので、patch で見る
-// (head の中で自分を戻した commit も数えるので、そのときは残す側に倒れる)
+// (head の中で自分を戻した commit も数えるので、そのときは残す側に倒れる)。戻す側は文脈の行を含めない (-U0): 取り込んだ後・戻す前に
+// base が文脈の行を変えると、git revert の patch の文脈が元の逆向きと違う。同じファイルから同じ行を消した無関係な commit も戻す commit と読むが、残す側に倒れる
 func comparePatches(ctx context.Context, repo, base, head string) (missing, reverted int, err error) {
-	have, err := patchIDs(ctx, repo, head+".."+base, false)
+	have, err := patchIDs(ctx, repo, head+".."+base)
 	if err != nil {
 		return 0, 0, err
 	}
-	want, err := patchIDs(ctx, repo, base+".."+head, false)
+	want, err := patchIDs(ctx, repo, base+".."+head)
 	if err != nil {
 		return 0, 0, err
 	}
-	undo, err := patchIDs(ctx, repo, base+".."+head, true)
+	haveBare, err := patchIDs(ctx, repo, head+".."+base, "-U0")
+	if err != nil {
+		return 0, 0, err
+	}
+	// -R は見出しの a/ と b/ も入れ替える。patch-id は見出しのパスも数えるので、入れ替わった後に順向きと同じ a/ b/ になるよう逆に渡す
+	undo, err := patchIDs(ctx, repo, base+".."+head, "-U0", "-R", "--src-prefix=b/", "--dst-prefix=a/")
 	if err != nil {
 		return 0, 0, err
 	}
@@ -203,25 +209,21 @@ func comparePatches(ctx context.Context, repo, base, head string) (missing, reve
 		}
 	}
 	for id := range undo {
-		if have[id] {
+		if haveBare[id] {
 			reverted++
 		}
 	}
 	return missing, reverted, nil
 }
 
-// patchIDs は範囲の merge でない commit の patch-id (--verbatim) の集合。reverse なら逆向きの diff (git log -R) の patch-id。
+// patchIDs は範囲の merge でない commit の patch-id (--verbatim) の集合。diffOpts は git log に足す diff の形 (-U0・-R など)。
 // diff の形は設定に左右されないよう固定する。
-func patchIDs(ctx context.Context, repo, rng string, reverse bool) (map[string]bool, error) {
+func patchIDs(ctx context.Context, repo, rng string, diffOpts ...string) (map[string]bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitx.Timeout)
 	defer cancel()
 	log := subproc.GitCommand(ctx, "-C", repo, "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "log", "--no-merges", "-p",
 		"--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--format=commit %H")
-	if reverse {
-		// -R は見出しの a/ と b/ も入れ替える。patch-id は見出しのパスも数えるので、入れ替わった後に順向きと同じ a/ b/ になるよう逆に渡す
-		log.Args = append(log.Args, "-R", "--src-prefix=b/", "--dst-prefix=a/")
-	}
-	log.Args = append(log.Args, rng, "--")
+	log.Args = append(append(log.Args, diffOpts...), rng, "--")
 	pid := subproc.GitCommand(ctx, "-C", repo, "patch-id", "--verbatim")
 	log.Env, pid.Env = gitx.Env(), gitx.Env()
 	pipe, err := log.StdoutPipe()

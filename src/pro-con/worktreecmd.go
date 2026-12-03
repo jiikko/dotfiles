@@ -33,7 +33,7 @@ import (
 const worktreeUsage = `usage: pro-con worktree clean [--yes]
   閉じたカードの PG の worktree (<repo>/.claude/worktrees/pc-<カード>) と session を片付ける。既定は一覧を出すだけ。
   --yes で、消してよいものを 1 個ずつ取り直して消す (未 commit の変更・動いている session・master との比較を消す直前に見直す)。
-  ブランチも消すのは、中身が master にあり (祖先か、git cherry が全部 - で master に重ねても木が変わらない)、名前が worktree-pc-<カード> のときだけ。
+  ブランチも消すのは、中身が master にあり (祖先か、git cherry が全部 - で、戻す commit が無く、master に重ねても木が変わらない)、名前が worktree-pc-<カード> のときだけ。
   worktree とブランチが消えたカードは、pro-con が起動した session の transcript・claude の job (claude rm)・起動の記録の行も消す。
   master に無い commit があるもの・記録に無いもの・session が動いているものは消さず、理由を並べる。
   設定の disposable_tmp の repo (書かなければ ~/dotfiles) では、worktree の直下の tmp/ の無視されたファイルは残す理由にせず、

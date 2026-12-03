@@ -29,13 +29,14 @@ patch が一致した後に、head を取り込む先へ `git merge-tree --write
 master が同じファイルを触り続けるので、取り込んでから日が経つと木の判定は効かず、revert された後に近くの行が編集されたものも patch の一致で消していた。
 そこで patch の比較に、head の commit を逆向きにした patch-id (git log -R) が取り込む先の側にあるかを足す。あれば「戻す commit がある」として消さない
 (revert は元の patch の逆向き。`-R` は見出しの a/ b/ も入れ替えるので、`--src-prefix=b/ --dst-prefix=a/` で順向きと同じ見出しに揃える。揃えないと patch-id が一致しない)。
+戻す側の比較は文脈の行を含めない (`-U0`)。取り込んだ後・戻す前に master が文脈の行を変えると、本物の `git revert` でも patch の文脈が元の逆向きと違い、一致しない。
 
 残る穴 (消す側に判定されたまま):
 - 衝突し、かつ同じ patch が別の場所にしかないもの。衝突したときに分岐点からの patch を数え直す bin/land の形は、patch の一致を見る点で同じ穴を持つので足さない
 - `.gitattributes` に merge driver (`merge=ours` など) を書いた repo。merge-tree が driver に従い、別の場所に入った形でも木が変わらない。dotfiles の .gitattributes には merge= の行が無く、core.attributesFile も無い (2026-12-03)
-- 手で書き戻した revert (逆向きの patch と空白・文脈が違う形)。patch-id が一致しないので戻す commit と見なせない
+- 手で書き戻した revert (逆向きの patch と空白・変えた行が違う形) と、複数の commit を 1 つにまとめた revert (`git revert -n A B` の後に 1 つの commit)。patch-id は commit 単位なので、どの逆向きとも一致しない
 
-残しすぎる側: head の中で自分を戻した commit と、戻した後にもう一度入れた (revert の revert) ものは「戻す commit がある」で残す。実物の 196 本 (worktree-pc-* と refs/pro-con/removed/*) では
+残しすぎる側: head の中で自分を戻した commit と、戻した後にもう一度入れた (revert の revert) もの、同じファイルから同じ行を消した無関係な commit がある (`-U0` なので文脈を見ない) ものは「戻す commit がある」で残す。実物の 196 本 (worktree-pc-* と refs/pro-con/removed/*) では
 新しく残すものは 0 本・エラー 0 本で、「消してよい」の判定は 152 本のまま (2026-12-03。`inBase` を直接呼ぶ使い捨てのテストで測定)
 
 ## 関連ファイル
@@ -54,4 +55,8 @@ master が同じファイルを触り続けるので、取り込んでから日�
   - P3-3 merge-tree が失敗した経路をテストが守っていない: 歴史の繋がらない取り込む先 (merge-tree が rc=128) で「比較に失敗した」になるテストを足した
   - P3-2 merge driver の repo (記録): 上の「残る穴」
   - 変異で red を確認: 逆向きの見出しを揃えない (pc-c-004 を消す) / 戻す commit の判定を外す (pc-c-005 を消す) / merge-tree の err を捨てる (比較に失敗しない)
-- [ ] 敵対的レビュー 2 周目 (直した差分)
+- [x] 敵対的レビュー 2 周目 (opus): 指摘 3 件 → 直した 1 件 / 記録 2 件
+  - P2-1 取り込んだ後・revert の前に master が文脈の行を変えると、git revert でも戻す commit と見なさず消す: 戻す側の比較を -U0 にした (pc-c-007)
+  - P3-1 まとめた revert・P3-2 issue の「手で書き戻した」が狭い: 上の「残る穴」に書き足した
+  - 逆向きの patch-id はファイルの追加・削除・mode・binary・改行の無い末尾・複数ファイルで revert と一致した (反証レビューが確認)。時間切れは inBase の err から「比較に失敗した」で消さない側に倒れる
+  - 変異で red を確認: 戻す側の比較の片方から -U0 を外す / 見出しの揃えを外す。両方から -U0 を外した形 (修正の前) は pc-c-007 だけが落ちる
