@@ -323,3 +323,16 @@ func TestExecuteKeysAreTabScoped(t *testing.T) {
 		t.Errorf("ディスクのタブで brew の実行を案内した: %q", h)
 	}
 }
+
+// formula 版で読めない名前を落としたら、その件数が助言に残る (後ろの marker の空振りで 0 に戻らない)。
+func TestBrewAdviceDeprecatedKeepsDroppedCount(t *testing.T) {
+	w := "Warning: Some installed formulae are deprecated or disabled.\n" +
+		"You should find replacements for the following formulae:\n    node$(id)\n"
+	a := brewAdviceFor(w)
+	if a.dropped == 0 {
+		t.Fatalf("落とした名前が数えられていない: %+v", a)
+	}
+	if len(a.actions) != 0 {
+		t.Errorf("読めない名前からコマンドを作った: %+v", a.actions)
+	}
+}

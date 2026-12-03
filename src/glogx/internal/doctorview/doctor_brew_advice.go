@@ -121,7 +121,10 @@ func brewAdviceFor(warning string) brewAdvice {
 			"replacements for the following casks:",
 			"find replacements:",
 		} {
-			if ns, dropped = brewNamesAfter(warning, m); len(ns) > 0 {
+			// 🚨 名前が 0 件だったら次の marker へ、にしない。最初の marker で読めない語を落とした
+			// 件数が、出力に無い次の marker の 0 件で上書きされ、落としたことが画面から消える
+			if strings.Contains(warning, m) {
+				ns, dropped = brewNamesAfter(warning, m)
 				break
 			}
 		}
