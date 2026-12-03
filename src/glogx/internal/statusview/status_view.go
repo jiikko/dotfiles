@@ -418,6 +418,11 @@ func (v *StatusView) Receive(msg StatusLoadMsg) tea.Cmd {
 	if !changed {
 		return nil
 	}
+	// 全画面 diff は開いた時点のキー (XY を含む) を持つ。同じファイルの XY が外から変わった (` M` → `MM`) とき
+	// 張り直さないと、取り直しはカーソル行の新しいキーにだけ掛かり、pager は閉じるまで「(diff はありません)」になる
+	if row, ok := v.current(); ok && v.pagerKey != "" && samePreviewFile(v.pagerKey, previewKey(row)) {
+		v.pagerKey = previewKey(row)
+	}
 	// 内容が変わったら古い diff は捨てる (キーに XY を含めているので大半は当たらないが、
 	// 同じ XY のまま中身だけ変わる編集 = 保存し直しでは当たってしまう)。
 	// 🚨 走行中の札は残す (clearEntries): 下で取り直しを予約するので、札まで降ろすと
@@ -509,6 +514,12 @@ func (v *StatusView) current() (worktreeRow, bool) {
 // 自然にミスする。
 func previewKey(r worktreeRow) string {
 	return strconv.Itoa(int(r.section)) + "\x00" + string([]byte{r.x, r.y}) + "\x00" + r.path
+}
+
+// samePreviewFile は 2 つのプレビューのキーが同じセクションの同じファイルを指すか (XY は見ない)。
+func samePreviewFile(a, b string) bool {
+	as, bs := strings.SplitN(a, "\x00", 3), strings.SplitN(b, "\x00", 3)
+	return len(as) == 3 && len(bs) == 3 && as[0] == bs[0] && as[2] == bs[2]
 }
 
 // previewTickCmd はカーソル移動のデバウンスを張る (満了時に statusPreviewTickMsg)。

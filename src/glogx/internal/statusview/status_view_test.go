@@ -1801,3 +1801,17 @@ func TestStatusApplyFreshIsNotOverwrittenByOlderLoad(t *testing.T) {
 		t.Fatalf("取り直した一覧が古い読み込みで戻った: %+v", v.rows)
 	}
 }
+
+// 全画面 diff を開いている間に同じファイルの XY が外から変わっても (` M` → `MM`)、pager は新しい diff を出す。
+// 開いた時点のキーのままだと、取り直した diff は別のキーに入り、閉じるまで「(diff はありません)」が出続ける。
+func TestStatusPagerFollowsXYChangeOfSameFile(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec(" M a.go"))
+	v.HandleKey("d", testViewport())
+	v.Receive(StatusLoadMsg{st: parseWorktreeStatus(testenv.StatusRec("MM a.go")), gen: v.gen})
+	row, _ := v.current()
+	v.ReceivePreview(StatusPreviewMsg{key: previewKey(row), lines: []string{"@@ -1 +1 @@", "+new"}})
+	box := strings.Join(v.pagerBox(testStatusOpts(80, 20)), "\n")
+	if strings.Contains(box, "(diff はありません)") || !strings.Contains(box, "+new") {
+		t.Fatalf("XY が変わった後の diff を出していない:\n%s", box)
+	}
+}
