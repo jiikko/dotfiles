@@ -82,7 +82,7 @@ func tmpdirRoot(d deps) (string, string) {
 	}
 	real = filepath.Clean(real)
 	if d.strictRoots && !tmpDirShape.MatchString(real) {
-		return "", fmt.Sprintf("TMPDIR が /private/var/folders/*/*/T の形でない: %s", real)
+		return "", "TMPDIR が /private/var/folders/*/*/T の形でない: " + real
 	}
 	if err := realDir(real); err != nil {
 		return "", fmt.Sprintf("TMPDIR を使えない: %v", err)
