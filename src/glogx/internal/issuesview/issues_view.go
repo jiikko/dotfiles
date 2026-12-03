@@ -811,13 +811,16 @@ func (v *IssuesView) rebindOpen(path string) {
 	}
 	if len(v.docStack) > 0 {
 		// doc を開いている: 一覧と照合するのは底の issue (doc は一覧に無いので、照合すると「見つからない」で畳まれる)
-		doc := v.open
-		v.open = v.docStack[0].open
+		// 🚨 open と一緒に body も底の issue と doc の間で入れ替える。rebindOpenIssue は移動先の本文を v.body へ読み直すので、
+		// 戻さないと開いている doc の本文が issue の本文で上書きされ、入れなければ読み直しに失敗したときに戻り先へ doc の本文が残る
+		doc, docBody := v.open, v.body
+		v.open, v.body = v.docStack[0].open, v.docStack[0].body
 		v.rebindOpenIssue(path)
 		if v.open == nil {
 			return // 底の issue が消えた = 本文ごと畳んだ (discardBody が積んだものも捨てている)
 		}
-		v.docStack[0].open, v.open = v.open, doc
+		v.docStack[0].open, v.docStack[0].body = v.open, v.body
+		v.open, v.body = doc, docBody
 		return
 	}
 	v.rebindOpenIssue(path)
