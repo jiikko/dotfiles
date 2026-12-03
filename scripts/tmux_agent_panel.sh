@@ -221,25 +221,18 @@ cmd_follow() {
   fi
   # 並走する follow (popup 開閉で attached / session-changed / select-window が同時発火)
   # の kill+create を lock で直列化する。取れなければ何もしない (勝者が正しい位置に作る。
-  # 位置がずれても次の window 切替で追従する)。stale lock は TTL で奪う
-  local lock="${TT_AGENT_PANEL_LOCK:-$HOME/.cache/tt-agent-panel.lock}"
+  # 位置がずれても次の window 切替で追従する)。
+  # 🚨 奪取を「古ければ rmdir → mkdir」と自前で書かない。2 手の間に 2 本が来ると両方が取り、
+  #   panel を二重に作る。取り残し (owner が死んでいる) の回収は tt_lock_acquire が直列化する
+  local lock="${TT_AGENT_PANEL_LOCK:-$HOME/.cache/tt-agent-panel.lock}" lock_rc=0
   mkdir -p "$(dirname "$lock")" 2>/dev/null
-  if ! mkdir "$lock" 2>/dev/null; then
-    local age
-    # mtime は tt_mtime_of (guards.sh。GNU/BSD 方言差を吸収) 経由。素の `stat -f %m` は
-    # GNU stat では mount point を返し、算術式が構文エラーになって hook 経由の無音契約を破る
-    local lock_mtime; lock_mtime="$(tt_mtime_of "$lock")"
-    case "${lock_mtime:-}" in ''|*[!0-9]*) lock_mtime=0 ;; esac
-    now_epoch
-    age=$(( REPLY - lock_mtime ))
-    [ "$age" -lt 5 ] && exit 0
-    rmdir "$lock" 2>/dev/null; mkdir "$lock" 2>/dev/null || exit 0
-  fi
+  tt_lock_acquire "$lock" || lock_rc=$?
+  [ "$lock_rc" -eq 0 ] || exit 0
   kill_panel
   # hook (run-shell -b) 経由のため無音契約 (scripts/CLAUDE.md): 作成失敗 (window が
   # 狭すぎる等) でも stderr / 非 0 を返さない。失敗しても次の window 切替で再試行される
   create_panel "$win" >/dev/null 2>&1 || true
-  rmdir "$lock" 2>/dev/null
+  tt_lock_release_if_owner "$lock"
   exit 0
 }
 

@@ -170,6 +170,26 @@ grep -q 'new-pane -d' "$CALLS" || ng "follow (別 window): 新 window に作ら�
 grep -E '^tmux new-pane .*-t @2( |$)' "$CALLS" >/dev/null \
   || ng "follow (別 window): new-pane が移動先 window を target にしない"
 ok "follow (別 window): kill + create (上の ✗ が無ければ)"
+[ -e "$TT_AGENT_PANEL_LOCK" ] && ng "follow (別 window): 終わった後に lock が残っている"
+
+# --- follow の lock: 生きている owner からは奪わず、死んだ owner の取り残しは回収する ------
+# 生きている owner は自分 (このテストの shell)。古くしても奪わない (2 本が同時に奪うと panel を二重に作る)
+mkdir -p "$TT_AGENT_PANEL_LOCK"
+( . "$ROOT_DIR/scripts/lib/tmux_resurrect_guards.sh"; tt_lock_write_owner "$TT_AGENT_PANEL_LOCK" "$$" )
+touch -t 200001010000 "$TT_AGENT_PANEL_LOCK"
+: > "$CALLS"
+STUB_PANEL_ON=1 STUB_PANEL_PANE='%9' STUB_RENDER_PANES='%9' STUB_PANE_WINDOW='@1' "$SCRIPT" follow '@2' || ng "follow (lock 使用中) が非 0"
+grep -Eq 'new-pane|kill-pane' "$CALLS" && ng "follow (lock 使用中): 生きている owner の lock を奪って panel を作り直した"
+[ -d "$TT_AGENT_PANEL_LOCK" ] || ng "follow (lock 使用中): 他人の lock を消した"
+rm -rf "$TT_AGENT_PANEL_LOCK"
+# 死んだ owner の取り残しは回収して追従する
+sleep 100 & dead_pid=$!; kill "$dead_pid"; wait "$dead_pid" 2>/dev/null || true  # sleep-ok: dummy: kill して死んだ pid を得るための常駐プロセス
+mkdir -p "$TT_AGENT_PANEL_LOCK"; printf '%s\tX\n' "$dead_pid" > "$TT_AGENT_PANEL_LOCK/pid"
+: > "$CALLS"
+STUB_PANEL_ON=1 STUB_PANEL_PANE='%9' STUB_RENDER_PANES='%9' STUB_PANE_WINDOW='@1' "$SCRIPT" follow '@2' || ng "follow (取り残し lock) が非 0"
+grep -q 'new-pane -d' "$CALLS" || ng "follow (取り残し lock): 死んだ owner の lock を回収せず追従しない"
+[ -e "$TT_AGENT_PANEL_LOCK" ] && ng "follow (取り残し lock): 回収した lock を解放していない"
+ok "follow の lock: 生きている owner は待ち、取り残しは回収する (上の ✗ が無ければ)"
 
 # --- follow (popup 専用セッションへは追従しない) ----------------------------------
 # scratch popup の開閉は client-attached / session-changed を発火させるが、そこへ panel を
