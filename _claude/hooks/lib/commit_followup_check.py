@@ -32,15 +32,15 @@ git は repo ごとにまとめて呼ぶ (sha ごと・dir ごとに呼ぶと、
 🚨 どの失敗も hook を止めない (exit 0)。transcript を読めたのに assistant の行が 1 つも無いときは、形式が変わった疑いとして warn を残す
 (黙って死ぬのを見えるようにする。session_marks の claude-hook-marks.log)。
 """
-import datetime
 import json
 import os
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import session_marks  # noqa: E402
+import transcript_bash  # noqa: E402
+from transcript_bash import git, repos_of  # noqa: E402
 
 # hook の前の名前のまま。変えると走っている session の印が空になり、報告済みの sha が全部もう 1 回 block に並ぶ
 MARKS = "claude-rule-harvest.marks"
@@ -48,97 +48,20 @@ KIND = "sha"
 COMMIT_CMD = re.compile(r"(^|[\s;&|(])git(\s+-[Cc]\s+\S+)*\s+commit\b")
 COMMIT_LINE = re.compile(r"^\[[^\]\n]*?\s([0-9a-f]{7,40})\]\s", re.M)
 REFLOG_SLACK = 2  # 秒。transcript の時刻と reflog の時刻 (秒の単位) の丸めの差
-DIR_IN_CMD = re.compile(r"(?:\bcd|\bgit\s+-C|\bwt\s+-C)\s+[\"']?(~?/[^\s\"';&|)]+)")
 MAX_LISTED = 10
 IMPL, DOC = "impl", "doc"
 ISSUE_DIRS = ("issues", "issue")
 
 
-def result_text(content):
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
-    return ""
-
-
-def epoch(ts):
-    try:
-        return datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return None
-
-
 def read_transcript(path):
     """(commit のコマンドの列, transcript に出た全部の dir, assistant の行の数)。読めなければ None。
     commit のコマンドは (出力の sha の列, そのコマンドを打った所の dir の列, 打った時刻, 結果が返った時刻)"""
-    commands, all_dirs, commits, assistants = {}, [], [], 0
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except OSError:
+    read = transcript_bash.bash_calls(path)
+    if read is None:
         return None
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue  # 書き込み途中の最終行
-        if not isinstance(entry, dict):
-            continue
-        cwd = entry.get("cwd")
-        if cwd:
-            all_dirs.append(cwd)
-        message = entry.get("message") or {}
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, list):
-            continue
-        if entry.get("type") == "assistant":
-            assistants += 1
-            for c in content:
-                if isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") == "Bash":
-                    cmd = str((c.get("input") or {}).get("command", ""))
-                    here = [os.path.expanduser(d) for d in DIR_IN_CMD.findall(cmd)]
-                    all_dirs.extend(here)
-                    commands[c.get("id")] = (cmd, here + ([cwd] if cwd else []), epoch(entry.get("timestamp")))
-        elif entry.get("type") == "user":
-            for c in content:
-                if not (isinstance(c, dict) and c.get("type") == "tool_result"):
-                    continue
-                found = commands.get(c.get("tool_use_id"))
-                if found is None or c.get("is_error") or not COMMIT_CMD.search(found[0]):
-                    continue
-                commits.append((COMMIT_LINE.findall(result_text(c.get("content"))), found[1], found[2], epoch(entry.get("timestamp"))))
+    calls, all_dirs, assistants = read
+    commits = [(COMMIT_LINE.findall(c.text), c.dirs, c.t0, c.t1) for c in calls if not c.is_error and COMMIT_CMD.search(c.cmd)]
     return commits, all_dirs, assistants
-
-
-def git(d, args, stdin=None):
-    try:
-        # quotepath を外す: 外さないと日本語名のパスが引用符と 8 進で出て、.md の判定から外れる
-        p = subprocess.run(["git", "-c", "core.quotepath=off", "-C", d, *args], input=stdin, capture_output=True, text=True, timeout=4)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return p.stdout if p.returncode == 0 else None
-
-
-_COMMON = {}
-
-
-def common_dir(d):
-    """dir の repo の共通の git dir (同じ repo の worktree は同じ値)。repo でなければ None。dir ごとに 1 回だけ git を呼ぶ"""
-    if d not in _COMMON:
-        out = git(d, ["rev-parse", "--path-format=absolute", "--git-common-dir"]) if os.path.isdir(d) else None
-        _COMMON[d] = out.strip() if out else None
-    return _COMMON[d]
-
-
-def repos_of(dirs):
-    """dir の列を、在る repo の (共通の git dir → 代表の dir) にまとめる (順を保つ)"""
-    repos = {}
-    for d in dirs:
-        common = common_dir(d)
-        if common and common not in repos:
-            repos[common] = d
-    return repos
 
 
 _REFLOG = {}
