@@ -176,6 +176,9 @@ tt_resurrect_dir() {
 tt_default_socket_path() {
   printf '%s/tmux-%s/default\n' "$(realpath /tmp 2>/dev/null || echo /tmp)" "$(id -u)"
 }
+# サーバに届かない (socket_path が空) ときも本番と見なして通す。-L のサーバを kill した後にも走る書き手 (popup の end の行) は、
+#   呼ぶ前に $TMUX の socket の字面を比べる (tmux_scratch_popup_log.sh)。この比較をここへ移したら、呼び出し側の比較と
+#   scripts/CLAUDE.md のゲートの項の同じ句を消す
 tt_on_default_server() {
   local actual
   actual="$(tmux display-message -p '#{socket_path}' 2>/dev/null)"
@@ -259,6 +262,7 @@ tt_lock_sweep_stale() {
 #   この関数へ寄せていない — 政策が違うものを 1 つにすると保存停止か誤奪を作る。
 # 🚨 戻り値を読む側は `rc=0; tt_lock_acquire "$d" || rc=$?` の形にすること。素の `rc=$?` は
 #   後から `set -e` が入った瞬間に「rc を読む前にスクリプトごと死ぬ」へ変わる (無音で機能停止)。
+#   rc=2 (取得できない) を rc=1 と同じ無音で受けるなら、その理由を呼び出し側に書く (tmux_agent_panel.sh の cmd_follow)。
 tt_lock_acquire() {
   local dir="$1" steal="$1.steal"
   if mkdir "$dir" 2>/dev/null; then
