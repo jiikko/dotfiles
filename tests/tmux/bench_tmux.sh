@@ -158,11 +158,36 @@ report select_window_x100 $(( $(now_ms) - t0 ))
 # --- mark_seen_direct: window 切替 hook の実体を同期実行 -------------------------
 # hook は -b (async) なので体感は fork コストだが、スクリプト自体が重くなると
 # バックグラウンドの tmux コマンド渋滞として跳ね返る。1 回あたりの実コストを測る。
+# tmux は bench のサーバへ繋ぐ shim を通す (TMUX を消すと隔離した TMUX_TMPDIR の default socket を見に行き、
+# サーバが無いので hook は display に失敗して即座に抜ける。それを測っても hook のコストにならない)。
+# 1 回目で pane の状態が 🔔 → 🔕 に変わったことを確かめ、変わらなければ番兵で落とす。
+ms_stub_dir="$TMUX_TMPDIR/ms-stub"
+mkdir -p "$ms_stub_dir"
+ms_calls_file="$TMUX_TMPDIR/ms-calls"
+: > "$ms_calls_file"
+# 🚨 shim は tmux を**絶対パス**で呼ぶこと。$TMUX_BIN_PATH は既定が素の "tmux" なので、
+# PATH 先頭に置いた shim 自身へ解決し直して無限再帰する (実測 2026-08-21: -L が延々と
+# 積み重なった /bin/sh が CPU を焼き続けた)。
+ms_real_tmux=$(command -v "$TMUX_BIN_PATH")
+case "$ms_real_tmux" in
+  "$ms_stub_dir"/*|'') print -u2 "Error: tmux の絶対パスを解決できない ($ms_real_tmux)"; exit 1 ;;
+esac
+cat > "$ms_stub_dir/tmux" <<EOS
+#!/bin/sh
+echo x >> "$ms_calls_file"
+exec "$ms_real_tmux" -L "$SOCKET_NAME" "\$@"
+EOS
+chmod +x "$ms_stub_dir/tmux"
+md_win=$("${TMUX_CMD[@]}" new-window -d -t bench -P -F '#{window_id}')
+md_pane=$("${TMUX_CMD[@]}" list-panes -t "$md_win" -F '#{pane_id}' | head -1)
+"${TMUX_CMD[@]}" set -p -t "$md_pane" @claude_state '🔔 input'
 t0=$(now_ms)
 for _ in {1..20}; do
-  TMUX= "$ROOT_DIR/_claude/hooks/tmux-mark-seen.sh" > /dev/null 2>&1 || true
+  TMUX= TMUX_PANE= PATH="$ms_stub_dir:$PATH" "$ROOT_DIR/_claude/hooks/tmux-mark-seen.sh" "$md_win" > /dev/null 2>&1 || true
 done
-report mark_seen_direct_x20 $(( $(now_ms) - t0 ))
+md_ms=$(( $(now_ms) - t0 ))
+[[ "$("${TMUX_CMD[@]}" show -pv -t "$md_pane" @claude_state)" == '🔕 seen' ]] || md_ms=99999   # hook が何もしなかった
+report mark_seen_direct_x20 "$md_ms"
 
 # --- agent_panel_tick_forks: パネル描画 1 tick が作る子プロセス数 -------------------
 # 時間ではなく**プロセス数**を測る。この panel は 2 秒ごとに常駐で回るため、
@@ -206,7 +231,7 @@ source "$2"          # dispatch はしない (source 時は関数定義だけ。
 PANEL_BG_CURRENT=colour233
 n=0
 trap 'n=$((n+1))' SIGCHLD
-draw_once >/dev/null 2>&1
+draw_once >/dev/null 2>&1 || exit 3   # 描画の失敗を「fork が少ない」に見せない (呼び出し側が番兵にする)
 wait
 trap - SIGCHLD
 printf '%s\n' "$n"
@@ -220,11 +245,11 @@ PATH="$1:$PATH"; export PATH
 # shellcheck disable=SC1090
 source "$2"
 PANEL_BG_CURRENT=colour233
-draw_once >/dev/null 2>&1
+draw_once >/dev/null 2>&1 || exit 3   # 失敗した描画の短い所要を測らない (呼び出し側が番兵にする)
 best=0
 for _ in 1 2 3; do
   s=${EPOCHREALTIME/./}
-  draw_once >/dev/null 2>&1
+  draw_once >/dev/null 2>&1 || exit 3
   e=${EPOCHREALTIME/./}
   d=$(( e - s ))
   if [ "$best" -eq 0 ] || [ "$d" -lt "$best" ]; then best=$d; fi
@@ -260,23 +285,7 @@ report agent_panel_tick_scale_x100 "$panel_scale"
 # 同じ思想でプロセス数を予算化する。pane ごとに tmux を起動していた頃は pane 数 + 1 回で、
 # window 切替のたびに pane 数ぶんの fork が乗っていた。
 # 期待は「list-panes 1 回 + まとめた if-shell 1 回」= 2 回 (pane 数に依存しない)。
-ms_stub_dir="$TMUX_TMPDIR/ms-stub"
-mkdir -p "$ms_stub_dir"
-ms_calls_file="$TMUX_TMPDIR/ms-calls"
-: > "$ms_calls_file"
-# 🚨 shim は tmux を**絶対パス**で呼ぶこと。$TMUX_BIN_PATH は既定が素の "tmux" なので、
-# PATH 先頭に置いた shim 自身へ解決し直して無限再帰する (実測 2026-08-21: -L が延々と
-# 積み重なった /bin/sh が CPU を焼き続けた)。
-ms_real_tmux=$(command -v "$TMUX_BIN_PATH")
-case "$ms_real_tmux" in
-  "$ms_stub_dir"/*|'') print -u2 "Error: tmux の絶対パスを解決できない ($ms_real_tmux)"; exit 1 ;;
-esac
-cat > "$ms_stub_dir/tmux" <<EOS
-#!/bin/sh
-echo x >> "$ms_calls_file"
-exec "$ms_real_tmux" -L "$SOCKET_NAME" "\$@"
-EOS
-chmod +x "$ms_stub_dir/tmux"
+: > "$ms_calls_file"   # 上の mark_seen_direct の呼び出しを数えない
 ms_win=$("${TMUX_CMD[@]}" new-window -d -t bench -P -F '#{window_id}')
 for _ in {1..3}; do "${TMUX_CMD[@]}" split-window -d -t "$ms_win" -l 3; done
 # 🚨 $TMUX/$TMUX_PANE を消して呼ぶ (隣の mark_seen_direct_x20 と対称)。socket は shim が
