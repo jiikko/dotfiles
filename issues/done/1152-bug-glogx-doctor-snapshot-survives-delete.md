@@ -4,17 +4,37 @@
 
 ## 概要
 
-doctor で削除 (y) や brew / Docker のコマンドの実行 (x → y) をした後に画面を閉じて開き直すと、削除前の走査結果
-(消したはずのキャッシュの大きさ) が出ることがある。1151 の深い監査で見つかり、workflow の反証 (opus) で反証されなかった。
+doctor (`D`) で削除した後、削除の前の走査結果 (消したエントリとその大きさ) が戻る。画面では snapshot から最大 5 分、
+重いエントリの計測値の再利用で最大 1 時間。起動時のトースト (`doctorStartupToast`) には時間の上限が無いので、次に走査が
+完走するまで「X GB 解放できます」が消したエントリの分を含んだまま出続けうる。削除は走査していない行 (`FromSnapshot` / `Reused`) を
+受け付けないので、戻った行から誤って消すことはない。1151 の深い監査 (doctorview と issues の並行性の読み手) で見つかった。
 
 ## 詳細
 
-- 削除の経路 (`doctor_delete.go` の `startDelete` / `startCmdRun`) は、`doctor-snapshot.json` に一度も触らない。
-  snapshot を書くのは走査の完走時の `maybeSaveSnapshot` (`doctor_view.go`) だけ
-- 削除の後の走査し直しが終わる前に閉じると、開き直したときに削除前の値が戻る
-  - 5 分以内: `loadDoctorSnapshot` (`doctorSnapshotTTL`) が snapshot をそのまま復元する
-  - 5 分を過ぎても: `doctorReuseFrom` が重いエントリの計測値を、計測から `doctorHeavyReuseTTL` (1 時間) の間は再利用する
-- 起動時のトーストのキャッシュ (`doctor-disk.json`、`saveDoctorDiskCache`) も同じ形で、削除前の大きさを次の起動のトーストに出しうる
+起こる順 (経路 1: 削除の結果のパネルを出したまま終了する。いちばん自然に踏む形):
+
+1. doctor で削除し、結果のパネルが出る
+2. そのまま glogx を終える (Ctrl-G / popup を閉じる)。結果のパネルの間は `blocking()` (`preparing || running`) が偽なので、
+   終了を止めない。`cancelAll` は `doctorOv.Stop()` だけを呼び、パネルの閉じ (`handleDeleteKey` の「どのキーでも閉じる → DoctorRescan」) を
+   通らないので、削除の後の走査は始まらない。`close()` も走らず、`doctor-disk.json` は削除の前の完全な結果のまま残る
+3. 次の起動で、出したまま終えた画面の記憶 (`RememberScreen`) が doctor を開き直す。`open()` = `start(false)` が削除の前の snapshot を出す。
+   起動時のトーストも削除の前の `doctor-disk.json` から作られる
+
+経路 2: 削除の後の走査を待たずに閉じる:
+
+1. doctor を開いて走査が終わる。`maybeSaveSnapshot` (`internal/doctorview/doctor_view.go`) が disk / svc / brew の揃った結果を `doctor-snapshot.json` に書く
+2. 行を選んで削除する。結果のパネルを閉じると `DoctorRescan` → `Rescan()` = `start(true)` で走査し直す
+3. その走査が終わる前に doctor を閉じる (`close()` は disk の partial を `saveCache` に書くが、snapshot は書かない)
+4. 5 分以内に開き直す。`start(false)` が `loadDoctorSnapshot` で手順 1 の snapshot を読み、削除の前の行がそのまま出る
+
+5 分を過ぎても、`start(false)` は `doctorReuseFrom` に同じ snapshot を渡す。走査に 2 秒以上かかったエントリ (`doctorHeavyElapsed`) は
+`MeasuredAt` から 1 時間 (`doctorHeavyReuseTTL`) 前回の計測値を引き継ぐので、消したエントリの大きさが削除の前の値で出る。
+
+削除の後の走査が最後まで終われば、新しい snapshot が書かれて上の窓は閉じる。
+経路 2 の `close()` は disk の partial を `saveCache` に書くが、`doctorCacheFromReport` の `rep.Partial` の枝は、走査が届かなかったエントリの
+前回の値を `carryFresh` (24 時間、`doctorCarryTTL`) で重ねるので、消したエントリの古い大きさはキャッシュ (とトースト) に残る。
+
+snapshot から復元した画面が snapshot を新しい時刻で書き直して窓を延ばす経路は、1151 の修正 (`maybeSaveSnapshot` が復元した画面では書かない) で無くなった。
 
 ## 対応方針
 
@@ -56,6 +76,12 @@ doctor で削除 (y) や brew / Docker のコマンドの実行 (x → y) をし
 | 削除の後に、削除より前に始めた走査の結果が届く | 書かない (世代が違う) | 無い | 書かない |
 | 削除の後に始めた走査が完走する | 書く | 書いた分から | 書く |
 | 消せなかった | 残りうる | 残りうる | 残りうる → 結果の画面に黄色の 1 行 |
+
+## 関連ファイル
+
+- `src/glogx/internal/doctorview/doctor_view.go` (`start` / `maybeSaveSnapshot`)
+- `src/glogx/internal/doctorview/doctor_cache.go` (`loadDoctorSnapshot` / `doctorReuseFrom` / `doctorCacheFromReport`)
+- `src/glogx/internal/doctorview/doctor_delete.go` (`receiveDelete` / `handleDeleteKey`)
 
 ## 進捗
 

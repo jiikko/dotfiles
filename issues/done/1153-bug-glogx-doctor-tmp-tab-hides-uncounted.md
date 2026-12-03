@@ -4,18 +4,26 @@
 
 ## 概要
 
-doctor の「一時領域」タブは、数えられなかったもの (読めなかった項目・数えなかった $TMPDIR) を画面に出さず、
-数えた分だけの合計で ✅ ok を出す。1151 の深い監査で見つかり、workflow の反証 (opus) で次の訂正が入った上で残った。
+doctor の一時領域のタブ (`internal/doctorview/doctor_tmp.go`) は、数えられなかった分を合計から黙って外したまま
+「✅ ok」を出しうる。1151 の深い監査 (doctorview と issues のエラー処理の読み手) で見つかった。
 
 ## 詳細
 
-- 読めなかった項目: `src/tmpclean/count.go` の `countArea` は `AreaCount.Unreadable` を数えるが、`doctor_tmp.go` はこの値を読まない
-  - 反証の訂正: 読めない dir 自体は `Total` に数えられ、抜けるのはその中身だけ。`Unreadable > 0` は普通の状態で、
-    このマシンでは macOS が保護している `TemporaryItems` などで 59 件 (2026-12-03)。なので、これだけで印を変えるのは誤り
-- 数えなかった $TMPDIR: `resolveRoots(needTmpdir=false)` は、TMPDIR が空・実パスにできない・形が違う・使えないときに
-  理由を捨てて `Tmpdir=nil` を返す。`doctor_tmp.go` はその行と合計への寄与を落とし、`tmpMark` / `tmpTabSummary` は ✅ ok を出す
-  - `bin/tmpclean count` (`cli.go` の `runCount`) は既に「tmpdir: (TMPDIR が無い・形が違うので数えない)」と `unreadable` を出している。
-    doctor だけが黙っていた
+(a) 読めなかった項目: `tmpclean.countArea` (`src/tmpclean/count.go`) は読めない dir を `Unreadable` に数えて `SkipDir` する。
+その dir の中の件数は `Total` に入らない (`Unreadable` は `de.Info()` に失敗したファイルも数えるが、そちらは `Total` に入っている)。glogx の src で `Unreadable` を読む箇所は 0 件 (2026-12-03 に `grep -rn Unreadable src/glogx`)。
+保護された dir の下に大量のファイルがあっても、合計が閾値 (`tmpWarnTotal`) の手前なら見出しもタブ行も「✅ ok」になり、
+`Y` の片付けのプロンプト (`tmpPrompt`) にも出ない。
+
+(b) 数えなかった $TMPDIR: `tmpclean` の `resolveRoots` は、`TMPDIR` が空・`EvalSymlinks` の失敗・`/private/var/folders/*/*/T` の形でない、
+・`realDir` の失敗 (dir でない・経路に symlink) のどれでも `Counts.Tmpdir` を nil にする (形の検査は `strictRoots` のときだけで、glogx が使う `prodDeps` は true)。glogx は `c.Tmpdir == nil` のとき $TMPDIR の行を出さず、合計 (`tmpBootTotal`) からも外す。
+理由はどこにも出ない。`TMPDIR` を別の場所へ向けた環境では、起動時に消える本物の `T/` が数えられないまま ok になる。
+
+根そのものが読めないときは `countArea` が err を返して「❓ 判定不能」になるので、黙って ok になるのは根の下の dir だけ。
+本物の `$TMPDIR` で `Unreadable > 0` は普通に起きる: このマシンで `tmpclean count` は tmpdir の unreadable 59 件 (total 5248)、
+session は 0 件 (2026-12-03 に `go run ./cmd/tmpclean count`)。macOS が保護する置き場の分で、読めない dir 自体は total に入る。
+中に隠れた件数 (閾値を動かすほどか) は読めないので測れない。そのため読めなかった項目だけでは印を変えない (下の対応方針)。
+
+1148 で直した「repo の tmp/ を数えられない理由」(`repoErr`) とは別の欄 (Session・Tmpdir 側)。
 
 ## 対応方針 (ユーザー決定 2026-12-03: 「理由の行 + $TMPDIR 抜けは ❓」)
 
@@ -35,6 +43,11 @@ doctor の「一時領域」タブは、数えられなかったもの (読め�
 | $TMPDIR を数えず・合計 < 注意 | ❓ | ❓ | 理由の行 | 理由を足す |
 | $TMPDIR を数えず・合計 ≥ 注意 | 🚨 / ⛔ | 🚨 / ⛔ | 理由の行 | 理由を足す |
 | 数えられない (err) | ❓ 判定不能 | ❓ | 今まで | — |
+
+## 関連ファイル
+
+- `src/glogx/internal/doctorview/doctor_tmp.go` (`tmpSection` / `tmpTabSummary` / `tmpBootTotal` / `tmpPrompt`)
+- `src/tmpclean/count.go` (`countArea` / `AreaCount.Unreadable`)、`src/tmpclean/roots.go` (`resolveRoots`)
 
 ## 進捗
 
