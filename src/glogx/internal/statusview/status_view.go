@@ -40,6 +40,9 @@ type StatusView struct {
 	shown   bool
 	loaded  bool // 一度読み込みを完了したか (取り直し中に前回の結果を出してよいかの判定)
 	loading bool // git status 実行中 (スピナー + 二重発行の防止)
+	// loadReq は「今の木を読んでほしい」の番号。読み込み中に stage / discard / pull などで木が変わったら進め、
+	// その前に始まった読み込みの結果は当てずに読み直す (当てると変わる前の一覧が次の poll まで戻る)
+	loadReq int
 
 	st   worktreeStatus
 	rows []worktreeRow // st.ordered() (表示順)。カーソルはこの index を指す
@@ -155,6 +158,7 @@ type StatusLoadMsg struct {
 	st  worktreeStatus
 	err error
 	gen int
+	req int // 読み始めたときの loadReq
 }
 
 // statusPollMsg は自動更新の目覚まし (spec 5 節)。
@@ -330,15 +334,29 @@ func (v *StatusView) TakeNotice() (string, app.NoticeKind) {
 }
 
 // loadCmd は git status を読み直す。取得中なら nil (二重発行の防止)。
+//
+// 木を変えた直後 (stage / discard / pull / push) に呼ぶ。読み込み中なら、走っている読み込みの結果を
+// 捨てて読み直す印を付ける (nil を返して黙って取りこぼすと、変える前の一覧が次の poll まで残る)。
 func (v *StatusView) LoadCmd() tea.Cmd {
+	if v.loading {
+		v.loadReq++
+		return nil
+	}
+	return v.startLoad()
+}
+
+// startLoad は読み込みを 1 本起こす。読み込み中なら何もしない。
+// 🚨 poll はこちらを呼ぶ (LoadCmd にしない)。poll は木を変えていないので、git status が poll の間隔より
+// 遅いときに LoadCmd で番号を進めると、毎回の結果が捨てられて一覧が一度も出なくなる
+func (v *StatusView) startLoad() tea.Cmd {
 	if !v.shown || v.loading {
 		return nil
 	}
 	v.loading = true
-	gen := v.gen
+	gen, req := v.gen, v.loadReq
 	return func() tea.Msg {
 		st, err := loadWorktreeStatus()
-		return StatusLoadMsg{st: st, err: err, gen: gen}
+		return StatusLoadMsg{st: st, err: err, gen: gen, req: req}
 	}
 }
 
@@ -361,7 +379,7 @@ func (v *StatusView) ReceivePoll(msg StatusPollMsg) tea.Cmd {
 		return nil
 	}
 	v.pollArmed = false
-	return tea.Batch(v.LoadCmd(), v.pollCmd())
+	return tea.Batch(v.startLoad(), v.pollCmd())
 }
 
 // receive は git status の結果を反映する。返り値は「プレビューを取り直す予約」(内容が変わった
@@ -372,6 +390,9 @@ func (v *StatusView) Receive(msg StatusLoadMsg) tea.Cmd {
 		return nil // 閉じた後に届いた古い結果 (開き直した画面を上書きしない)
 	}
 	v.loading = false
+	if msg.req != v.loadReq {
+		return v.startLoad() // 読んでいる間に木が変わった
+	}
 	if msg.err != nil {
 		v.err = term.SanitizePlainLine(app.FirstLine(msg.err.Error())) // git の stderr を含む (issue 417)
 		if !v.loaded {
@@ -759,6 +780,9 @@ func (v *StatusView) runDiscard(row worktreeRow, print string) tea.Cmd {
 // 実行時検証で「変わっていた」と分かった直後に、古い一覧を見せ続けないため)。
 func (v *StatusView) applyFresh(st worktreeStatus) {
 	sec, path, idx := v.anchor()
+	if v.loading {
+		v.loadReq++ // 走っている読み込みは fresh より前に始まった
+	}
 	v.st, v.rows, v.loaded, v.err = st, st.ordered(), true, ""
 	v.restoreCursor(sec, path, idx)
 	v.dropPreviews() // 走行中の取得は走行中のまま (clearEntries の doc)

@@ -1764,3 +1764,40 @@ func TestStatusCloseKeepsTickingUntilSettled(t *testing.T) {
 		t.Fatal("着地しても viewer が閉じていない")
 	}
 }
+
+// 読み込み中に木を変えた (stage / discard / pull) ら、その前に始まった読み込みの結果は当てずに読み直す。
+// 当てると変える前の一覧が次の poll (1.5 秒) まで戻る。
+func TestStatusLoadStartedBeforeChangeIsReread(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec(" M a.go"))
+	st := stubWorktreeStatus(t, testenv.StatusRec(" M a.go"), nil)
+	inflight := v.startLoad() // poll の読み込みが走っている
+	if inflight == nil {
+		t.Fatal("読み込みが起きない")
+	}
+	old := inflight().(StatusLoadMsg) // a.go が未 stage のときの結果
+
+	st.out = testenv.StatusRec("M  a.go") // stage した
+	if cmd := v.LoadCmd(); cmd != nil {
+		t.Fatal("読み込み中に 2 本目を起こした")
+	}
+	next := v.Receive(old)
+	if next == nil {
+		t.Fatal("変わる前の結果を受けて読み直さなかった")
+	}
+	v.Receive(next().(StatusLoadMsg))
+	if len(v.rows) != 1 || v.rows[0].section != sectionStaged {
+		t.Fatalf("stage した後の一覧になっていない: %+v", v.rows)
+	}
+}
+
+// discard の実行時検証で同期に取り直した一覧 (applyFresh) を、その前に始まった読み込みの結果で上書きしない。
+func TestStatusApplyFreshIsNotOverwrittenByOlderLoad(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec(" M a.go", " M b.go"))
+	stubWorktreeStatus(t, testenv.StatusRec(" M a.go", " M b.go"), nil)
+	old := v.startLoad()().(StatusLoadMsg)
+	v.applyFresh(parseWorktreeStatus(testenv.StatusRec(" M b.go")))
+	v.Receive(old)
+	if len(v.rows) != 1 || v.rows[0].path != "b.go" {
+		t.Fatalf("取り直した一覧が古い読み込みで戻った: %+v", v.rows)
+	}
+}
