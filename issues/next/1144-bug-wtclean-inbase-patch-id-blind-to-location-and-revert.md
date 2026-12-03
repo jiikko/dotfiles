@@ -1,1 +1,0 @@
-../1144-bug-wtclean-inbase-patch-id-blind-to-location-and-revert.md
