@@ -326,7 +326,11 @@ func runCLIUpdate(name string, fetchVersion func(context.Context) string) (befor
 		if ctx.Err() == context.DeadlineExceeded {
 			return before, "", "", fmt.Errorf("%s update がタイムアウトしました (%s)", name, updateTimeout)
 		}
-		return before, "", "", errors.New(gitdata.LastLine(strings.TrimSpace(string(out))))
+		// 出力が無い失敗 (CLI が PATH に無い・シグナルで終わった) は理由を e から取る。末尾行だけだとトーストが「更新に失敗: 」で終わる
+		if line := gitdata.LastLine(strings.TrimSpace(string(out))); line != "" {
+			return before, "", "", errors.New(line)
+		}
+		return before, "", "", e
 	}
 	after = fetchVersion(ctx)
 	// 成功時も出力の末尾行を返す。🚨 捨てないこと: CLI は「更新しなかった」ときも exit 0 で

@@ -33,3 +33,15 @@ func TestRunCLIUpdateReturnsLastOutputLineOnSuccess(t *testing.T) {
 		t.Fatalf("成功時の note に CLI 出力の末尾行が入っていない: note=%q", note)
 	}
 }
+
+// CLI を起動できない (PATH に無い) と出力は空になる。そのときも失敗の理由を空にしない
+// (空だとトーストが「更新に失敗: 」で終わり、何が起きたかが分からない)。
+func TestRunCLIUpdateFailureWithoutOutputKeepsReason(t *testing.T) {
+	_, _, _, err := runCLIUpdate("glogx-test-no-such-cli", func(context.Context) string { return "" })
+	if err == nil {
+		t.Fatal("無い CLI の update が成功した")
+	}
+	if strings.TrimSpace(err.Error()) == "" {
+		t.Fatal("出力の無い失敗で、理由が空の error を返した")
+	}
+}
