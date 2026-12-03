@@ -292,10 +292,11 @@ func (v *DoctorView) startDelete(targets []disk.Result, dryRun bool) tea.Cmd {
 		var rep disk.DeleteReport
 		var err error
 		ev := doctorDeleteEvent{rep: &rep, dryRun: dryRun}
+		call := func() { rep, err = run(ctx, targets, opt) }
 		if dryRun {
-			doctorTrack(func() { rep, err = run(ctx, targets, opt) })
+			doctorTrack(call)
 		} else {
-			ev.forgetErr = trackMutation(func() { rep, err = run(ctx, targets, opt) })
+			ev.forgetErr = trackMutation(call)
 		}
 		if err != nil {
 			ev.err = err.Error()

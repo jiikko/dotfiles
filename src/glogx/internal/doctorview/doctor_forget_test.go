@@ -146,6 +146,7 @@ func TestDoctorCmdRunForgetsPreviousResults(t *testing.T) {
 	assertDoctorResultsForgotten(t, notified)
 }
 
+// dupscan:allow intentional src/tmpclean/scan_failure_test.go の unreadable と同じ「権限を戻す Cleanup」の 1 行だが、あちらは別の module の _test.go で import できない (寄せる先が無い)
 // lockDoctorCacheDir はキャッシュの dir から書き込みを外す (snapshot も起動トーストのキャッシュも消せなくなる)。
 // 外せなかった (root で走っている) ら false。呼び出し元が skip し、structure_ratchet_test.go の skipAllowlist に載せる。
 func lockDoctorCacheDir(t *testing.T) bool {
