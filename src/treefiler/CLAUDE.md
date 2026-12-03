@@ -16,7 +16,7 @@
 - `filer/virt.go` — 巨大なフォルダの仮想化 (画面の近くの子だけを配置しアニメを持たせる。issue 712)。何が全部を動かす場合と違うかは冒頭の doc
 - `filer/anim.go` — 時間で進む補間 (ease-out quint・キーで終点へ飛ばす)
 - `filer/pane.go` — 右 3 割のプレビューの欄 (`p` で開閉。裏の goroutine で先頭を読み、Advance で取り込む。spec §0.1)
-- `filer/debug.go` / `debuglog.go` — 動作の確かめ用の内部の状態 (`DebugState`) と、それを `TREEFILER_DEBUG` へ 1 行ずつ書くログ (下の「動作を確かめる」)
+- `filer/debug.go` / `debuglog.go` (main の package) — 動作の確かめ用の内部の状態 (`DebugState`) と、それを `TREEFILER_DEBUG` へ 1 行ずつ書くログ (下の「動作を確かめる」)
 - `filer/pulse.go` — カーソルが変わるたび経路の線を root へ走る光 (キーで打ち切らない。spec §0.1)
 - `filer/tile.go` / `filer/preview.go` — プレビューのタイル (置き場所・リンク) とテキストの遅延読み込み
 - `filer/palette.go` — 配色と熱の色
