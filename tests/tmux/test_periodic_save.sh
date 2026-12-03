@@ -224,4 +224,15 @@ grep -q 'line-40' "$LOG" || { printf '✗ 末尾の新しい行が失われた (
 grep -q 'line-1$' "$LOG" && { printf '✗ 古い行が残っている (刈れていない)\n'; exit 1; }
 printf '✓ 観測ログを上限行数に刈る (新しい側を残す。%s 行)\n' "$n"
 
+# 上限の 1 割増しまでは刈らない (刈る回は書き込みを落としうる窓が開くので、上限に達した後に周期ごとに開かない)
+reset_calls
+: > "$LOG"
+for i in $(seq 1 9); do printf 'line-%s\n' "$i" >> "$LOG"; done
+TT_TRIGGER_LOG="$LOG" TT_PERIODIC_STATE_DIR="$TMP_DIR/state" TT_PERIODIC_ONESHOT=1 \
+  TT_TRIGGER_LOG_MAX_LINES=10 \
+  STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" STUB_SAVE_SCRIPT="$TMP_DIR/bin/fake_save.sh" \
+  run "$STUB_PATH" "$SCRIPT" "$FAKE"
+grep -q 'line-1$' "$LOG" || { printf '✗ 上限 10 の 1 割増し (11 行) に届かないのに刈った:\n'; cat "$LOG"; exit 1; }
+printf '✓ 観測ログは上限の 1 割増しを超えるまで刈らない\n'
+
 printf '\nAll periodic-save tests passed successfully!\n'

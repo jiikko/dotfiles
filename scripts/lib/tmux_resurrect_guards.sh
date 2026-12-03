@@ -345,16 +345,20 @@ tt_lock_release_if_owner() {
   return 0
 }
 
-# tt_prune_log_lines <file> <max>: 行数が max を超えたら末尾の max 行だけを残す。無音・非破壊で失敗する
+# tt_prune_log_lines <file> <max>: 行数が max の 1 割増しを超えたら末尾の max 行だけを残す。無音・非破壊で失敗する
 # (一時ファイルに書いてから mv。途中で失敗したら元のまま)。🚨 書き手が全員 `>> file` の open-append-close であることが前提
-# (inode を差し替えても取りこぼさない。fd を握り続ける書き手が居たら、その書き込みは消える)。いつ刈るかは呼び出し側が決める
+# (fd を握り続ける書き手が居たら、mv の後の書き込みは古い inode へ行って消える)。いつ刈るかは呼び出し側が決める
 # (periodic_save は周期ごと、schedule_keys は書き込みのたび)。
+# 🚨 刈る回は、tail が読み終えてから mv するまでの間に `>>` で足された行を捨てる (書き手は lock を取らないので、差し替えで
+#   取りこぼさない手は無い)。1 割増しまで待つのは、その窓を開く回数を減らすため: max ちょうどで刈ると、上限に達した後は
+#   書き込み (schedule_keys) か周期 (periodic_save) のたびに窓が開く。書き手に lock を足すと 1 行ごとに fork が乗るので採らない。
+#   watchdog の死因の分類がこの行を読むので、窓で落ちた行が分類を誤らせた実例が出たら書き手の lock を再評価する
 tt_prune_log_lines() {
   local n tmp
   [ -f "$1" ] || return 0
   n="$(wc -l < "$1" 2>/dev/null | tr -d ' ')"
   case "$n" in ''|*[!0123456789]*) return 0 ;; esac
-  [ "$n" -gt "$2" ] 2>/dev/null || return 0
+  [ "$n" -gt $(( $2 + $2 / 10 )) ] 2>/dev/null || return 0
   tmp="$1.prune.$$"
   if tail -n "$2" "$1" > "$tmp" 2>/dev/null; then
     mv -f "$tmp" "$1" 2>/dev/null || rm -f "$tmp" 2>/dev/null
