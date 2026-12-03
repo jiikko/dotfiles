@@ -83,7 +83,7 @@ CLI が要るのは「スクリプトから叩きたい」「JSON で受けた�
 | `ssd/` | 内蔵 SSD の健康状態 (issue 578)。`diskutil info disk0` の SMART Status と `smartctl -j -a disk0` の NVMe の健康情報を読み、ok / 注意 / 異常 / 判定不能 / 未検査に分ける。**読むだけ** — 修復・sudo・APFS の検査 (`verifyVolume`) の経路を持たない。🚨 シリアル番号は JSON を読む構造体に欄を置かないことで、どの値にも入らない。smartctl が無い・欄が無い・知らない終了状態は判定不能 (ok に丸めない) |
 | `brewledger/` | Homebrew が管理している formula/cask の台帳。**disk (`brew-orphan-state`) と svc (`homebrew.mxcl.<formula>` が台帳に無い判定) が同じ集合を引く**ための共有パッケージ |
 | `cachedir/` | キャッシュ置き場 (`$XDG_CACHE_HOME/glog`、未設定なら `~/.cache/glog`) の解決。glogx 本体と doctor のスキャン結果で共有する (🚨 ディレクトリ名は `glogx` ではなく `glog`) |
-| `internal/displaycheck/` | 「表示用の構造体へ文字列フィールドを足したのに `Sanitize*ForDisplay` へ通し忘れる」を止める検査の本体 (issue 252)。`disk` / `svc` / `docker` / `ssd` の 4 つが**同じ判定を 1 実装で共有**し、各 package は関門表と免除表だけを渡す。検査器自身のテストは testdata の fixture で持つ |
+| `internal/displaycheck/` | 「表示用の構造体へ文字列フィールドを足したのに `Sanitize*ForDisplay` へ通し忘れる」を止める検査の本体 (issue 252)。`disk` / `svc` / `docker` / `ssd` / `health` / `uninstall` の 6 つが**同じ判定を 1 実装で共有**し、各 package は関門表と免除表だけを渡す。検査器自身のテストは testdata の fixture で持つ |
 | `health/` | Mac 全体の健康診断 (`mac-healthcheck`)。観点ごとに 1 ファイル。読み取りだけで、止める・消す経路は持たない |
 | `uninstall/` | アプリと formula の片付け (`mac-uninstall`)。動かす経路は `apply.go` の 1 本 (`brew uninstall` と `safefs.TrashMove`) |
 | `internal/homepath/` | ホームの下のパスを `~` で始まる形にする (`health` と `uninstall` が共有) |
