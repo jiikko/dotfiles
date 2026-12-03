@@ -29,7 +29,7 @@ audit skill の全監査タイプを、tmux の設定 (`_tmux.conf`) と、tmux 
 | security | 1 (B-2) | `_claude/hooks/tmux-pane-state.sh` の `say_if_hidden` が、セッション名で始まる文を `--` 無しで `say` に渡す。`-` で始まるセッション名 (自分で付けたものだけ。外から制御する経路は無い) で、見えていない window の通知が say のオプションとして読まれる。conf の format をシェルへ埋め込む箇所は全部 `#{q:}` か単一引用符の中の環境変数で、注入は見つからなかった (bind C-v の `#{client_name}` が引用符なしなのは、クライアント名 (`/dev/ttys…`) をユーザー以外が決められないので数えない)。`tmux_extract_popup.sh` は貼るだけで Enter を送らない |
 | resource-leaks | 0 | watchdog の capture と pslog の世代の上限、背景の subshell は `runtimeout` で上限あり、lock は EXIT trap で解放、`tmux_periodic_save.sh` は SIGTERM の後に眠ったままの sleep が残るだけ。未確認: 予約入力の取り消し (`cancel_job`) とサーバ終了で、発火待ちの bash の子の `sleep` (最長 30 日) が残るか (CPU は使わない。実測していない) |
 | dead-code | 2 (Q-3・Q-4)・D-6 と同じ 2 | Q-3: `bin/tmux` の kill の判定の速い経路で、`*' kill-s'*` が `*'kill-s'*` に包含され冗長 (挙動は同じ)。Q-4: `tmux_schedule_keys.sh` の `new_reservation` が受け取る `label` を使わない (job の書式に label が無い)。`tmux_fzf_jump.sh` と `tmux_fzf_pane_move.sh get` の入口が無いのは D-6 と同じ (17f048111 で bind g の撤去はユーザー指示・スクリプト本体は残置と記録)。conf の `set -g @…` は全部読み手がある、hook の index・command-alias[100..109] も使われている。`tmux_fork_popup.sh` は bind b を A/B 観測のために止めている (`docs/claude-fork-popup.md`) |
-| error-handling | 2 (Q-1・Q-2)・却下 1 | Q-1: `tmux_resurrect_save.sh` の `tt_save_main` が lock 待ちの時間切れ (15 秒) で理由を残さずに rc=1 で抜ける。debounce の経路では何も残らず、periodic では理由の無い `periodic-save rc=1` だけ。Q-2: `tmux_resurrect_debounced_save.sh` が token の書き込み・mv の失敗と `tt_run_resurrect_save` の rc=2 (保存の wrapper が未設定か実行不可) を記録せずに捨てる。出力を捨てるのは scripts/CLAUDE.md の無音の契約どおりだが、同じ節の「失敗の観測はログが担う」が守られていない。却下: watchdog の `[ -x "$TT_HEALTH_SCRIPT" ] \|\| return 0` は本番では既定のパス (追跡された +x のファイル) しか取らず、checkout が壊れたときだけ起きる。sample の失敗は server-busy の行に sample= のファイルが無いことで見える設計。gum が無いときの確認の popup が rc=127 で閉じるのは scripts/CLAUDE.md の決定 |
+| error-handling | 2 (Q-1・Q-2)・却下 1 | Q-1: `tmux_resurrect_save.sh` の `tt_save_main` が lock 待ちの時間切れ (15 秒) で理由を残さずに rc=1 で抜ける。debounce の経路では何も残らず、periodic では理由の無い `periodic-save rc=1` だけ。Q-2: `tmux_resurrect_debounced_save.sh` が token の書き込み・mv の失敗と `tt_run_resurrect_save` の rc=2 (保存の wrapper が未設定か実行不可) を記録せずに捨てる。出力を捨てるのは scripts/CLAUDE.md の無音の契約どおりだが、同じ節の「失敗の観測はログが担う」が守られていない。却下: watchdog の `[ -x "$TT_HEALTH_SCRIPT" ] \|\| return 0` は本番では指定しないときのパス (追跡された +x のファイル) しか取らず、checkout が壊れたときだけ起きる。sample の失敗は server-busy の行に sample= のファイルが無いことで見える設計。gum が無いときの確認の popup が rc=127 で閉じるのは scripts/CLAUDE.md の決定 |
 | false-green | 0 (本番の検査だけ) | `tmux_verify_restore.sh`・`tmux_snapshot_health.sh`・`tmux_version_gte.sh` は 0 件・判定不能を失敗にする。テスト側 (skip・0 件・Makefile への配線) は、この群では読み切れなかったのでテストの群で見る |
 | concurrency | 4 (K-1・K-6・K-7・K-8)・却下 4 | K-1: `tmux_snapshot_health.sh` が `pane_contents.tar.gz` を lock も読み直しも無く `gzip -t`・`tar tzf` で見る。vendor の保存は同じファイルへ `tar \| gzip >` で上書きするので、watchdog の 300 秒ごとの検査が書き込み中に当たると、壊れている・pane 0 件と誤報の toast が 1 回出る (復元は止めない)。K-6: `tt_prune_log_lines` (guards.sh) の `tail > tmp; mv` は、tail の後・mv の前に `>>` で足された行を捨てる (刈る回だけ。コメントの「取りこぼさない」は誤り)。watchdog の判定はこのログを読む。K-7: `tmux_schedule_keys.sh` の `refresh_pane_indicator` が job を数えてから `@schedkeys-at` を書くので、同じ pane の作成と取り消し・発火が数十 ms で重なると表示が古い件数で上書きされる (予約そのものは正しい)。K-8: `tmux_agent_panel.sh` の `cmd_follow` の lock の奪取 (5 秒より古ければ rmdir → mkdir) が 2 手で、同時に 2 本が奪うと panel を二重に作る (guards.sh の `tt_lock_acquire` は `.steal` で直列化している)。却下: 保存の lock の mkdir 直後に奪われる (owner が空なら mtime の TTL で判定する。残る数 ms の窓はコメントで許容済み)。手動復元が自動復元と重なって作業 pane を消す (`@resurrect-never-overwrite on` で塞いである)。`@treefiler_pane`・`@glogx_client` を global option で渡す (popup の `-e` は format を展開しない。1106・1148 と glogx の `scratchClientOption` に実測と許容)。toast の記憶の trim の競合 (コメントで許容。ただし「多めに覚える方向にしか壊れない」は不正確で、1 件落ちて偽の閉じ通知が出うる) |
 | performance | 0 | ignite の 1 回の費用は `tests/tmux/bench_budgets.ci` に予算がある。status の format と hook の fork の数は 1087・1126・547 (open) と docs で扱い済み。未確認: `tmux_agent_panel.sh unfocus` が panel を出していないときも `list-panes -a` を毎回走らせる (発火の頻度と所要は測っていない)。`_tt_gc_stale_holds` の hold ごとの `list-panes` は起動時だけで件数は少ない見込み |
@@ -40,6 +40,62 @@ audit skill の全監査タイプを、tmux の設定 (`_tmux.conf`) と、tmux 
 未確認 (発見にしていない): `_tmux_window_name.zsh` のスタンプの間引き 3 秒と `@fade-step-secs` の大小は、コメントと `docs/tmux-window-fade.md` の約束だけで機械の検査が無い (違反は再現していない)。
 
 未確認 (テストの群。発火条件を示せなかったもの): `test_deny_bare_tmux_kill.sh` に語頭のバックスラッシュ 1 つ (`\tmux kill-server`) の fixture が無い (二重の形と語の途中の形だけ。hook を実行して確かめていない)。`test_tt.sh` の `assert_line_has` は部分一致で、kill が 1 回だけであることを固定しない。`test_tmux_pane_state_bell.sh` の「ベルを鳴らさない」に、鳴らしたら 1 になる対照が無い。`test_tmux.sh` の conf の警告の検査は閉じた文言の一覧を grep する (別の文言の警告を素通りしうるが、発火する conf の行を実測していない)。`tests/tmux/lib/stop_server.sh` は時間の上限なしに display / kill-server を打つ (無応答のサーバが要り、該当のテストは client を attach しない)。
+
+## 対応
+
+直した (commit の subject):
+
+- D-2・TC-2: `fix(tmux): save の lock の古さを guards.sh の tt_lock_dir_older_than で判定する`
+- B-1・Q-3・Q-4・TC-1・TC-4・TC-6: `fix(tmux): 予約入力の件数を固定文字列で数え、テストの素通りを塞ぐ`
+- B-2: `fix(tmux): 見えていない pane の読み上げで、文の前に -- を置く`
+- Q-1・Q-2: `fix(tmux): 保存しなかった理由を trigger log に残す`
+- K-8: `fix(tmux): agent panel の follow の lock を tt_lock_acquire で取る`
+- K-6: `fix(tmux): 観測ログを上限の 1 割増しまで刈らず、刈る回に行を落とす窓をコメントに書く`
+- K-1・TD-1・TD-2: `fix(tmux): 保存の途中の archive を壊れていると報告せず、その回は判定を見送る`
+- D-5・D-6・K-5 (コメント): `docs(tmux): 実体と食い違うコメントを直す (toast の切り詰めの競合・入口・Linux 前提)`
+- TP-1・TP-2・TP-3: `test(tmux): 何が起きても通っていた 3 つの検査を、守る対象を見る形に直す`
+- T-4・T-6: `test(tmux): socket の後始末の配線の一覧に漏れていた 3 本を足し、zsh の失敗文のコマンド置換を外す`
+- T-3: `test(tmux): bench が失敗した描画と、サーバに繋がらない mark-seen の回を測らないようにする`
+- T-1: `test(tmux): window 名のテストで本物の preexec / precmd の hook を通す`
+- TC-3: `test(tmux): tt の再評価の検証を本物の tmux から切り離す`
+- TD-3・TD-4・TD-5: `fix(tmux): 復元の runner が TERM / INT の後始末の後に本体へ戻らないようにし、テストで後始末を見る`
+- TD-7: `test(tmux): socket の持ち主を判定できないときに、持ち主なしと読んで socket を消さない`
+- TD-6: `docs(tmux): bell の帯のテストが確かめる範囲をコメントに正しく書く`
+- TD-8: `test(tmux): date と fzf の stub を tests/tmux/lib/stub_bins.sh に寄せる`
+- K-1 (敵対的レビュー P2)・未来の mtime (P3): `fix(tmux): layout が進み archive が古いままの保存の途中も見送り、未来の mtime を「書いたばかり」に数えない`
+- K-6 の上限の検査 (P3): `fix(tmux): 観測ログの上限が先頭 0・整数でない値のときに、周期保存のループを打ち切らない`
+- Q-1 の default socket ゲート・Q-2 のコメント (P3): `fix(tmux): 第 2 サーバの保存は lock を待たず、本番の観測ログにも書かずに最初に退く`
+- テストの書き直し (変異で緑のまま・理由を出さずに落ちた 3 本): `test(tmux): 刈らない側の境界と、後始末の順序の検査を、壊したときに理由つきで落ちる形にする`・`test(tmux): tt の再評価の検証で、退行したときに理由を出して落ちるようにする`
+- 文書: `docs(tmux): 観測ログの表に保存を見送った理由の行を足し、stub の共有 lib を案内する`
+
+直さない (理由を該当のコードに書いた。`docs(tmux): 直さないと決めた窓の理由を書く (runner の終わりの印・予約入力の表示と job の行)`):
+
+- D-3: job ファイルの行を位置で読む読み手は 4 つ (`read_job`・`refresh_pane_indicator`・`refresh_session_status`・`cancel_job` の `head -n 1`)。今は壊れていない。`read_job` に寄せると呼び出し側の `REPLY_*` を上書きする (各読み手の 🚨)。書き手の `new_reservation` の直前に読み手の一覧を書いた
+- K-7: 表示 (`@schedkeys-at`) だけの窓で、次にその pane の予約を変える経路が直す。lock を足すほどの実害の実例が無い。`refresh_pane_indicator` の直前に、古い表示が残り続けた実例が出たら再評価すると書いた
+- TC-5: hook の判定のハーネス (`decision()`) の写しは `tests/claude` の 4 本で、tmux の範囲の外 (ぼやきとして報告した)
+
+## 変異の確認
+
+`bin/mutate-verify-list` で 1 本ずつ当てた。26 本すべて、狙った assert で red (rc=0):
+tc2・tc1・tc4・b1・b2・q1・q1b・q2a・q2b・k8・k6・k1・t1・tc3・td3・td4・td7・tp1・tp2・tp3 と、敵対的レビューの後の k1d (SKEW の条件を外す)・k1e (a_age>=0 を外す)・k6u (上限を max*2)・k6i (旧い式に戻す)・k6t (tail に元の値)・q1g (default socket の判定を元の位置へ)。
+
+最初の回で狙いどおりにならなかったもの (テストを直してから当て直した):
+
+- k6: 刈らない側の境界のテストが 9 行で始めていて、刈る式を `> max` に戻しても緑だった → 10 行で始める (判定のときにちょうど 11 行)
+- td3・tc3: `set -e` と `pipefail` の下で、検査の前のパイプ・コマンド置換が非 0 で抜け、理由を出さずに落ちた → `|| true` で抜けないようにして、狙った ✗ の行で落ちることを確かめた
+- k6i: 最初は stderr を見るテストを書いたが、`tmux_periodic_save.sh` は `exec 2>/dev/null` で stderr を捨てるので緑のまま (検査が vacuous) → 保存が走ったか・刈ったかで見る形に書き直した。旧い式の 08 は bash を終わらせるのではなく、最上位のコマンド (周期保存の while ループ) ごと打ち切る (ループの後の `periodic-save-end` は書かれる)。bash 3.2 と 5 系の両方で、算術の失敗の後に同じ行の後続が走らないことを確かめた
+- k1d: 変異の置換が行継続の `\` を残して構文エラー (第 3 の結果) → 置換の範囲を直して当て直した
+
+## 敵対的レビュー
+
+### 1 周目 (修正の全体。opus 1 体)
+
+P1 0・P2 1・P3 10。K-8 (agent panel の lock) と D-2 (save の lock の古さ) は壊せなかった。
+
+- 直した: P2 (layout が進み archive が古いままの保存の途中を壊れていると誤報)・P3 a (archive の未来の mtime を「書いたばかり」と数え、壊れた archive を見送り続ける)・f (上限が整数でない・先頭 0 で算術が失敗する)・g (1 割増しの上側の境界がテストに無い)・h (保存を見送った理由の行と lock 待ちが default socket ゲートの前にある)・i (debounced_save の「rc=1 の理由は wrapper が書く」が不正確)
+- 直さない: d (runner の `finished=1` を abort の行の前に置くと、その間の TERM で行が 1 行も残らない。後に置く今の形の窓では行が 2 行になる。行が無いより読めるので今の順のまま。理由を runner に書いた)
+- 未検証として残す: b (健診の「archive の指紋が判定の間に変わった」の枝はテストが無い。指紋の前後の読みの間に書き込みを挟む fixture が要り、stub の date / stat を割り込ませる仕掛けが無い)
+- 前からあるもの (今回の修正で変わらない): c (restore.sh が終わった後、restore-end の行の前の TERM で restore-end と突合が両方抜ける。窓は数 ms)・e (runner の trap を張る前の TERM で rc=143 のまま落ちる)・j (`tests/tmux/lib/kill_socket.sh` の `tt__pid_of_socket` で socket のパスが無いと「持ち主なし」に数える。TMUX_TMPDIR の fallback の経路。テストの隔離 socket だけが対象)
 
 ## 決定
 
