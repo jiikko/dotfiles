@@ -333,9 +333,7 @@ func (v *StatusView) TakeNotice() (string, app.NoticeKind) {
 	return text, kind
 }
 
-// loadCmd は git status を読み直す。取得中なら nil (二重発行の防止)。
-//
-// 木を変えた直後 (stage / discard / pull / push) に呼ぶ。読み込み中なら、走っている読み込みの結果を
+// 木を変えた直後 (stage / discard / pull / push) に呼ぶ。読み込み中なら 2 本目は起こさず、走っている読み込みの結果を
 // 捨てて読み直す印を付ける (nil を返して黙って取りこぼすと、変える前の一覧が次の poll まで残る)。
 func (v *StatusView) LoadCmd() tea.Cmd {
 	if v.loading {

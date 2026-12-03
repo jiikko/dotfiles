@@ -1790,6 +1790,25 @@ func TestStatusLoadStartedBeforeChangeIsReread(t *testing.T) {
 	}
 }
 
+// git status が poll の間隔より遅くても、読み込み中に来た poll は結果を捨てさせない (捨てると一覧が一度も出ない)。
+func TestStatusPollDuringLoadKeepsResult(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec(" M a.go"))
+	stubWorktreeStatus(t, testenv.StatusRec(" M a.go", " M b.go"), nil)
+	inflight := v.startLoad()
+	if inflight == nil {
+		t.Fatal("読み込みが起きない")
+	}
+	v.pollArmed = true
+	v.ReceivePoll(StatusPollMsg{gen: v.gen})
+	v.Receive(inflight().(StatusLoadMsg))
+	if v.loading {
+		t.Fatal("poll を挟んだだけで結果を捨てて読み直した")
+	}
+	if len(v.rows) != 2 {
+		t.Fatalf("読み込みの結果を反映していない: %+v", v.rows)
+	}
+}
+
 // discard の実行時検証で同期に取り直した一覧 (applyFresh) を、その前に始まった読み込みの結果で上書きしない。
 func TestStatusApplyFreshIsNotOverwrittenByOlderLoad(t *testing.T) {
 	v := newTestStatusView(t, testenv.StatusRec(" M a.go", " M b.go"))
