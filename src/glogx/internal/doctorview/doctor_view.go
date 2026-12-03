@@ -347,14 +347,20 @@ func (v *DoctorView) start(force bool) tea.Cmd {
 			v.diskResults = rep.Results
 			svcRep := sn.Svc
 			v.svcRep = &svcRep
-			brew := sn.Brew
-			v.brew = &brew
 			v.snapshotAt = sn.ScannedAt
 			// 🚨 docker と ssd は snapshot に載せていないので、復元経路でも走らせる
 			// (走らせないとそのタブが永久にスピナーのままになる)
 			ctx, cancel := context.WithCancel(context.Background())
 			v.cancel = cancel
-			return tea.Batch(v.uncachedCmds(ctx, v.gen)...)
+			cmds := v.uncachedCmds(ctx, v.gen)
+			if brewRestorable(sn.Brew) {
+				brew := sn.Brew
+				v.brew = &brew
+			} else {
+				// 復元できる brew の結果が無い。ゼロ値を置くと「警告 0 件」に見えるので取り直す
+				cmds = append(cmds, v.brewCmd(ctx, v.gen))
+			}
+			return tea.Batch(cmds...)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -394,10 +400,6 @@ func (v *DoctorView) start(force bool) tea.Cmd {
 	} else if home, err := os.UserHomeDir(); err == nil {
 		sOpt.Dirs = svc.DefaultDirs(home, os.Getuid())
 	}
-	bRun := v.deps.BrewRun
-	if bRun == nil {
-		bRun = runner.Exec
-	}
 	// 🚨 svc / brew は tea.Cmd の goroutine で走る。bubbletea は Run を抜けるときに
 	// Cmd の goroutine を待たないので、latch で看取る側を作っておく
 	return tea.Batch(append([]tea.Cmd{
@@ -407,12 +409,20 @@ func (v *DoctorView) start(force bool) tea.Cmd {
 			doctorTrack(func() { rep = svc.Scan(ctx, sOpt) })
 			return doctorSvcMsg{gen: gen, rep: rep}
 		},
-		func() tea.Msg {
-			var res brewDoctorResult
-			doctorTrack(func() { res = runBrewDoctor(ctx, bRun) })
-			return doctorBrewMsg{gen: gen, res: res}
-		},
+		v.brewCmd(ctx, gen),
 	}, v.uncachedCmds(ctx, gen)...)...)
+}
+
+func (v *DoctorView) brewCmd(ctx context.Context, gen int) tea.Cmd {
+	bRun := v.deps.BrewRun
+	if bRun == nil {
+		bRun = runner.Exec
+	}
+	return func() tea.Msg {
+		var res brewDoctorResult
+		doctorTrack(func() { res = runBrewDoctor(ctx, bRun) })
+		return doctorBrewMsg{gen: gen, res: res}
+	}
 }
 
 // uncachedCmds は snapshot に載せない (開くたびに取り直す) 走査。復元と新規の 2 経路が同じ集合を
@@ -531,8 +541,11 @@ func (v *DoctorView) receiveBrew(msg doctorBrewMsg) {
 }
 
 // maybeSaveSnapshot は 3 セクションが揃った時点で完全な結果を書く (TTL 内の開き直しで再利用)。
+//
+// 🚨 snapshot から復元した画面 (snapshotAt が立っている) では書かない。復元後に取り直した brew が
+// 届いたときに書くと、走査していない disk / svc を新しい ScannedAt で保存し直し、TTL を延ばし続ける。
 func (v *DoctorView) maybeSaveSnapshot() {
-	if v.diskRep == nil || v.svcRep == nil || v.brew == nil || v.diskRep.Partial {
+	if v.diskRep == nil || v.svcRep == nil || v.brew == nil || v.diskRep.Partial || !v.snapshotAt.IsZero() {
 		return
 	}
 	_ = saveDoctorSnapshot(doctorSnapshot{ScannedAt: app.TimeNow(), Disk: *v.diskRep, Svc: *v.svcRep, Brew: *v.brew})
@@ -1043,12 +1056,21 @@ func (v *DoctorView) tabBarLine(o DoctorRenderOpts) string {
 	return line
 }
 
+// svcUndiagnosed は、走査の一部が終わらなかった・読めなかったので Findings が全部とは言えないか。
+func svcUndiagnosed(rep *svc.Report) bool {
+	return rep.Interrupted || rep.StatusErr != "" || rep.BrewErr != "" || len(rep.DirErrs) > 0 || len(rep.Undiagnosed) > 0
+}
+
 // tabSummary はタブ 1 つぶんの件数 (走査中は spinner、診断できずは 🚨)。
 func (v *DoctorView) tabSummary(o DoctorRenderOpts, t DoctorTab) string {
 	switch t {
 	case TabSvc:
-		if v.svcRep == nil {
+		switch {
+		case v.svcRep == nil:
 			return o.Spinner
+		case len(v.svcRep.Findings) == 0 && svcUndiagnosed(v.svcRep):
+			// 0 を出すと「問題なし」に読める。中の見出しが 🎉 を出さないのと揃える
+			return "🚨"
 		}
 		return strconv.Itoa(len(v.svcRep.Findings))
 	case TabBrew:
@@ -1468,7 +1490,7 @@ func (v *DoctorView) svcSection(o DoctorRenderOpts) []doctorRow {
 	}
 	rep := v.svcRep
 	rows := sectionHeader(o, "サービス", fmt.Sprintf("壊れた登録 %d 件 (%d 件を走査)", len(rep.Findings), rep.Scanned))
-	undiagnosed := rep.Interrupted || rep.StatusErr != "" || rep.BrewErr != "" || len(rep.DirErrs) > 0 || len(rep.Undiagnosed) > 0
+	undiagnosed := svcUndiagnosed(rep)
 	if rep.Interrupted {
 		rows = append(rows, doctorRow{text: doctorColor(o.Colored, term.AnsiYellow, " 🚨 途中で中断されました")})
 	}

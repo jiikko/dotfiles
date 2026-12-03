@@ -478,10 +478,15 @@ func sanitizeRestoredBrew(b brewDoctorResult) brewDoctorResult {
 		}
 		out.Warnings = append(out.Warnings, cleanBrewText(w))
 	}
-	if len(out.Warnings) == 0 && !out.Clean && out.Unavailable == "" {
-		return brewDoctorResult{} // 何も残らなかった = 復元しない (走査に倒す)
+	if !brewRestorable(out) {
+		return brewDoctorResult{} // 何も残らなかった = 復元しない (start が brew doctor を起こし直す)
 	}
 	return out
+}
+
+// brewRestorable は、保存から読み戻した brew の結果が画面に出せる中身を持つか。
+func brewRestorable(b brewDoctorResult) bool {
+	return len(b.Warnings) > 0 || b.Clean || b.Unavailable != ""
 }
 
 // cleanOneLine は「1 件が 1 行として描かれる」自由文を絞る (改行も落とす)。
