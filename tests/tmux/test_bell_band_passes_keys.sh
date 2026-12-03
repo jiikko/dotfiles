@@ -41,7 +41,9 @@ fi
 TMUX_BIN="$(type -P tmux)"
 tmux -L "$SOCK" -f "$CONF" new-session -d -s s -x 100 -y 20 cat 2>/dev/null
 tmux -L "$SOCK" new-window -d -t s: cat
-# conf の帯 (index 0) の後ろに印を足す。帯が出たことを確かめてからキーを打つ (帯が出ないまま緑になるのを防ぐ)
+# conf の帯 (index 0) の後ろに印を足す。印で確かめるのは alert-bell の hook が発火したことまでで、帯の表示そのものは見ていない
+# (同じ hook の後ろなので、帯の display-message が走った後に書かれる。帯が描かれたかは端末の描画を読まないと分からない)。
+# 発火を確かめてからキーを打つので、bell が鳴らないまま緑になる形は防ぐ
 MARK="$TMP_DIR/fired"
 tmux -L "$SOCK" set-hook -ag alert-bell "run-shell 'echo fired >> $MARK'"
 hidden_tty="$(tmux -L "$SOCK" display -p -t 's:{end}' '#{pane_tty}')"
