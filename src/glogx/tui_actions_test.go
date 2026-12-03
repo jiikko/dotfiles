@@ -1954,3 +1954,22 @@ func TestPushWithoutRepoReloadsTheLog(t *testing.T) {
 		}
 	}
 }
+
+// 閉じる演出の間に届いた、取り消した一括取得の結果を、API の答え (fetched = 終了時に保存する負キャッシュ) として入れない。
+// 入れると、30 秒以内に開き直したときに取ったことのない SHA が ❓ のまま取り直されない。
+func TestQuitDoesNotSaveCancelledFetchAsFetched(t *testing.T) {
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	holdTick(m)
+	sha := m.commits[0].SHA
+	m.pendingFetches = 1
+	epoch := m.fetchEpoch // 取得を発行した時点の世代
+	m.zoom.off = false
+	m.quitWith(true)
+	if m.done {
+		t.Fatal("前提: 閉じる演出の途中であること")
+	}
+	m.Update(ciResultMsg{shas: []string{sha}, epoch: epoch, batch: gitdata.EmptyBatch(), ghErr: &gitdata.GHError{Kind: gitdata.GHOther, Detail: "signal: killed"}})
+	if _, ok := m.fetched[sha]; ok {
+		t.Errorf("取り消した取得の結果を fetched に入れた (終了時に負キャッシュとして保存される)")
+	}
+}

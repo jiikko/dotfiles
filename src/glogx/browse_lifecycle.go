@@ -285,6 +285,9 @@ func (m *browseModel) quitWith(animate bool) (tea.Model, tea.Cmd) {
 	m.filerV.RememberScreen(app.TimeNow())
 	m.lanV.RememberScreen(app.TimeNow())
 	m.cancelAll()
+	// 取り消した一括取得の結果を捨てる: 閉じる演出の間に届くと onCIResult が「API の答え」として fetched に入れ、
+	// 終了時に負キャッシュとして保存する (30 秒以内に開き直すと、取ったことのない SHA が ❓ のまま取り直されない)
+	m.fetchEpoch++
 	// 預けた起動時の検査は捨てる: 閉じる演出の間は done が立たないので、取り消された CI 取得の結果が届くと
 	// releaseStartupChecks を通り、終了直前に claude / codex を起こして孤児にする
 	m.deferredStartup = nil
