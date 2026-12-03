@@ -1382,3 +1382,18 @@ func TestJobDetailCacheFollowsJobNotPosition(t *testing.T) {
 		t.Errorf("lint の詳細に build のログが出ている:\n%s", m.View().Content)
 	}
 }
+
+// ETA の補充取得 (basisMsg) が失敗したら、取れなかった target に「Check は 0 件」を確定させない。
+// 確定させると fetchPanelDetails が取り直さず、失敗した CI のコミットでもパネルが「(Check はありません)」のまま残る。
+func TestBasisFetchFailureDoesNotPinNoChecks(t *testing.T) {
+	m := newTestBrowse(t, 2, map[string]gitdata.CIState{}, nil)
+	sha := m.commits[1].SHA
+	m.detailsLoading[sha] = true
+	m.Update(basisMsg{targets: []string{sha}, batch: gitdata.EmptyBatch(), ghErr: &gitdata.GHError{Kind: gitdata.GHOther, Detail: "timeout"}})
+	if jobs, ok := m.details[sha]; ok {
+		t.Errorf("取得に失敗した target の details を確定させた (%d 件)。パネルを開いても取り直さない", len(jobs))
+	}
+	if m.detailsLoading[sha] {
+		t.Errorf("失敗の後も取得中の札が残っている")
+	}
+}

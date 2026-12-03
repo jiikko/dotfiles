@@ -248,9 +248,11 @@ func (m *browseModel) onBasis(msg basisMsg) (tea.Model, tea.Cmd) {
 	m.mergeCIBatch(msg.batch.Statuses, msg.batch.Details, msg.batch.PRs)
 	// レスポンスに現れなかった target も含めて loading 解除し、Details エントリを
 	// 空スライスで確定させる (未設定のままだと同じ target を無限に取り直してしまう)。
+	// 取得に失敗した回は確定させない: 空で確定させると fetchPanelDetails が取り直さず、失敗した CI のコミットでも
+	// パネルが「(Check はありません)」のまま残る。取り直しは次の周期の maybeFetchETABasis が行う。
 	for _, sha := range msg.targets {
 		m.clearDetailsFlags(sha)
-		if _, ok := m.details[sha]; !ok {
+		if _, ok := m.details[sha]; !ok && msg.ghErr == nil {
 			m.details[sha] = []gitdata.CheckDetail{}
 		}
 	}
