@@ -557,7 +557,7 @@ type doctorAction int
 const (
 	DoctorSwallow doctorAction = iota // 全画面なので裏の一覧へ素通りさせない
 	DoctorClosed
-	DoctorRescan    // r: 走査し直す (browseModel が open() で起こす。close は経由しない = partial を書かない)
+	DoctorRescan    // r: 走査し直す (browseModel が Rescan() で起こす。close は経由しない = partial を書かない)
 	DoctorCopyPath  // y: 選んだ行のパスをコピー (中身は copyPayload)
 	DoctorCopyText  // Y: 選んだ行の解説文をコピー (同上)
 	DoctorNothing   // y/Y を押したがコピーするものが無い (browseModel がその旨をトーストにする)
