@@ -696,6 +696,7 @@ var skipAllowlist = map[string]string{
 	"filer_view_test.go:TestFilerOpenFailureIsReportedAsError":               "cwd を消しても開けるファイルシステムがある",
 	"issues/filelink_test.go:TestResolveLinkCaseInsensitivePathStillChecked": "大文字小文字を区別するファイルシステムでは迂回が起きない",
 	"issues/parse_test.go:TestScanWarnsUnreadableDir":                        "root は権限で読めなくならない",
+	"internal/doctorview/doctor_tmp_test.go:TestTmpRepoCountErrorIsShown":    "root は権限で読めなくならない",
 }
 
 // TestSkipsAreAllowlisted はテストの t.Skip / Skipf / SkipNow の直接の呼び出しが skipAllowlist の関数にだけあることを確かめる。
