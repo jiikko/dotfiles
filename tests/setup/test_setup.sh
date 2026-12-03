@@ -36,6 +36,18 @@ ln -s "$ROOT_DIR" "$HOME/dotfiles"
 ln -s "$HOME/dotfiles/_bashrc" "$HOME/.bashrc"
 ln -s "$HOME/dotfiles/_bash_profile" "$HOME/.bash_profile"
 
+# 壊れたリンクの掃除 (scripts/lib/dotfiles_links.sh の判定)。消すもの: 検査 (tests/claude/test_dangling_symlinks.sh) が見る場所にある、
+# dotfiles の中の無いものを指すリンク。残すもの: 検査が見ない場所・dotfiles の外を指す・`..` で外へ出うる・生きている・確かめられないリンク
+mkdir -p "$HOME/.config/x1067" "$HOME/.claude/rules" "$TEST_TMPDIR/outside"
+ln -s "$HOME/dotfiles/_gone_1067" "$HOME/.config/x1067/gone.link"
+ln -s "$HOME/dotfiles/_gone_1067_top" "$HOME/.gone1067"
+ln -s "$HOME/dotfiles/_claude/rules/_gone_1067.md" "$HOME/.claude/rules/.hidden1067.md"
+ln -s "$HOME/dotfiles/_gone_1067" "$TEST_TMPDIR/outside/gone.link"
+ln -s "/__not_dotfiles_1067__" "$HOME/.config/x1067/other.link"
+ln -s "$HOME/dotfiles/../gone_1067" "$HOME/.config/x1067/dotdot.link"
+ln -s "$HOME/dotfiles/setup.sh" "$HOME/.config/x1067/live.link"
+ln -s "$HOME/dotfiles/setup.sh/sub_1067" "$HOME/.config/x1067/notdir.link"
+
 print "[test-setup:zsh] running setup.sh with HOME=$HOME"
 HOME="$HOME" "$ROOT_DIR/setup.sh" | tee "$TEST_TMPDIR/setup.out"
 
@@ -123,8 +135,22 @@ if [[ -L "$HOME/.claude/skills" ]]; then
   exit 1
 fi
 
-if [[ -e "$HOME/.bashrc" || -e "$HOME/.bash_profile" ]]; then
-  print -u2 "Legacy bash symlinks were not removed"
+# 🚨 -L で見る (-e は壊れたリンクに偽を返すので、消し損ねても通る)
+for removed in "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.config/x1067/gone.link" "$HOME/.gone1067" "$HOME/.claude/rules/.hidden1067.md"; do
+  if [[ -L "$removed" ]]; then
+    print -u2 "dotfiles の無いものを指す壊れたリンクが消えていない: $removed"
+    exit 1
+  fi
+done
+for kept in "$TEST_TMPDIR/outside/gone.link" "$HOME/.config/x1067/other.link" "$HOME/.config/x1067/dotdot.link" \
+  "$HOME/.config/x1067/live.link" "$HOME/.config/x1067/notdir.link"; do
+  if [[ ! -L "$kept" ]]; then
+    print -u2 "消してはいけないリンクを setup.sh が消した: $kept"
+    exit 1
+  fi
+done
+if ! grep -qF "WARN: リンク先を確かめられないので消さない: $HOME/.config/x1067/notdir.link" "$TEST_TMPDIR/setup.out"; then
+  print -u2 "確かめられないリンクの WARN が出ていない"
   exit 1
 fi
 

@@ -19,7 +19,7 @@
 # (_claude/rules/claude-md-maintenance.md「ディレクトリ階層・置き場所の契約を変えた」)。
 #
 # 🚨 $HOME だけは `-maxdepth 1`。全体を掘るのは現実的でない (ホーム全部の走査になる)。
-# **setup.sh が $HOME 直下・~/.claude・~/.config 以外へ張り始めたら、下の ROOTS に足すこと。**
+# **setup.sh が $HOME 直下・~/.claude・~/.config 以外へ張り始めたら、scripts/lib/dotfiles_links.sh の dotfiles_links_scan に根を足すこと。**
 # 走査コストは実測 2026-09-05 で ~/.claude 0.32s (15k entries) / ~/.config 0.21s (18k entries)。
 
 set -euo pipefail
@@ -27,23 +27,13 @@ unset CDPATH
 
 fail=0
 
-# 深さを切らずに 1 つの根を掘る。**深さ制限を足すならここ 1 箇所**なので、下の canary A が
-# そのままそれを検出する。
-find_links_deep() {  # $1=根
-  [ -d "$1" ] || return 0
-  find "$1" -type l 2>/dev/null
-  return 0
-}
+# 見る場所 (dotfiles_links_scan) と判定 (dotfiles_link_state) は setup.sh の掃除と同じ実装を読む。
+# 検査だけが見る場所・掃除だけが見る場所があると、「setup.sh を再実行して掃除」の案内が外れる。
+ROOT_DIR=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=scripts/lib/dotfiles_links.sh
+. "$ROOT_DIR/scripts/lib/dotfiles_links.sh"
 
-# 走査対象の根。setup.sh の `ln -s` の宛先がここに収まっている必要がある。
-scan_links() {
-  find "$HOME" -maxdepth 1 -type l 2>/dev/null   # ホーム全体は掘れないのでここだけ深さ 1
-  find_links_deep "$HOME/.claude"
-  find_links_deep "$HOME/.config"
-  return 0
-}
-
-links="$(scan_links)"
+links="$(dotfiles_links_scan)"
 
 # --- canary: 射程が縮んだら落とす -----------------------------------------------------
 # 「dangling が 0 件」は**走査が空振りしても**同じ結果になる (収集 0 件を成功にしない:
@@ -57,8 +47,8 @@ _cdir="$(mktemp -d)"
 trap 'rm -rf "$_cdir"' EXIT
 mkdir -p "$_cdir/a/b/c/d"
 ln -s "$HOME/dotfiles/__canary_nonexistent__" "$_cdir/a/b/c/d/deep.link"
-if ! grep -qxF "$_cdir/a/b/c/d/deep.link" <<< "$(find_links_deep "$_cdir")"; then
-  echo "FAIL: find_links_deep が深さ 5 のリンクを拾えない (深さ制限が入った。検査の射程が縮んでいる)" >&2
+if ! grep -qxF "$_cdir/a/b/c/d/deep.link" <<< "$(dotfiles_links_find_deep "$_cdir")"; then
+  echo "FAIL: dotfiles_links_find_deep が深さ 5 のリンクを拾えない (深さ制限が入った。検査の射程が縮んでいる)" >&2
   fail=1
 fi
 
@@ -79,14 +69,16 @@ done
 # 🚨 関数にするのは canary C が**本走査と同じ実装**を通すため (式をコピーすると本走査の
 # 破損を検出しない)。
 check_dangling() {
-  local link target rc=0
+  local link rc=0
   while IFS= read -r link; do
     [ -n "$link" ] || continue
-    target=$(readlink "$link")
-    case "$target" in
-      "$HOME"/dotfiles/*)
-        [ -e "$link" ] && continue
-        echo "FAIL: dangling symlink $link -> $target (dotfiles 側で削除/移動済み。setup.sh を再実行して掃除)" >&2
+    case "$(dotfiles_link_state "$link")" in
+      dangling)
+        echo "FAIL: dangling symlink $link -> $(readlink "$link") (dotfiles 側で削除/移動済み。setup.sh を再実行して掃除)" >&2
+        rc=1
+        ;;
+      unknown)
+        echo "FAIL: リンク先を確かめられない symlink $link -> $(readlink "$link") (途中のディレクトリを辿れない。setup.sh は消さないので、手で確かめて直す)" >&2
         rc=1
         ;;
     esac

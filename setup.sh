@@ -60,21 +60,25 @@ done
 # 新品マシンの初回 setup.sh ではこの mkdir が唯一の作成点 (消すと tests/setup/test_setup.sh が落ちる)
 mkdir -p ~/.claude
 ~/dotfiles/scripts/claude_links.sh apply || echo "WARN: ~/.claude への link を張り切れなかった (上の refused/failed を見る)"
-# dotfiles 側で削除されたファイルの symlink が残ると壊れたリンクになるので掃除する。
-# dotfiles/_claude 配下を指すリンクだけを対象にし、ユーザーが手動で張った別由来のリンクは触らない
-for dir in ~/.claude/agents ~/.claude/skills ~/.claude/rules ~/.claude/hooks ~/.claude/workflows ~/.claude/commands; do
-  # (N): 対象 dir が空 / 未作成 (fresh マシン) でも NOMATCH abort させず skip する。
-  for link in "$dir"/*(N); do
-    if [ -L "$link" ] && [ ! -e "$link" ]; then
-      case "$(readlink "$link")" in
-        "$HOME"/dotfiles/_claude/*)
-          echo "removing dangling symlink $link"
-          rm "$link"
-          ;;
-      esac
-    fi
-  done
-done
+# dotfiles 側で削除・改名したファイルを指す壊れたリンクを掃除する。見る場所と消してよい条件は
+# tests/claude/test_dangling_symlinks.sh の検査と同じ scripts/lib/dotfiles_links.sh から得る (検査が落としたものをここで消せるように)。
+# 一覧を先に取り切ってから消す (find の走査中に消さない)。消す直前に判定し直し、dangling と言い切れるものだけ消す。
+# shellcheck source=scripts/lib/dotfiles_links.sh
+. ~/dotfiles/scripts/lib/dotfiles_links.sh
+_dotfiles_links=$(dotfiles_links_scan)
+while IFS= read -r link; do
+  [ -n "$link" ] || continue
+  case "$(dotfiles_link_state "$link")" in
+    dangling)
+      echo "removing dangling symlink $link -> $(readlink "$link")"
+      rm -- "$link" || echo "WARN: $link を消せなかった"
+      ;;
+    unknown)
+      echo "WARN: リンク先を確かめられないので消さない: $link -> $(readlink "$link")"
+      ;;
+  esac
+done <<<"$_dotfiles_links"
+unset _dotfiles_links
 ln -sf ~/dotfiles/_claude/keybindings.json ~/.claude/keybindings.json
 ln -sf ~/dotfiles/_claude/CLAUDE.md ~/.claude/CLAUDE.md
 ln -sf ~/dotfiles/_claude/statusline-command.sh ~/.claude/statusline-command.sh
@@ -116,21 +120,6 @@ elif command -v anyenv >/dev/null 2>&1; then
 else
   echo "WARN: anyenv is not installed. Run: brew install anyenv"
 fi
-
-# cleanup legacy bash symlinks (extendable)
-legacy_links="bashrc bash_profile screenrc"
-for legacy in $legacy_links; do
-  target="$HOME/.${legacy}"
-  if [ -L "$target" ]; then
-    linked_path=$(readlink "$target")
-    case "$linked_path" in
-      *dotfiles/_bashrc|*dotfiles/_bash_profile|*dotfiles/_screenrc)
-        echo "removing legacy symlink $target -> $linked_path"
-        rm "$target"
-        ;;
-    esac
-  fi
-done
 
 # Terminal.app の見た目プロファイル (Claude Warm) を登録し、既定プロファイルにする (macOS のみ)。
 # どのマシンでも setup.sh 一発でプリセット選択が不要になる。実体は restore スクリプト参照。
