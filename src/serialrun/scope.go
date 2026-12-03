@@ -37,20 +37,25 @@ func lockFor(dir string) (string, error) {
 	return repoLockName(common), nil
 }
 
-// gitCommonDir は dir の git の common dir (worktree でも本体の .git) の実パスを返す
-func gitCommonDir(dir string) (string, bool) {
+// gitOutput は dir で git を上限つき (gitTimeout) で走らせ、stdout を返す。
+// 継承した repo の場所 (GIT_DIR など) を外し、dir だけで決める (相対の GIT_DIR はサブディレクトリで外れ、大文字小文字の違う GIT_DIR は
+// 別の列になる。dotfiles の Makefile は recipe でこれらを外すので、外さないと外側と内側で列が割れる)。
+// 外すのは場所の変数だけ (GIT_CONFIG_* などの設定は残す。safe.directory を渡す環境で rev-parse が通るように)
+func gitOutput(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", subproc.GitArgs("-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")...)
-	// 継承した repo の場所 (GIT_DIR など) を外し、cwd だけで決める (相対の GIT_DIR はサブディレクトリで外れ、大文字小文字の違う GIT_DIR は
-	// 別の列になる。dotfiles の Makefile は recipe でこれらを外すので、外さないと外側と内側で列が割れる)。
-	// 外すのは場所の変数だけ (GIT_CONFIG_* などの設定は残す。safe.directory を渡す環境で rev-parse が通るように)
+	cmd := exec.CommandContext(ctx, "git", subproc.GitArgs(append([]string{"-C", dir}, args...)...)...)
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); !subproc.IsGitLocationEnv(name) {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	out, err := cmd.Output()
+	return cmd.Output()
+}
+
+// gitCommonDir は dir の git の common dir (worktree でも本体の .git) の実パスを返す
+func gitCommonDir(dir string) (string, bool) {
+	out, err := gitOutput(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return "", false
 	}

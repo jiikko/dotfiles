@@ -90,6 +90,12 @@ func logHookDecision(cmd string, changed bool, skip string) {
 		}
 		decision = "skipped:" + skip
 	}
+	appendHookLog(decision, displayCmd([]string{cmd}))
+}
+
+// appendHookLog は hook.log に「時刻\t判断\t詳細」の 1 行を足す。置き場が無ければ作らない (hook は列を使っていない機械に置き場を作らない)。
+// 詳細は呼び出し側が displayCmd か printable を通したもの (改行・タブを含めない。1 行 1 件の形を崩さない)
+func appendHookLog(decision, detail string) {
 	base, err := stateBase()
 	if err != nil {
 		return
@@ -106,7 +112,7 @@ func logHookDecision(cmd string, changed bool, skip string) {
 		return
 	}
 	defer f.Close()
-	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\n", time.Now().Format(time.RFC3339), decision, displayCmd([]string{cmd}))
+	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\n", time.Now().Format(time.RFC3339), decision, detail)
 }
 
 // mentionsHeavy は、コマンドの文字列に重いコマンドの名前が出るか (見送りを記録するかの粗い判定)
