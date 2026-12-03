@@ -567,7 +567,11 @@ func (m *browseModel) syncOpenDetail() tea.Cmd {
 	if m.copyOnDetail != "" && m.copyOnDetail == m.detailShownKey {
 		m.copyOnDetail = ""
 		if !sameDetailJob(m.detailShownKey, m.detailKey()) {
-			m.toast.Show("job が入れ替わったので Y のコピーを取りやめました", false)
+			reason := "job が入れ替わった"
+			if m.detailKey() == "" {
+				reason = "job が一覧から消えた"
+			}
+			m.toast.Show(reason+"ので Y のコピーを取りやめました", false)
 			return m.openJobDetail()
 		}
 		cmd := m.openJobDetail()

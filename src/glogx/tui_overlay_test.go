@@ -1337,33 +1337,59 @@ func TestIssuesRestoreDroppedAfterUserKeyed(t *testing.T) {
 	}
 }
 
-// Y で詳細の取得を待っている間に poll で job の状態だけが変わると、開き直した新しい鍵の結果でコピーする。
-// 入れ替わって別の job になったら、取りやめをトーストで知らせる (どちらも何も出さずに予約が消えない)。
+// Y で詳細の取得を待っている間に poll で job の状態だけが変わると、開き直した新しい鍵の結果で 1 回だけコピーする
+// (新しい鍵が取得済みならその場で)。別の job に入れ替わった・一覧から消えたら、取りやめをトーストで知らせる。
 func TestBrowseCopyJobContextSurvivesStateChangeWhileFetching(t *testing.T) {
-	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-	m.statuses = statusesFor(m, gitdata.StateFailure)
-	withFailedJob(m, 0, 7, gitdata.StatePending)
-	copied := testenv.StubClipboard(t)
-	m.openPanel()
-	m.handleKey("j")
-	m.handleKey("Y")
+	var copies []string
+	testenv.StubClipboardFunc(t, func(text string) error { copies = append(copies, text); return nil })
+	setup := func() (*browseModel, string) {
+		copies = nil
+		m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+		m.statuses = statusesFor(m, gitdata.StateFailure)
+		withFailedJob(m, 0, 7, gitdata.StatePending)
+		m.openPanel()
+		m.handleKey("j")
+		m.handleKey("Y")
+		return m, m.commits[0].SHA
+	}
+	poll := func(m *browseModel, sha string, jobs []gitdata.CheckDetail) {
+		m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.CIBatch{Details: map[string][]gitdata.CheckDetail{sha: jobs}}})
+	}
+	done := []gitdata.CheckDetail{{Name: "lint", State: gitdata.StateFailure, URL: "https://github.com/o/r/runs/9", CheckID: 7}}
+
+	m, sha := setup()
 	oldKey := m.detailKey()
-	withFailedJob(m, 0, 7, gitdata.StateFailure) // poll で完了した
-	m.syncOpenDetail()
+	poll(m, sha, done)
 	m.Update(commitview.NewJobDetailMsg(oldKey, []string{"✗ step", "running log"}, nil))
+	if len(copies) != 0 {
+		t.Fatalf("前の鍵の結果でコピーした: %q", copies)
+	}
 	m.Update(commitview.NewJobDetailMsg(m.detailKey(), []string{"✗ step", "final log"}, nil))
-	if !strings.Contains(*copied, "final log") {
-		t.Fatalf("状態が変わった job の詳細をコピーしない:\n%q", *copied)
+	if len(copies) != 1 || !strings.Contains(copies[0], "final log") || m.copyOnDetail != "" {
+		t.Fatalf("状態が変わった job の詳細を 1 回だけコピーしない: copies=%q pending=%q", copies, m.copyOnDetail)
 	}
 
-	*copied = ""
-	m.detailOv.Reset()
-	m.openPanel()
-	m.handleKey("j")
-	m.handleKey("Y")
-	m.details[m.commits[0].SHA] = []gitdata.CheckDetail{{Name: "build", State: gitdata.StateFailure, CheckID: 8}}
-	m.syncOpenDetail()
-	if m.copyOnDetail != "" || *copied != "" || !strings.Contains(m.toast.Text(), "コピーを取りやめ") {
-		t.Fatalf("別の job に入れ替わったのに取りやめを知らせない: pending=%q copied=%q toast=%q", m.copyOnDetail, *copied, m.toast.Text())
+	// 新しい鍵の詳細が取得済みなら、poll を受けたその場でコピーする
+	m, sha = setup()
+	newKey := fmt.Sprintf("%s/7/lint/%s", sha, gitdata.StateFailure)
+	m.detailOv.Fixture().Cache().Store(newKey, []string{"✗ step", "cached log"}, newKey)
+	poll(m, sha, done)
+	if m.detailKey() != newKey {
+		t.Fatalf("前提: 新しい鍵の形が違う: %q", m.detailKey())
+	}
+	if len(copies) != 1 || !strings.Contains(copies[0], "cached log") || m.copyOnDetail != "" {
+		t.Fatalf("取得済みの新しい鍵の詳細をその場で 1 回コピーしない: copies=%q pending=%q", copies, m.copyOnDetail)
+	}
+
+	m, sha = setup()
+	poll(m, sha, []gitdata.CheckDetail{{Name: "build", State: gitdata.StateFailure, CheckID: 8}})
+	if m.copyOnDetail != "" || len(copies) != 0 || !strings.Contains(m.toast.Text(), "入れ替わった") {
+		t.Fatalf("別の job に入れ替わったのに取りやめを知らせない: pending=%q copies=%q toast=%q", m.copyOnDetail, copies, m.toast.Text())
+	}
+
+	m, sha = setup()
+	poll(m, sha, []gitdata.CheckDetail{})
+	if m.copyOnDetail != "" || !strings.Contains(m.toast.Text(), "一覧から消えた") {
+		t.Fatalf("job が消えたのに取りやめを知らせない: pending=%q toast=%q", m.copyOnDetail, m.toast.Text())
 	}
 }
