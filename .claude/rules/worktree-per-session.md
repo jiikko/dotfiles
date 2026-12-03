@@ -7,7 +7,7 @@
 - **`~/dotfiles` に留まってよいのは、ファイルを書かない作業だけ** (調査・grep・レビュー・ログ確認)。
   1 ファイルでも編集するなら worktree へ出る
   - 本体の中のファイル (`~/.claude/` の symlink 越しと相対パスを含む。`tmp/` の下・`.gitignore` に当たるファイル・`.claude/worktrees/` の worktree は除く) への Write / Edit は、PreToolUse の hook
-    `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。🚨 **Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
+    `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。**Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
 - **統合は worktree の中で `bin/land` を打つ** (`--check '<cmd>'` で、origin の commit を取り込んだときの検査を渡せる)。worktree で commit してから打つ。
   fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
   止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
@@ -20,7 +20,7 @@
   2026-09-06 に 4 例目 295 — 「その番号は空きへ戻した」と伝えられた側が、本文 62 行を書き切って
   から commit した数分のあいだに、伝えた側が同じ番号を取った。**解放の連絡は取得の証明にならない**)
 
-## 🚨 push は「反映」ではない — 実体パスから動くものは `~/dotfiles` へ pull するまで古いまま
+## push は「反映」ではない — 実体パスから動くものは `~/dotfiles` へ pull するまで古いまま
 
 - **`~/dotfiles` の実体パスから起動されるもの**は、worktree の commit を push しても
   **`~/dotfiles` に pull するまで古いバージョンが動き続ける**。対象は `_claude/` (下節) だけでなく
@@ -31,12 +31,12 @@
   - 🚨 本体の pull は **このスクリプトを通す** (lock を取ってから `git -C ~/dotfiles pull --rebase` する)。素の `git -C ~/dotfiles pull` を並行して打つと、
     片方がファイルを書き出している途中を見てもう片方が「untracked working tree files would be overwritten」で止まる (issue 544。2026-09-26 に 2 つの session が 1.2 秒差で pull した)。
     止まっても `git reset --hard` はしない (git がそう案内しても、他の session の作業を消しうる)
-- 🚨 **設定を「消す」変更は、pull して reload しても稼働中のプロセスから消えない**。reload は書かれた行を足し直すだけで、
+- **設定を「消す」変更は、pull して reload しても稼働中のプロセスから消えない**。reload は書かれた行を足し直すだけで、
   conf から消えた bind・hook・追記 (`set -a`) は残る (tmux の `source-file`。zsh の `source ~/.zshrc` も消えた bindkey・alias・関数を残す)。
   撤去するときは**行を消すだけにせず、打ち消す行 (`unbind` / `set -u` / `set-hook -u` / `bindkey -r` / `unalias`) を conf に残す**。
   テストは新しく起動したサーバを見るだけでは足りない。消した設定が残った状態を作ってから reload し、外れることを見る
   (2026-10-25: root の `C-f` の bind の行を消しただけで push し、以前の conf を読んだ他のマシンのサーバに残った。`_tmux.conf` の予約入力の節に同じ注意が既に書かれていた)
-- 🚨 **「動作確認した」と書く前に、確認した対象が本番の実体かを見る**。隔離サーバ (`-L`) や
+- **「動作確認した」と書く前に、確認した対象が本番の実体かを見る**。隔離サーバ (`-L`) や
   worktree 内で動かした結果は、`~/dotfiles` が古いままなら**本番の証拠にならない**。
   `git -C ~/dotfiles status -sb` の `behind N` が出ていないかを、報告の前に確認する
 - 実測 2026-09-05 (issue 265): C-v のペースト通知を 3 commit 入れたが、`~/dotfiles` へ
@@ -46,12 +46,12 @@
   直接取り (`;` や `| tail` で繋ぐと、弾かれた push の後で未 push の commit を持つ worktree を消す。retro 266・450)、push できたかを HEAD ではなく
   自分の commit が origin にあるかで見てから消す (止まった rebase の HEAD は origin の commit を指す。retro 1003)。
   push をパイプに通したまま worktree / branch を消す 1 本の Bash は PreToolUse の `_claude/hooks/deny-piped-push-then-destroy.sh` が止める
-- 🚨 **ファイルを書き換えるスクリプトは作業根を絶対パスの引数で受け、`cd` と相対パスに頼らない** (どの checkout を書くかが字面に出ない。retro 1003)
-- 🚨 **本体への pull / worktree remove は `git -C ~/dotfiles` で対象を明示する**。worktree の cwd で
+- **ファイルを書き換えるスクリプトは作業根を絶対パスの引数で受け、`cd` と相対パスに頼らない** (どの checkout を書くかが字面に出ない。retro 1003)
+- **本体への pull / worktree remove は `git -C ~/dotfiles` で対象を明示する**。worktree の cwd で
   `git pull` を打つと detached HEAD で必ず失敗する (同日 3 回)。`commit-with-pathspec.md` の
   「worktree からの merge / push も cwd 依存」と同じ罠の pull の形
 
-## 🚨 worktree で `_claude/` を編集しても、その変更は効かない
+## worktree で `_claude/` を編集しても、その変更は効かない
 
 - **hook は `~/dotfiles/_claude/hooks/...` の実体パスで起動する** (`_claude/settings.json` の
   `command`)。worktree 側のコピーは**どこからも読まれない**
@@ -63,12 +63,12 @@
 - **push + `~/dotfiles` pull の後は、「次のセッションで反映されるはず」で閉じず headless の新規セッションで観測する**。
   `claude -p --model haiku "<注入された文が見えるか答えて>"` を注入されるべき cwd / 注入されないべき cwd の両方で回す
   (A-B。数十秒・低コスト。実測 2026-09-19 issue 401 で hook の注入をこれで確認した)
-  - 🚨 **PreToolUse の注入 (additionalContext) は stream-json の出力に載らない** (`hook_response` は SessionStart のものだけ。2026-10-28 に実測)。見えないのを「注入されていない」と読まず、transcript (`~/.claude/projects/<project>/<session>.jsonl`) の `hook_additional_context` / `hook_success` の attachment を読む (retro 953)
-  - 🚨 **答えは最終応答 (stdout / `result`) から読まない**。headless でも Stop hook が block して続きを処理させるので、
+  - **PreToolUse の注入 (additionalContext) は stream-json の出力に載らない** (`hook_response` は SessionStart のものだけ。2026-10-28 に実測)。見えないのを「注入されていない」と読まず、transcript (`~/.claude/projects/<project>/<session>.jsonl`) の `hook_additional_context` / `hook_success` の attachment を読む (retro 953)
+  - **答えは最終応答 (stdout / `result`) から読まない**。headless でも Stop hook が block して続きを処理させるので、
     最後の返答が issue の点検結果に差し替わる (issue 573)。`--output-format stream-json --verbose` で回し、先頭の数行から答えを読む (答えの前に「読みます」の類の行が出ることがある)。
     Stop hook に促されて issue を書き換えないよう、書き込む道具は外す (外しても SessionStart / `paths:` の注入は変わらない。issue 573 で実測):
     `claude -p --model haiku --output-format stream-json --verbose "..." --disallowedTools "Edit,Write,NotebookEdit,Bash" </dev/null | jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="text") | .text' | head -3`
-    - 🚨 **`--disallowedTools` は prompt の後ろに置く**。前に置くと可変長の引数が prompt まで道具名として飲み込み、`Input must be provided` で rc=1 になる
+    - **`--disallowedTools` は prompt の後ろに置く**。前に置くと可変長の引数が prompt まで道具名として飲み込み、`Input must be provided` で rc=1 になる
 
 ## なぜ
 

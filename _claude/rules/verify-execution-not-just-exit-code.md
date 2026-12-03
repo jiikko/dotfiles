@@ -36,7 +36,7 @@
 
 ## 確認の仕方
 
-🚨 **「走った証拠」の取り方 (lint gate・新規テスト・CI 上の検査・集約 target への配線・CI のジョブに足す依存・既存の物に足す依存) は、検査を通ったと判断する前と、CI のジョブ・スクリプト・module に依存を足す (依存を要するテストを足す) ときに `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**「走った証拠」の取り方 (lint gate・新規テスト・CI 上の検査・集約 target への配線・CI のジョブに足す依存・既存の物に足す依存) は、検査を通ったと判断する前と、CI のジョブ・スクリプト・module に依存を足す (依存を要するテストを足す) ときに `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 **収集 0 件 / 対象 0 件は失敗扱いにする**。`検査対象 N 件を確認` のように数を出しておくと空振りが見える。
 入力 (ディレクトリ・ファイル群) が複数あるなら、**入力ごとに**「無い」「列挙に失敗した」「在るが見た対象が 0 件」を失敗にする
@@ -57,7 +57,7 @@
   - **起動に失敗した run (引数エラーで即終了など) が書いた成果物も「前回の残骸」に含まれる**。起動し直すときは出力先を変える。
     「死んだ」と判断して起動し直す前に、前の run のプロセスが生きていないことを確かめる (生きているのに 2 本目を起こすと、同じ作業根に 2 本が書く)
 - **自分が起動した子は `wait` して rc を取る**。`cmd > out &` の直後の `$?` は起動の成否でしかない
-- 🚨 **`pgrep -f` で待たない**。パターンが待機コマンド自身の command line に現れると自分にマッチし、
+- **`pgrep -f` で待たない**。パターンが待機コマンド自身の command line に現れると自分にマッチし、
   `until ! pgrep -f "..."` は**永久に待つ**。待つ対象はプロセスではなく成果物にする (`until [ -f <outdir>/runs.tsv ]`)
 - **ラッパーの rc を本体の rc と読まない** (複合コマンドを丸ごと非同期で回すと、報告される rc は最後の `echo` のもの)。自分が仕込んだ `rc=` 行を読む
 - **検証の手順は `&&` で繋ぎ、`;` で繋がない**
@@ -82,13 +82,13 @@
 
 ## 実行環境を変えたら、変更前後の出力を全行 diff する
 
-🚨 **発動点: CI の runner・OS・依存・toolchain のバージョン・locale を変える / 手元と CI でバージョンが違う / 依存を足す・上げる commit を作る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**発動点: CI の runner・OS・依存・toolchain のバージョン・locale を変える / 手元と CI でバージョンが違う / 依存を足す・上げる commit を作る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 次の 1 行は発動点に関わらず適用される: **locale (`LANG` / `LC_ALL`) もバージョンと同じ扱い**。並び・照合・文字クラスに依存する結果 (zsh の `(o)`・`sort`・`[[:alpha:]]`) は locale で変わる。CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_ALL=C` で固定する。処理の側で locale を固定しても、テストの側の並びは別に固定が要る。
 
 ## 確認を求める外部コマンドは、非対話だと「何もせず rc=0」で返る
 
-🚨 **次のどれかに当たったら、`~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**次のどれかに当たったら、`~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 - 確認 (`[y/N]`) を出す外部コマンドを非対話で走らせる
 - 対話の中で書き込み・保存の成否を判定する
 - 外部コマンド・アプリへ設定を書く
@@ -100,7 +100,7 @@
 
 ## 起動しなかった / 取り消された run は、その commit を検証していない (path filter・concurrency)
 
-🚨 **発動点: `paths:` 付き・concurrency のある CI の緑を完了の根拠にする / CI の起動経路を増やす / `make test` に lint が入っていない repo で Go・shell を触る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**発動点: `paths:` 付き・concurrency のある CI の緑を完了の根拠にする / CI の起動経路を増やす / `make test` に lint が入っていない repo で Go・shell を触る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 ## 集約テストが赤いまま、その上で検証を続けない
 
@@ -134,7 +134,7 @@
 
 ## キャッシュされた緑と path filter は、鍵に数えない入力の変化を見ない
 
-🚨 **発動点: テストがキャッシュ鍵・paths filter に入らない入力を読む / 入力を戻しても同じ失敗が消えない / 道具の設定がパスで指すファイル (規則・plugin・schema) を変える。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**発動点: テストがキャッシュ鍵・paths filter に入らない入力を読む / 入力を戻しても同じ失敗が消えない / 道具の設定がパスで指すファイル (規則・plugin・schema) を変える。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 ## 「有無で結果が変わらない観測」を証拠に数えない
 

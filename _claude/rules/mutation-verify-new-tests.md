@@ -120,7 +120,7 @@ rc=0 が保証するのは「`--expect` の検査が落ちた」**まで**で、
 
 ## よくある「守っていないテスト」の形 (変異前に自問する)
 
-🚨 **変異を当てる前に `~/dotfiles/_claude/rules-checklists/mutation-verify-new-tests.md` を Read する**
+**変異を当てる前に `~/dotfiles/_claude/rules-checklists/mutation-verify-new-tests.md` を Read する**
 (起動時には読まれない。常時読み込みの合計を上限 150k 字に収めるために切り出した)。
 見出しは assert と期待値 / fixture と前提 / 到達しているか / red の読み方 / 観測の設計 / 実装の二重化・配線 / fake・stub / platform・シェル。
 

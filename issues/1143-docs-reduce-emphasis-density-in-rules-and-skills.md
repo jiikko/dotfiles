@@ -10,7 +10,7 @@
 公式の prompting の推奨 (強い語を和らげる・新しいモデルでは over-verification の指示を外す) に沿って減らすかを決めて減らす。
 1131 で「別の issue にする」とユーザーが決めた (2026-12-03)。本文 (数え方・残す基準・overtrigger を実際に起こしているかの測り方) は着手時に書き、反証レビューを通す。
 
-## 数え直し (2026-12-03、HEAD 3a9e2… の後の origin/master)
+## 数え直し (2026-12-03、origin/master 2865b7d6d)
 
 1131 の数 (🚨 146・強い語 163・太字 2241) は rationale・checklist を含む `_claude/` の rule 全体 (50.4 万字) の数。
 毎セッション読み込まれるもの (`_claude/rules/*.md`・`.claude/rules/*.md`・`_claude/CLAUDE.md`) だけを数え直した:

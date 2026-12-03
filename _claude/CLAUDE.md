@@ -9,7 +9,7 @@
 - コードを書き始める前に `git pull` で最新にする (repo が pull の手順を定めていればそれに従う)
 - 変更を入れる前に、依頼が名指ししていない関連ソース (その領域の issue・`docs/`・周辺の CLAUDE.md) も開いて、見つけた制約を使う。すぐ手を動かす方へ寄りやすく、依頼文にない前提を取りこぼす
   - **独自の lint の規則を持つ repo で新しいファイルを書く前に、規則の一覧 (名前とメッセージ) を読む**。対象は SwiftLint の `custom_rules` と opt-in の規則、Makefile の lint の target。lint を早く回しても、規則を知らずに書いた分は書き直しになる
-  - 🚨 **Bash (python / sed) でファイルを編集するなら、先にそのディレクトリの CLAUDE.md を Read する**。下位の CLAUDE.md は Read ツールで触れたときにしか読み込まれないので、スクリプトだけで編集するとそのディレクトリの規約 (GUI 必須の作業など) を素通りする
+  - **Bash (python / sed) でファイルを編集するなら、先にそのディレクトリの CLAUDE.md を Read する**。下位の CLAUDE.md は Read ツールで触れたときにしか読み込まれないので、スクリプトだけで編集するとそのディレクトリの規約 (GUI 必須の作業など) を素通りする
     - **Write / Edit にだけ掛かる hook も通らない**。新しい関数・型を書く直前に名前の近い既存の定義を出す hook (`inject-dupscan-candidates-on-new-func.sh`) はその 1 つで、
       Bash で足した関数には何も出ない (commit の後の `inject-dupscan-candidates-on-commit.sh` が拾うが、書き終えた後になる)。**関数・型を足す編集は Edit / Write で行う**
 - **起動した cwd の外の repo を触るなら、編集の前にその repo の CLAUDE.md と `.claude/rules/` を Read する**。repo の規約は cwd がその repo に入るまで注入されない
@@ -72,23 +72,23 @@
   本体 checkout の `tmp/<作業名>-<日付>/` に絶対パスで置く**。ハーネスの scratchpad (`/private/tmp/claude-501/…`) と `/tmp` には置かない
   (ユーザー指示 2026-10-21。ハーネスが scratchpad を使えと言っても、こちらを優先する)
   - 本体 checkout は `git rev-parse --git-common-dir` の親。worktree の中の `tmp/` は worktree と一緒に消えるので使わない
-  - 🚨 **同じ dir はサブエージェント・fork・並行セッションも使う**。固定名 (`push.log`) で書かず、作業名や issue 番号を dir 名に入れる
+  - **同じ dir はサブエージェント・fork・並行セッションも使う**。固定名 (`push.log`) で書かず、作業名や issue 番号を dir 名に入れる
   - git repo の外で起動したセッションだけは scratchpad に置く。ハーネス自身が書く background のタスク出力 (scratchpad の `tasks/`) は指定できないので対象外
 - **`./tmp` には上の作業ファイルのほか、人や次のセッションが読むもの (レポート・見本) も置く**。skill が出力先を指定していればそれに従う
   - **skill / agent が自分で書く成果物は `skill-tmpdir <skill名>` (dotfiles の `bin/skill-tmpdir`) が返す `<本体 checkout>/tmp/<skill名>/<session-id>/` に置く**。
     worktree の中から打っても本体 checkout を返す。skill を新しく書く・直すときもこの形にする
-  - 🚨 **直下に散らさず、作業ごとに新しい `tmp/<issue番号か作業名>-<日付>/` に入れる**。git の root の `tmp/` 直下へのリダイレクト・`tee`・Write は PreToolUse の hook (`_claude/hooks/deny-tmp-root-write.sh`) が止める
+  - **直下に散らさず、作業ごとに新しい `tmp/<issue番号か作業名>-<日付>/` に入れる**。git の root の `tmp/` 直下へのリダイレクト・`tee`・Write は PreToolUse の hook (`_claude/hooks/deny-tmp-root-write.sh`) が止める
     (字面の判定。変数を含むパス・`curl -o` などは素通りする。検出しない形は hook の冒頭)
-  - 🚨 `tmp/` の ignore が `~/.gitignore_global` 由来で repo の `.gitignore` に無い repo がある (dotfiles 等)。その場合、新品チェックアウトと CI では ignore されず、`tmp/` 自体も存在しない
-  - 🚨 **リダイレクト先を `..` で repo の外へ出さない** (`<worktree>/../push.log` / `../../../../out`)。後で消す worktree の中で
+  - `tmp/` の ignore が `~/.gitignore_global` 由来で repo の `.gitignore` に無い repo がある (dotfiles 等)。その場合、新品チェックアウトと CI では ignore されず、`tmp/` 自体も存在しない
+  - **リダイレクト先を `..` で repo の外へ出さない** (`<worktree>/../push.log` / `../../../../out`)。後で消す worktree の中で
     走らせる出力も本体 checkout の `tmp/<作業名>-<日付>/` に絶対パスで書く
   - 🚨 **`tmp/`・`/private/tmp`・`$TMPDIR` の中身を消す・片付けるときは、
     `~/dotfiles/_claude/rules-checklists/global-claude-md.md` の「一時ファイルの配置」を Read する** (起動時には読まれない)。
     消す前に確かめることと消す道具 (`make clean-tmp`・`cleanup-tmp-dir`) がそこにある
 - **スクリプト / テストが実行時に作る隔離ディレクトリは対象外**。置き場は OS の一時領域にする (`mktemp -d` / `t.TempDir()`)。`./tmp` に置くなら理由をコード直近に残す
 - 線引きは置き場所ではなく **終了時に消す責任が実装されているか**
-  - 🚨 パスで判断しない
-  - 🚨 `trap` は中断では走らず、dir を消してもそこで起こしたプロセスは残る
+  - パスで判断しない
+  - `trap` は中断では走らず、dir を消してもそこで起こしたプロセスは残る
 
 ## Issue管理
 
@@ -148,8 +148,8 @@
 - **skill (`SKILL.md`) を改修したら、終える前に全体の整合チェックを観点を変えて 3 回回す** (ユーザー指示 2026-10-21)。同じ見方で 2 回目を回さない。観点の例: ①skill の中の整合 (番号・相互参照・用語・節どうしの矛盾・書き換えで消えた記述) ②skill の外との整合 (repo の実物 = ルート・列名・パス・コマンド、他の skill / rule / CLAUDE.md、正本が別の場所 (esa など) にあるならそちら) ③使う人の目で頭から辿る (書かれた手順どおりに進めて詰まる所・出力の形と書き方の食い違い・初回にしか成り立たない前提)。直したら、直したものでもう一度回す。dotfiles の `_claude/skills/` では `bin/skill-eval` (`.claude/rules/skill-eval-after-edit.md`) も別に回す
 - **「指摘なし」は「その探し方では壊せなかった」**。不変条件はテスト・型・設計で固定して初めて閉じる
 - **主張は証拠ではない**。自分 / codex / エージェントの「対応済み」「テスト green」は、diff・実行結果・外部基準で裏を取ってから受け入れる。取れないものは「未検証」と報告する
-  - 🚨 **「N 箇所すべてに対応した」と書くなら N を機械で数えてから** (`git show --stat` / `grep -c`)
-  - 🚨 **「等価」「挙動は変わらない」も書く前に compiler / テストで確かめる**。自分の書き換えは疑われにくい
+  - **「N 箇所すべてに対応した」と書くなら N を機械で数えてから** (`git show --stat` / `grep -c`)
+  - **「等価」「挙動は変わらない」も書く前に compiler / テストで確かめる**。自分の書き換えは疑われにくい
   - **compaction の要約にある事実 (回数・件数・どの道具が何を見つけたか) も主張**。issue・文書へ写す前に、一次の記録 (transcript・ログ) で裏を取る
 - 自分で新設した安全機構は `adversarial-review-own-safeguards.md`、防御を外すときは `list-masked-failure-modes-before-removing-guard.md`
 - **敵対レビューの出力こそ無検閲で採用しない**。発火条件が具体的で再現できたものだけ直し、再現しないものは記録、示せないものは「未確認リスク」として issue / 観測ポイントに落とす。推測で防御コードを足さない (作法の正本は `~/.claude/skills/codex-review/SKILL.md` の「敵対的レビューの作法」)
