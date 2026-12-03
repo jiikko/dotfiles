@@ -34,8 +34,7 @@ TT_WATCHDOG_DIR="${TT_WATCHDOG_DIR:-$HOME/.cache/tt-watchdog}"
 TT_PERIODIC_STATE_DIR="${TT_PERIODIC_STATE_DIR:-$HOME/.cache/tt-periodic-save}"
 # 鮮度 NG の下限 (秒)。保存間隔が短く設定されていても、これより厳しくは判定しない
 TT_HEALTH_MIN_STALE_SECONDS="${TT_HEALTH_MIN_STALE_SECONDS:-1800}"
-# archive が layout より古くても許す猶予 (秒)。保存は layout → archive の順なので
-# 正常時も僅かにずれる
+# archive が layout より古いとき、layout の書き込みからこの秒数のうちは保存の途中 (pane の中身を集めている) とみなす (下の 3 節)
 TT_HEALTH_ARCHIVE_SKEW_SECONDS="${TT_HEALTH_ARCHIVE_SKEW_SECONDS:-600}"
 # archive の最後の書き込みからこの秒数のうちは、中身の検査が落ちても保存の途中とみなす (下の 3 節)
 TT_HEALTH_ARCHIVE_WRITING_SECONDS="${TT_HEALTH_ARCHIVE_WRITING_SECONDS:-30}"
@@ -114,6 +113,10 @@ daemon_alive "$TT_WATCHDOG_DIR" "watchdog"
 # 🚨 vendor の保存は同じ archive へ `tar | gzip >` で上書きするので、書き込みの途中を読むと壊れている・空に見える
 #   (watchdog は 300 秒ごとにここを呼ぶ)。読んでいる間に archive が変わったか、最後の書き込みが
 #   TT_HEALTH_ARCHIVE_WRITING_SECONDS 以内なら、この回は判定を見送る。本当に壊れていれば次の回 (書き込みが止まった後) に出る。
+#   vendor の save_all は layout を書いて last を進めてから全 pane の中身を集め、最後に archive を書く。その間は
+#   archive が前の世代のままで、新しい last の pane が「入っていない」に見えるので、archive が last より古く、last の
+#   書き込みが TT_HEALTH_ARCHIVE_SKEW_SECONDS 以内のときも見送る。
+#   未来の mtime (時計の巻き戻し) は「書き込みの直後」に数えない。数えると壊れた archive の報告が、ずれた秒数のあいだ止まる
 #   保存の lock は見ない (書式を知っているのは tmux_resurrect_save.sh だけで、ここで読むと書式を 2 か所に持つ)
 arch_problems=()
 arch_fp() { [ -f "$archive" ] && printf '%s:%s' "$(tt_mtime_of "$archive")" "$(wc -c < "$archive" 2>/dev/null | tr -d ' ')"; }
@@ -144,8 +147,11 @@ if tt_capture_contents_on; then
   if [ "${#arch_problems[@]}" -gt 0 ]; then
     arch_fp_after="$(arch_fp)"
     a_m="$(tt_mtime_of "$archive" 2>/dev/null)"
+    a_age=-1; [ -n "$a_m" ] && a_age=$(( $(date +%s) - a_m ))
+    l_age=-1; [ -n "${last_mtime:-}" ] && l_age=$(( $(date +%s) - last_mtime ))
     if [ "$arch_fp_after" != "$arch_fp_before" ] \
-      || { [ -n "$a_m" ] && [ $(( $(date +%s) - a_m )) -le "$TT_HEALTH_ARCHIVE_WRITING_SECONDS" ]; }; then
+      || { [ "$a_age" -ge 0 ] && [ "$a_age" -le "$TT_HEALTH_ARCHIVE_WRITING_SECONDS" ]; } \
+      || { [ -n "$a_m" ] && [ "$l_age" -ge 0 ] && [ "$a_m" -lt "$last_mtime" ] && [ "$l_age" -le "$TT_HEALTH_ARCHIVE_SKEW_SECONDS" ]; }; then
       lines+=("archive: 書き込み中に見えるので、この回は判定を見送り")
       arch_problems=()
     fi

@@ -150,9 +150,10 @@ grep -q '壊れている' "$RUN_OUT" || { printf '✗ archive の破損が報告
 printf '✓ archive が壊れていると NG (mtime が新しくても中身で判定する)\n'
 
 # --- (5b) archive に last の pane が入っていない → NG (世代不一致・部分欠落) -----------
-mk_snapshot snap_now.txt 5 0   # last は 5 セッション
-mk_archive 2                   # archive は 2 セッション分しか無い
-backdate "$RDIR/pane_contents.tar.gz" 60
+# last の書き込みから保存の途中の窓 (600 秒) を過ぎた状態にする (窓の中は下の 5d)
+mk_snapshot snap_now.txt 5 700   # last は 5 セッション
+mk_archive 2                     # archive は 2 セッション分しか無い
+backdate "$RDIR/pane_contents.tar.gz" 800
 health
 [[ "$RC" -eq 1 ]] || { printf '✗ archive の pane 欠落で exit %s (1 のはず):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q 'last の pane が 3 個入っていない' "$RUN_OUT" \
@@ -167,6 +168,23 @@ health
 [[ "$RC" -eq 0 ]] || { printf '✗ 書き込み直後の archive を壊れていると報告した (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 grep -q '判定を見送り' "$RUN_OUT" || { printf '✗ 見送ったことが表示されない:\n'; cat "$RUN_OUT"; exit 1; }
 printf '✓ 書き込み直後の壊れた archive はこの回は見送る (保存の途中を読んだ誤報を出さない)\n'
+
+# --- (5d) last を進めた直後で archive がまだ前の世代 → 見送る (pane の中身を集めている途中) -------
+mk_snapshot snap_now.txt 5 0
+mk_archive 2
+backdate "$RDIR/pane_contents.tar.gz" 60
+health
+[[ "$RC" -eq 0 ]] || { printf '✗ last を進めた直後の pane の欠落を報告した (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+grep -q '判定を見送り' "$RUN_OUT" || { printf '✗ 見送ったことが表示されない (5d):\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ last を進めた直後で archive がまだ前の世代なら、この回は見送る\n'
+
+# --- (5e) archive の mtime が未来 (時計の巻き戻し) でも、壊れていれば報告する ---------------
+mk_snapshot snap_now.txt 3 120
+printf '\037\213broken' > "$RDIR/pane_contents.tar.gz"
+touch -t "$(date -v+3600S '+%Y%m%d%H%M.%S')" "$RDIR/pane_contents.tar.gz"
+health
+grep -q '壊れている' "$RUN_OUT" || { printf '✗ mtime が未来の壊れた archive を見送った:\n'; cat "$RUN_OUT"; exit 1; }
+printf '✓ archive の mtime が未来でも、壊れていれば見送らずに報告する\n'
 mk_snapshot snap_now.txt 3 0
 mk_archive 3
 
