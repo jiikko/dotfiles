@@ -43,6 +43,8 @@ setup() {
   printf 'mine\n' >"$d/wt/mine.txt"
   git -C "$d/wt" add mine.txt && git -C "$d/wt" commit -qm mine
 }
+# verified <name>: wt の今の木を、緑で終わった make test が見た木として記録する (本物の記録の経路 = run を通す)
+verified() { (cd "$work/$1/wt" && "$ROOT_DIR/scripts/verified_trees.sh" run test -- true); }
 # advance <name> <file> <中身>: 別のセッションが origin を先へ進める
 advance() {
   printf '%s\n' "$3" >"$work/$1/other/$2"
@@ -50,7 +52,12 @@ advance() {
   git -C "$work/$1/other" push -q origin HEAD:master
 }
 # land <name> [引数...]: wt の中で land を打ち、rc を RC に、出力を $work/<name>.log に置く
+# 段 1.5 (検査の記録との照合) を見ない場面のため、打つ直前の木を検査済みとして記録する。照合そのものは land_raw で確かめる
 land() {
+  verified "$1"
+  land_raw "$@"
+}
+land_raw() {
   local n=$1; shift
   RC=0
   (cd "$work/$n/wt" && DOTFILES_DIR="$work/$n/main" "$LAND" "$@") >"$work/$n.log" 2>&1 || RC=$?
@@ -464,6 +471,89 @@ LAND_TEST_BEFORE_PUSH='kill -INT $PPID' land sigint
 expect_rc "INT を受けたら止まる" sigint 130
 [ "$(origin_tip sigint)" = "$before" ] || fail "INT: origin が変わった"
 wt_alive sigint || fail "INT: worktree が消えた"
+
+# --- 21. 段 1.5: push する木を、最後に緑で終わった検査が見ていたか ---
+VT="$ROOT_DIR/scripts/verified_trees.sh"
+vrun() { local n=$1; shift; (cd "$work/$n/wt" && "$VT" run "$@") >/dev/null 2>&1; } # vrun <name> <label> -- <cmd...>
+# 21a. 未 commit のまま緑にした木を、後で全部 commit すると通る
+setup vt_uncommitted
+printf 'x\n' >"$work/vt_uncommitted/wt/later.sh"
+vrun vt_uncommitted test -- true
+git -C "$work/vt_uncommitted/wt" add later.sh && git -C "$work/vt_uncommitted/wt" commit -qm later
+land_raw vt_uncommitted
+expect_rc "未 commit で緑にした木を commit して届ける" vt_uncommitted 0
+grep -q '検査済み: make test が緑だった木' "$work/vt_uncommitted.log" || fail "未 commit の木: 検査済みと出していない"
+
+# 21b. 記録が無いと push の前で止まる
+setup vt_none
+before="$(origin_tip vt_none)"
+land_raw vt_none
+expect_rc "記録が無いと止まる" vt_none 1
+[ "$(origin_tip vt_none)" = "$before" ] || fail "記録なし: origin が変わった"
+wt_alive vt_none || fail "記録なし: worktree が消えた"
+
+# 21c. 検査の後に .sh を 1 行変えて commit すると、差のファイルを出して止まる
+setup vt_edited
+vrun vt_edited test -- true
+printf 'y\n' >"$work/vt_edited/wt/tool.sh"
+git -C "$work/vt_edited/wt" add tool.sh && git -C "$work/vt_edited/wt" commit -qm tool
+land_raw vt_edited
+expect_rc "検査の後に .sh を変えると止まる" vt_edited 1
+grep -q 'A	tool.sh' "$work/vt_edited.log" || fail "検査の後の変更: 差のファイル (tool.sh) を出していない"
+
+# 21d. 記録の後に README.md と issues/ だけを足しても通る。_claude/rules の md は通らない
+setup vt_docs
+vrun vt_docs test -- true
+mkdir -p "$work/vt_docs/wt/issues"
+printf 'r\n' >"$work/vt_docs/wt/README.md"
+printf 'i\n' >"$work/vt_docs/wt/issues/1-x.md"
+git -C "$work/vt_docs/wt" add README.md issues && git -C "$work/vt_docs/wt" commit -qm docs
+land_raw vt_docs
+expect_rc "記録の後に文書だけを足すと通る" vt_docs 0
+grep -q '差が文書だけ' "$work/vt_docs.log" || fail "文書だけ: 理由を出していない"
+setup vt_rules
+vrun vt_rules test -- true
+mkdir -p "$work/vt_rules/wt/_claude/rules"
+printf 'r\n' >"$work/vt_rules/wt/_claude/rules/x.md"
+git -C "$work/vt_rules/wt" add _claude && git -C "$work/vt_rules/wt" commit -qm rule
+land_raw vt_rules
+expect_rc "記録の後に _claude/rules の md を変えると止まる" vt_rules 1
+
+# 21e. 代わりの組: test-lint・test-unused-excluding-tests・変えた module が同じ木で緑なら通る。module が欠けると止まる
+setup vt_alt
+mkdir -p "$work/vt_alt/wt/src/m"
+printf 'module m\n' >"$work/vt_alt/wt/src/m/go.mod"
+git -C "$work/vt_alt/wt" add src && git -C "$work/vt_alt/wt" commit -qm m
+vrun vt_alt test-lint -- true
+vrun vt_alt test-unused-excluding-tests -- true
+land_raw vt_alt
+expect_rc "代わりの組で module が欠けると止まる" vt_alt 1
+vrun vt_alt module:src/m -- true
+land_raw vt_alt
+expect_rc "代わりの組が揃うと通る" vt_alt 0
+
+# 21f. 赤だった検査・走っている間に作業ツリーが変わった run の木は記録しない
+setup vt_red
+vrun vt_red test -- false || true
+land_raw vt_red
+expect_rc "赤だった検査の木は記録しない" vt_red 1
+vrun vt_red test -- sh -c 'printf z >"$0"' "$work/vt_red/wt/changed.txt"
+rm -f "$work/vt_red/wt/changed.txt"
+land_raw vt_red
+expect_rc "走っている間に作業ツリーが変わった run の木は記録しない" vt_red 1
+
+# 21g. --untested で通り、理由が出力に残る
+setup vt_untested
+land_raw vt_untested --untested 'gate が壊れていて直す push'
+expect_rc "--untested で通る" vt_untested 0
+grep -q -- '--untested): gate が壊れていて直す push' "$work/vt_untested.log" || fail "--untested: 理由を出力に残していない"
+
+# 21h. 取り込みがあり --check が無いと、合わせた木が未検査だと出す (止めない)
+setup vt_incoming
+advance vt_incoming b.txt other
+land vt_incoming
+expect_rc "取り込みがあり --check が無くても届ける" vt_incoming 0
+grep -q '誰も検査していない' "$work/vt_incoming.log" || fail "取り込み: 合わせた木が未検査だと出していない"
 
 if [ "$FAILS" -ne 0 ]; then printf '✗ %d 件失敗\n' "$FAILS"; exit 1; fi
 printf '✓ すべて通過\n'

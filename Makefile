@@ -79,7 +79,7 @@ JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 RUBY_SYNTAX_FILES := Brewfile _pryrc
 KARABINER_CLI := /Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli
 
-.PHONY: ci-commands-heavy ci-commands-rest pull test test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary test-unused-excluding-tests test-dupscan-gate test-go-lint test-go test-src test-fresh
+.PHONY: ci-commands-heavy ci-commands-rest pull test test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary test-unused-excluding-tests test-module test-dupscan-gate test-go-lint test-go test-src test-fresh
 
 # ./tmp のスクラッチを掃除する (既定は 30 日より古いトップレベルのエントリ。中に新しい更新があるフォルダは残す。
 # skill の dir (bin/skill-tmpdir の印 .skill-tmpdir がある tmp/<skill名>/) は中の session ごとの dir を単位にする)。
@@ -131,9 +131,10 @@ pull:
 test:
 	@+$(serial_run) $(MAKE) --no-print-directory test-guarded
 
+# 緑で終わったら、見ていた木を scripts/verified_trees.sh が記録する (bin/land が push する木と照合する)
 test-guarded:
 	@+before=$$(./scripts/tree_fingerprint.sh print) || before=""; \
-	rc=0; $(MAKE) --no-print-directory test-all || rc=$$?; \
+	rc=0; ./scripts/verified_trees.sh run test -- $(MAKE) --no-print-directory test-all || rc=$$?; \
 	./scripts/tree_fingerprint.sh check "$$before" || rc=1; \
 	exit $$rc
 
@@ -653,7 +654,7 @@ test-lint-tests:
 #   「並列腕 + 直列腕」を束ねており、直列腕は tmux サーバに触るので同時実行の安全性が未検証
 #   (59f9e48c の分割の前提)。ここが並列でよいのは、互いに独立した静的検査だけだから。
 test-lint:
-	@+scripts/run_make_targets_parallel.sh test-shellcheck test-zsh-syntax test-lint-tests test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary
+	@+./scripts/verified_trees.sh run test-lint -- scripts/run_make_targets_parallel.shtest-shellcheck test-zsh-syntax test-lint-tests test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary
 
 # Go プロジェクトの静的解析とテスト。実体は各ディレクトリの Makefile の lint / test
 # ターゲットに閉じており、ここはそれへ委譲するだけ (ローカルのコミット前検証用。root の
@@ -742,7 +743,13 @@ endef
 # 毎回 staticcheck が動く (2026-07-17 に Go を lint.yml から分離したのと同じ理由)。
 # CI では paths filter つきの .github/workflows/unused.yml が回す。
 test-unused-excluding-tests:
-	@scripts/check_unused_excluding_tests.sh
+	@./scripts/verified_trees.sh run test-unused-excluding-tests -- scripts/check_unused_excluding_tests.sh
+
+# 1 つの Go の module の lint と test。make test が重いときの代わりの組 (make test-lint test-unused-excluding-tests と、変えた module ごとの
+# これ) の一部で、緑なら bin/land が照合する木を記録する。`make -C src/<m> lint test` を直に打つと記録しない
+test-module:
+	@[ -n "$(M)" ] && [ -f "$(M)/go.mod" ] || { echo "✗ M に Go の module の dir を渡す (例: make test-module M=src/glogx)" >&2; exit 1; }
+	@+./scripts/verified_trees.sh run module:$(patsubst %/,%,$(M)) -- $(MAKE) --no-print-directory -C $(M) lint test
 
 test-go-lint:
 	@+$(call run_go_projects,lint)

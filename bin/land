@@ -1,7 +1,7 @@
 #!/bin/bash
 # land — dotfiles の worktree で commit した作業を master へ届け、本体の checkout を追い付かせて worktree を消すまでを 1 コマンドで行う。
 #
-#   bin/land [--check '<検査のコマンド>'] [<worktree>]     # <worktree> を省くと cwd の worktree
+#   bin/land [--check '<検査のコマンド>'] [--untested '<理由>'] [<worktree>]     # <worktree> を省くと cwd の worktree
 #
 # いつ使う: dotfiles の worktree (.claude/rules/worktree-per-session.md) で作業を commit し終えたとき。手で
 #   push → pull_main_checkout.sh → worktree remove を組まない (前段の rc を見ずに後段へ進む・push 済みの判定を HEAD で行う、を踏む)。
@@ -10,10 +10,15 @@
 #   1. worktree に未 commit の変更 (untracked・skip-worktree / assume-unchanged の印のファイルを含む)、途中の rebase / merge /
 #      cherry-pick / revert / bisect、初期化した submodule (git worktree remove が --force 無しでは消さない) があれば止める。勝手に commit しない。
 #      origin/<branch>..HEAD の merge commit (2 の rebase が merge を捨て、merge の中で足した変更も消える) は、2 で fetch した後に見て止める
+#   1.5 自分の commit の木 (rebase の前の HEAD^{tree}) を、最後に緑で終わった検査が見ていたかを scripts/verified_trees.sh check で確かめる。
+#      記録は root の make test (と代わりの組 test-lint・test-unused-excluding-tests・make test-module M=src/<m>) が緑で終わったときに書く。
+#      記録の木との差が文書だけ (issues/・docs/ の md・root の README.md) なら通す。見ていなければ、差のファイルと回すコマンドを出して止める (rc=1)。
+#      検査そのものが壊れていて直すための push などは --untested '<理由>' で通し、理由を出力に残す
 #   2. origin の push 先のブランチ (origin の HEAD が指すもの) を fetch して rebase する。
 #      衝突したら rebase を開いたまま止める (--continue / --abort は呼んだ側が決める)
 #   3. rebase で origin の commit を取り込んだら、その一覧と変わったファイルを出す。--check を渡していれば、そのときだけ
-#      worktree の root で bash -c で回し、rc≠0 か、検査が worktree を書き換えたら止める (取り込みが無ければ、呼ぶ前に回した検査がそのまま有効なので回さない)
+#      worktree の root で bash -c で回し、rc≠0 か、検査が worktree を書き換えたら止める (取り込みが無ければ、呼ぶ前に回した検査がそのまま有効なので回さない)。
+#      --check が無ければ、取り込んだ commit と自分の commit を合わせた木を誰も検査していないと出す (止めない)
 #   4. 自分の commit (origin/<branch>..HEAD) の先端を控えて `git push --porcelain origin HEAD:<branch>`。--no-verify は使わない。
 #      ref が拒否され、かつ origin の先端が動いていたら 2 へ戻る (LAND_ATTEMPTS 回まで。指定しないと 3)。それ以外の失敗は止める
 #   5. push の rc に関係なく origin を fetch し直し、控えた先端が origin/<branch> に入ったかを確かめる。入っていなければ止める
@@ -67,16 +72,18 @@ die() {
 }
 
 check=""
+untested=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h | --help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     --check) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: --check には検査のコマンドを渡す"; check=$2; shift 2 ;;
+    --untested) [ $# -ge 2 ] && [ -n "$2" ] || die "usage: --untested には検査を回さずに push する理由を渡す"; untested=$2; shift 2 ;;
     --) shift; break ;;
     -*) die "usage: 不明なオプション: $1 (bin/land --help)" ;;
     *) break ;;
   esac
 done
-[ $# -le 1 ] || die "usage: bin/land [--check '<cmd>'] [<worktree>]"
+[ $# -le 1 ] || die "usage: bin/land [--check '<cmd>'] [--untested '<理由>'] [<worktree>]"
 wt="$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null)" || die "git の worktree ではない: ${1:-.}"
 wt="$(cd "$wt" && pwd -P)" || die "worktree を解決できない: $wt"
 common="$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)" || die "git の共通 dir を読めない"
@@ -192,6 +199,33 @@ check_signal() { [ -z "$sig" ] || { printf 'land: [段 %s] 中断した (worktre
 stage=1
 require_clean ""
 
+# --- 1.5 ---
+# 照合するのは rebase の前の木 (検査を回したときの木)。取り込みの後の木は 3 の --check に任せる
+n_own0="$(git -C "$wt" rev-list --count "$origin_ref..HEAD")" || die "自分の commit を数えられない" 1
+if [ "$n_own0" -gt 0 ]; then
+  if [ -n "$untested" ]; then
+    printf 'land: 🚨 検査の記録を確かめずに push する (--untested): %s\n' "$untested"
+  else
+    fork="$(git -C "$wt" merge-base HEAD "$origin_ref")" || die "origin/$branch との分岐点が無い" 1
+    mytree="$(git -C "$wt" rev-parse 'HEAD^{tree}')" || die "HEAD の木を読めない" 1
+    vrc=0
+    vout="$(cd "$wt" && "$root/scripts/verified_trees.sh" check "$mytree" "$fork" 2>&1)" || vrc=$?
+    case $vrc in
+      0) printf 'land: %s\n' "$vout" ;;
+      1)
+        printf '%s\n' "$vout" >&2
+        die "push する木 (${mytree:0:9}) を、最後に緑で終わった検査が見ていない。worktree で make test を回してから打ち直す
+  (重いときの代わりの組: make test-lint test-unused-excluding-tests と、変えた Go の module ごとに make test-module M=src/<m>)。
+  検査を回さずに push するなら --untested '<理由>' (何も push していない)" 1
+        ;;
+      *)
+        printf '%s\n' "$vout" >&2
+        die "検査の記録と照合できなかった (rc=$vrc)。--untested '<理由>' で通すか、原因を直してから打つ (何も push していない)" 1
+        ;;
+    esac
+  fi
+fi
+
 tip=""
 for ((i = 1; i <= attempts; i++)); do
   # --- 2 ---
@@ -220,6 +254,8 @@ for ((i = 1; i <= attempts; i++)); do
       (cd "$wt" && bash -c "$check") || die "検査が rc=$? で落ちた (何も push していない)" 1
       check_signal
       require_clean "検査が worktree を書き換えた (検査した木と push する木が違う)。"
+    else
+      printf 'land: 🚨 取り込んだ commit と自分の commit を合わせた木は、誰も検査していない (--check を渡すと、取り込んだときだけ回す)\n' >&2
     fi
   fi
 

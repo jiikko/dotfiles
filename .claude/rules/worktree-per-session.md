@@ -11,6 +11,7 @@
 - **統合は worktree の中で `bin/land` を打つ** (`--check '<cmd>'` で、origin の commit を取り込んだときの検査を渡せる)。worktree で commit してから打つ。
   fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
   止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
+  - push の前に、自分の commit の木を最後に緑で終わった `make test` (か代わりの組) が見ていたかを照合し、見ていなければ止まる (文書だけの差は通す。回さずに出すなら `--untested '<理由>'`)
 - **push して `~/dotfiles` へ pull し、worktree を消すまでが担当範囲** (下節)。`bin/land` が rc=4 で止まったら、出力を見て残りを手で行う。
   worktree を消すときは `--force` を付けない (未コミットの変更ごと消すので hook `deny-force-worktree-remove.sh` が止める。汚れていれば git が拒否する)。残さない
 - **レビュー・CI を待つ間も、worktree の変更を未コミットのまま置かない** (WIP の commit でよい)。他のセッションが worktree を片付けると、
