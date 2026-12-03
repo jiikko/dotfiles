@@ -25,7 +25,23 @@ EOF
 
 run_zsh() {
   local cmd="$1"
-  HOME="$TMP_HOME" ZDOTDIR="$TMP_ZDOTDIR" zsh -i -c "$cmd" 2>/dev/null
+  env -u TMUX -u TMUX_PANE HOME="$TMP_HOME" ZDOTDIR="$TMP_ZDOTDIR" zsh -i -c "$cmd" 2>/dev/null
+}
+
+# tmux の中で起動した shell を作る (hook は TMUX があるときだけ登録される)。tmux は呼び出しを
+# 記録するだけの stub にし、本物のサーバに触らない (zshrc が PATH を組み直すので、stub は -c の中で先頭へ置く)
+TMUX_STUB_DIR="$TMP_HOME/stubbin"
+TMUX_STUB_LOG="$TMP_HOME/tmux-calls.log"
+mkdir -p "$TMUX_STUB_DIR"
+cat > "$TMUX_STUB_DIR/tmux" <<EOS
+#!/bin/sh
+printf '%s\n' "\$*" >> "$TMUX_STUB_LOG"
+EOS
+chmod +x "$TMUX_STUB_DIR/tmux"
+run_zsh_in_tmux() {
+  local cmd="$1"
+  HOME="$TMP_HOME" ZDOTDIR="$TMP_ZDOTDIR" TMUX="$TMP_HOME/fake-sock,1,0" TMUX_PANE=%9 \
+    zsh -i -c "path=(\"$TMUX_STUB_DIR\" \$path); $cmd" 2>/dev/null
 }
 
 assert_equals() {
@@ -109,21 +125,17 @@ printf '\n## Test 6: _default is applied to unknown commands\n'
 result=$(run_zsh '_tmux_get_display_name unknowncommand123; print -r -- "$REPLY"')
 assert_contains "unknowncommand123" "$result" "_tmux_get_display_name returns unknown command with default icon"
 
-# Test 7: preexec/precmd フックが登録されている (TMUX 環境外ではスキップ)
-printf '\n## Test 7: Hooks are defined\n'
-result=$(run_zsh "type _tmux_preexec" || echo "not found")
-if [[ "$result" == *"function"* ]]; then
-  printf '✓ _tmux_preexec is defined\n'
-else
-  printf '↷ _tmux_preexec not defined (expected outside TMUX)\n'
+# Test 7: preexec/precmd フックは tmux の中でだけ登録される
+printf '\n## Test 7: Hooks are registered only inside tmux\n'
+result=$(run_zsh_in_tmux 'print -r -- "${preexec_functions[*]} | ${precmd_functions[*]}"')
+assert_contains "_tmux_preexec" "$result" "_tmux_preexec is registered as a preexec hook inside tmux"
+assert_contains "_tmux_precmd" "$result" "_tmux_precmd is registered as a precmd hook inside tmux"
+result=$(run_zsh 'print -r -- "${preexec_functions[*]} | ${precmd_functions[*]}"')
+if [[ "$result" == *_tmux_pre* ]]; then
+  printf '✗ hooks are registered outside tmux: "%s"\n' "$result"
+  exit 1
 fi
-
-result=$(run_zsh "type _tmux_precmd" || echo "not found")
-if [[ "$result" == *"function"* ]]; then
-  printf '✓ _tmux_precmd is defined\n'
-else
-  printf '↷ _tmux_precmd not defined (expected outside TMUX)\n'
-fi
+printf '✓ hooks are not registered outside tmux\n'
 
 # Test 8: エイリアスは展開せずタイプ名のまま表示する (2d68f3c の意図的仕様)。
 # v=nvim が定義されていても window 名は "v" のまま (resolve しない) ことを確認する。
@@ -244,21 +256,29 @@ assert_equals "yes" "$result" "make is in the subcommand whitelist"
 result=$(run_zsh '_tmux_load_yaml; (( ${+_TMUX_SUBCOMMAND_CMDS[ls]} )) && echo yes || echo no')
 assert_equals "no" "$result" "ls is NOT in the subcommand whitelist"
 
-# Test 14: window 名の組み立て (preexec のロジックを実関数で再現)
+# Test 14: window 名の組み立て (本物の _tmux_preexec が書く OSC 2 の題名を読む。題名の先頭にはアイコンが付く)
 printf '\n## Test 14: Title composition (whitelist gating)\n'
-# 実 _tmux_preexec と同じ手順 (先頭でロードを親シェルに保証してから whitelist 判定)
-compose='(( _TMUX_WINDOW_NAMES_LOADED )) || _tmux_load_yaml; _tmux_extract_command "$1"; c="$REPLY"; _tmux_get_display_name "$c"; t="$REPLY"; if (( ${+_TMUX_SUBCOMMAND_CMDS[$c]} )); then _tmux_extract_subcommand "$1"; s="$REPLY"; [[ -n "$s" ]] && t="$t $s"; fi; print -r -- "$t"'
+osc_title() { local t="${1##*$'\e]2;'}"; printf '%s' "${t%%$'\e'*}"; }
 # whitelist コマンドはサブコマンドが付く
-result=$(run_zsh "_compose() { $compose }; _compose 'make test-zshrc'")
+result=$(osc_title "$(run_zsh_in_tmux "_tmux_preexec 'make test-zshrc'")")
 assert_contains "make test-zshrc" "$result" "whitelisted command shows subcommand in title"
 # 非 whitelist コマンドは第1語のみ (フラグは出ない)
-result=$(run_zsh "_compose() { $compose }; _compose 'ls -la'")
+result=$(osc_title "$(run_zsh_in_tmux "_tmux_preexec 'ls -la'")")
 assert_contains "ls" "$result" "non-whitelisted command keeps base name"
 if [[ "$result" == *"-la"* ]]; then
   printf '✗ non-whitelisted command leaked a flag into the title: "%s"\n' "$result"
   exit 1
 fi
 printf '✓ non-whitelisted command does not leak flags\n'
+
+# Test 15: コマンドの実行で window に @last-touched を打つ (放置フェードの唯一の入力)
+printf '\n## Test 15: preexec stamps @last-touched on the window of the pane\n'
+. "$ROOT_DIR/tests/lib/wait_until.sh"
+: > "$TMUX_STUB_LOG"
+run_zsh_in_tmux "_tmux_preexec 'ls'" >/dev/null
+stamped() { grep -qE '^set-option -w -t %9 @last-touched [0-9]+$' "$TMUX_STUB_LOG"; }
+tt_wait_until stamped || { printf '✗ preexec did not stamp @last-touched:\n'; cat "$TMUX_STUB_LOG"; exit 1; }
+printf '✓ preexec stamps @last-touched via tmux set-option -w\n'
 
 printf '\n=== All Tests Completed ===\n'
 printf 'All tmux window name tests passed successfully!\n'
