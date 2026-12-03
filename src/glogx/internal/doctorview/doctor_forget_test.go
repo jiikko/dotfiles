@@ -147,8 +147,8 @@ func TestDoctorCmdRunForgetsPreviousResults(t *testing.T) {
 }
 
 // lockDoctorCacheDir はキャッシュの dir から書き込みを外す (snapshot も起動トーストのキャッシュも消せなくなる)。
-// root は権限で書けなくならないので skip する (呼び出し元のテストは structure_ratchet_test.go の skipAllowlist に載せる)。
-func lockDoctorCacheDir(t *testing.T) {
+// 外せなかった (root で走っている) ら false。呼び出し元が skip し、structure_ratchet_test.go の skipAllowlist に載せる。
+func lockDoctorCacheDir(t *testing.T) bool {
 	t.Helper()
 	path, err := doctorSnapshotPath()
 	if err != nil {
@@ -159,9 +159,11 @@ func lockDoctorCacheDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
-	if err := os.Remove(path); err == nil {
-		t.Skip("書き込みを外した dir の中を消せてしまう (root で走っている)")
+	_, err = os.Lstat(path)
+	if err != nil {
+		t.Fatalf("前提: snapshot が無い: %v", err)
 	}
+	return os.Remove(path) != nil
 }
 
 // 前回の走査結果を消せなかったら、削除の結果の画面にそれを出す (黙ると、開き直したときに削除前の値が出る理由が分からない)。
@@ -169,7 +171,9 @@ func TestDoctorDeleteShowsForgetFailure(t *testing.T) {
 	f := &fakeDelete{}
 	v := deleteTestView(t, f)
 	seedDoctorResults(t)
-	lockDoctorCacheDir(t)
+	if !lockDoctorCacheDir(t) {
+		t.Skip("書き込みを外した dir の中を消せてしまう (root で走っている)")
+	}
 	deleteThing(t, v, f)
 	if out := testText(v, 30); !strings.Contains(out, "前回の走査結果を消せませんでした") {
 		t.Errorf("消せなかったことを結果の画面に出していない:\n%s", out)
@@ -232,7 +236,9 @@ func TestDoctorLateDiskScanAfterCmdRunIsNotSaved(t *testing.T) {
 func TestDoctorCmdRunShowsForgetFailure(t *testing.T) {
 	v := deleteTestView(t, &fakeDelete{})
 	seedDoctorResults(t)
-	lockDoctorCacheDir(t)
+	if !lockDoctorCacheDir(t) {
+		t.Skip("書き込みを外した dir の中を消せてしまう (root で走っている)")
+	}
 	v.deps.BrewRun = func(context.Context, string, ...string) (string, string, int, error) { return "", "", 0, nil }
 	_ = runDeleteCmds(t, v, v.startCmdRun([]doctorCmdAction{{label: "掃除", cmd: "brew cleanup"}}))
 	if out := testText(v, 30); !strings.Contains(out, "前回の走査結果を消せませんでした") {

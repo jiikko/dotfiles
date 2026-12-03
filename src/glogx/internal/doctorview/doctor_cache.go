@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -464,6 +465,10 @@ func loadDoctorSnapshotAny() (doctorSnapshot, bool) {
 // brew doctor / svc / disk の結果を受けると、削除の前に測ったメモリの値で snapshot と起動トーストを書き直す。
 // プロセスの中で 1 つ (別の glogx のプロセスの書き込みは防がない)。
 var doctorMutationGen atomic.Int64
+
+// doctorResultsMu は「世代を確かめてから書く」と「世代を進めてから消す」を互いに割り込ませない。無いと、確かめた後
+// 書き終わる前に削除が丸ごと走り、消した後に削除前の値の書き込みが着地する。実体を変える処理 (数分かかる) の間は持たない。
+var doctorResultsMu sync.Mutex
 
 // forgetDoctorResults は実体を変える操作 (削除・コマンドの実行) の前と後に呼ぶ。それより前に測った値を、
 // 次に開いたときの復元 (loadDoctorSnapshot)・重いエントリの再利用 (doctorReuseFrom)・起動のトースト

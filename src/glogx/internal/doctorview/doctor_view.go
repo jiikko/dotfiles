@@ -496,6 +496,8 @@ func (v *DoctorView) Stop() {
 //	                     恒久的に測れない Mac」でキャッシュが永久に凍結する。沈黙は Failed 件数を
 //	                     キャッシュに持たせ、トースト側で「N 件は診断できず」を出して防ぐ
 func (v *DoctorView) saveCache(rep disk.Report) {
+	doctorResultsMu.Lock()
+	defer doctorResultsMu.Unlock()
 	if v.resultsPredateMutation() {
 		return
 	}
@@ -551,7 +553,12 @@ func (v *DoctorView) receiveBrew(msg doctorBrewMsg) {
 // 🚨 snapshot から復元した画面 (snapshotAt が立っている) では書かない。復元後に取り直した brew が
 // 届いたときに書くと、走査していない disk / svc を新しい ScannedAt で保存し直し、TTL を延ばし続ける。
 func (v *DoctorView) maybeSaveSnapshot() {
-	if v.diskRep == nil || v.svcRep == nil || v.brew == nil || v.diskRep.Partial || !v.snapshotAt.IsZero() || v.resultsPredateMutation() {
+	if v.diskRep == nil || v.svcRep == nil || v.brew == nil || v.diskRep.Partial || !v.snapshotAt.IsZero() {
+		return
+	}
+	doctorResultsMu.Lock()
+	defer doctorResultsMu.Unlock()
+	if v.resultsPredateMutation() {
 		return
 	}
 	_ = saveDoctorSnapshot(doctorSnapshot{ScannedAt: app.TimeNow(), Disk: *v.diskRep, Svc: *v.svcRep, Brew: *v.brew})

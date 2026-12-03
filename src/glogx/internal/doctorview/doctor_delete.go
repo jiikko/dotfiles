@@ -408,6 +408,8 @@ func (v *DoctorView) startCmdRun(acts []doctorCmdAction) tea.Cmd {
 // 返すのは消せなかったときの文 ("" = 消せた)。
 func trackMutation(f func()) (forgetErr string) {
 	forget := func() {
+		doctorResultsMu.Lock()
+		defer doctorResultsMu.Unlock()
 		doctorMutationGen.Add(1)
 		if err := forgetDoctorResults(); err != nil {
 			forgetErr = err.Error()
