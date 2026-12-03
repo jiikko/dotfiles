@@ -1,1 +1,0 @@
-../1153-bug-glogx-doctor-tmp-tab-hides-uncounted.md
