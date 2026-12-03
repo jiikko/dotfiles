@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tmux: 全セッションのウィンドウを fzf で曖昧検索して選び、そこへジャンプする。
-# _tmux.conf の `bind f` から display-popup -E 経由で呼ばれる前提
-# (popup 内でも $TMUX が引き継がれ、switch-client / display -p による現在地解決が
-# 効くことを確認済み)。
+# display-popup -E 経由で呼ばれる前提 (popup 内でも $TMUX が引き継がれ、switch-client /
+# display -p による現在地解決が効くことを確認済み)。今は _tmux.conf に入口が無い
+# (bind f は別の popup に転用した)。消さずに残すのはユーザーの決定。
 # - 最終アクティビティの新しい順に並べる (現在地が先頭、直前に居た場所が 2 番目)
 # - 現在地に「← いまここ」マーク、各行に相対時刻 (◯分前) を表示
 # - popup 専用セッション (scratch / claude-fork) は候補から除外する

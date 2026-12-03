@@ -45,8 +45,8 @@ list=$(printf '%s\n' "$captured" | awk '
       gsub(/^[("'"'"'`\[<]+|[)"'"'"'`\]>.,;:]+$/, "", t)
       if (t == "") continue
       if (t ~ /^https?:\/\//) continue                    # url で拾済
-      # 桁数は {7,40} 等の interval 指定でなく length() で判定する (mawk が interval
-      # 未対応でリテラル解釈し、Linux CI で hash/word が 1 件も抽出されなくなる)
+      # 桁数は {7,40} 等の interval 指定でなく length() で判定する (interval を
+      # リテラルに読む awk (mawk) が PATH の先頭に来ると hash/word が 1 件も抽出されなくなる)
       if (t ~ /\// || t ~ /^[A-Za-z0-9_.-]+\.[a-z]+:[0-9]+$/)
         print "\033[33mpath\033[0m\t" t
       else if (t ~ /^[0-9a-f]+$/ && t ~ /[a-f]/ && length(t) >= 7 && length(t) <= 40)

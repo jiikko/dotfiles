@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# tmux: window を跨ぐ pane 移動を fzf で行う。_tmux.conf の `bind g` / `bind G` から
+# tmux: window を跨ぐ pane 移動を fzf で行う。_tmux.conf の `bind G` (give) から
 # display-popup -E 経由で呼ばれる前提 (popup 内でも $TMUX と display -p による
-# 現在地解決が効くのは tmux_fzf_jump.sh で確認済み)。
+# 現在地解決が効くのは tmux_fzf_jump.sh で確認済み)。get は今は入口が無い (bind g は外した)。
+# 消さずに残すのはユーザーの決定。
 #
 # 使い方: tmux_fzf_pane_move.sh get|give
 #   get  : 一覧から選んだ window のアクティブ pane を、現在の window へ持ってくる

@@ -138,8 +138,9 @@ if grep -q -- '-X x-position' <<< "$(tmux list-commands new-pane 2>/dev/null)"; 
   # (実測 2026-09-05: -F のペースト 2 連発で @tmux_toast_pane が [%1] になり、%2 の
   # 終了が偽の閉じ通知を生んだ)
   tmux set-option -ag @tmux_toast_pane " $pane_id"
-  # 上限で切り詰める (best-effort。ここは競合しても「多めに覚える」方向にしか壊れず、
-  # pane id は単調増加で再利用されないので過剰保持は無害)
+  # 上限で切り詰める (best-effort)。🚨 読んでから書き戻すので、その間に別の toast が -ag で足した id は消え、
+  # その pane の終了が偽の閉じ通知になりうる (上の追記の競合と同じ形。窓は show と set の間の数 ms で、
+  # 切り詰めは上限を超えたときだけ走る)。pane id は単調増加で再利用されないので、多めに残るのは無害
   # shellcheck disable=SC2046 # 空白区切りの語として数えたい (意図どおりの分割)
   set -- $(tmux show-option -gqv @tmux_toast_pane)
   if [ "$#" -gt "$TOAST_PANE_MEMORY" ]; then
