@@ -215,8 +215,10 @@ job_mtime() {
 #    確かめられないときは何も書かない (fail-closed: 相手が分からない pane を触らない)
 # 🚨 表示は装飾。失敗しても予約の成立・送信・取消には影響させない (fire の無音契約と同じ)
 # 数えてから書くまでの間に同じ pane の作成・取消・発火が重なると、後に終わった方の古い件数で上書きしうる。
-#   lock を足さない: 次にその pane の予約を変える経路がここを呼び直して直り、予約そのもの (.job) は正しい。
-#   重なるのは数十 ms の窓で人の操作 2 つが当たるときだけ。古い表示が残り続けた実例が出たら再評価する
+#   同じ pane に同じ HH:MM の予約が 2 件あると、2 つの発火が同じ秒に起きて重なり、どちらも最後の予約なので
+#   呼び直す経路が無く、予約の無い pane に時刻が残りうる (読んだだけで、再現していない)。予約そのもの (.job) は正しい。
+#   lock も書いた後の数え直しも足していない: 再現した手順 (同時刻の予約 2 件で表示が残った) が出たら、書いた後に
+#   数え直して変わっていれば書き直す形で直す
 refresh_pane_indicator() {
   local pane=$1 j p at txt sock srvpid earliest='' earliest_text='' n=0 hm v etext now_sock now_srvpid
   [[ -n "$pane" ]] || return 0
@@ -392,7 +394,7 @@ new_reservation() {
   srvpid="$(tmux display-message -p '#{pid}' 2>/dev/null || true)"
   id="$(date +%s)-$$-$RANDOM"
   # 🚨 行の並びを変えるなら、行の位置で読む読み手 (read_job・refresh_pane_indicator・refresh_session_status・
-  #    cancel_job の head -n 1) を同じ変更で直す。read_job に寄せないのは、各読み手の 🚨 (呼び出し側の REPLY_* を上書きする)
+  #    prune_stale の sed -n 5p と head -n 1・cancel_job の head -n 1) を同じ変更で直す。read_job に寄せないのは、各読み手の 🚨 (呼び出し側の REPLY_* を上書きする)
   printf '%s\n%s\n%s\n%s\n%s\n' "$pane" "$at" "$text" "$sock" "$srvpid" > "$STATE_DIR/$id.job" 2>/dev/null \
     || { log "new: job を書けない ($STATE_DIR/$id.job)"; return 1; }
   # id は英数と - だけなので run-shell の引用は安全
