@@ -103,12 +103,12 @@ setup.sh が張るリンクは、次の setup.sh で張り直される。
 
 ## 受け入れ条件
 
-- [ ] 検査と setup.sh の掃除が、見る場所と条件を同じ 1 か所から得る
-- [ ] `./setup.sh` を回すと、検査が見る場所の、`$HOME/dotfiles/` を指すリンク切れが消える (setup.sh がもう張らない宛先のもの)
-- [ ] 今の掃除が消せているもの (`~/.claude/skills` などがディレクトリへの symlink のときのその中) も、引き続き消える
-- [ ] `legacy_links` の決め打ちの掃除を共通の判定に置き換える。置き換えないなら、語に分けて回る形に直す
-- [ ] 案 A の「消さないもの」4 つをテストで固定し、変異で red を確かめる
-- [ ] 検査の失敗の文の案内が、どの場所のリンク切れでも正しい
+- [x] 検査と setup.sh の掃除が、見る場所と条件を同じ 1 か所から得る
+- [x] `./setup.sh` を回すと、検査が見る場所の、`$HOME/dotfiles/` を指すリンク切れが消える (setup.sh がもう張らない宛先のもの)
+- [x] 今の掃除が消せているもの (`~/.claude/skills` などがディレクトリへの symlink のときのその中) も、引き続き消える (下の進捗: この形は掃除の前に migrate が dir symlink ごと消すので、掃除まで届いていなかった)
+- [x] `legacy_links` の決め打ちの掃除を共通の判定に置き換える。置き換えないなら、語に分けて回る形に直す
+- [x] 案 A の「消さないもの」4 つをテストで固定し、変異で red を確かめる
+- [x] 検査の失敗の文の案内が、どの場所のリンク切れでも正しい
 
 ## 関連
 
@@ -128,3 +128,26 @@ setup.sh が張るリンクは、次の setup.sh で張り直される。
   - 張り直される宛先は問題にならないこと
   - `legacy_links` が語に分かれないこと (実測で確認)
   読み取りの関数だけを共有し、消す処理は setup.sh に残す形も、レビューの提案から採った
+- 2026-12-04: 案 A で実装した。
+  - `fix(setup): 壊れた dotfiles リンクの掃除を検査と同じ判定・同じ場所にする (issue 1067)`:
+    見る場所 (`dotfiles_links_scan`) と判定 (`dotfiles_link_state`) を `scripts/lib/dotfiles_links.sh` の読み取りだけの関数にした。
+    検査 (`tests/claude/test_dangling_symlinks.sh`) と setup.sh の掃除がこれを読む。判定は other / alive / dangling / unknown の 4 つ。
+    setup.sh は dangling だけを消し、unknown は WARN を出して残す。検査は dangling と unknown を落とし、unknown には「setup.sh は消さないので手で確かめる」と案内する。
+    `legacy_links` はこれに置き換えた (`_bashrc` `_bash_profile` は repo に無いので、`~/.bashrc` などは dangling として消える)
+  - `fix(setup): 壊れたリンクの判定で途中の symlink・…を言い切らない (issue 1067)`: opus の敵対的レビューの指摘 (P2 2 件・P3 3 件) を直した。
+    祖先の段の symlink・`//`・末尾の `/`・改行を含む名前・相対の HOME
+  - `fix(setup): 末尾が / のリンク先を壊れたリンクとして判定し直す (issue 1067)`: 再レビューの P1。前の commit で末尾が `/` のリンク先を other にしたため、
+    前の claude_links.sh が `…/_claude/skills/<名前>/` の形で張ったリンク (2026-12-04 にこの Mac の `~/.claude/skills` で 15 本を実測) を、skill を消しても掃除も検査もしなくなっていた。
+    末尾の `/` を 1 つ落としてから判定する。あわせて、改行を含むパスを列挙から外し、相対の HOME は other にした
+  - 「掃除だけが見る形」(`~/.claude/skills` などが dir symlink のときのその中) は、前の掃除でも届いていなかった。
+    前の setup.sh では migrate がその dir symlink を掃除より前に消していた。今は掃除が migrate より前に走るが、find は symlink を辿らないのでその中は見ず、
+    その後 migrate が dir symlink ごと消す。前の掃除が消せていたもので消せなくなったものは無い
+  - 敵対的レビュー (opus、3 周): 1 周目 P2 2 件・P3 3 件、2 周目 P1 1 件 (前の直しの退行)・P3 2 件を直した。3 周目は壊せなかった。
+    3 周目は実 HOME を読み取りだけで判定し、alive 162 本・other 129 本・dangling と unknown は 0 本で、1 本目の commit の判定と変わったリンクは 0 本だった
+  - 受け入れ: `tests/scripts/test_dotfiles_links.sh` (判定の単体。辿れない dir・途中がファイル・途中の symlink・`..`・`//`・dotfiles の外・`$HOME/dotfiles` 自身が symlink)、
+    `tests/setup/test_setup.sh` (使い捨ての HOME で setup.sh を回す。消すもの 5 本・消さないもの 5 本と unknown の WARN)。
+    変異 14 本で red を確かめた (内容は 3 つの commit message)
+  - 残るリスク (受容): 判定の間に別の session が `~/dotfiles` を pull すると、git が書き直しているファイルを無いと読みうる
+    (レビューの実験で、unlink と作り直しを繰り返す間に 200 回中 20 回 dangling と判定した)。掃除を、リンクを張る処理より前に置いたので、
+    setup.sh が張るリンクは同じ実行の後段で張り直される。setup.sh 以外が張った dotfiles 宛てのリンクは消えうる (案 A の「失うもの」と同じ種類)
+  - 改行を含むパスのリンクは、検査も掃除も見ない (列挙が 1 行 1 本なので find で外している)

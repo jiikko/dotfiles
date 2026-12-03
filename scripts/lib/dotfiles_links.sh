@@ -48,7 +48,7 @@ dotfiles_link_state() {
     "$HOME"/dotfiles/*) ;;
     *) echo other; return 0 ;;
   esac
-  # `//` (末尾の / を 2 つ以上含む) も除く。`…//` で上へ辿ると、末尾 / 付きの段への -L が symlink を辿って判定が抜ける
+  # `//` (途中か末尾に / が 2 つ続く) も除く。`…//` で上へ辿ると、末尾 / 付きの段への -L が symlink を辿って判定が抜ける
   case "$target/" in
     */./* | */../* | *//*) echo other; return 0 ;;
   esac
