@@ -11,6 +11,8 @@ GitHub のタグまたはコミットをバージョンに指定します。
 go install github.com/jiikko/dotfiles/src/restartable@<版>
 ```
 
+決めたバージョンを dir に入れてそのまま起こすなら `devtool/bin/restartable-run` (使い方は `--help`)。
+
 ## 起動
 
 ```sh

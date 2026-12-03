@@ -3,7 +3,7 @@
 一時領域 (Claude Code の scratchpad = `/private/tmp/claude-<uid>/<project>/<session-id>/`、`$TMPDIR` の直下) と、Xcode の DerivedData のうち持ち主の消えたもの、
 `~/Library/Preferences` の UUID 入りの plist のうち選んだ形のものを数え、
 **ユーザーが承認した plan の範囲だけ**、**生きているもの・使用中のものを避けて**、**ゴミ箱へ移す** CLI `bin/tmpclean`。
-手順 (数える → 候補を見せる → 承認 → 移す) は skill `cleanup-tmp-dir`。dotfiles の `tmp/` は扱わない (`make clean-tmp`)。
+手順 (数える → 候補を見せる → 承認 → 移す) は skill `cleanup-tmp-dir`。dotfiles の `tmp/` は消さない (`make clean-tmp`。数えるだけなら下の `CountDir`)。
 
 ```
 tmpclean count [-json]
@@ -109,7 +109,7 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
 
 ## 構成
 
-公開は `Run` と、数えるだけの `Count` (glogx の doctor の「一時領域」タブが使う。消す部分は公開しない)。`cmd/tmpclean/main.go` は `Run` を呼ぶ 1 行。外部コマンドは `internal/runner` だけが起こす (depguard)。
+公開は `Run` と、数えるだけの `Count` / `CountDir` (glogx の doctor の「一時領域」タブが使う。`CountDir` は指定した dir を数え、doctor が repo の `tmp/` に使う。消す部分は公開しない)。`cmd/tmpclean/main.go` は `Run` を呼ぶ 1 行。外部コマンドは `internal/runner` だけが起こす (depguard)。
 テストは `deps` に fake の ps / pgrep / lsof と使い捨ての根を入れ、`safefs/sandbox` で根の外への操作を実行前に拒否する (TestMain で違反を見る)。
 
 - `make -C src/tmpclean lint` / `test`

@@ -1,6 +1,6 @@
 # termsafe — 外部由来の文字列を端末へ出す前に無害化する単一の関門
 
-各 module (glogx / doctor / pro-con / ratelimit / tuikit / treefiler / mac-lan-manager) が go.mod の `replace github.com/jiikko/dotfiles/src/termsafe => ../termsafe` で取り込む共有 module (restartable だけは `go install` で配るので replace を使わず、疑似バージョンで require する)。
+各 module (glogx / doctor / pro-con / ratelimit / tuikit / treefiler / mac-lan-manager / slack-bbs) が go.mod の `replace github.com/jiikko/dotfiles/src/termsafe => ../termsafe` で取り込む共有 module (restartable だけは `go install` で配るので replace を使わず、疑似バージョンで require する)。
 依存はゼロ (標準ライブラリのみ)。仕様・トレードオフの一次情報は `termsafe.go` の doc コメント。
 
 ## なぜ独立 module か
@@ -50,7 +50,7 @@
 
 | 検査 | 何を止めるか |
 | --- | --- |
-| `doctor/internal/displaycheck` の `Run` | 表示用構造体に新しい文字列フィールドを足したのに `Sanitize*ForDisplay` へ通し忘れる。**検査の本体はここ 1 つ**で、`doctor/disk` / `doctor/svc` / `doctor/docker` / `doctor/ssd` の各 `display_coverage_test.go` が「どの型をどの関門が担当するか」と「免除とその理由」だけを渡す (写経すると片方だけ直る形ができるため 1 実装に寄せた) |
+| `doctor/internal/displaycheck` の `Run` | 表示用構造体に新しい文字列フィールドを足したのに `Sanitize*ForDisplay` へ通し忘れる。**検査の本体はここ 1 つ**で、`doctor/disk` / `doctor/svc` / `doctor/docker` / `doctor/ssd` / `doctor/health` / `doctor/uninstall` の各 `display_coverage_test.go` が「どの型をどの関門が担当するか」と「免除とその理由」だけを渡す (写経すると片方だけ直る形ができるため 1 実装に寄せた) |
 | `doctor/internal/displaycheck/displaycheck_test.go` | **検査器そのもの**の回帰 (testdata の fixture に既知の違反を置き、見逃さないことを固定する)。各 package の呼び出しは「今は違反が無い」しか示さず、検査器が見逃すようになったことは検出しない |
 | `src/glogx/untrusted_display_test.go` と各画面の `src/glogx/internal/<view>/untrusted_display_test.go` | sink ごとの回帰 (実際に素通しが見つかった経路を固定) |
 | `scripts/check_go_project_lanes.sh` | `go.mod` の `replace` 先が dependent の workflow paths に入っているか (= 共有 module を変えた push で CI が走るか) |

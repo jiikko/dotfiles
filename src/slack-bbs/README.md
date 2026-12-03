@@ -8,6 +8,7 @@ slack-bbs sub                 # 購読するチャンネルとグループを一
 slack-bbs sub add '#dev' C0123456789          # 画面を開かずに購読を足す (rm で外す。チャンネルは ID・#名前・名前)
 slack-bbs group create times '#times-a' times-b # グループを作る (add / rm で出し入れ、rename で名前を変え、delete で消す。list で一覧)
 slack-bbs channels [-all] [-json] [-refresh]    # チャンネルを、購読しているか・人数・最終投稿 (購読の画面が取った値) と表で出す
+slack-bbs subs                # 購読しているチャンネルを出す
 # 購読を書く操作 (画面の保存・d・CLI) は、読んでから別の操作が購読を書き換えていたら上書きせずに断る (開き直して選び直す)
 slack-bbs -dry-run            # LLM を呼ばず、送る件数と文字数だけを見る
 slack-bbs                     # 読む画面 (TUI) を開く。購読しているチャンネルの直近 2 日分。前回最後に見ていたタブ (新着のタブも) を最初に開き、選んでいた話題にカーソルを置く (既読にはしない)。前回の板 (キャッシュ) をすぐ出して裏で読み直す。r で今のチャンネル、R で全部を読み直す (時間がかかるので確認の板で y / Enter。読み込み中のチャンネルは読み直さず、右下の知らせで伝える)。起動と r の読み直しは (端末の 1 段の実行 `-md` / `-json` も)、前回から返信の数も最後の返信も変わっていないスレッドを読み直さず前回の返信を使う (返信の編集はそのまま。R だけが全部のスレッドを読み直して拾う。親と「チャンネルにも投稿」の返信の編集は拾う)。u で既読と未読を入れ替える。x で話題を隠し (z で隠した話題も淡く出し、その上で x を押すと戻す。隠した後に自分が名指しされたら戻る)、d で今のチャンネルの購読を外す (確認の板で y / Enter)
@@ -55,7 +56,7 @@ slack-bbs -json > board.json  # 話題に組んだ結果 (中間表現)
 ```sh
 slack-bbs prepare [-since 2d] [-out <dir>] [<チャンネルID>...]   # 依頼を書き、{"dir", "key", "channels": [{"prompt","response",…}]} を出す
 # 分類する側が各 prompt を読み、response に board.Response の形の JSON を書く (key は分類する側に渡さない)
-slack-bbs show -key <key> <dir>                               # 検査して板を出し、依頼と応答を消す
+slack-bbs show -key <key> <dir>                               # 検査して板を出し、依頼と応答を消す (-json で中間表現、-keep で依頼と応答を残す)
 ```
 
 - show は、依頼のファイルが prepare の書いたままか (一覧のハッシュと、一覧全体の HMAC の署名) と単位の形を確かめてから組む。
@@ -102,7 +103,7 @@ slack-bbs show -key <key> <dir>                               # 検査して板�
 - slack-cli が、スレッドの親の `reply_count` / `latest_reply` を出すバージョン (slack-cli の commit 3cf3c5e 以降) であること。
   古いバージョンでは「続いている」スレッドが見えなくなるので、疑わしいとき (どの親も返信の数を持たない) は板に 🚨 の注記を出す。
   止めはしない (返信が全部消された親しか無いチャンネルは、新しいバージョンでも同じ形になる)
-- `claude` に、分類に使うアカウントでログインしていること (`SLACK_BBS_CLAUDE` で別の claude を指せる)
+- `claude` に、分類に使うアカウントでログインしていること (`SLACK_BBS_CLAUDE` で別の claude を、`SLACK_BBS_SLACK` で別の slack-cli を指せる。分類のモデルは `-model` で変える。指定しなければ sonnet)
 
 ## 構成
 
