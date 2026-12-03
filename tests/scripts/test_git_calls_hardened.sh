@@ -44,6 +44,7 @@ done < <(find src -name '*.go' ! -name '*_test.go' ! -path '*/vendor/*' ! -path 
 # 照合はファイル単位 (: の後ろの関数名は人が読むための注記。一覧のファイルの中で別の関数が使い始めても検出しない)
 lazy_allowed='src/glogx/external_commands.go:noPromptGitCmd (push / pull のキー操作)
 src/pro-con/monitor/git.go:MergeTree (pro-con が見張る、自分で登録した repo)
+src/pro-con/wtclean/git.go:mergeChangesTree (wtclean が片付ける、自分で登録した repo の閉じたカードの branch)
 src/pro-con/gitx/gitx.go:run (RunLazyFetch の実体)'
 lazy_re='(GitArgsLazyFetch|GitCommandLazyFetch|RunLazyFetch)\('
 lazy_seen=0
