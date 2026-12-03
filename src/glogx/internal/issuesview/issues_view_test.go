@@ -2259,3 +2259,34 @@ func TestSrcGutterPaintsOnlyTheNumber(t *testing.T) {
 		t.Fatalf("続き行の溝は空白だけのはず: %q", got)
 	}
 }
+
+// 開いている issue が移動と同時に中身も変わったら (done/ へ移しつつ進捗を書き足した pull)、移動先の本文を出す。
+// 旧いパスは読めないので、繋ぎ直すときに読み直さないと次の編集まで移動前の本文が残る。
+func TestIssuesViewRebindOpenRereadsMovedBody(t *testing.T) {
+	dir := t.TempDir()
+	rel := "001-feat-x.md"
+	before := &issues.Issue{Path: filepath.Join(dir, rel), Dir: dir, Rel: rel, Number: "001", Category: "feat"}
+	if err := os.WriteFile(before.Path, []byte("# 001 feat: x\n\n旧い本文\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v := loadedView(before)
+	v.HandleKey("enter", vp(10))
+	if v.open == nil {
+		t.Fatal("本文モードに入れていない")
+	}
+	doneDir := filepath.Join(dir, "done")
+	if err := os.MkdirAll(doneDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after := &issues.Issue{Path: filepath.Join(doneDir, rel), Dir: dir, Rel: "done/" + rel, Number: "001", Category: "feat"}
+	if err := os.Rename(before.Path, after.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(after.Path, []byte("# 001 feat: x\n\n新しい本文\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v.Receive(IssuesScanMsg{dirs: []string{dir}, issues: []*issues.Issue{after}})
+	if body := strings.Join(v.body.Lines(80, false), "\n"); !strings.Contains(body, "新しい本文") {
+		t.Fatalf("移動先の本文を読み直していない:\n%s", body)
+	}
+}

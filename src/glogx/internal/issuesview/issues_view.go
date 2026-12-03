@@ -860,6 +860,11 @@ func (v *IssuesView) rebindOpenIssue(path string) {
 			}
 		}
 		v.open = moved
+		// 移動と同時に中身も変わることがある (done/ へ移しつつ進捗を書き足したコミットの pull)。
+		// ReloadAfterEdit は旧いパスを読んで失敗するので、ここで移動先を読み直す
+		if body, err := moved.ReadBody(); err == nil {
+			v.body = body
+		}
 	case ambiguous:
 		// 実体はあるが本人を決められない。畳むのは「どこにも無い」ときだけなので現状維持
 	default:
