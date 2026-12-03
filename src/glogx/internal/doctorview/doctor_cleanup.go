@@ -35,16 +35,17 @@ func doctorTrack(f func()) {
 	f()
 }
 
-// WaitDoctorCleanup は走行中の doctor 走査の帰還を看取ってから戻る (終了・再起動の直前用)。
-// 待ちは runner.Exec の ctx cancel + WaitDelay (2 秒) で構造的に有限。すぐ終わらないときだけ
-// 理由を出す (無言で固まったように見せない。waitPullCleanup と同じ作法)。
+// WaitDoctorCleanup は走行中の doctor の走査と削除の帰還を看取ってから戻る (終了・再起動の直前用)。
+// 走査の待ちは runner.Exec の ctx cancel + WaitDelay (2 秒) で有限。削除は 1 件の途中で止めない
+// (disk.Delete の os.RemoveAll は ctx を取らない) ので、大きな木を消している途中なら消し終えるまで待つ。
+// すぐ終わらないときだけ理由を出す (無言で固まったように見せない。waitPullCleanup と同じ作法)。
 func WaitDoctorCleanup() {
 	done := doctorCleanup.Wait()
 	select {
 	case <-done:
 		return
 	case <-time.After(200 * time.Millisecond):
-		fmt.Fprintln(os.Stderr, "glogx: doctor の走査 (brew / du) の終了を待っています...")
+		fmt.Fprintln(os.Stderr, "glogx: doctor の走査・削除 (brew / du / 削除中の 1 件) の終了を待っています...")
 	}
 	<-done
 }
