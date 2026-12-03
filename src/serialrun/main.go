@@ -3,6 +3,7 @@
 //	serial-run [-l <lock名>] [--max-wait <秒>] [--if-heavy] -- <コマンド> [引数…]
 //	serial-run status [-l <lock名>]
 //	serial-run hook
+//	serial-run edit-guard
 //
 // rc: 子の rc (シグナルで死んだら 128+n) / 125 道具の失敗 (誤用・置き場・待ちの上限) / 126 起動できない / 127 見つからない。
 // 設計と排他の約束は src/serialrun/README.md。
@@ -55,6 +56,7 @@ const defaultLock = "default"
 var usage = fmt.Sprintf(`usage: serial-run [-l <lock名>] [--max-wait <秒>] [--if-heavy] -- <コマンド> [引数…]
        serial-run status [-l <lock名>]
        serial-run hook   (Claude Code の PreToolUse(Bash) hook。重いコマンドの前に serial-run -- を差し込む)
+       serial-run edit-guard   (Claude Code の PreToolUse(Write / Edit) hook。このセッションの検証が走っている作業ツリーへの書き込みを止める)
   -l          lock の名前 (既定は cwd の git の repo ごとの列。SERIAL_RUN_SCOPE=machine か repo の外ならマシン全体の %s)
   --max-wait  待ちの上限 (秒。既定 %d。0 は上限なし)。超えたら実行せずに rc=%d
   --if-heavy  コマンドが直列化の対象 (hook と同じ判定) でなければ、列に並ばずにそのまま実行する (bin/swift・bin/xcodebuild の PATH shim が使う)
@@ -107,6 +109,9 @@ func run(args []string, stderr io.Writer) int {
 	}
 	if len(args) == 1 && args[0] == "hook" {
 		return runHook(os.Stdin, os.Stdout)
+	}
+	if len(args) == 1 && args[0] == "edit-guard" {
+		return runEditGuard(os.Stdin, os.Stdout)
 	}
 	opt, err := parseArgs(args)
 	if errors.Is(err, errHelp) {
@@ -356,7 +361,8 @@ func runQueued(q queue, opt options, tn tunables, stderr io.Writer) int {
 
 	cwd, _ := os.Getwd()
 	enq := time.Now()
-	info := ticketInfo{Pid: os.Getpid(), Start: enq, Cwd: cwd, Cmd: displayCmd(opt.argv), Nonce: newNonce(), Pgid: syscall.Getpgrp(), V: ticketVersion}
+	info := ticketInfo{Pid: os.Getpid(), Start: enq, Cwd: cwd, Cmd: displayCmd(opt.argv), Nonce: newNonce(), Pgid: syscall.Getpgrp(),
+		Session: os.Getenv(sessionEnv), V: ticketVersion}
 	var abortSig syscall.Signal
 	errMaxWait := errors.New("待ちの上限")
 	hist := func(seq int64, waited, ran time.Duration, rc int, outcome string) {

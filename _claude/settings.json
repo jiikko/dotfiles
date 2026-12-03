@@ -212,6 +212,16 @@
       {
         "hooks": [
           {
+            "command": "~/dotfiles/_claude/hooks/deny-edit-under-running-verification.sh",
+            "timeout": 20,
+            "type": "command"
+          }
+        ],
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit"
+      },
+      {
+        "hooks": [
+          {
             "command": "~/dotfiles/_claude/hooks/ja-writing-hook.sh",
             "timeout": 10,
             "type": "command"

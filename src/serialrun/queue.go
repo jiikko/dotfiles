@@ -49,12 +49,15 @@ type ticketInfo struct {
 	// Pgid は持ち主のプロセスグループ (子も同じグループで起こす)。開始時刻で子を確かめられない札で、使い回された pid の無関係な
 	// プロセスを子と取り違えて止めないために見る
 	Pgid int `json:"pgid,omitempty"`
+	// Session は札を出した Claude Code の session の id (環境の CLAUDE_CODE_SESSION_ID。Claude の外から打てば空)。
+	// edit-guard が「この hook を呼んだ session が起こした run か」を、hook の入力の session_id と比べて決める (edit_guard.go)
+	Session string `json:"session,omitempty"`
 	// V は札の書式の版 (今は ticketVersion)。読む側の判定には使っていない (子の開始時刻は ChildStartUTC の有無で見る)。書式を変えるときの目印
 	V int `json:"v,omitempty"`
 }
 
-// ticketVersion は今の札の書式の版 (3: seq を外し run_start を足した。2: ChildStartUTC と Pgid を持つ)
-const ticketVersion = 3
+// ticketVersion は今の札の書式の版 (4: session を足した。3: seq を外し run_start を足した。2: ChildStartUTC と Pgid を持つ)
+const ticketVersion = 4
 
 // unverifiedOrphanTTL は、子の同一性を開始時刻で確かめられない孤児の札を生かしておく上限。確かめられない札の pid を、
 // 子が死んだ後に無関係な長命のプロセスが使い回すと、札は消えず、後ろは毎回待ちの上限まで待たされる

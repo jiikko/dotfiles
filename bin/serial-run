@@ -16,6 +16,11 @@ fail_open=${SERIAL_RUN_FAIL_OPEN:-}
 unset SERIAL_RUN_FAIL_OPEN
 source "${0:A:h}/lib/go_autobuild.zsh"
 src="${0:A:h}/../src/serialrun"
+# edit-guard (Write / Edit のたびに呼ばれる hook) は同期でビルドしない。pull の直後の最初の Edit が go build を待ち、並行する session が
+# 各自でビルドするため。古いバイナリで走らせ、ビルドは裏で行う。古いバイナリが edit-guard を知らなければ 125 で抜け、hook は通す (fail-open)
+if [[ ${1-} == edit-guard ]]; then
+  go_autobuild_exec --async "$src" serial-run -- "$@"
+fi
 ( go_autobuild_exec "$src" serial-run -- __ready ) </dev/null >/dev/null || {
   print -u2 -- "serial-run: ビルドできない (${src:A})"
   if [[ -n $fail_open ]] && (( ${@[(i)--]} < $# )); then
