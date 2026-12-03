@@ -1,0 +1,1 @@
+../1067-bug-setup-sh-leaves-dangling-dotfiles-links-outside-claude.md
