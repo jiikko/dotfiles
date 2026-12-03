@@ -198,7 +198,7 @@ cat > "$TMP_DIR/bin/blocking_restore.sh" <<'EOS'
 #!/bin/sh
 echo "restore ran" >> "$CALLS"
 : > "$BLOCK"
-while [ -e "$BLOCK" ]; do sleep 0.05; done  # sleep-ok: poll: テストが合図のファイルを消すまで待つ刻み
+while [ -e "$BLOCK" ]; do sleep 0.05; done  # sleep-ok: stub: 偽の restore.sh が、テストが合図のファイルを消すまで返らずに待つ刻み
 EOS
 chmod +x "$TMP_DIR/bin/blocking_restore.sh"
 reset_calls; : > "$LOG"
