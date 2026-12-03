@@ -119,7 +119,8 @@ say_if_hidden() {
   local message="$1" target
   pane_hidden || return 0
   target=$(tmux display -p -t "$TMUX_PANE" '#{session_name} の #{window_index}' 2>/dev/null) || target=""
-  "${PANE_STATE_SAY:-say}" -v Kyoko "${target:+${target}、}${message}" </dev/null >/dev/null 2>&1 &
+  # `--`: 文はセッション名で始まり、`-` で始まる名前だと say のオプションとして読まれる
+  "${PANE_STATE_SAY:-say}" -v Kyoko -- "${target:+${target}、}${message}" </dev/null >/dev/null 2>&1 &
 }
 
 case "${1:-}" in

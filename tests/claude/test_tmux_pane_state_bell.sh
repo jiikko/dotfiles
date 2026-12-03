@@ -151,6 +151,8 @@ expect_state() { # expect_state <期待> <label>
 
 printf 'Test 2: Stop (bg タスクなし) → 読む\n'
 expect_say idle '{"hook_event_name":"Stop","background_tasks":[]}' 1 '応答完了で読み上げ'
+# 文はセッション名で始まる。`-` で始まる名前が say のオプションとして読まれないよう、文の前に `--` を置く
+if grep -q "^$PANE -v Kyoko -- " "$SAY_LOG"; then ok '文の前に -- を置く'; else bad "文の前に -- が無い: $(grep "^$PANE " "$SAY_LOG")"; fi
 expect_state '✓ idle' '状態は ✓ idle' 
 
 printf 'Test 3: Stop (bg タスク実行中) → 読まない\n'
