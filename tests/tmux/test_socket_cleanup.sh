@@ -492,6 +492,26 @@ STUB
   fi
   rm -f -- "$sock14"
 
+  # --- ⑮⑯ 🚨 lsof が失敗した・持ち主が複数なら、判定できないので何も消さない ----------------------
+  # lsof は持ち主が居ないときも失敗したときも rc=1 で stdout は空。失敗を「居ない」と読むと socket を消す
+  for case15 in 'fail:echo "lsof: status error on $2: Permission denied" >&2; exit 1' 'multi:printf "111\n222\n"'; do
+    label="${case15%%:*}"
+    sock15="$hang_dir/tmux-$(id -u)/tt-hang-15-$label"; tt_mksock "$sock15" || bad "🚨 HARNESS: ⑮ の socket を作れない"
+    printf '#!/bin/sh\n%s\n' "${case15#*:}" > "$mini/lsof"; chmod +x "$mini/lsof"
+    ( PATH="$mini"; TMUX_TMPDIR="$hang_dir"; tt_tmux_kill_socket "tt-hang-15-$label" ) \
+      >/dev/null 2>"$hang_dir/err15"; rc15=$?
+    if [ ! -S "$sock15" ]; then
+      bad "🚨 ⑮ lsof が $label なのに socket を消した (判定できないのを持ち主なしと読んだ)"
+    elif [ "$rc15" -eq 0 ]; then
+      bad "⑮ lsof が $label で判定できていないのに rc=0 を返した"
+    elif ! grep -q '判定できない' "$hang_dir/err15"; then
+      bad "⑮ lsof が $label の理由が stderr に出ていない: $(cat "$hang_dir/err15")"
+    else
+      ok "⑮ lsof が $label なら何も消さず、理由つきで rc≠0 を返す"
+    fi
+    rm -f -- "$sock15" "$mini/lsof"
+  done
+
   rm -rf -- "$hang_dir"; hang_dir=""
 fi
 
@@ -660,8 +680,8 @@ done
 # 結合しており、「対象を 1 つ減らす正しい変更」が閾値割れで red になった。可変部から導出する。
 # 🚨 **新設したケースを式に足し忘れると、そのケースを丸ごと消しても緑になる**
 # (実測 2026-09-15: 式が 15 のまま実測 21 件で、⑦〜⑫ の 6 件を全部消しても `21-6 >= 15` で通った)。
-# 内訳: ⓪ 2 + ⑥ 7 + ①〜④ 4 + ⑤ ${#WIRED[@]} + ⑦〜⑭ 8
-want_checks=$(( 2 + 7 + 4 + ${#WIRED[@]} + 8 ))   # ⑦〜⑭ = 8
+# 内訳: ⓪ 2 + ⑥ 7 + ①〜④ 4 + ⑤ ${#WIRED[@]} + ⑦〜⑭ 8 + ⑮ 2
+want_checks=$(( 2 + 7 + 4 + ${#WIRED[@]} + 8 + 2 ))   # ⑦〜⑭ = 8 / ⑮ = lsof の失敗と複数の 2
 [ "$checks" -ge "$want_checks" ] || bad "検査が $checks 件しか走っていない (${want_checks} 件以上のはず)"
 printf '\n検査 %d 件: fail=%d\n' "$checks" "$fails"
 [ "$fails" -eq 0 ] || exit 1

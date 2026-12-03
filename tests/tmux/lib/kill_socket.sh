@@ -86,21 +86,44 @@ tt__wait_gone() { # tt__wait_gone <pid> <回数>
 }
 
 # tt__pid_of_socket は socket ファイルの**持ち主**を外から引く (生死判定の唯一の根拠)。
-# 戻り値: 0 = 引けた (持ち主が居れば stdout に pid、居なければ空) / 1 = **引けなかった** (lsof が無い)。
-# 曖昧なとき (複数ヒット / 数字以外) は空を返すが rc=0 にはしない (撃たない・消さない側へ倒す)。
+# 戻り値: 0 = 持ち主が 1 つ居る (stdout に pid) / 3 = 持ち主が居ない (socket ファイルも無いときを含む) /
+# 1 = **判定できない** (lsof が無い・lsof が失敗した・dir を解決できない・持ち主が複数)。
+# 🚨 判定できないときを「居ない」と同じ戻り値にしない: 呼び出し側は「居ない」を socket を消してよい根拠にする。
+# lsof は持ち主が居ないときも失敗したときも rc=1 で stdout は空。分けられるのは stderr だけなので、
+# 2>&1 で合わせて読む (-t の stdout は pid の行だけ。実測 2026-12-03: 持ち主の居ない socket は stderr も空、
+# 無いパスは stderr に理由と usage)。
 tt__pid_of_socket() { # tt__pid_of_socket <socket パス>
-  local out="" dir=""
+  local out="" dir="" rc=0
   command -v lsof >/dev/null 2>&1 || return 1
   # 🚨 **lsof は「プロセスが bind した文字列そのもの」と照合する** (実測 2026-09-15:
   # `/tmp/...` へ bind した socket は `/tmp/...` では当たるが `/private/tmp/...` では当たらない)。
   # tmux は bind の前に tmpdir を実パスへ解決するので、こちらも `pwd -P` で揃える必要がある。
   # 副作用として**別名 (symlink / hard link) 経由では当たらない**ことも実測済みで、
   # 「socket dir に本番への別名を置いて撃たせる」経路はここで成立しない。
-  dir=$(CDPATH='' cd -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || return 0
-  out=$(lsof -t -- "$dir/$(basename -- "$1")" 2>/dev/null | head -2)
-  case "$out" in ''|*[!0123456789]*) return 0 ;; esac   # 複数行は改行を含むのでここで落ちる
+  [ -e "$1" ] || [ -L "$1" ] || return 3
+  dir=$(CDPATH='' cd -- "$(dirname -- "$1")" 2>/dev/null && pwd -P) || return 1
+  out=$(lsof -t -- "$dir/$(basename -- "$1")" 2>&1) || rc=$?
+  if [ -z "$out" ]; then
+    [ "$rc" = 1 ] && return 3
+    return 1
+  fi
+  case "$out" in *[!0123456789]*) return 1 ;; esac   # 失敗の文・複数行 (改行を含む) はここで落ちる
   printf '%s' "$out"
   return 0
+}
+
+# tt__owner_gone_or_bail は持ち主を引き直し、居なければ socket を消して 0、居れば 1 (OWNER に pid)、
+# 判定できなければ案内を出して 2 を返す。呼び出し側は 0 と 2 でそのまま return する。
+tt__owner_gone_or_bail() { # tt__owner_gone_or_bail <socket パス>
+  local prc=0
+  OWNER=$(tt__pid_of_socket "$1") || prc=$?
+  case "$prc" in
+    0) return 1 ;;
+    3) tt__rm_socket "$1"; return 0 ;;
+  esac
+  OWNER=""
+  printf 'tt_tmux_kill_socket: socket の持ち主を判定できない (lsof が無い・失敗した・持ち主が複数)。何も消さない (socket=%s)\n' "$1" >&2
+  return 2
 }
 
 # tt__rm_socket は socket ファイルを消す。**持ち主が居ないことを確認した経路からしか呼ばない**。
@@ -114,7 +137,7 @@ tt__rm_socket() { # tt__rm_socket <socket パス>
 # socket ファイルを消す。サーバが既にいなければ、既定の socket dir から名前で組み立てて消す
 # (中断で trap が走らなかった前回の残骸を、次の run が回収できるようにするため)。
 tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
-  local name="$1" path="" pid="" ans="" comm="" owner="" lsof_ok=0
+  local name="$1" path="" pid="" ans="" comm="" OWNER="" grc=0
   # shellcheck disable=SC2034 # discard は tt__run_bounded へ**名前で**渡す出力先 (間接代入)
   local discard=""
   [ -n "$name" ] || return 0
@@ -147,22 +170,18 @@ tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
   # 正規化と照合を別実装で持つと 2 つの判定が必ず食い違う (§0-B)。主防御は名前チェックで、
   # テストが渡すのは自分で作った `-L <prefix>-$$` だけ。
   # **trigger: その一覧が非空になったら** shim 側へ公開関数を作ってここから呼ぶ。
-  owner=$(tt__pid_of_socket "$path") && lsof_ok=1
-  if [ "$lsof_ok" = 0 ]; then
-    printf 'tt_tmux_kill_socket: lsof が無く生死を確認できない (socket=%s)。何もしない\n' "$path" >&2
-    return 1
-  fi
   # 🚨 `set -e` の呼び出し元 (trap から呼ぶテストがある) では、**受けそこねた素のコマンドの
   # 非 0 でそこから先が丸ごと飛ぶ** (2 周目 P1-A: 停止要求が rc=2 を返して昇格も案内も消えた)。
   # ただし `[ cond ] && { ...; }` の**条件が偽**は errexit の対象外 (AND-OR の最後以外は適用
   # されない。実測 2026-09-16 で確認。`if` にしたのは読みやすさのためで、安全性の差は無い)
-  if [ -z "$owner" ]; then tt__rm_socket "$path"; return 0; fi   # 持ち主が居ない = dead
+  grc=0; tt__owner_gone_or_bail "$path" || grc=$?   # 持ち主が居ない = dead
+  case "$grc" in 0) return 0 ;; 2) return 1 ;; esac
   tt__run_bounded discard 3 tmux -L "$name" kill-server || :
-  owner=$(tt__pid_of_socket "$path") || :
-  if [ -z "$owner" ]; then tt__rm_socket "$path"; return 0; fi
+  grc=0; tt__owner_gone_or_bail "$path" || grc=$?
+  case "$grc" in 0) return 0 ;; 2) return 1 ;; esac
   # まだ持ち主が居る。pid を確定させて KILL へ昇格する。
   # 🚨 hung のときは相手が自分の pid を答えられないので、持ち主の pid をそのまま使う。
-  [ -n "$pid" ] || pid="$owner"
+  [ -n "$pid" ] || pid="$OWNER"
   if [ -n "$pid" ]; then
     # **撃つ直前に**素性を取り直す (聞いた時点の pid が既に死んで再利用されていると、
     # 無関係なプロセスを撃つ。窓は 0 にはならない = 残留リスクとして受容)。
@@ -173,11 +192,11 @@ tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
       kill -KILL "$pid" 2>/dev/null || :
       tt__wait_gone "$pid" 40 || :
     fi
-    owner=$(tt__pid_of_socket "$path") || :
-    if [ -z "$owner" ]; then tt__rm_socket "$path"; return 0; fi
+    grc=0; tt__owner_gone_or_bail "$path" || grc=$?
+    case "$grc" in 0) return 0 ;; 2) return 1 ;; esac
   fi
   printf 'tt_tmux_kill_socket: サーバを止められない (owner=%s socket=%s)。socket は残す。\n' \
-    "${owner:-不明}" "$path" >&2
+    "${OWNER:-不明}" "$path" >&2
   printf '  回収: lsof -t -- %s で pid を引いて kill -9 する\n' "$path" >&2
   return 1
 }
