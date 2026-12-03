@@ -37,7 +37,7 @@ zundamon-kaisetsu check | up | down | speakers | kana … | lint script.json | s
 mp4 の偽の Chrome / ffmpeg はテストのバイナリ自身を起こし直し (`mp4_test.go` の `TestFakeMP4Tool`)、共有の偽物 (`helpers_test.go`) を
 ほぼ全部のテストが使うため。テストから触る名前は公開名になっている。
 
-プロセスの子孫を止める処理は共有 module の [`src/proctree`](../proctree/) (mermaid の描画の中断・時間切れ)。
+プロセスの子孫を止める処理は共有 module の [`src/proctree`](../proctree/) (mermaid の描画の中断・時間切れ)、取り消しで抜けられる待ちは [`src/ctxwait`](../ctxwait/) (`internal/engine`)。テストの条件待ちは [`src/testwait`](../testwait/)。
 
 ## テスト
 
