@@ -30,7 +30,7 @@ push の入口は今は `bin/land` に寄っている (1133)。`bin/land` は pu
 - **記録する木**: 検査が緑で終わったとき、その run が見た作業ツリー全体の木 (tracked と untracked を、指紋と同じく `tmp/` と ignored を除いて、一時の index に書いた `git write-tree`) を、
   git の common dir の下の 1 か所に追記する (worktree をまたいで読めるように。どの worktree で・どの target で回したかも書く)。待ちの前後で指紋が変わった run は記録しない。
   memory の手順 (root の `make test` を緑にしてから commit する) では、検査の時点の木は未 commit だが、その後に全部を commit すれば `HEAD^{tree}` と同じ木になる
-- **記録する検査**: root の `make test` と、memory が許す代わりの組 (module の lint / test に加えて `make test-lint test-unused-excluding-tests`) の両方。
+- **記録する検査**: root の `make test` と、memory が許す代わりの組 (module の lint / test に加えて `make test-lint test-unused-excluding-tests test-dupscan-gate`) の両方。
   代わりの組は複数の target なので、全部が同じ木で緑になったときだけ記録する
 - **照合する木**: rebase の前の自分の `HEAD^{tree}`。rebase で他人の commit を取り込んだら、取り込んだ後の木は記録と比べず、`--check` の扱い (取り込みがあったときだけ回す) に任せる。
   `--check` を渡さずに取り込みがあったときは、取り込んだ commit と自分の commit の組み合わせを誰も検査していないと出す (止めはしない。872 の形はこれで出る)
@@ -54,8 +54,8 @@ push の入口は今は `bin/land` に寄っている (1133)。`bin/land` は pu
 ## 受け入れ条件
 
 - [x] 緑の `make test` の後に全部を commit して land すると通る (未 commit の木で記録しても、commit した木と照合して一致する)
-- [x] memory の代わりの組 (module の lint / test + `make test-lint test-unused-excluding-tests`) が全部緑の木でも通る
-- [x] README・issues/ だけを足して land しても通る。`_claude/rules` の md を変えたら通らない
+- [x] memory の代わりの組 (module の lint / test + `make test-lint test-unused-excluding-tests test-dupscan-gate`) が全部緑の木でも通る
+- [x] issues/ の md だけを足して land しても通る。`_claude/rules` の md・docs/ の md・root の README.md を変えたら通らない (README は 2 周目のレビューで外した)
 - [x] 検査の後に .go / .sh を 1 行変えて land すると、差のファイルが出る 、push の前で止まる (rc=1)
 - [x] 赤だった検査・指紋が変わった run の木は記録されない
 - [x] rebase で取り込みがあり `--check` が無いとき、組み合わせが未検査だと出る
@@ -71,9 +71,9 @@ push の入口は今は `bin/land` に寄っている (1133)。`bin/land` は pu
   - root の Makefile: `test` (test-guarded)・`test-lint`・`test-unused-excluding-tests` を run で包み、`make test-module M=src/<m>` (module の lint と test) を足した
   - `bin/land` の段 1.5: rebase の前の `HEAD^{tree}` を照合し、無ければ差のファイルと回すコマンドを出して rc=1 で止める。`--untested '<理由>'` で通し、理由を出す。
     取り込みがあり `--check` が無いときは、合わせた木を誰も検査していないと出す
-  - 文書だけの例外: issues/ の md・.keep・audit-log と root の README.md。docs/ は入れない (issue のパスの参照を tests/issues/test_issue_path_refs_not_stale.sh が見て、
+  - 文書だけの例外: issues/ の md・.keep・audit-log。docs/ と root の README.md は入れない (issue のパスの参照を tests/issues/test_issue_path_refs_not_stale.sh が repo 全体で見て、
     CI の Tests が回す)。`_claude/` の md・各 dir の README.md も入れない
-  - 代わりの組は、差に Go の module の変更が 1 つ以上あり、module の外の差が文書だけのときに限る。変えた module を go.mod の replace で使う module も求める
+  - 代わりの組 (test-lint・test-unused-excluding-tests・test-dupscan-gate・module) は、差に Go の module の変更が 1 つ以上あり、module の外の差が文書だけのときに限る。変えた module を go.mod の replace で使う module も求める
   - memory `make-lint-test-before-commit.md` の代わりの組の module の lint / test を `make test-module M=src/<dir>` で回すよう直した
     (`make -C` を直に打つと記録が残らず land が止まる)
 - テスト: `tests/bin/test_land.sh` の 21 節 (検査の記録 15 場面)、`tests/scripts/test_verified_trees_wiring.sh` (Makefile の包みと包んだ先のコマンドの実在)。
@@ -105,3 +105,21 @@ P1 2 件 / P2 5 件 / P3 9 件。P1・P2 は全部直した。
   - 文書だけの判定は新しい方から 50 本まで (偽の赤の向き)
   - `git_location_env_unset` が検査のコマンドにも効く (GIT_DIR を持ったまま make test を回すと別の repo を見る方が害が大きい。`git -c` を注入する呼び出し元は見つからなかった)
 - 検証: worktree で root の `make test` を回した (結果は下)
+
+### 敵対的レビュー 2 周目 (opus 1 本、直した差分に対して)
+
+P2 3 件 / P3 6 件。P2 は全部直した。
+
+- P2 代わりの組に `test-dupscan-gate` が入っていなかった (make test と CI は module をまたいだ写しを落とすのに、代わりの組では回らない) →
+  Makefile の `test-dupscan-gate` を run で包み (本体は `test-dupscan-gate-run`)、代わりの組の条件に足した。memory の組にも足した
+- P2 `make test TEST_SHARD=1/2` や `GO_PROJECT_DIRS=…` のように命令行で変数を上書きした run も `test` として記録していた → MAKEFLAGS に `M` 以外の変数の代入があれば記録しない
+  (GNU Make 3.81 の MAKEFLAGS は `s -- FOO=1 M=src/x` の形。実測)
+- P2 root の README.md を文書に数えていた (docs/ と同じく、issue のパスの参照の検査が repo 全体を見る) → 外した
+- P3 で直したもの: 配線のテストで label を完全一致で照合する (`module:` の前方一致では label の崩れを通す)、replace の `( … )` の形のテスト、
+  指紋を取ってから木を取るまでの隙間 (木を取った後に指紋を取り直して比べる)、git の外と assume-unchanged の印の場面のテスト
+- P3 で記録だけにしたもの: untracked のファイルが記録の木に入って照合が赤くなる (land は untracked があると先に止まるので届かない)、
+  test-runtime の中で Go を動かすテスト (tests/glogx/・tests/pro-con/ の e2e) は代わりの組で回らない (memory が許した組の射程。verified_trees.sh の冒頭に書いた)
+- 変異 (mutate-verify、どれも rc=0 で狙ったケースだけが赤):
+  6. MAKEFLAGS の上書きで記録を飛ばす分岐を外す → 「make の変数を上書きした run の木は記録しない」が赤
+  7. 代わりの組の test-dupscan-gate の条件を外す → 「代わりの組で test-dupscan-gate が欠けると止まる」が赤
+  8. DOC_RE に README.md を戻す → 「記録の後に README.md を足すと止まる」が赤

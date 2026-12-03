@@ -19,13 +19,15 @@
 # 判定 (check):
 #   1. <tree> に label `test` の記録がある → 検査済み
 #   2. 代わりの組 (memory の「root の make test が重いときの組」): <base> からの差に Go の module (src/<m>/go.mod を持つ dir) の変更が 1 つ以上あり、
-#      module の外の差が文書だけで、<tree> に `test-lint` と `test-unused-excluding-tests` と、要る module ごとの `module:src/<m>` が全部ある → 検査済み。
+#      module の外の差が文書だけで、<tree> に `test-lint`・`test-unused-excluding-tests`・`test-dupscan-gate` と、要る module ごとの `module:src/<m>` が全部ある → 検査済み。
+#      test-runtime の中で Go を動かすテスト (tests/glogx/・tests/pro-con/ の e2e など) はこの組では回らない (make test でだけ見る。memory が許した組の射程)
 #      要る module = 変えた module と、go.mod の replace (`=> ../<m>`) でそれを使う module (辿った先も)。消した module の中の差は module の外の差に数える
 #   3. 1 か 2 を満たす記録の木 R のどれか (新しい方から 50 本) と <tree> の差が文書だけ → 検査済み
 #   どれも無ければ、最後に 1 を満たした木との差のファイルを出して rc=1。
 #
-# 文書だけとみなすパス (DOC_RE): issues/ の md・.keep・audit-log (pre-push と CI の Issues が見る。md 以外は issues.yml が落とす形と揃える)・root の README.md。
-#   docs/ は入れない (issue のパスの参照を tests/issues/test_issue_path_refs_not_stale.sh が検査し、CI の Tests が回す)。
+# 文書だけとみなすパス (DOC_RE): issues/ の md・.keep・audit-log (pre-push と CI の Issues が見る。md 以外は issues.yml が落とす形と揃える)。
+#   docs/ と root の README.md は入れない (issue のパスの参照を tests/issues/test_issue_path_refs_not_stale.sh が repo 全体で検査し、
+#   pre-push は issues/ を触らない push ではそれを回さず、CI の Tests だけが赤くなる)。
 #   `_claude/` の md・agents の md・各 dir の README.md / CLAUDE.md も入れない (make test の検査 test_agents_index.sh・
 #   test_claude_md_compact_fidelity.sh・test_claude_links_complete.sh・常時読み込みの予算などが読む)。
 #
@@ -35,7 +37,7 @@
 set -uo pipefail
 unset CDPATH
 
-DOC_RE='^(issues/.*\.md|issues/(.*/)?\.keep|issues/audit-log|README\.md)$'
+DOC_RE='^(issues/.*\.md|issues/(.*/)?\.keep|issues/audit-log)$'
 MAX_LINES=4000
 KEEP_LINES=2000
 
@@ -127,7 +129,7 @@ consumers() {
 # alt_ok <tree> <base>: 代わりの組が <tree> に揃っているか
 alt_ok() {
   local f m mods="" need
-  has "$1" test-lint && has "$1" test-unused-excluding-tests || return 1
+  has "$1" test-lint && has "$1" test-unused-excluding-tests && has "$1" test-dupscan-gate || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     m=$(module_of "$f" "$1")
@@ -160,10 +162,18 @@ case "${1:-}" in
     if (repo_init); then
       before=$("$self_dir/tree_fingerprint.sh" print 2>/dev/null) || before=""
       if [ -n "$before" ]; then pre=$(repo_init && worktree_tree) || pre=""; fi
+      # 指紋を取ってから木を取るまでの編集を、木を取った後の指紋で見る
+      if [ -n "$pre" ] && ! "$self_dir/tree_fingerprint.sh" check "$before" >/dev/null 2>&1; then pre=""; fi
     fi
     rc=0
     (cd "$orig" && "$@") || rc=$?
     [ "$rc" -eq 0 ] || exit "$rc"
+    # 命令行で変数を上書きした make (TEST_SHARD=1/2・GO_PROJECT_DIRS=…) は検査の範囲を絞りうるので記録しない。M (test-module の対象) だけは label に入っている
+    overrides=$(printf '%s\n' "${MAKEFLAGS:-}" | tr ' ' '\n' | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | grep -vE '^M=' || true)
+    if [ -n "$overrides" ]; then
+      warn "$label は緑だが、make の命令行の変数の上書き ($(printf '%s' "$overrides" | tr '\n' ' ')) があり、検査の範囲が絞られうるので記録しない"
+      exit 0
+    fi
     if ! repo_init; then
       warn "$label は緑だが、git の作業ツリーの外なので木を記録しない"
       exit 0

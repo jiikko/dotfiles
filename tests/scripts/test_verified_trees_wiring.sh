@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# root の Makefile が、bin/land の照合する木を記録する検査 (test・test-lint・test-unused-excluding-tests・test-module) を
+# root の Makefile が、bin/land の照合する木を記録する検査 (test・test-lint・test-unused-excluding-tests・test-dupscan-gate・test-module) を
 # scripts/verified_trees.sh の run で包み、包んだ先のコマンドが実在することを確かめる。
 # なぜ: tests/bin/test_land.sh は verified_trees.sh を直に呼ぶので、Makefile の label の取り違えや、包んだコマンドの名前の崩れ
 # (空白が落ちて次の target と繋がる等) が緑のまま通る。崩れると make test が常に赤になり、記録が書かれず land が止まる。
@@ -9,14 +9,14 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 MK="$ROOT_DIR/Makefile"
 fail=0
 checked=0
-# expect_wrap <target> <label の字面の先頭> <包んだ先の最初の語 (Makefile の字面)>
+# expect_wrap <target> <label の字面 (scripts/verified_trees.sh の check が照合する名前)> <包んだ先の最初の語 (Makefile の字面)>
 expect_wrap() {
   local recipe line first
   checked=$((checked + 1))
   recipe=$(sed -n "/^$1:/,/^\$/p" "$MK")
-  line=$(printf '%s\n' "$recipe" | grep -F "verified_trees.sh run $2" | grep -F ' -- ' | head -1)
+  line=$(printf '%s\n' "$recipe" | grep -F "verified_trees.sh run $2 -- " | head -1)
   if [ -z "$line" ]; then
-    printf '✗ %s: verified_trees.sh run %s… -- で包んでいない\n' "$1" "$2"; fail=1; return
+    printf '✗ %s: verified_trees.sh run %s -- で包んでいない\n' "$1" "$2"; fail=1; return
   fi
   first=$(printf '%s\n' "$line" | sed -E 's/^[^-]*verified_trees\.sh run .* -- ([^ ]+).*/\1/')
   if [ "$first" != "$3" ]; then
@@ -31,7 +31,8 @@ expect_wrap() {
 expect_wrap test-guarded test '$(MAKE)'
 expect_wrap test-lint test-lint scripts/run_make_targets_parallel.sh
 expect_wrap test-unused-excluding-tests test-unused-excluding-tests scripts/check_unused_excluding_tests.sh
-expect_wrap test-module 'module:' '$(MAKE)'
+expect_wrap test-dupscan-gate test-dupscan-gate '$(MAKE)'
+expect_wrap test-module 'module:$(patsubst ./%,%,$(patsubst %/,%,$(M)))' '$(MAKE)'
 # test-lint の並べた target が 1 つ以上あり、どれも Makefile の target であること (語が繋がると存在しない target になる)
 targets=$(sed -n '/^test-lint:/,/^$/p' "$MK" | grep -F 'run_make_targets_parallel.sh' | sed -E 's/.*run_make_targets_parallel\.sh //')
 n=0

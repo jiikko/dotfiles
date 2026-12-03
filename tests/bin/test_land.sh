@@ -501,13 +501,13 @@ land_raw vt_edited
 expect_rc "検査の後に .sh を変えると止まる" vt_edited 1
 grep -q 'A	tool.sh' "$work/vt_edited.log" || fail "検査の後の変更: 差のファイル (tool.sh) を出していない"
 
-# 21d. 記録の後に README.md と issues/ だけを足しても通る。_claude/rules の md は通らない
+# 21d. 記録の後に issues/ の md だけを足しても通る。_claude/rules の md は通らない
 setup vt_docs
 vrun vt_docs test -- true
-mkdir -p "$work/vt_docs/wt/issues"
-printf 'r\n' >"$work/vt_docs/wt/README.md"
+mkdir -p "$work/vt_docs/wt/issues/done"
 printf 'i\n' >"$work/vt_docs/wt/issues/1-x.md"
-git -C "$work/vt_docs/wt" add README.md issues && git -C "$work/vt_docs/wt" commit -qm docs
+printf 'd\n' >"$work/vt_docs/wt/issues/done/2-y.md"
+git -C "$work/vt_docs/wt" add issues && git -C "$work/vt_docs/wt" commit -qm docs
 land_raw vt_docs
 expect_rc "記録の後に文書だけを足すと通る" vt_docs 0
 grep -q '差が文書だけ' "$work/vt_docs.log" || fail "文書だけ: 理由を出していない"
@@ -518,8 +518,8 @@ printf 'r\n' >"$work/vt_rules/wt/_claude/rules/x.md"
 git -C "$work/vt_rules/wt" add _claude && git -C "$work/vt_rules/wt" commit -qm rule
 land_raw vt_rules
 expect_rc "記録の後に _claude/rules の md を変えると止まる" vt_rules 1
-# docs/ の md (issue のパスの参照を make test が検査する) と issues/ の md 以外は文書に数えない
-for p in docs/x.md issues/x.sh; do
+# docs/ の md と root の README.md (issue のパスの参照を make test が検査する)、issues/ の md 以外は文書に数えない
+for p in docs/x.md README.md issues/x.sh; do
   n="vt_nondoc_${p//[\/.]/_}"
   setup "$n"
   vrun "$n" test -- true
@@ -538,8 +538,17 @@ printf 'module m\n' >"$work/vt_alt/wt/src/m/go.mod"
 git -C "$work/vt_alt/wt" add src && git -C "$work/vt_alt/wt" commit -qm m
 vrun vt_alt test-lint -- true
 vrun vt_alt test-unused-excluding-tests -- true
+vrun vt_alt test-dupscan-gate -- true
 land_raw vt_alt
 expect_rc "代わりの組で module が欠けると止まる" vt_alt 1
+setup vt_alt_dup
+git -C "$work/vt_alt_dup/wt" push -q origin HEAD:master
+mkdir -p "$work/vt_alt_dup/wt/src/m"
+printf 'module m\n' >"$work/vt_alt_dup/wt/src/m/go.mod"
+git -C "$work/vt_alt_dup/wt" add src && git -C "$work/vt_alt_dup/wt" commit -qm m
+for l in test-lint test-unused-excluding-tests module:src/m; do vrun vt_alt_dup "$l" -- true; done
+land_raw vt_alt_dup
+expect_rc "代わりの組で test-dupscan-gate が欠けると止まる" vt_alt_dup 1
 vrun vt_alt module:src/m -- true
 land_raw vt_alt
 expect_rc "代わりの組が揃うと通る" vt_alt 0
@@ -547,18 +556,18 @@ expect_rc "代わりの組が揃うと通る" vt_alt 0
 setup vt_alt_use
 mkdir -p "$work/vt_alt_use/wt/src/m" "$work/vt_alt_use/wt/src/c"
 printf 'module m\n' >"$work/vt_alt_use/wt/src/m/go.mod"
-printf 'module c\nreplace m => ../m\n' >"$work/vt_alt_use/wt/src/c/go.mod"
+printf 'module c\n\nreplace (\n\tx => ../x\n\tm => ../m\n)\n' >"$work/vt_alt_use/wt/src/c/go.mod"
 git -C "$work/vt_alt_use/wt" add src && git -C "$work/vt_alt_use/wt" commit -qm base
 git -C "$work/vt_alt_use/wt" push -q origin HEAD:master
 printf 'module m // x\n' >"$work/vt_alt_use/wt/src/m/go.mod"
 git -C "$work/vt_alt_use/wt" commit -qam m2
-for l in test-lint test-unused-excluding-tests module:src/m; do vrun vt_alt_use "$l" -- true; done
+for l in test-lint test-unused-excluding-tests test-dupscan-gate module:src/m; do vrun vt_alt_use "$l" -- true; done
 land_raw vt_alt_use
 expect_rc "変えた module を使う module が欠けると止まる" vt_alt_use 1
 vrun vt_alt_use module:src/c -- true
 printf 'y\n' >"$work/vt_alt_use/wt/tool.sh"
 git -C "$work/vt_alt_use/wt" add tool.sh && git -C "$work/vt_alt_use/wt" commit -qm tool
-for l in test-lint test-unused-excluding-tests module:src/m module:src/c; do vrun vt_alt_use "$l" -- true; done
+for l in test-lint test-unused-excluding-tests test-dupscan-gate module:src/m module:src/c; do vrun vt_alt_use "$l" -- true; done
 land_raw vt_alt_use
 expect_rc "module の外の変更があると代わりの組では止まる" vt_alt_use 1
 
@@ -573,6 +582,28 @@ vrun vt_red test -- sh -c 'printf z >"$0"' "$work/vt_red/wt/mine.txt"
 git -C "$work/vt_red/wt" checkout -q -- mine.txt
 land_raw vt_red
 expect_rc "走っている間に作業ツリーが変わった run の木は記録しない" vt_red 1
+
+# make の命令行で変数を上書きした run (TEST_SHARD=1/2 など) は範囲が絞られうるので記録しない。M だけは label に入るので記録する
+setup vt_flags
+(cd "$work/vt_flags/wt" && MAKEFLAGS='s -- TEST_SHARD=1/2' "$VT" run test -- true) >/dev/null 2>&1
+land_raw vt_flags
+expect_rc "make の変数を上書きした run の木は記録しない" vt_flags 1
+(cd "$work/vt_flags/wt" && MAKEFLAGS='s -- M=src/x' "$VT" run test -- true) >/dev/null 2>&1
+land_raw vt_flags
+expect_rc "M だけを渡した run の木は記録する" vt_flags 0
+# skip-worktree / assume-unchanged の印のファイルがある run は記録しない (印を外してから land を打つ)
+setup vt_flagged
+git -C "$work/vt_flagged/wt" update-index --assume-unchanged mine.txt
+vrun vt_flagged test -- true
+git -C "$work/vt_flagged/wt" update-index --no-assume-unchanged mine.txt
+land_raw vt_flagged
+expect_rc "assume-unchanged の印がある run の木は記録しない" vt_flagged 1
+# git の外でも cmd は走り、rc を変えない
+outside=$(mktemp -d "$work/outside.XXXXXX")
+o_rc=0; (cd "$outside" && "$VT" run test -- sh -c 'touch ran; exit 3') >/dev/null 2>&1 || o_rc=$?
+[ "$o_rc" -eq 3 ] && [ -f "$outside/ran" ] || fail "git の外: cmd を走らせて rc を返していない (rc=$o_rc)"
+o_rc=0; (cd "$outside" && "$VT" run test -- true) >/dev/null 2>&1 || o_rc=$?
+[ "$o_rc" -eq 0 ] || fail "git の外: 緑の cmd の rc を変えた (rc=$o_rc)"
 
 # 21g. --untested で通り、理由が出力に残る
 setup vt_untested
