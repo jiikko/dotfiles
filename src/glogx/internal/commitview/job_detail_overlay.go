@@ -72,6 +72,15 @@ func (o *JobDetailOverlay) StartOpen(key string, rows int) (needFetch bool) {
 // 呼び出し時に detailKey() から取り直した live な値を渡すこと (snapshot 禁止: リフレッシュで
 // job 数が縮み panelCursor がクランプされ key が変わる経路に追従するため)。
 func (o *JobDetailOverlay) Receive(msg JobDetailMsg, currentKey string, rows int) {
+	if msg.ghErr != nil {
+		// 取得の失敗は閉じる (diff / PR の overlay と同じ)。開いたままだと「(詳細なし)」と同じ絵になり、
+		// 失敗の印 (ghErr) は次の CI の取得が成功すると消えるので、ログが無い job に見える
+		o.cache.Abort(msg.key)
+		if o.open && currentKey == msg.key {
+			o.Close()
+		}
+		return
+	}
 	if msg.lines == nil {
 		o.cache.Abort(msg.key)
 		return

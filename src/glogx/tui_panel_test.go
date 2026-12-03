@@ -1397,3 +1397,23 @@ func TestBasisFetchFailureDoesNotPinNoChecks(t *testing.T) {
 		t.Errorf("失敗の後も取得中の札が残っている")
 	}
 }
+
+// job 詳細の取得に失敗したら popup を閉じる (diff / PR と同じ)。開いたままだと「(詳細なし)」と同じ絵になり、
+// 失敗の警告 (ghErr) は次の CI の取得の成功で消えるので、ログの無い job と見分けが付かなくなる。
+func TestBrowseJobDetailFetchFailureClosesPopup(t *testing.T) {
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	m.statuses = statusesFor(m, gitdata.StateFailure)
+	withJobs(m, 0)
+	m.openPanel()
+	m.handleKey("j")
+	if _, cmd := m.handleKey("l"); cmd == nil {
+		t.Fatal("l で詳細取得 Cmd が返らない")
+	}
+	m.Update(commitview.NewJobDetailMsg(m.detailKey(), nil, &gitdata.GHError{Kind: gitdata.GHOther, Detail: "gh: timeout"}))
+	if *m.detailOv.Fixture().Open() {
+		t.Fatalf("取得に失敗したのに詳細を開いたまま:\n%s", m.View().Content)
+	}
+	if m.ghErr == nil {
+		t.Error("失敗を警告に出していない")
+	}
+}
