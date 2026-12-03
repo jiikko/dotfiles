@@ -56,9 +56,11 @@ make test-shellcheck # runs shellcheck on shell-compatible scripts
 make test-yaml   # yamllint on workflow/pre-commit config
 make test-json   # jq validation for JSON configs
 make test-lint   # aggregate lint target (shellcheck + zsh syntax + YAML + JSON + karabiner + actionlint + gitconfig + ruby syntax + the repo-wide scripts/check_*.sh gates; full list in the Makefile)
-make test-src    # lint + unused check + test for all Go projects under src/ (same coverage as CI's src_*.yml)
+make test-src    # lint + unused check + dupscan gate + test for all Go projects under src/ (same coverage as CI's src_*.yml)
+make test-dupscan-gate # only the dupscan gate (duplicated code added since the base; also part of test-src)
 make test-runtime # aggregate runtime target (syntax + auto-discovered tests/**/test_*.sh + bats)
 make test-bats   # bats tests (skips if bats is not installed)
+make test-pro-con-slow # pro-con e2e that take a minute or more (not part of make test; CI runs them in src_pro-con.yml)
 make test-changed PATHS="a b"  # only the tests that cover the given paths (PATHS is required; DRY_RUN=1 lists them)
 make test-dir DIR=tests/<dir>  # run one tests/ directory
 make test-fresh  # run the tests in a fresh checkout of HEAD (catches files that are not in git; run before push)
