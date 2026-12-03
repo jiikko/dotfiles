@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Aggregate GitHub Actions usage from a GitHub billing usage-report CSV,
+private repositories only, and rank the biggest time consumers.
+
+Usage:
+    python3 gha-usage.py usageReport_2026-11.csv [--top 15] [--all]
+    python3 gha-usage.py old.csv new.csv        # month-over-month diff
+
+Get the CSV from: GitHub -> Settings -> Billing and licensing -> Usage
+-> "Get usage report" (Detailed, pick the month). It is emailed to you.
+
+Public repositories are excluded (Actions is free/unlimited there).
+The public list is read from ~/.config/gha-usage/public-repos.txt when it
+exists (one repo name per line, '#' comments allowed); otherwise the
+built-in seed below is used. Repos not in the list are treated as private.
+"""
+import argparse
+import collections
+import csv
+import json
+import os
+import sys
+
+BUILTIN_PUBLIC = {
+    "dotfiles",
+    "swift-smbee",
+    "swift-standard-app-components",
+}
+
+
+def load_public():
+    path = os.path.expanduser("~/.config/gha-usage/public-repos.txt")
+    if os.path.exists(path):
+        names = set()
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#"):
+                    names.add(line)
+        return names, path
+    return set(BUILTIN_PUBLIC), "(built-in seed)"
+
+
+def aggregate(csv_path, public):
+    """Return dict with totals and per-repo / per-workflow aggregates."""
+    with open(csv_path, encoding="utf-8-sig", newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["product"] == "actions"]
+    if not rows:
+        raise SystemExit(f"no actions rows in {csv_path}")
+
+    dates = [r["date"] for r in rows]
+    repo_min, repo_cost = collections.defaultdict(float), collections.defaultdict(float)
+    wf_min, wf_cost, wf_sku = {}, {}, collections.defaultdict(collections.Counter)
+    priv_min = priv_cost = 0.0
+
+    for r in rows:
+        repo = r["repository"]
+        qty = float(r["quantity"])
+        gross = float(r["gross_amount"])
+        if repo in public:
+            continue
+        repo_cost[repo] += gross
+        priv_cost += gross
+        if r["unit_type"] == "minutes":
+            wf = r["workflow_path"].split("/")[-1] or "(unknown)"
+            key = (repo, wf)
+            repo_min[repo] += qty
+            priv_min += qty
+            wf_min[key] = wf_min.get(key, 0.0) + qty
+            wf_cost[key] = wf_cost.get(key, 0.0) + gross
+            wf_sku[key][r["sku"]] += qty
+
+    return {
+        "period": (min(dates), max(dates)),
+        "priv_min": priv_min,
+        "priv_cost": priv_cost,
+        "repo_min": repo_min,
+        "repo_cost": repo_cost,
+        "wf_min": wf_min,
+        "wf_cost": wf_cost,
+        "wf_sku": wf_sku,
+    }
+
+
+def fmt_ranking(agg, top):
+    lines = []
+    total = agg["priv_min"] or 1.0
+    lines.append("== Repositories (private) ==")
+    for repo, m in sorted(agg["repo_min"].items(), key=lambda kv: -kv[1]):
+        lines.append(
+            f"{m:9.0f} min  ${agg['repo_cost'][repo]:7.2f}  {m / total * 100:5.1f}%  {repo}"
+        )
+    lines.append("")
+    lines.append(f"== Workflows (private, top {top}) ==")
+    ranked = sorted(agg["wf_min"].items(), key=lambda kv: -kv[1])
+    for (repo, wf), m in ranked[:top]:
+        skus = ", ".join(
+            f"{s.replace('actions_', '')} {q:.0f}"
+            for s, q in agg["wf_sku"][(repo, wf)].most_common()
+        )
+        lines.append(
+            f"{m:9.0f} min  ${agg['wf_cost'][(repo, wf)]:7.2f}  {m / total * 100:5.1f}%  "
+            f"{repo} / {wf}  [{skus}]"
+        )
+    if ranked:
+        (repo, wf), m = ranked[0]
+        lines.append("")
+        lines.append(
+            f"Bottleneck: {repo} / {wf} = {m:.0f} min "
+            f"({m / total * 100:.1f}% of all private minutes)"
+        )
+    return lines
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("csv", nargs="+", help="usage report CSV file(s); two files = diff")
+    ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--all", action="store_true", help="show every workflow")
+    args = ap.parse_args()
+
+    public, src = load_public()
+    top = 10**9 if args.all else args.top
+
+    aggs = [aggregate(p, public) for p in args.csv]
+    a = aggs[0]
+    print(f"File: {args.csv[0]}")
+    print(f"Period: {a['period'][0]} .. {a['period'][1]}")
+    print(f"Excluded as public ({src}): {', '.join(sorted(public))}")
+    print(
+        f"Private total: {a['priv_min']:.0f} min, gross ${a['priv_cost']:.2f} "
+        "(gross is pre-discount list price)"
+    )
+    print()
+    print("\n".join(fmt_ranking(a, top)))
+
+    if len(aggs) > 1:
+        b = aggs[1]
+        print()
+        print(f"== Diff vs {args.csv[1]} ({b['period'][0]} .. {b['period'][1]}) ==")
+        print(
+            f"Private total: {a['priv_min']:.0f} -> {b['priv_min']:.0f} min "
+            f"({b['priv_min'] - a['priv_min']:+.0f}), "
+            f"${a['priv_cost']:.2f} -> ${b['priv_cost']:.2f}"
+        )
+        keys = set(a["wf_min"]) | set(b["wf_min"])
+        deltas = sorted(
+            ((b["wf_min"].get(k, 0.0) - a["wf_min"].get(k, 0.0), k) for k in keys),
+            key=lambda x: -abs(x[0]),
+        )
+        for d, (repo, wf) in deltas[:10]:
+            if d:
+                print(f"{d:+9.0f} min  {repo} / {wf}")
+
+
+if __name__ == "__main__":
+    main()
