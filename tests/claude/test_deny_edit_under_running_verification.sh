@@ -41,9 +41,10 @@ cleanup() {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
-# 本物の待ち列 (~/.local/state/serial-run) を読み書きしない。HOME は差し替えない (serial-run の入口のビルドが Go のキャッシュを HOME の下に持つ)
-export SERIAL_RUN_STATE_DIR="$TMP_DIR/state" XDG_STATE_HOME="$TMP_DIR/xdg" SERIAL_RUN_SCOPE=machine
-unset SERIAL_RUN_HELD SERIAL_RUN_HOOK_DISABLE
+# 本物の待ち列 (~/.local/state/serial-run) を読み書きしない。HOME は差し替えない (serial-run の入口のビルドが Go のキャッシュを HOME の下に持つ)。
+# SERIAL_RUN_SCOPE は外す: 本番の Claude の run は repo ごとの列に札を出すので、edit-guard がその列も拾うことをここで見る (Go のテストは machine の列だけを使う)
+export SERIAL_RUN_STATE_DIR="$TMP_DIR/state" XDG_STATE_HOME="$TMP_DIR/xdg"
+unset SERIAL_RUN_HELD SERIAL_RUN_HOOK_DISABLE SERIAL_RUN_SCOPE
 
 REPO="$TMP_DIR/repo"
 git init -q "$REPO"
@@ -84,7 +85,7 @@ expect "" "走っている run が無ければ何も出さない" S1 "$REPO/x.go
 mkfifo "$GATE"
 ( cd "$REPO" && CLAUDE_CODE_SESSION_ID=S1 exec "$ROOT_DIR/bin/serial-run" -- /bin/sh -c "echo started > '$TMP_DIR/started'; read _ < '$GATE'" ) &
 RUN_PID=$!
-run_started() { [ -f "$TMP_DIR/started" ] && grep -q '"run_start"' "$SERIAL_RUN_STATE_DIR"/default/queue/*.ticket 2>/dev/null; }
+run_started() { [ -f "$TMP_DIR/started" ] && grep -q '"run_start"' "$SERIAL_RUN_STATE_DIR"/repo-*/queue/*.ticket 2>/dev/null; }
 TT_WAIT_TICKS=300 tt_wait_until run_started || { echo "✗ serial-run の子が走り出さない"; exit 1; }
 
 expect "deny" "このセッションの run の作業ツリーへの Edit を止める" S1 "$REPO/x.go"

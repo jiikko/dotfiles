@@ -68,6 +68,29 @@ PreToolUse (Edit / Write / NotebookEdit) の hook で、書く先のファイル
 - 同じ id の claude を 2 つ開くと互いに止め合う (`--resume` を 2 つの端末で): 同じ session の run なので rule の上では止めるのが正しい。止められた側は pid の kill で抜けられる
 - 死んだ札の probe が Edit のたびに ps を呼ぶ費用: 壊れず、待ち手が来るまでの間だけ
 
+## 実装の敵対的レビュー (opus 2 体を直列。観点: 止めすぎ・壊れ方 / 素通り・false green)
+
+採ったもの (直してテストと変異で押さえた):
+- probe の重なり (P2): probe は読むだけでも札に LOCK_EX を取るので、並列の Edit・他の session の Edit の probe と重なると、TaskStop した後の死んだ札・孤児の札が「生きた自分の run」に見えて deny する
+  (`queue.go` の `stateOfMode` の `!dead` → `os.Open` 成功 → `stateAlive`)。生きて見えた札は持ち主の pid (`kill -0`) で確かめ直し、居なければ子の有無で孤児か死んだ札に戻す
+- deny の文の「pid を kill」(P2): 同じ session の id を持つ subagent の run の pid を兄弟の agent が kill しうる。「自分の Bash で起こした run なら TaskStop」「別の agent の run の pid は kill しない」に直した
+- 本番の列 (repo ごと) を拾う経路がテストに無い (P2): Go のテストは machine の列だけだった。shell のテストを repo ごとの列で回すようにした (変異「default の列だけを見る」で red)
+- パスを文字列で比べる (P3。2 体とも): 大小違いの cwd・NFD/NFC で cwd の下・tmp/ の判定が外れる。祖先を上って (dev, ino) で比べる `relUnder` に寄せ、`covers` の `realPath(cwd)` (外しても緑だった) も要らなくなった
+- check-ignore が `:x.md` を pathspec の magic として x.md と読む (P3): `./` を付けて渡す。`--literal-pathspecs` は check-ignore が受け付けず rc 128 になる (git 2.55.0 で実測) ので採らない
+- 環境の値への fallback を戻しても緑・MultiEdit の欄を消しても緑 (P3): テストを足した
+- hook.log の「札を開けない」は ps の失敗 (`orphanChild` の stateUnknown) でも出る (P3): 文言を直した
+
+採らなかったもの (理由):
+- 札の session が空のときに hook.log へ 1 行残す (P2): 人の端末の `make test` が走っている間、Edit のたびに 1 行増える。Claude Code が Bash へ session id を渡さなくなる退行は、land の後の確認 (本体の hook で止まるのを見る) と README の「検出しないもの」で受ける
+- `[id]` のような glob の字を含むパスを check-ignore が文字クラスとして読む (P3): 再現しなかった。文字クラスなら当たる規則 (`app/i/`) を置いても、追跡済み・未追跡の `app/[id]/page.tsx` はどちらも ignore と読まれなかった (git 2.55.0)
+- TaskStop の後も最大 30 秒 (`intGrace`) deny が続く (P3): 子が自分で終わるまでの間で、その間も run の結果は書き換えで無効になる
+- Claude の Bash から起こした tmux サーバの global な環境に session id が残り、人のペインの run が自分の run と読まれる (P3。推測): 人がペインで打つ claude は自分の id で上書きする。素のシェルの run だけが当たり、その run は pid の kill で止められる
+- `/clear` の後に Bash の環境の id と hook の入力の id がずれるか (P3。未実測): ずれたら知らせるだけになる (止め漏れの側)。ずれを見つけたら札の session の取り方を見直す
+- `gitOutput` に WaitDelay が無い (P3): `core.fsmonitor=false` を付けており、孫が stdout を握る形が見つかっていない
+- symlink 越しに hook を起動すると root が `$HOME` になって無効になる (P3): settings は実体のパスを指す。`serial-run-wrap.sh` と同じ書き方
+- `run_start` の書き込みに失敗した run は終わるまで通る (P3): ディスクフル・EIO のときだけで、最後の網 (指紋・rc=9) が残る
+- 自分の run と他の run が同じ木で重なる組のテスト (P3): `-l` の列と repo の列が重なるときだけ。deny の文の並びの変異は見た目の退行で、判定は変わらない
+
 ## 受け入れ条件
 
 - [x] 走っている run の木の中のファイルへの Edit / Write が deny され、文に run の cwd とコマンドが出る
@@ -85,4 +108,7 @@ PreToolUse (Edit / Write / NotebookEdit) の hook で、書く先のファイル
     dir の symlink は git が cwd で解くので `realPath` はファイルの symlink でしか効かない。この 3 つをテストに足し (git には人の global の設定を読ませない)、9 本とも red を確かめた
 - 文書: `verify-execution-not-just-exit-code.md` の該当項・`src/serialrun/README.md` の節・`docs/tools/serial-run.md`・`docs/README.md`
 
-残り: 実装の敵対的レビュー・root の `make test`・land・land の後に本体の hook で止まるのを見る (未着手)
+- 実装の敵対的レビューの指摘を直した (上節)。変異は 15 本 (元の 9 本を今のコードに合わせて当て直し + probe の確かめ直し・`relUnder` を文字列の比べに戻す・`./` を外す・環境の値への fallback・MultiEdit の欄・default の列だけを見る)。
+  `relUnder` を文字列の比べに戻す変異は 1 回目に緑だった (テストの子が親の PWD を継ぎ、札の cwd が getcwd の綴りに戻っていた)。子に PWD を渡して red を確かめた
+
+残り: 直した差分への敵対的レビューの 2 周目・root の `make test`・land・land の後に本体の hook で止まるのを見る (未着手)

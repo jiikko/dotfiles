@@ -65,7 +65,8 @@ func startHeldIn(f *fixture, dir, session, name string) (gate string) {
 	gate = f.gate(name)
 	cmd := exec.Command(bin, "--", "/bin/sh", "-c", "echo start "+name+" >> "+f.log+"; read _ < "+gate)
 	cmd.Dir = dir
-	cmd.Env = f.env(sessionEnv + "=" + session)
+	// PWD も dir にする (シェルで cd して打つのと同じ。serial-run の札の cwd は $PWD の綴りになる)。親の PWD を継ぐと getcwd の綴りに戻る
+	cmd.Env = f.env(sessionEnv+"="+session, "PWD="+dir)
 	f.track(cmd)
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
@@ -118,7 +119,7 @@ func TestEditGuardDeniesOwnRunningTreeOnly(t *testing.T) {
 	wt := worktreeOf(t, repo, filepath.Join(t.TempDir(), "wt"))
 	// repo の dir の中に置いた worktree (dotfiles の .claude/worktrees/ の形)。cwd の下かだけで見ると、repo の root の run がこの中まで止める
 	nested := worktreeOf(t, repo, filepath.Join(repo, ".wt", "n"))
-	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.log\n.wt/\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.log\n.wt/\n/x.md\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	g := startHeldIn(f, repo, "S1", "A")
@@ -141,10 +142,11 @@ func TestEditGuardDeniesOwnRunningTreeOnly(t *testing.T) {
 		"ignore されたファイル":    filepath.Join(repo, "out.log"),
 		"repo の外":           filepath.Join(t.TempDir(), "x.go"),
 		"tmp で始まる別の dir":    filepath.Join(repo, "tmpx", "y.go"), // tmp の除外が前方一致で広がっていないか
+		":x.md":             filepath.Join(repo, ":x.md"),        // pathspec の magic として x.md (ignore 済み) と読まない
 	} {
 		got := runGuard(t, f.state, editInput("S1", p))
 		want := ""
-		if name == "tmp で始まる別の dir" {
+		if name == "tmp で始まる別の dir" || name == ":x.md" {
 			want = "deny"
 		}
 		if got.decision != want || got.context != "" {
@@ -179,6 +181,11 @@ func TestEditGuardOnlyNotesOtherSessionsRun(t *testing.T) {
 	got := runGuard(t, f2.state, editInput("S1", p))
 	if got.decision != "" || !strings.Contains(got.context, "/bin/sh -c echo start B") {
 		t.Errorf("他の session の run で止めた / 知らせない: %q", got.raw)
+	}
+	// 入力に session_id が無いとき、hook の process の環境の値 (継いだ値かもしれない) へ落とさない
+	t.Setenv(sessionEnv, "S2")
+	if got := runGuard(t, f2.state, editInput("", p)); got.decision != "" || got.context == "" {
+		t.Errorf("session_id の無い入力を環境の値で自分の run と読んだ: %q", got.raw)
 	}
 	f2.release(g2)
 }
@@ -220,7 +227,12 @@ func TestEditGuardLimitsToRunCwdSubtree(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g := startHeldIn(f, sub, "S1", "A")
+	// 大小を区別しない FS (macOS の既定) では、run の cwd を書く先と違う綴りで起こす (札の cwd は $PWD の綴りになる)。綴りの文字列で比べると cwd の下を止め損ねる
+	runCwd := sub
+	if spelled := filepath.Join(repo, "src", "FOO"); sameFile(spelled, sub) {
+		runCwd = spelled
+	}
+	g := startHeldIn(f, runCwd, "S1", "A")
 	waitRunStart(f, 1)
 	if got := runGuard(t, f.state, editInput("S1", filepath.Join(sub, "a.go"))); got.decision != "deny" {
 		t.Errorf("cwd の下を止めない: %q", got.raw)
@@ -255,6 +267,7 @@ func TestEditGuardResolvesPathSpellings(t *testing.T) {
 		"ファイルの symlink": editInput("S1", fileLink),
 		"まだ無い dir":      editInput("S1", filepath.Join(repo, "new", "deep", "x.go")),
 		"相対パス":          {"tool_name": "Write", "session_id": "S1", "cwd": repo, "tool_input": map[string]any{"file_path": "sub/x.go"}},
+		"MultiEdit":     {"tool_name": "MultiEdit", "session_id": "S1", "cwd": "/", "tool_input": map[string]any{"file_path": filepath.Join(repo, "m.go")}},
 		"NotebookEdit":  {"tool_name": "NotebookEdit", "session_id": "S1", "cwd": "/", "tool_input": map[string]any{"notebook_path": filepath.Join(repo, "n.ipynb")}},
 	}
 	for name, in := range cases {
@@ -290,9 +303,32 @@ func TestEditGuardOrphanAndDeadTickets(t *testing.T) {
 	if got.decision != "" || !strings.Contains(got.context, "子 pid") {
 		t.Errorf("孤児の札で止めた / 知らせない: %q", got.raw)
 	}
+	// 別の hook の probe が同じ札の lock を持っている間 (並列の Edit) も、生きた自分の run と読まない
+	holdProbe := func() func() {
+		h, err := os.OpenFile(firstTicket(f), os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := syscall.Flock(int(h.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			t.Fatal(err)
+		}
+		return func() { _ = h.Close() }
+	}
+	release := holdProbe()
+	got = runGuard(t, f.state, editInput("S1", filepath.Join(repo, "x.go")))
+	release()
+	if got.decision != "" || !strings.Contains(got.context, "子 pid") {
+		t.Errorf("probe が重なった孤児の札で止めた / 知らせない: %q", got.raw)
+	}
 	writeDeadTicket(t, f, base) // 子の無い死んだ札
 	if got := runGuard(t, f.state, editInput("S1", filepath.Join(repo, "x.go"))); got.raw != "" {
 		t.Errorf("死んだ札で反応した: %q", got.raw)
+	}
+	release = holdProbe()
+	got = runGuard(t, f.state, editInput("S1", filepath.Join(repo, "x.go")))
+	release()
+	if got.raw != "" {
+		t.Errorf("probe が重なった死んだ札で反応した: %q", got.raw)
 	}
 }
 

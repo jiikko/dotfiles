@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -142,7 +143,7 @@ func runningTickets(base string) []runningTicket {
 		}
 		for _, p := range preds {
 			if p.state == stateUnknown {
-				appendHookLog("edit-guard:pass", "札を開けない: "+printable(q.ticketPath(p.seq)))
+				appendHookLog("edit-guard:pass", "札を開けないか、孤児の子を ps で確かめられない: "+printable(q.ticketPath(p.seq)))
 				continue
 			}
 			info, ok := readInfoRetry(q.ticketPath(p.seq))
@@ -153,10 +154,28 @@ func runningTickets(base string) []runningTicket {
 			if p.state == stateAlive && info.RunStart.IsZero() {
 				continue
 			}
-			out = append(out, runningTicket{info: info, orphan: p.state == stateOrphan})
+			orphan := p.state == stateOrphan
+			// probe は読むだけでも LOCK_EX を取るので、別の hook の probe が同じ死んだ札を見ている間は、こちらには生きて見える
+			// (並列の Edit・他の session の Edit で起きる)。持ち主の pid で確かめ直し、居なければ子の有無で孤児か死んだ札に戻す
+			if !orphan && !pidExists(info.Pid) {
+				if info.ChildPid <= 0 || !pidExists(info.ChildPid) {
+					continue
+				}
+				orphan = true
+			}
+			out = append(out, runningTicket{info: info, orphan: orphan})
 		}
 	}
 	return out
+}
+
+// pidExists は pid のプロセスが居るか (EPERM は居る)。pid の使い回しは見分けない
+func pidExists(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // readInfoRetry は札の中身を読む。持ち主が書き直している途中 (rewriteInfo) を読むと JSON として読めないので、少し待って読み直す
@@ -278,15 +297,31 @@ func (g *gitCache) covers(cwd, root, real string) bool {
 	if runRoot == "" || !sameFile(runRoot, root) {
 		return false
 	}
-	c := realPath(filepath.Clean(cwd))
-	if c == root || sameFile(c, root) {
+	if sameFile(cwd, root) {
 		return true
 	}
-	if skip, err := notFingerprinted(root, c); err != nil || skip {
+	if skip, err := notFingerprinted(root, cwd); err != nil || skip {
 		return false
 	}
-	rel, err := filepath.Rel(c, real)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+	_, under := relUnder(cwd, real)
+	return under
+}
+
+// relUnder は p が dir の下 (dir 自身を含む) なら、dir からの相対パスを返す。p の祖先を上りながら dir と (dev, ino) で比べる:
+// 綴りの出所 (git の getcwd・serial-run の $PWD・Claude が渡したパス) ごとに大小・Unicode の正規化・symlink が違っても同じ dir と読む。
+// p の祖先のうちまだ無いものは飛ばす
+func relUnder(dir, p string) (string, bool) {
+	for anc := p; ; {
+		if sameFile(anc, dir) {
+			rel, err := filepath.Rel(anc, p)
+			return rel, err == nil
+		}
+		parent := filepath.Dir(anc)
+		if parent == anc {
+			return "", false
+		}
+		anc = parent
+	}
 }
 
 func sameFile(a, b string) bool {
@@ -301,20 +336,16 @@ func sameFile(a, b string) bool {
 // notFingerprinted は、make test の指紋 (scripts/tree_fingerprint.sh) が見ないパスか: root の下の tmp/ の下と、git に ignore されたもの。
 // 走っている間に報告やログを書くのは正当で、検査にも混ざらない
 func notFingerprinted(root, real string) (bool, error) {
-	rel, err := filepath.Rel(root, real)
-	if err != nil {
-		return false, nil //nolint:nilerr // root も real も絶対パスなので Rel は失敗しない。失敗したら root の外として扱う
-	}
-	if rel == ".." || strings.HasPrefix(rel, "../") {
+	rel, under := relUnder(root, real)
+	if !under || rel == "." {
 		return false, nil
 	}
 	if rel == "tmp" || strings.HasPrefix(rel, "tmp/") {
 		return true, nil
 	}
-	if rel == "." {
-		return false, nil
-	}
-	_, err = gitOutput(root, "check-ignore", "-q", "--", rel)
+	// ./ を付ける: check-ignore は `:` で始まる引数を pathspec の magic と読む (`:x.md` を x.md として判定する)。
+	// --literal-pathspecs にしない (check-ignore は literal の magic を受け付けず rc 128 で落ちる。git 2.55.0 で実測)
+	_, err := gitOutput(root, "check-ignore", "-q", "--", "./"+rel)
 	if err == nil {
 		return true, nil
 	}
@@ -352,7 +383,7 @@ func denyReason(raw, root string, own, others []runningTicket) string {
 		}
 	}
 	b.WriteString("。走っている間に書き換えると、その run の結果はどの時点の木も検査していないことになる (make test は前後の指紋の比べで赤、mutate-verify は rc=9)。" +
-		"Bash で書いても同じ。取れる手: run の終わりを待つ / TaskStop (使えなければ上の pid を kill) で止めてから直して回し直す / 別の worktree で直す。" +
+		"Bash で書いても同じ。取れる手: run の終わりを待つ / 自分の Bash で起こした run なら TaskStop で止めてから直して回し直す (subagent など別の agent が起こした run の pid は kill しない) / 別の worktree で直す。" +
 		"tmp/ の下と ignore されたファイルは書ける。この hook を止める: Claude Code の環境に SERIAL_RUN_HOOK_DISABLE=1 (issue 1145)")
 	return b.String()
 }

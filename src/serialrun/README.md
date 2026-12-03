@@ -69,10 +69,14 @@ serial-run -h                                                       # usage (rc=
 - 誰の run か: serial-run は起動時の `CLAUDE_CODE_SESSION_ID` を札の `session` に書く (札の v 4)。hook の入力の `session_id` と同じなら deny し、
   違う・空 (Claude の外で打った run・v 3 以前の札) なら止めずに `additionalContext` で知らせる。孤児は持ち主の serial-run が死んでいて `TaskStop` で止められないので、知らせるだけ
   - 子の `claude -p` は継いだ値を自分の session id で上書きする (2.1.335 で実測)。subagent・workflow は親と同じ id なので、親の run の木で止まる
-- deny の文に、書く先・run の cwd とコマンド・取れる手 (終わりを待つ・`TaskStop` か pid の kill で止める・別の worktree で書く) を出す
+- deny の文に、書く先・run の cwd とコマンド・取れる手 (終わりを待つ・自分の Bash で起こした run なら `TaskStop` で止める・別の worktree で書く) を出す。
+  subagent などの別の agent が起こした run の pid を kill しないよう、文で断る (同じ session の id を持つので、兄弟の agent の run でも止まる)
+- probe は読むだけでも札に `LOCK_EX` を取るので、別の hook (並列の Edit・他の session) の probe と重なると死んだ札が生きて見える。生きて見えた札は持ち主の pid で確かめ直す
+- 書く先と札の cwd・toplevel は、パスの文字列ではなく祖先を上って (dev, ino) で比べる (`relUnder`)。綴りの出所 (git の getcwd・serial-run の `$PWD`・Claude が渡したパス) ごとに大小・Unicode の正規化が違ってよい
 - fail-open: 札を読めない・git が答えない・入力が壊れているときは通す。通した理由は `hook.log` に `edit-guard:pass`、止めたときは `edit-guard:denied` で残る
 - `bin/serial-run` は `edit-guard` だけ古いバイナリで走らせ、ビルドを裏に回す (Write / Edit のたびに go build を待たない)。古いバイナリが `edit-guard` を知らなければ rc 125 で抜け、hook は通す
-- 検出しないもの: Bash の書き込み (`sed -i`・リダイレクト)・serial-run を通らない検証 (別の repo の道具が自前で走らせるもの)・同じ木の計測
+- 検出しないもの: Bash の書き込み (`sed -i`・リダイレクト)・serial-run を通らない検証 (別の repo の道具が自前で走らせるもの)・同じ木の計測・
+  札の session が空になった run (Claude Code が Bash へ `CLAUDE_CODE_SESSION_ID` を渡さなくなる・`env -i` を挟む。知らせるだけになり、hook.log にも残らない)
 
 ## PATH shim (`bin/swift`・`bin/xcodebuild`)
 
