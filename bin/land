@@ -11,7 +11,7 @@
 #      cherry-pick / revert / bisect、初期化した submodule (git worktree remove が --force 無しでは消さない) があれば止める。勝手に commit しない。
 #      origin/<branch>..HEAD の merge commit (2 の rebase が merge を捨て、merge の中で足した変更も消える) は、2 で fetch した後に見て止める
 #   1.5 自分の commit の木 (rebase の前の HEAD^{tree}) を、最後に緑で終わった検査が見ていたかを scripts/verified_trees.sh check で確かめる。
-#      記録は root の make test (と代わりの組 test-lint・test-unused-excluding-tests・make test-module M=src/<m>) が緑で終わったときに書く。
+#      記録は root の make test (と代わりの組 test-lint・test-unused-excluding-tests・test-dupscan-gate・make test-module M=src/<m>) が緑で終わったときに書く。
 #      記録の木との差が文書だけ (issues/ の md) なら通す。見ていなければ、差のファイルと回すコマンドを出して止める (rc=1)。
 #      検査そのものが壊れていて直すための push などは --untested '<理由>' で通し、理由を出力に残す
 #   2. origin の push 先のブランチ (origin の HEAD が指すもの) を fetch して rebase する。
@@ -215,7 +215,7 @@ if [ "$n_own0" -gt 0 ]; then
       1)
         printf '%s\n' "$vout" >&2
         die "push する木 (${mytree:0:9}) を、最後に緑で終わった検査が見ていない。worktree で make test を回してから打ち直す
-  (重いときの代わりの組: make test-lint test-unused-excluding-tests と、変えた Go の module ごとに make test-module M=src/<m>)。
+  (重いときの代わりの組: make test-lint test-unused-excluding-tests test-dupscan-gate と、変えた Go の module とそれを replace で使う module ごとに make test-module M=src/<m>)。
   検査を回さずに push するなら --untested '<理由>' (何も push していない)" 1
         ;;
       *)

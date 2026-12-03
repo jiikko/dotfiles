@@ -123,3 +123,17 @@ P2 3 件 / P3 6 件。P2 は全部直した。
   6. MAKEFLAGS の上書きで記録を飛ばす分岐を外す → 「make の変数を上書きした run の木は記録しない」が赤
   7. 代わりの組の test-dupscan-gate の条件を外す → 「代わりの組で test-dupscan-gate が欠けると止まる」が赤
   8. DOC_RE に README.md を戻す → 「記録の後に README.md を足すと止まる」が赤
+
+### 敵対的レビュー 3 周目 (opus 1 本、2 周目の修正に対して)
+
+P1 1 件 / P2 3 件 / P3 3 件。P1・P2 は全部直した。CI の DUPSCAN_GATE_FLAGS の受け渡しと入れ子の run は壊せなかった。
+
+- P1 make の 1 文字のフラグを見ていなかった。`make -n test-dupscan-gate` は `+` の行だけを走らせ、内側の make は表示だけで rc=0 になり、記録される。
+  `make -i test` は赤を無視して rc=0 で記録される (test・test-lint・module は 1 周目から、test-dupscan-gate は 2 周目の `@+` から) →
+  MAKEFLAGS の 1 文字のフラグ (`-` の無い 1 語目か `-` 1 つの語) に n・t・q・i・e があれば記録しない。GNU Make 3.81 の実測の形: ` --no-print-directory -n`・`sn -- M=x`・` - --jobserver-fds=3,4 -j`
+- P2 `TEST_SHARD:=1/2` の形を見ていなかった → `--` の後の `NAME:=`・`NAME::=` も上書きに数える
+- P2 環境変数での上書き (`DUPSCAN_GATE_FLAGS='-base HEAD' make test-dupscan-gate`・GOFLAGS) → `-e` はフラグで拾う。`-e` 無しの環境の経路は make の命令行に出ず見分けられないので、
+  verified_trees.sh の「検出しないもの」に書いた
+- P2 bin/land の止まるときの案内・冒頭の説明・check の出力文に test-dupscan-gate が無かった (案内どおりに回しても land がまた止まる) → 足した。refresh-on-session でも同じ 5 か所を見つけていた
+- P3 で直したもの: 「git の外」のテストで、置き場が git の外であることと、外の枝の warn を確かめる / 配線のテストで test-dupscan-gate-run の target の実在を見る / フラグと `:=` のテストを足した
+- 変異 9: フラグの文字の判定を外す → 「MAKEFLAGS=' --no-print-directory -n' の run の木は記録しない」が赤 (mutate-verify rc=0。同じ木を使う後続の場面も、先の場面が記録したので巻き添えで赤)

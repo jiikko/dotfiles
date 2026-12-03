@@ -588,9 +588,19 @@ setup vt_flags
 (cd "$work/vt_flags/wt" && MAKEFLAGS='s -- TEST_SHARD=1/2' "$VT" run test -- true) >/dev/null 2>&1
 land_raw vt_flags
 expect_rc "make の変数を上書きした run の木は記録しない" vt_flags 1
-(cd "$work/vt_flags/wt" && MAKEFLAGS='s -- M=src/x' "$VT" run test -- true) >/dev/null 2>&1
+# 検査を回さずに緑を返すフラグ (-n・-t・-i・-e) と `:=` の上書きも記録しない (GNU Make 3.81 の MAKEFLAGS の実測の形)
+for mf in ' --no-print-directory -n' 'sn -- M=src/x' ' -ni' 'i' ' --no-print-directory -e' 's -- TEST_SHARD:=1/2'; do
+  (cd "$work/vt_flags/wt" && MAKEFLAGS="$mf" "$VT" run test -- true) >/dev/null 2>&1
+  land_raw vt_flags
+  expect_rc "MAKEFLAGS='$mf' の run の木は記録しない" vt_flags 1
+done
+(cd "$work/vt_flags/wt" && MAKEFLAGS=' --no-print-directory - --jobserver-fds=3,4 -j' "$VT" run test -- true) >/dev/null 2>&1
 land_raw vt_flags
-expect_rc "M だけを渡した run の木は記録する" vt_flags 0
+expect_rc "-j だけの run の木は記録する" vt_flags 0
+setup vt_flags_m
+(cd "$work/vt_flags_m/wt" && MAKEFLAGS='s -- M=src/x' "$VT" run test -- true) >/dev/null 2>&1
+land_raw vt_flags_m
+expect_rc "M だけを渡した run の木は記録する" vt_flags_m 0
 # skip-worktree / assume-unchanged の印のファイルがある run は記録しない (印を外してから land を打つ)
 setup vt_flagged
 git -C "$work/vt_flagged/wt" update-index --assume-unchanged mine.txt
@@ -600,10 +610,15 @@ land_raw vt_flagged
 expect_rc "assume-unchanged の印がある run の木は記録しない" vt_flagged 1
 # git の外でも cmd は走り、rc を変えない
 outside=$(mktemp -d "$work/outside.XXXXXX")
-o_rc=0; (cd "$outside" && "$VT" run test -- sh -c 'touch ran; exit 3') >/dev/null 2>&1 || o_rc=$?
-[ "$o_rc" -eq 3 ] && [ -f "$outside/ran" ] || fail "git の外: cmd を走らせて rc を返していない (rc=$o_rc)"
-o_rc=0; (cd "$outside" && "$VT" run test -- true) >/dev/null 2>&1 || o_rc=$?
-[ "$o_rc" -eq 0 ] || fail "git の外: 緑の cmd の rc を変えた (rc=$o_rc)"
+if git -C "$outside" rev-parse --git-dir >/dev/null 2>&1; then
+  fail "git の外: $outside が git の中にある (TMPDIR を repo の外へ)"
+else
+  o_rc=0; (cd "$outside" && "$VT" run test -- sh -c 'touch ran; exit 3') >/dev/null 2>&1 || o_rc=$?
+  [ "$o_rc" -eq 3 ] && [ -f "$outside/ran" ] || fail "git の外: cmd を走らせて rc を返していない (rc=$o_rc)"
+  o_rc=0; (cd "$outside" && "$VT" run test -- true) >"$work/outside.log" 2>&1 || o_rc=$?
+  [ "$o_rc" -eq 0 ] || fail "git の外: 緑の cmd の rc を変えた (rc=$o_rc)"
+  grep -q 'git の作業ツリーの外' "$work/outside.log" || fail "git の外: 外の枝を通ったと出していない"
+fi
 
 # 21g. --untested で通り、理由が出力に残る
 setup vt_untested

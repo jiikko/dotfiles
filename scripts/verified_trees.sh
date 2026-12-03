@@ -5,7 +5,7 @@
 #   verified_trees.sh tree                      # 今の作業ツリー全体の木 (tracked と untracked。tmp/ と ignored を除く) を出す
 #   verified_trees.sh check <tree> <base>       # <tree> が検査済みかを判定する (bin/land が使う。下の「判定」)。rc=0 = 検査済み / 1 = 未検査 / 2 = 判定できない
 #
-# いつ使う: 直接打つことは無い。root の Makefile (test・test-lint・test-unused-excluding-tests・test-module) が run で包み、bin/land が check を呼ぶ。
+# いつ使う: 直接打つことは無い。root の Makefile (test・test-lint・test-unused-excluding-tests・test-dupscan-gate・test-module) が run で包み、bin/land が check を呼ぶ。
 #
 # 記録の置き場: git の共通 dir の verified-trees (worktree をまたいで読む)。1 行 = <tree>\t<label>\t<epoch>\t<worktree>。
 #   古い行は 4000 行を超えたら後ろの 2000 行に詰める。記録を書けなくても、git の外で回しても、cmd の rc は変えない (warn を出す)。
@@ -33,7 +33,8 @@
 #
 # 検出しないもの: 記録の手書き・別の木の記録の写し (意図的な迂回) / 緑の検査が CI の検査を全部含んでいるか (paths filter の workflow) /
 #   `run` を通さずに回した検査 (`make -C src/x test` を直に打った等。記録が無いので land は止まる。偽の赤の向き) /
-#   別の worktree と同時に詰めたときに消えた記録 (偽の赤の向き) / 印を付けて検査し、印を外して元に戻した中身 (land の段 1 が印を止める)
+#   別の worktree と同時に詰めたときに消えた記録 (偽の赤の向き) / 印を付けて検査し、印を外して元に戻した中身 (land の段 1 が印を止める) /
+#   `-e` を付けずに環境変数で範囲を変えた run (`DUPSCAN_GATE_FLAGS='-base HEAD' make test-dupscan-gate`・GOFLAGS。make の命令行に出ないので見分けられない)
 set -uo pipefail
 unset CDPATH
 
@@ -168,10 +169,20 @@ case "${1:-}" in
     rc=0
     (cd "$orig" && "$@") || rc=$?
     [ "$rc" -eq 0 ] || exit "$rc"
-    # 命令行で変数を上書きした make (TEST_SHARD=1/2・GO_PROJECT_DIRS=…) は検査の範囲を絞りうるので記録しない。M (test-module の対象) だけは label に入っている
-    overrides=$(printf '%s\n' "${MAKEFLAGS:-}" | tr ' ' '\n' | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | grep -vE '^M=' || true)
-    if [ -n "$overrides" ]; then
-      warn "$label は緑だが、make の命令行の変数の上書き ($(printf '%s' "$overrides" | tr '\n' ' ')) があり、検査の範囲が絞られうるので記録しない"
+    # make が検査を回さずに緑を返すフラグ (-n・-t・-q は `+` の行だけを走らせ、-i は失敗を無視する。-e は環境の値で変数を上書きする) と、
+    # 命令行で変数を上書きした make (TEST_SHARD=1/2・GO_PROJECT_DIRS:=…) は記録しない。M (test-module の対象) だけは label に入っている。
+    # GNU Make 3.81 の MAKEFLAGS は `sn -- M=x` / ` -ni` / ` - --jobserver-fds=3,4 -j` の形 (1 文字のフラグは `-` の無い 1 語目か `-` 1 つの語、変数は `--` の後)
+    narrowed=$(printf '%s\n' "${MAKEFLAGS:-}" | awk '{
+      for (i = 1; i <= NF; i++) {
+        w = $i
+        if (w == "--") { vars = 1; continue }
+        if (vars) { if (w ~ /^[A-Za-z_][A-Za-z0-9_.]*:{0,2}=/ && w !~ /^M=/) out = out " " w; continue }
+        if (w ~ /^--/) continue
+        if (w ~ /^-/ || (i == 1 && w !~ /=/)) { f = w; gsub(/[^ntqie]/, "", f); if (f != "") out = out " -" f }
+      }
+    } END { sub(/^ /, "", out); print out }')
+    if [ -n "$narrowed" ]; then
+      warn "$label は緑だが、make のフラグか命令行の変数の上書き ($narrowed) で検査を回さないか範囲を絞りうるので、木を記録しない"
       exit 0
     fi
     if ! repo_init; then
@@ -201,7 +212,7 @@ case "${1:-}" in
     git cat-file -e "$tree^{tree}" 2>/dev/null || die "木が無い: $tree"
     git cat-file -e "$base^{tree}" 2>/dev/null || die "基点が無い: $base"
     if has "$tree" test; then echo "検査済み: make test が緑だった木"; exit 0; fi
-    if alt_ok "$tree" "$base"; then echo "検査済み: 代わりの組 (test-lint・test-unused-excluding-tests・変えた module とそれを使う module) が緑だった木"; exit 0; fi
+    if alt_ok "$tree" "$base"; then echo "検査済み: 代わりの組 (test-lint・test-unused-excluding-tests・test-dupscan-gate・変えた module とそれを使う module) が緑だった木"; exit 0; fi
     # 緑の記録のある木との差が文書だけか。新しい順に 50 本まで見る (記録の木は gc で消えうるので、読めないものは飛ばす)
     n=0
     while IFS= read -r r; do

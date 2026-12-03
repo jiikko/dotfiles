@@ -32,6 +32,7 @@ expect_wrap test-guarded test '$(MAKE)'
 expect_wrap test-lint test-lint scripts/run_make_targets_parallel.sh
 expect_wrap test-unused-excluding-tests test-unused-excluding-tests scripts/check_unused_excluding_tests.sh
 expect_wrap test-dupscan-gate test-dupscan-gate '$(MAKE)'
+grep -qE '^test-dupscan-gate-run:' "$MK" || { printf '✗ test-dupscan-gate が包む test-dupscan-gate-run が Makefile に無い\n'; fail=1; }
 expect_wrap test-module 'module:$(patsubst ./%,%,$(patsubst %/,%,$(M)))' '$(MAKE)'
 # test-lint の並べた target が 1 つ以上あり、どれも Makefile の target であること (語が繋がると存在しない target になる)
 targets=$(sed -n '/^test-lint:/,/^$/p' "$MK" | grep -F 'run_make_targets_parallel.sh' | sed -E 's/.*run_make_targets_parallel\.sh //')

@@ -745,7 +745,7 @@ endef
 test-unused-excluding-tests:
 	@./scripts/verified_trees.sh run test-unused-excluding-tests -- scripts/check_unused_excluding_tests.sh
 
-# 1 つの Go の module の lint と test。make test が重いときの代わりの組 (make test-lint test-unused-excluding-tests と、変えた module ごとの
+# 1 つの Go の module の lint と test。make test が重いときの代わりの組 (make test-lint test-unused-excluding-tests test-dupscan-gate と、変えた module ごとの
 # これ) の一部で、緑なら bin/land が照合する木を記録する。`make -C src/<m> lint test` を直に打つと記録しない
 test-module:
 	@[ -n "$(M)" ] && [ -f "$(M)/go.mod" ] || { echo "✗ M に Go の module の dir を渡す (例: make test-module M=src/glogx)" >&2; exit 1; }
