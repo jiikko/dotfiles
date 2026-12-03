@@ -1,7 +1,5 @@
 # 1154 (test): 共有 module の「使う module」の一覧を go.mod と import から確かめて落とす
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-04〜）
-
 起票日: 2026-12-03
 
 ## 概要
