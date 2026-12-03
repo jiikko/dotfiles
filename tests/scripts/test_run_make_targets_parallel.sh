@@ -14,7 +14,7 @@ RUNNER="$ROOT_DIR/scripts/run_make_targets_parallel.sh"
 [ -x "$RUNNER" ] || { printf '✗ ランナーが無い / 実行権限が無い: %s\n' "$RUNNER"; exit 1; }
 
 # 配線: test-lint が実際にこのランナーを使っているか (使っていなければテストは何も守らない)
-if grep -qE '^\t@\+?scripts/run_make_targets_parallel\.sh ' "$ROOT_DIR/Makefile"; then
+if grep -qE '^\t@\+?(\./scripts/verified_trees\.sh run test-lint -- )?scripts/run_make_targets_parallel\.sh ' "$ROOT_DIR/Makefile"; then
   :
 else
   printf '✗ Makefile の test-lint がこのランナーを使っていない (配線が外れている)\n'; exit 1

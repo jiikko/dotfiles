@@ -109,16 +109,17 @@ module_of() {
 # consumers <tree> <module...>: replace で <module> を使う module を、辿った先まで含めて出す (引数の module も含む)
 consumers() {
   local tree=$1; shift
-  local want=" $* " m c added=1 gomods name
+  local want=" $* " m c added=1 gomods name gomod
   gomods=$(git ls-tree -r --name-only "$tree" -- src | grep -E '^src/[^/]+/go\.mod$')
   while [ "$added" -eq 1 ]; do
     added=0
     for c in $gomods; do
       c=${c%/go.mod}
       case "$want" in *" $c "*) continue ;; esac
+      gomod=$(git cat-file -p "$tree:$c/go.mod" 2>/dev/null) || continue
       for m in $want; do
         name=${m#src/}
-        if git cat-file -p "$tree:$c/go.mod" 2>/dev/null | grep -qE "=>[[:space:]]*\\.\\./$name/?([[:space:]]|\$)"; then
+        if grep -qE "=>[[:space:]]*\\.\\./$name/?([[:space:]]|\$)" <<<"$gomod"; then
           want="$want$c "; added=1; break
         fi
       done
@@ -137,7 +138,7 @@ alt_ok() {
     m=$(module_of "$f" "$1")
     if [ -n "$m" ]; then
       case " $mods " in *" $m "*) ;; *) mods="$mods $m" ;; esac
-    elif ! printf '%s\n' "$f" | grep -qE "$DOC_RE"; then
+    elif ! grep -qE "$DOC_RE" <<<"$f"; then
       return 1 # module の外の、文書でない変更 (shell・hook・Makefile・消した module) は make test でしか見ない
     fi
   done < <(changed_files "$2" "$1")
@@ -152,7 +153,7 @@ doc_only() {
   local files
   files=$(changed_files "$1" "$2" 2>/dev/null) || return 1
   [ -z "$files" ] && return 0
-  ! printf '%s\n' "$files" | grep -qvE "$DOC_RE"
+  ! grep -qvE "$DOC_RE" <<<"$files"
 }
 
 case "${1:-}" in
@@ -196,7 +197,7 @@ case "${1:-}" in
       warn "$label は緑だが、git の作業ツリーの外なので木を記録しない"
       exit 0
     fi
-    if git ls-files -v | grep -qE '^([a-z]|S) '; then
+    if lsv=$(git ls-files -v) && grep -qE '^([a-z]|S) ' <<<"$lsv"; then
       warn "$label は緑だが、skip-worktree / assume-unchanged の印のファイルがある (中身を木に取れない) ので記録しない"
       exit 0
     fi
