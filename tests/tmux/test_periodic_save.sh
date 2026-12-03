@@ -102,6 +102,14 @@ reset_calls; : > "$LOG"
 STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" STUB_INTERVAL=08 STUB_SAVE_SCRIPT="$TMP_DIR/bin/fake_save.sh" \
   run_periodic "$FAKE"
 assert_called "sleep 480" "@continuum-save-interval=08 → 8 分 (sleep 480 秒)"  # sleep-ok: other: 期待する呼び出し文字列の中の sleep
+# 引数で渡す値 (TT_PERIODIC_DEFAULT_MINUTES) も環境変数から来る。数字でない値・桁が多すぎて負に回り込む値でも 15 分に寄せ、
+# 算術の失敗で周期保存のループを打ち切らない
+for v in 'abc:xyz' '0:xyz' '0:0' '18446744073709551615:15' '18446744073709551617:15' 'abc:18446744073709551615'; do
+  reset_calls; : > "$LOG"
+  STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" STUB_INTERVAL="${v%%:*}" TT_PERIODIC_DEFAULT_MINUTES="${v##*:}" \
+    STUB_SAVE_SCRIPT="$TMP_DIR/bin/fake_save.sh" run_periodic "$FAKE"
+  assert_called "sleep 900" "間隔 ${v%%:*}・引数 ${v##*:} → 15 分 (sleep 900 秒)"  # sleep-ok: other: 期待する呼び出し文字列の中の sleep
+done
 
 # --- (3) 保存失敗は rc=1 として記録される (無音で成功扱いにしない) --------------------
 reset_calls; : > "$LOG"
@@ -262,6 +270,9 @@ prune_with_max() {  # $1=上限
 prune_with_max 08
 grep -qF 'save quiet' "$CALLS" || { printf '✗ 上限 08 で保存が走らなかった:\n'; cat "$LOG"; exit 1; }
 grep -q 'line-1$' "$LOG" && { printf '✗ 上限 08 を 8 と読んで刈らなかった:\n'; head -3 "$LOG"; exit 1; }
+prune_with_max 18446744073709551615
+grep -qF 'save quiet' "$CALLS" || { printf '✗ 上限が 20 桁で保存が走らなかった:\n'; cat "$LOG"; exit 1; }
+grep -q 'line-1$' "$LOG" || { printf '✗ 上限が 20 桁 (負に回り込む) で刈った:\n'; cat "$LOG"; exit 1; }
 prune_with_max abc
 grep -qF 'save quiet' "$CALLS" || { printf '✗ 上限 abc で保存が走らなかった:\n'; cat "$LOG"; exit 1; }
 grep -q 'line-1$' "$LOG" || { printf '✗ 整数でない上限 (abc) で刈った:\n'; head -3 "$LOG"; exit 1; }
