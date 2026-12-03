@@ -346,8 +346,15 @@ proj 3 1"
 #   _TMUX_SESSION_LIB を temp lib に差し替え、その中身を書き換えて tt を 2 回呼ぶ。
 #   1 回目 V1 / 書き換え後の 2 回目 V2 が出れば「再読込なしで最新反映」を証明できる。
 # ============================================================================
+#   🚨 ここで退行 (再 source しない) が起きると、本物の _tt_impl が走る。本物のサーバへ届かないよう、
+#   TMUX を消し、TMUX_TMPDIR を使い捨てにし、tmux は関数でも PATH でも呼び出しを記録するだけの stub にする。
 LIVE_LIB="$TMP_HOME/live_lib.zsh"
-RELOAD_OUT="$(HOME="$TMP_HOME" zsh -c '
+mkdir -p "$TMP_HOME/stubbin" "$TMP_HOME/tmuxtmp"
+printf '#!/bin/sh\necho TMUX_REACHED >&2\nexit 1\n' > "$TMP_HOME/stubbin/tmux"
+chmod +x "$TMP_HOME/stubbin/tmux"
+RELOAD_OUT="$(env -u TMUX -u TMUX_PANE HOME="$TMP_HOME" TMUX_TMPDIR="$TMP_HOME/tmuxtmp" \
+  PATH="$TMP_HOME/stubbin:$PATH" zsh -c '
+  tmux() { print TMUX_REACHED; return 1 }
   source "'"$ZSH_LIB"'"                       # 本物の t/tt ラッパーを得る
   typeset -g _TMUX_SESSION_LIB="'"$LIVE_LIB"'" # 再 source 先を temp lib に差し替え
 
@@ -355,7 +362,7 @@ RELOAD_OUT="$(HOME="$TMP_HOME" zsh -c '
   tt                                          # ラッパーが temp を source → V1
   print "_tt_impl() { print RELOAD_V2 }" > "'"$LIVE_LIB"'"
   tt                                          # 再 source → 最新の V2
-' 2>/dev/null)"
+' 2>&1)"
 
 # ---- 検証 -------------------------------------------------------------------
 # 共通 assertion ヘルパー (case_line / assert_eq_line) は lib へ集約 (3 テストで verbatim 重複していた)。
@@ -450,5 +457,10 @@ assert_line_has guard_tt "対話端末ではありません" "非TTYの _tt_impl
 printf '\n## 公開ラッパーの毎回再評価\n'
 assert_has "$RELOAD_OUT" "RELOAD_V1" "tt: 1 回目は lib を source して実行 (V1)"
 assert_has "$RELOAD_OUT" "RELOAD_V2" "tt: lib 書き換え後の 2 回目は再 source で最新反映 (V2)"
+if [[ "$RELOAD_OUT" == *TMUX_REACHED* ]]; then
+  printf '✗ tt: 差し替えた lib ではなく tmux に届いた:\n%s\n' "$RELOAD_OUT"
+  exit 1
+fi
+printf '✓ tt: 再評価の検証は tmux に届かない (stub の中で閉じる)\n'
 
 printf '\nAll tt tests passed successfully!\n'
