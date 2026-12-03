@@ -1,1 +1,0 @@
-../1147-feat-warn-truncated-verification-output.md
