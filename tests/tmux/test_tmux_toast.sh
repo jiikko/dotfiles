@@ -366,8 +366,12 @@ fi
 # (after-split-window / pane-exited) 経由の呼び出しでアクティブ pane に view-mode が積まれた。
 # fallback 経路は「非 0 や stderr を返さない」と自ら明記しており、ここだけ非対称だった。
 reset_calls
-if STUB_NEWPANE_FAIL=1 run_toast "🪟 失敗する toast" 2>/dev/null; then
-  ok "new-pane 失敗でも無音 exit 0 (hook にエラーを積まない)"
+if np_out="$(STUB_NEWPANE_FAIL=1 run_toast "🪟 失敗する toast" 2>&1)"; then
+  if [ -z "$np_out" ]; then
+    ok "new-pane 失敗でも無音 exit 0 (hook にエラーを積まない)"
+  else
+    ng "new-pane 失敗で出力した (run-shell の hook がアクティブ pane に積む): $np_out"
+  fi
 else
   ng "new-pane 失敗で非 0 を返した (hook がアクティブ pane を汚す再発)"
 fi
