@@ -246,6 +246,12 @@ tt_reject_streak_set() {
 # TT_SAVE_SOURCE_ONLY=1 で source するとここは実行されず、関数だけをテストから直接呼べる
 # （tmux_resurrect_debounced_save.sh と同方式。tests/zshrc/tmux-session/test_resurrect_save_lock.sh）。
 tt_save_main() {
+  # 第 2 サーバ (-L のテストサーバも conf を source して同じ hook を持つ) は、何も書かずに最初に退く。
+  # lock 待ちと保存を見送った理由の行より後に置くと、本番の lock を待ち、本番の観測ログ (watchdog の死因の分類が読む) に
+  # テストの行を書く (scripts/CLAUDE.md の default socket ゲート)。socket は lock 待ちの間に変わらないので、先に見てよい
+  if ! tt_on_default_server; then
+    return 1
+  fi
   if [ ! -x "$REAL_SAVE" ]; then
     tt_save_log "save-skipped reason=real-save-not-executable path=$REAL_SAVE"
     return 1
@@ -294,13 +300,10 @@ tt_save_main() {
     return 1
   fi
 
-  # bootstrap 中 (hold セッションのみ) と第 2 サーバからの保存も choke point で弾く。
+  # bootstrap 中 (hold セッションのみ) の保存も choke point で弾く (第 2 サーバは関数の先頭で弾いている)。
   # debounce 経路だけのガードにしない。continuum 周期保存・手動 C-s には効かない
   # (周期保存が hold のみの瞬間に発火すると貧弱状態を保存しうる非対称)。
   if tt_only_hold_sessions; then
-    return 1
-  fi
-  if ! tt_on_default_server; then
     return 1
   fi
 

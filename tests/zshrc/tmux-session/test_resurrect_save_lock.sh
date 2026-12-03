@@ -415,6 +415,16 @@ WRAP_OUT="$(
     logged=no; grep -q "save-skipped reason=lock-timeout" "$HOME/.cache/tt-restore-trigger.log" 2>/dev/null && logged=yes
     printf "CASE:w_lock_busy rc=%s runs=%s lock=%s logged=%s\n" "$rc" "$(runs)" "$lock" "$logged"
 
+    # 第 2 サーバは本番の lock を待たず、見送った理由も本番の観測ログに書かない (lock は上のまま生存 owner が持っている)
+    : > "$HOME/.cache/tt-restore-trigger.log"
+    _T_SOCKET="$(realpath /tmp 2>/dev/null || echo /tmp)/tmux-$(id -u)/exp"
+    ( tt_save_main quiet ); rc=$?
+    logged=no; [ -s "$HOME/.cache/tt-restore-trigger.log" ] && logged=yes
+    ( REAL_SAVE="$RDIR/missing_save.sh"; tt_save_main quiet ); rc2=$?
+    [ -s "$HOME/.cache/tt-restore-trigger.log" ] && logged=yes
+    printf "CASE:w_second_server_silent rc=%s rc2=%s runs=%s logged=%s\n" "$rc" "$rc2" "$(runs)" "$logged"
+    _T_SOCKET=""
+
     # dead owner の取り残し lock は横取りして保存し、終了時に自分の lock を解放する
     reset
     sleep 100 & WDEAD=$!; kill "$WDEAD" 2>/dev/null; wait "$WDEAD" 2>/dev/null || true  # sleep-ok: dummy: kill して死んだ pid を得るための常駐プロセス
@@ -498,6 +508,7 @@ assert_eq_line ss_nolast "slept=0" "last が無ければ待たない"
 
 printf '\n## wrapper の lock 取得ループ (bounded-wait)\n'
 assert_eq_line w_lock_busy  "rc=1 runs=0 lock=present logged=yes" "生存 owner の lock は奪わず、待ち切れなければ保存せず非 0 (lock は残す)。待ち切れなかったことを trigger log に書く"
+assert_eq_line w_second_server_silent "rc=1 rc2=1 runs=0 logged=no" "第 2 サーバは lock 待ちにも、保存スクリプトが無いときにも、本番の観測ログへ書かない"
 assert_eq_line w_lock_stale "rc=0 runs=1 lock=absent"  "dead owner の取り残し lock は横取りして保存し、終了時に解放する"
 assert_eq_line w_same_second "rc=0 runs=1 slept=1" "tt_save_main は同一秒ガードを経由してから保存する (配線検証)"
 

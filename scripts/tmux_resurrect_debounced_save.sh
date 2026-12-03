@@ -159,7 +159,8 @@ tt_debounced_save_main() {
   # run-shell -b はエラーをアクティブ pane の view-mode として積む (tmux 3.4 では
   # copy-mode スクロールまで壊す。bin/tmux-toast の fallback 冒頭コメントと同じ実害)。
   # rc の消費者は居らず (fire-and-forget)、失敗時に timestamp を進めない規律は
-  # tt_run_resurrect_save 内で完結している。rc=1 の理由は wrapper が trigger log に書く。
+  # tt_run_resurrect_save 内で完結している。rc=1 の理由のうち wrapper が trigger log に書くのは、保存スクリプトが
+  # 実行できない・lock を待ち切れない・退行で保存を退けた回だけ。復元中・hold だけ・第 2 サーバ・保存スクリプト自身の失敗は書かない。
   local rc=0
   tt_run_resurrect_save || rc=$?
   if [ "$rc" -eq 2 ]; then
