@@ -26,8 +26,9 @@ func isStop(err error) bool {
 
 // roots は動かしてよい場所の根。tmpdir が空なら $TMPDIR は扱わない。
 type roots struct {
-	session string
-	tmpdir  string
+	session       string
+	tmpdir        string
+	tmpdirSkipped string // tmpdir を扱わない理由 (数えるだけの呼び出しで、使えなかったとき)
 }
 
 var tmpDirShape = regexp.MustCompile(`^/private/var/folders/[^/]+/[^/]+/T$`)
@@ -58,34 +59,35 @@ func resolveRoots(d deps, session sessionNeed, needTmpdir bool) (roots, error) {
 			r.session = d.sessionRoot
 		}
 	}
-	if d.tmpDirEnv == "" {
+	real, why := tmpdirRoot(d)
+	if why != "" {
 		if needTmpdir {
-			return r, stopf("TMPDIR が空なので tmpdir は扱えない")
+			return r, stopf("%s", why)
 		}
-		return r, nil
-	}
-	real, err := filepath.EvalSymlinks(d.tmpDirEnv)
-	if err != nil {
-		if needTmpdir {
-			return r, stopf("TMPDIR を実パスにできない: %v", err)
-		}
-		return r, nil
-	}
-	real = filepath.Clean(real)
-	if d.strictRoots && !tmpDirShape.MatchString(real) {
-		if needTmpdir {
-			return r, stopf("TMPDIR が /private/var/folders/*/*/T の形でない: %s", real)
-		}
-		return r, nil
-	}
-	if err := realDir(real); err != nil {
-		if needTmpdir {
-			return r, stopf("TMPDIR を使えない: %v", err)
-		}
+		r.tmpdirSkipped = why
 		return r, nil
 	}
 	r.tmpdir = real
 	return r, nil
+}
+
+// tmpdirRoot は $TMPDIR の実パスと、使えないときの理由を返す (理由が空なら使える)。
+func tmpdirRoot(d deps) (string, string) {
+	if d.tmpDirEnv == "" {
+		return "", "TMPDIR が空なので tmpdir は扱えない"
+	}
+	real, err := filepath.EvalSymlinks(d.tmpDirEnv)
+	if err != nil {
+		return "", fmt.Sprintf("TMPDIR を実パスにできない: %v", err)
+	}
+	real = filepath.Clean(real)
+	if d.strictRoots && !tmpDirShape.MatchString(real) {
+		return "", fmt.Sprintf("TMPDIR が /private/var/folders/*/*/T の形でない: %s", real)
+	}
+	if err := realDir(real); err != nil {
+		return "", fmt.Sprintf("TMPDIR を使えない: %v", err)
+	}
+	return real, ""
 }
 
 // realDir は p が実体の dir で、経路のどこにも symlink が無いこと (/var /tmp /etc は先に畳む) を確かめる。

@@ -40,7 +40,9 @@ doctor の「一時領域」タブは、数えられなかったもの (読め�
 
 ## 進捗
 
-- [ ] `tmpclean` に数えなかった理由を持たせる
-- [ ] `doctor_tmp.go` の行・印・プロンプト
-- [ ] 回帰テストと変異検証
+- [x] `tmpclean` に数えなかった理由を持たせる (`Counts.TmpdirSkipped`。`resolveRoots` の理由は `tmpdirRoot` に寄せ、止める呼び出しと数えるだけの呼び出しで同じ文を使う。`bin/tmpclean count` も理由を出す)
+- [x] `doctor_tmp.go` の行・印・プロンプト (`tmpMark` は合計でなく `Counts` を受ける。印の語は数えられないときと同じ「❓ 判定不能」)
+- [x] 回帰テスト (`TestTmpSkippedTmpdirIsShown` / `TestTmpUnreadableIsShownButMarkKept` / `TestCountReportsWhyTmpdirSkipped`) と変異検証。次の 8 本の変異がどれも想定のテストで red (`mutate-verify`、2026-12-03):
+  ❓ の分岐を消す / 理由の行を消す / プロンプトの理由を消す / 理由の無害化を外す / ❓ の分岐を閾値より前に置く /
+  作業場所の読めなかった行を消す / プロンプトの読めなかった件数を消す / `count` で理由を渡さない
 - [ ] 敵対的レビュー

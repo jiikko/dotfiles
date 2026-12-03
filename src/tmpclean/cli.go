@@ -131,7 +131,7 @@ func runCount(d deps, args []string, stdout, stderr io.Writer) int {
 	if rep.Tmpdir != nil {
 		printArea("tmpdir", *rep.Tmpdir)
 	} else {
-		fmt.Fprintln(stdout, "tmpdir: (TMPDIR が無い・形が違うので数えない)")
+		fmt.Fprintf(stdout, "tmpdir: (数えない: %s)\n", rep.TmpdirSkipped)
 	}
 	fmt.Fprintf(stdout, "other_private_tmp (消さない): %d\n", rep.OtherPrivate)
 	return exitOK

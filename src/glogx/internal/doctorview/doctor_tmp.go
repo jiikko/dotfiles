@@ -129,15 +129,39 @@ func tmpBootTotal(c tmpclean.Counts) int {
 	return n
 }
 
-// tmpMark は合計の状態の印 (画面の語彙は disk / ssd と揃える)。
-func tmpMark(total int) string {
+// tmpMark は合計の状態の印 (画面の語彙は disk / ssd と揃える)。$TMPDIR を数えていないときは、数えた分だけで
+// 閾値を超えていればその印を出し、超えていなければ ✅ と言えないので ❓ にする。
+func tmpMark(c tmpclean.Counts) string {
+	total := tmpBootTotal(c)
 	switch {
 	case total >= tmpBadTotal:
 		return "⛔ 多い"
 	case total >= tmpWarnTotal:
 		return "🚨 注意"
+	case c.Tmpdir == nil:
+		return "❓ 判定不能"
 	}
 	return "✅ ok"
+}
+
+// tmpSkippedText は $TMPDIR を数えなかったことの文 ("" = 数えた)。
+func tmpSkippedText(c tmpclean.Counts) string {
+	if c.Tmpdir != nil {
+		return ""
+	}
+	why := termsafe.PlainLine(c.TmpdirSkipped)
+	if why == "" {
+		why = "理由は不明"
+	}
+	return "$TMPDIR は数えていません: " + why
+}
+
+// tmpUnreadableText は読めなかった項目の文 ("" = 0 件)。読めない dir 自体は合計に入り、抜けるのはその中身。
+func tmpUnreadableText(a tmpclean.AreaCount) string {
+	if a.Unreadable == 0 {
+		return ""
+	}
+	return "読めなかった項目 " + tmpCount(a.Unreadable) + " (中身は合計に入っていません)"
 }
 
 // tmpCount は件数を「1.6万件」「7,117件」の形にする。
@@ -162,7 +186,7 @@ func (v *DoctorView) tmpTabSummary(o DoctorRenderOpts) string {
 	case v.tmp.err != "":
 		return "❓"
 	}
-	mark, _, _ := strings.Cut(tmpMark(tmpBootTotal(v.tmp.counts)), " ")
+	mark, _, _ := strings.Cut(tmpMark(v.tmp.counts), " ")
 	return mark
 }
 
@@ -177,7 +201,7 @@ func (v *DoctorView) tmpSection(o DoctorRenderOpts) []doctorRow {
 	}
 	c := rep.counts
 	total := tmpBootTotal(c)
-	rows := sectionHeader(o, "一時領域", "起動時に消える場所 "+tmpCount(total)+" "+tmpMark(total))
+	rows := sectionHeader(o, "一時領域", "起動時に消える場所 "+tmpCount(total)+" "+tmpMark(c))
 	rows = append(rows, doctorRow{text: doctorColor(o.Colored, term.AnsiDim,
 		fmt.Sprintf("  (注意 %s / 多い %s)", strings.TrimSuffix(tmpCount(tmpWarnTotal), "件"), strings.TrimSuffix(tmpCount(tmpBadTotal), "件")))})
 
@@ -193,6 +217,12 @@ func (v *DoctorView) tmpSection(o DoctorRenderOpts) []doctorRow {
 		}
 		return []doctorRow{{text: doctorColor(o.Colored, term.AnsiDim, "      最多: "+strings.Join(parts, " / "))}}
 	}
+	unreadable := func(a tmpclean.AreaCount) []doctorRow {
+		if text := tmpUnreadableText(a); text != "" {
+			return []doctorRow{{text: doctorColor(o.Colored, term.AnsiDim, "      "+text)}}
+		}
+		return nil
+	}
 
 	sess := c.Session
 	prompt := tmpPrompt(rep)
@@ -200,6 +230,7 @@ func (v *DoctorView) tmpSection(o DoctorRenderOpts) []doctorRow {
 	if len(sess.Projects) > 0 {
 		rows = append(rows, most(tmpSessionRowKey, []string{tmpPartText(sess.Projects[0], "")})...)
 	}
+	rows = append(rows, unreadable(sess)...)
 	if c.Tmpdir != nil {
 		t := *c.Tmpdir
 		rows = append(rows, tmpAreaRow(tmpTmpdirRowKey, line("$TMPDIR", t, ""), t.Root, t.Prefixes, "*", prompt, o))
@@ -211,6 +242,9 @@ func (v *DoctorView) tmpSection(o DoctorRenderOpts) []doctorRow {
 			parts = append(parts, tmpPartText(t.Prefixes[0], "*"))
 		}
 		rows = append(rows, most(tmpTmpdirRowKey, parts)...)
+		rows = append(rows, unreadable(t)...)
+	} else {
+		rows = append(rows, doctorRow{text: doctorColor(o.Colored, term.AnsiYellow, tmpSkippedText(c))})
 	}
 	rows = append(rows, doctorRow{text: "/private/tmp のその他" +
 		term.PadSpaces(labelW-term.DispWidth("/private/tmp のその他")) + fmt.Sprintf("  %8s", tmpCount(c.OtherPrivate)) +
@@ -222,6 +256,7 @@ func (v *DoctorView) tmpSection(o DoctorRenderOpts) []doctorRow {
 		r := rep.repo
 		rows = append(rows, tmpAreaRow(tmpRepoRowKey, line("この repo の tmp/", r, doctorColor(o.Colored, term.AnsiDim, " (参考)")),
 			rep.repoTmp, nil, "", prompt, o))
+		rows = append(rows, unreadable(r)...)
 	}
 	return rows
 }
@@ -266,8 +301,8 @@ func tmpPrompt(rep tmpReport) string {
 	c := rep.counts
 	var b strings.Builder
 	b.WriteString("/cleanup-tmp-dir で一時領域を片付けて。glogx の doctor では、起動時に消える場所が合計 " + tmpCount(tmpBootTotal(c)) + ":\n")
-	area := func(label string, total int, parts []tmpclean.Part, suffix string, empty int) {
-		b.WriteString("- " + label + ": " + tmpCount(total))
+	area := func(label string, a tmpclean.AreaCount, parts []tmpclean.Part, suffix string, empty int) {
+		b.WriteString("- " + label + ": " + tmpCount(a.Total))
 		most := make([]string, 0, 4)
 		if empty > 0 {
 			most = append(most, "空の dir "+tmpCount(empty))
@@ -281,11 +316,16 @@ func tmpPrompt(rep tmpReport) string {
 		if len(most) > 0 {
 			b.WriteString("。多いのは " + strings.Join(most, " / "))
 		}
+		if text := tmpUnreadableText(a); text != "" {
+			b.WriteString("。" + text)
+		}
 		b.WriteString("\n")
 	}
-	area("Claude Code の作業場所 (/private/tmp の scratchpad)", c.Session.Total, c.Session.Projects, "", 0)
+	area("Claude Code の作業場所 (/private/tmp の scratchpad)", c.Session, c.Session.Projects, "", 0)
 	if c.Tmpdir != nil {
-		area("$TMPDIR の直下", c.Tmpdir.Total, c.Tmpdir.Prefixes, "*", c.Tmpdir.EmptyDirs)
+		area("$TMPDIR の直下", *c.Tmpdir, c.Tmpdir.Prefixes, "*", c.Tmpdir.EmptyDirs)
+	} else {
+		b.WriteString("- " + tmpSkippedText(c) + "\n")
 	}
 	b.WriteString("- /private/tmp のその他: " + tmpCount(c.OtherPrivate) + " (消さない)\n")
 	switch {

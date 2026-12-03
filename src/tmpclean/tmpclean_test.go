@@ -722,3 +722,32 @@ func TestTamperedPlanCannotChangeKind(t *testing.T) {
 		t.Fatalf("種類を書き換えた plan のセッションが移った・理由が出ていない\n%s", out)
 	}
 }
+
+// $TMPDIR を使えないときは数えず、理由を返す (nil の Tmpdir を「0 件」と読ませない)。CLI の count も理由を出す。
+func TestCountReportsWhyTmpdirSkipped(t *testing.T) {
+	for _, tc := range []struct{ name, env, want string }{
+		{"空", "", "TMPDIR が空"},
+		{"無い", "/nonexistent-tmpclean-test", "TMPDIR を実パスにできない"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.d.tmpDirEnv = tc.env
+			rep, err := count(context.Background(), f.d)
+			if err != nil {
+				t.Fatalf("数えるだけの呼び出しが止まった: %v", err)
+			}
+			if rep.Tmpdir != nil || !strings.Contains(rep.TmpdirSkipped, tc.want) {
+				t.Fatalf("tmpdir=%+v 理由=%q (%q を含むはず)", rep.Tmpdir, rep.TmpdirSkipped, tc.want)
+			}
+			rc, out, errOut := f.runCLI("count")
+			if rc != exitOK || !strings.Contains(out, "tmpdir: (数えない: "+rep.TmpdirSkipped+")") {
+				t.Fatalf("rc=%d out=%s err=%s", rc, out, errOut)
+			}
+		})
+	}
+	f := newFixture(t)
+	rep, err := count(context.Background(), f.d)
+	if err != nil || rep.Tmpdir == nil || rep.TmpdirSkipped != "" {
+		t.Fatalf("使える $TMPDIR で理由が付いた: tmpdir=%+v 理由=%q err=%v", rep.Tmpdir, rep.TmpdirSkipped, err)
+	}
+}

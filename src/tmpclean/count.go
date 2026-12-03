@@ -35,6 +35,8 @@ type Counts struct {
 	Session      AreaCount  `json:"session"`           // scratchpad の根が無ければ 0 件 (Claude Code を使っていない機械)
 	Tmpdir       *AreaCount `json:"tmpdir,omitempty"`  // nil = TMPDIR が無い・形が違うので数えない
 	OtherPrivate int        `json:"other_private_tmp"` // /private/tmp の直下で claude-<uid> 以外 (消さない)
+	// TmpdirSkipped は Tmpdir が nil のときの理由。nil を「0 件」と読ませないために持つ
+	TmpdirSkipped string `json:"tmpdir_skipped,omitempty"`
 }
 
 // Count は本物の一時領域を数える (読み取りだけ。外部コマンドは起こさない)。ctx が終わったら走査を打ち切って ctx の error を返す
@@ -163,7 +165,7 @@ func count(ctx context.Context, d deps) (Counts, error) {
 	if err != nil {
 		return Counts{}, err
 	}
-	rep := Counts{Session: AreaCount{Root: d.sessionRoot}}
+	rep := Counts{Session: AreaCount{Root: d.sessionRoot}, TmpdirSkipped: r.tmpdirSkipped}
 	if r.session != "" {
 		if rep.Session, err = countArea(ctx, r.session, breakdownProject); err != nil {
 			return Counts{}, err

@@ -258,3 +258,59 @@ func TestTmpRepoCountErrorIsShown(t *testing.T) {
 		t.Errorf("Y のプロンプトに repo の tmp/ を数えられないことが無い:\n%s", p)
 	}
 }
+
+// $TMPDIR を数えなかったら理由の行を出し、数えた分だけで閾値に届かないときは ✅ でなく ❓ にする。
+// 届いていれば数えた分だけで多いので、その印のまま。理由は表示とコピーの前に無害化する。
+func TestTmpSkippedTmpdirIsShown(t *testing.T) {
+	cases := []struct {
+		session     int
+		tab, header string
+	}{
+		{16103, "❓", "❓ 判定不能"},
+		{100_000, "🚨", "🚨 注意"},
+	}
+	for _, tc := range cases {
+		c := withSessionTotal(tc.session)
+		c.Tmpdir = nil
+		c.TmpdirSkipped = "TMPDIR が空なので tmpdir は扱えない\x1b[31m"
+		v, _ := openTmpTab(t, c, nil)
+		if got := v.tmpTabSummary(testOpts(20)); got != tc.tab {
+			t.Errorf("session=%d: タブ行の印 %q, want %q", tc.session, got, tc.tab)
+		}
+		out := testText(v, 30)
+		prompt := tmpPrompt(*v.tmp)
+		for _, s := range []string{out, prompt} {
+			if !strings.Contains(s, "$TMPDIR は数えていません: TMPDIR が空なので tmpdir は扱えない") || strings.Contains(s, "\x1b[31m") {
+				t.Errorf("session=%d: 理由が無いか、無害化していない:\n%q", tc.session, s)
+			}
+		}
+		if !strings.Contains(out, tc.header) {
+			t.Errorf("session=%d: 見出しに %q が無い:\n%s", tc.session, tc.header, out)
+		}
+	}
+}
+
+// 読めなかった項目は件数の行を出す。読めない dir 自体は数えているので、印は変えない (macOS が保護する置き場で普通に起きる)。
+func TestTmpUnreadableIsShownButMarkKept(t *testing.T) {
+	c := doctortest.FakeTmpCounts
+	c.Session.Unreadable = 59
+	tmpdir := *c.Tmpdir
+	tmpdir.Unreadable = 3
+	c.Tmpdir = &tmpdir
+	v, _ := openTmpTab(t, c, nil)
+	if got := v.tmpTabSummary(testOpts(20)); got != "✅" {
+		t.Errorf("タブ行の印 %q (✅ のまま)", got)
+	}
+	out := testText(v, 30)
+	prompt := tmpPrompt(*v.tmp)
+	for _, want := range []string{"✅ ok", "読めなかった項目 59件 (中身は合計に入っていません)", "読めなかった項目 3件"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("画面に %q が無い:\n%s", want, out)
+		}
+	}
+	for _, want := range []string{"読めなかった項目 59件", "読めなかった項目 3件"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("プロンプトに %q が無い:\n%s", want, prompt)
+		}
+	}
+}
