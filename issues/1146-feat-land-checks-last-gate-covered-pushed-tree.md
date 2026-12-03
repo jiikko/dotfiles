@@ -137,3 +137,17 @@ P1 1 件 / P2 3 件 / P3 3 件。P1・P2 は全部直した。CI の DUPSCAN_GAT
 - P2 bin/land の止まるときの案内・冒頭の説明・check の出力文に test-dupscan-gate が無かった (案内どおりに回しても land がまた止まる) → 足した。refresh-on-session でも同じ 5 か所を見つけていた
 - P3 で直したもの: 「git の外」のテストで、置き場が git の外であることと、外の枝の warn を確かめる / 配線のテストで test-dupscan-gate-run の target の実在を見る / フラグと `:=` のテストを足した
 - 変異 9: フラグの文字の判定を外す → 「MAKEFLAGS=' --no-print-directory -n' の run の木は記録しない」が赤 (mutate-verify rc=0。同じ木を使う後続の場面も、先の場面が記録したので巻き添えで赤)
+
+### 敵対的レビュー 4 周目 (opus 1 本、3 周目の修正に対して)
+
+P1 1 件 / P2 1 件 / P3 2 件。P1・P2・P3-1 を直した。
+
+- P1 3 周目の awk は変数を `--` の後でしか見ていなかった。フラグが 1 つも無いと MAKEFLAGS は `M=src/x X=1` の形で `--` が付かない (実測) ので、
+  `make test-module M=src/x GOFLAGS=-run=X`・`make test-dupscan-gate DUPSCAN_GATE_FLAGS='-base HEAD'` が記録されていた (2 周目の判定は拾っていた。3 周目で入れた退行) →
+  語の位置でなく形で判定する (代入の形の語は位置に関係なく変数に数える)
+- P2 命令行の `MAKEFLAGS=--dry-run` は長い形のまま入り、見ていなかった → `--dry-run`・`--just-print`・`--recon`・`--touch`・`--question`・`--ignore-errors`・`--environment-overrides` を数える
+- P3 `M:=src/x` を上書きに数えていた (偽の赤) → M の除外を `:=` にも広げた
+- P3 記録しただけ: P1 を直したので、CI の `make test-dupscan-gate DUPSCAN_GATE_FLAGS=…` は毎回「記録しない」の warn を 1 行出す (rc は変わらない。CI の記録は使わない)
+- テストの場面を、同じ木を引き継がない形 (場面ごとに未追跡のファイルを置き、`check` で照合) にした。3 周目の形は前の場面が記録した木を後の場面が引き継ぐので、
+  後の場面が単独で赤になるかを示せなかった (変異 10 で、狙った場面より前の場面が先に落ちた)
+- 変異 11: 長い形の判定から `--dry-run` を外す → その場面が赤。変異 12: 代入を `--` の後だけで見る (3 周目の形に戻す) → 「MAKEFLAGS='TEST_SHARD=1/2'」の場面だけが赤

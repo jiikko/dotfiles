@@ -171,14 +171,15 @@ case "${1:-}" in
     [ "$rc" -eq 0 ] || exit "$rc"
     # make が検査を回さずに緑を返すフラグ (-n・-t・-q は `+` の行だけを走らせ、-i は失敗を無視する。-e は環境の値で変数を上書きする) と、
     # 命令行で変数を上書きした make (TEST_SHARD=1/2・GO_PROJECT_DIRS:=…) は記録しない。M (test-module の対象) だけは label に入っている。
-    # GNU Make 3.81 の MAKEFLAGS は `sn -- M=x` / ` -ni` / ` - --jobserver-fds=3,4 -j` の形 (1 文字のフラグは `-` の無い 1 語目か `-` 1 つの語、変数は `--` の後)
+    # GNU Make 3.81 の MAKEFLAGS は `sn -- M=x` / ` -ni` / ` - --jobserver-fds=3,4 -j` / (フラグが無いと `--` も無く) `M=x X=1` の形。
+    # 命令行で `MAKEFLAGS=--dry-run` と書くと長い形のまま入る。語の位置でなく形で判定する (変数の値が空白で割れた残りは、1 語目でなければ読まない)
     narrowed=$(printf '%s\n' "${MAKEFLAGS:-}" | awk '{
       for (i = 1; i <= NF; i++) {
         w = $i
-        if (w == "--") { vars = 1; continue }
-        if (vars) { if (w ~ /^[A-Za-z_][A-Za-z0-9_.]*:{0,2}=/ && w !~ /^M=/) out = out " " w; continue }
-        if (w ~ /^--/) continue
-        if (w ~ /^-/ || (i == 1 && w !~ /=/)) { f = w; gsub(/[^ntqie]/, "", f); if (f != "") out = out " -" f }
+        if (w == "--") continue
+        if (w ~ /^--/) { if (w ~ /^--(dry-run|just-print|recon|touch|question|ignore-errors|environment-overrides)$/) out = out " " w; continue }
+        if (w ~ /^[A-Za-z_][A-Za-z0-9_.]*:{0,2}=/) { if (w !~ /^M:{0,2}=/) out = out " " w; continue }
+        if (w ~ /^-/ || i == 1) { f = w; gsub(/[^ntqie]/, "", f); if (f != "") out = out " -" f }
       }
     } END { sub(/^ /, "", out); print out }')
     if [ -n "$narrowed" ]; then

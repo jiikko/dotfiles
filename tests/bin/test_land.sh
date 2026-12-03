@@ -583,24 +583,25 @@ git -C "$work/vt_red/wt" checkout -q -- mine.txt
 land_raw vt_red
 expect_rc "走っている間に作業ツリーが変わった run の木は記録しない" vt_red 1
 
-# make の命令行で変数を上書きした run (TEST_SHARD=1/2 など) は範囲が絞られうるので記録しない。M だけは label に入るので記録する
+# make のフラグ・命令行の変数の上書きで検査を回さないか範囲を絞った run は記録しない。M だけは label に入るので記録する。
+# MAKEFLAGS の形は GNU Make 3.81 の実測。場面ごとに未追跡のファイルを 1 つ置いて木を変え、前の場面の記録を引き継がない
 setup vt_flags
-(cd "$work/vt_flags/wt" && MAKEFLAGS='s -- TEST_SHARD=1/2' "$VT" run test -- true) >/dev/null 2>&1
-land_raw vt_flags
-expect_rc "make の変数を上書きした run の木は記録しない" vt_flags 1
-# 検査を回さずに緑を返すフラグ (-n・-t・-i・-e) と `:=` の上書きも記録しない (GNU Make 3.81 の MAKEFLAGS の実測の形)
-for mf in ' --no-print-directory -n' 'sn -- M=src/x' ' -ni' 'i' ' --no-print-directory -e' 's -- TEST_SHARD:=1/2'; do
-  (cd "$work/vt_flags/wt" && MAKEFLAGS="$mf" "$VT" run test -- true) >/dev/null 2>&1
-  land_raw vt_flags
-  expect_rc "MAKEFLAGS='$mf' の run の木は記録しない" vt_flags 1
+vt_base=$(git -C "$work/vt_flags/wt" rev-parse HEAD~1)
+k=0
+expect_recorded() { # expect_recorded <MAKEFLAGS> <期待の check の rc> <説明>
+  k=$((k + 1))
+  printf '%s\n' "$k" >"$work/vt_flags/wt/case.$k"
+  (cd "$work/vt_flags/wt" && MAKEFLAGS="$1" "$VT" run test -- true) >/dev/null 2>&1
+  RC=0; (cd "$work/vt_flags/wt" && "$VT" check "$("$VT" tree)" "$vt_base") >"$work/vt_flags.log" 2>&1 || RC=$?
+  expect_rc "$3" vt_flags "$2"
+}
+for mf in 's -- TEST_SHARD=1/2' ' --no-print-directory -n' 'sn -- M=src/x' ' -ni' 'i' ' --no-print-directory -e' 's -- TEST_SHARD:=1/2' \
+  'TEST_SHARD=1/2' 'GOFLAGS=-run=Foo M=src/x' 'DUPSCAN_GATE_FLAGS=-base\ HEAD' '--dry-run'; do
+  expect_recorded "$mf" 1 "MAKEFLAGS='$mf' の run の木は記録しない"
 done
-(cd "$work/vt_flags/wt" && MAKEFLAGS=' --no-print-directory - --jobserver-fds=3,4 -j' "$VT" run test -- true) >/dev/null 2>&1
-land_raw vt_flags
-expect_rc "-j だけの run の木は記録する" vt_flags 0
-setup vt_flags_m
-(cd "$work/vt_flags_m/wt" && MAKEFLAGS='s -- M=src/x' "$VT" run test -- true) >/dev/null 2>&1
-land_raw vt_flags_m
-expect_rc "M だけを渡した run の木は記録する" vt_flags_m 0
+expect_recorded ' --no-print-directory - --jobserver-fds=3,4 -j' 0 "-j だけの run の木は記録する"
+expect_recorded 'M:=src/x' 0 "M だけを渡した run の木は記録する"
+expect_recorded 's -- M=src/x' 0 "-s と M だけの run の木は記録する"
 # skip-worktree / assume-unchanged の印のファイルがある run は記録しない (印を外してから land を打つ)
 setup vt_flagged
 git -C "$work/vt_flagged/wt" update-index --assume-unchanged mine.txt
