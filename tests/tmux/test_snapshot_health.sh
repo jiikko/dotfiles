@@ -7,7 +7,7 @@
 #   (2) last が古い → NG (保存経路が止まっている)
 #   (3) last が無い → NG
 #   (4) 常駐プロセス不在 → NG
-#   (5) archive が壊れている・pane が欠けている → NG。ただし書き込みの直後は保存の途中とみなして見送る
+#   (5) archive が壊れている・pane が欠けている → NG。ただし保存の途中 (archive の書き込みの直後・last を進めてから archive を書くまで) は見送る
 #   (6) 非 default socket → 判定対象外で exit 0 (隔離テストサーバを NG にしない)
 #   (7) --quiet は NG のときだけ 1 行出す
 #   (8) 保存の間隔 (@continuum-save-interval) が 0 / 数字でないなら既定の間隔から閾値を出す
