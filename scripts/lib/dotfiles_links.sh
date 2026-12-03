@@ -24,28 +24,32 @@ dotfiles_links_scan() {
 }
 
 # dotfiles_link_state <パス>: 1 語を出す。
-#   other    symlink でない / リンク先の文字列が $HOME/dotfiles/ で始まらない / `.` `..` の段を含む (dotfiles の外へ出うる)
+#   other    絶対パスでない / symlink でない / リンク先の文字列が $HOME/dotfiles/ で始まらない / `.` `..` `//` の段を含む (dotfiles の外へ出うる)
 #   alive    リンク先が在る
 #   dangling リンク先が無いと言い切れる (消してよい)
 #   unknown  リンク先が在るか確かめられない (消さない)
 # 「無いと言い切れる」は、リンク先から上へ辿って最初に在るものが dotfiles の中 ($HOME/dotfiles 自身を含む) のディレクトリで、
 # 中を辿れる (検索の権限がある) とき。辿れないディレクトリの下は [ -e ] が偽になるので、それを無いと読まない。
 dotfiles_link_state() {
-  local link=$1 target p
+  local link=$1 target p q
+  # 列挙は 1 行 1 本なので、改行を含む名前は分かれて相対パスの断片が来る。絶対パスでないものは判定しない
+  case "$link" in /*) ;; *) echo other; return 0 ;; esac
   if [ ! -L "$link" ]; then echo other; return 0; fi
   if ! target=$(readlink "$link"); then echo unknown; return 0; fi
   case "$target" in
     "$HOME"/dotfiles/*) ;;
     *) echo other; return 0 ;;
   esac
+  # `//` と末尾の `/` も除く (末尾 `/` 付きのパスへの -L は symlink を辿るので、下の symlink の判定が抜ける)
   case "$target/" in
-    */./* | */../*) echo other; return 0 ;;
+    */./* | */../* | *//*) echo other; return 0 ;;
   esac
   if [ -e "$link" ]; then echo alive; return 0; fi
   p=$target
   while [ ! -e "$p" ] && [ ! -L "$p" ]; do
-    p=${p%/*}
-    [ -n "$p" ] || break
+    q=${p%/*}
+    [ -n "$q" ] && [ "$q" != "$p" ] || break
+    p=$q
   done
   case "$p" in
     "$HOME"/dotfiles | "$HOME"/dotfiles/*) ;;
@@ -53,10 +57,16 @@ dotfiles_link_state() {
   esac
   # p がリンク先そのもの (在るのに link が辿れない = 途中の権限・壊れた連鎖) か、ディレクトリでないか、中を辿れないなら言い切れない。
   # dotfiles の中の symlink も言い切れない (辿った先が dotfiles の外かもしれない)。$HOME/dotfiles 自身が symlink なのは
-  # 置き方の 1 つ (指す先が dotfiles そのもの) なので除く
-  if [ "$p" = "$target" ] || { [ -L "$p" ] && [ "$p" != "$HOME/dotfiles" ]; } || [ ! -d "$p" ] || [ ! -x "$p" ]; then
+  # 置き方の 1 つ (指す先が dotfiles そのもの) なので、下の段の検査は $HOME/dotfiles の手前で止める
+  if [ "$p" = "$target" ] || [ ! -d "$p" ] || [ ! -x "$p" ]; then
     echo unknown
     return 0
   fi
+  # p だけでなく、$HOME/dotfiles から p までの段のどれが symlink でも言い切れない
+  q=$p
+  while [ "$q" != "$HOME/dotfiles" ]; do
+    if [ -L "$q" ]; then echo unknown; return 0; fi
+    q=${q%/*}
+  done
   echo dangling
 }

@@ -48,6 +48,11 @@ ln -s "${d}x/gone" "$l/prefix_lookalike"         # $HOME/dotfilesx は dotfiles 
 ln -s "$d/file/child" "$l/under_file"            # 途中がファイル (ENOTDIR)
 ln -s "$d/subalias/gone" "$l/via_symlink"        # 途中が symlink: 辿った先で消せるか言い切らない
 ln -s "$d/locked/inner/gone" "$l/under_locked"   # 途中を辿れない
+mkdir -p "$work/outside/real"
+ln -s "$work/outside" "$d/ext"                  # dotfiles の中から外へ出る symlink
+ln -s "$d/ext/real/gone" "$l/via_ancestor_symlink"   # 最初に在る段 (ext/real) の祖先が symlink
+ln -s "$d/subalias//gone" "$l/double_slash"       # 末尾 / 付きの -L は symlink を辿るので、// で抜けないこと
+ln -s "$d/gone/" "$l/trailing_slash"
 touch "$work/outside/plain"
 expect dangling "$l/dangling_top"
 expect dangling "$l/dangling_sub"
@@ -64,6 +69,13 @@ expect other "$l/prefix_lookalike"
 expect other "$work/outside/plain"
 expect unknown "$l/under_file"
 expect unknown "$l/via_symlink"
+expect unknown "$l/via_ancestor_symlink"
+expect other "$l/double_slash"
+expect other "$l/trailing_slash"
+# 名前に改行を含むリンクは列挙で分かれ、断片 (相対パス) が判定に来る。cwd の同名のリンクを判定しない
+mkdir -p "$work/cwd"
+ln -s "$d/gone" "$work/cwd/victim"
+(cd "$work/cwd" && [ "$(dotfiles_link_state victim)" = other ]) || { echo "FAIL: 相対パス victim を other と言わない (cwd のリンクを判定した)" >&2; fail=1; }
 chmod 000 "$d/locked"
 expect unknown "$l/under_locked"
 chmod 755 "$d/locked"
@@ -78,6 +90,17 @@ expect alive "$l/alive"
 expect unknown "$l/via_symlink"
 rm "$d"
 mv "$work/repo" "$d"
+
+# HOME が相対パスでも上へ辿るループが止まる (`${p%/*}` は / の無い文字列を変えない)
+# shellcheck source=bin/lib/runtimeout.sh
+. "$ROOT_DIR/bin/lib/runtimeout.sh"
+runtimeout_resolve "$ROOT_DIR"
+rel=0
+(cd "$work" && ln -s "h/dotfiles/x" rel.link && HOME=h "$RUNTIMEOUT" 10 bash -c '. "$1"; dotfiles_link_state "$PWD/rel.link" >/dev/null' _ "$ROOT_DIR/scripts/lib/dotfiles_links.sh") || rel=$?
+if [ "$rel" -ne 0 ]; then
+  echo "FAIL: HOME が相対パスのとき dotfiles_link_state が戻らない (rc=$rel)" >&2
+  fail=1
+fi
 
 # 列挙: 深い所・隠し名・$HOME 直下を拾い、$HOME 直下より深い所 (~/.config・~/.claude の外) は拾わない
 ln -s "$d/gone" "$HOME/.claude/.hidden"

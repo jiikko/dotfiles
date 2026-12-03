@@ -18,6 +18,29 @@ if git -C ~/dotfiles rev-parse --git-dir >/dev/null 2>&1; then
   git -C ~/dotfiles config core.hooksPath githooks
 fi
 
+# dotfiles 側で削除・改名したファイルを指す壊れたリンクを掃除する。見る場所と消してよい条件は
+# tests/claude/test_dangling_symlinks.sh の検査と同じ scripts/lib/dotfiles_links.sh から得る (検査が落としたものをここで消せるように)。
+# 一覧を先に取り切ってから消す (find の走査中に消さない)。消す直前に判定し直し、dangling と言い切れるものだけ消す。
+# 🚨 リンクを張る処理より前に置く。判定の間に別の session が ~/dotfiles を pull すると、git が書き直しているファイルを
+# 無いと読み、生きているリンクを消しうる。前に置けば、setup.sh が張るリンクは下の ln・apply が張り直す。
+# migrate (~/.claude/<dir> の dir symlink を消す) より前でよい: find は symlink を辿らないので、その中は見ない
+# shellcheck source=scripts/lib/dotfiles_links.sh
+. ~/dotfiles/scripts/lib/dotfiles_links.sh
+_dotfiles_links=$(dotfiles_links_scan)
+while IFS= read -r link; do
+  [ -n "$link" ] || continue
+  case "$(dotfiles_link_state "$link")" in
+    dangling)
+      echo "removing dangling symlink $link -> $(readlink "$link")"
+      rm -- "$link" || echo "WARN: $link を消せなかった"
+      ;;
+    unknown)
+      echo "WARN: リンク先を確かめられないので消さない: $link -> $(readlink "$link")"
+      ;;
+  esac
+done <<<"$_dotfiles_links"
+unset _dotfiles_links
+
 # set rc limlink
 for file in gemrc zshrc rspec gitconfig pryrc zlogin railsrc gitignore_global; do
   echo 'making symlink' _$file '->' ~/.$file
@@ -55,30 +78,11 @@ done
 # per-file link の実体は scripts/claude_links.sh (期待するリンク集合の唯一の出典)。
 # SessionStart hook (_claude/hooks/claude-links-sync.sh) も同じスクリプトを呼ぶので、rule を
 # 足して setup.sh を忘れても次のセッション起動で補われる。ただし apply は張るだけで、
-# 掃除 (下の dangling 削除) と上の migrate はここ setup.sh だけが担う。
+# 掃除 (上の壊れたリンクの掃除) と上の migrate はここ setup.sh だけが担う。
 # ~/.claude 自体はここで作る。apply は ~/.claude 不在を「検査できない」(exit 3) と扱って何も張らないので、
 # 新品マシンの初回 setup.sh ではこの mkdir が唯一の作成点 (消すと tests/setup/test_setup.sh が落ちる)
 mkdir -p ~/.claude
 ~/dotfiles/scripts/claude_links.sh apply || echo "WARN: ~/.claude への link を張り切れなかった (上の refused/failed を見る)"
-# dotfiles 側で削除・改名したファイルを指す壊れたリンクを掃除する。見る場所と消してよい条件は
-# tests/claude/test_dangling_symlinks.sh の検査と同じ scripts/lib/dotfiles_links.sh から得る (検査が落としたものをここで消せるように)。
-# 一覧を先に取り切ってから消す (find の走査中に消さない)。消す直前に判定し直し、dangling と言い切れるものだけ消す。
-# shellcheck source=scripts/lib/dotfiles_links.sh
-. ~/dotfiles/scripts/lib/dotfiles_links.sh
-_dotfiles_links=$(dotfiles_links_scan)
-while IFS= read -r link; do
-  [ -n "$link" ] || continue
-  case "$(dotfiles_link_state "$link")" in
-    dangling)
-      echo "removing dangling symlink $link -> $(readlink "$link")"
-      rm -- "$link" || echo "WARN: $link を消せなかった"
-      ;;
-    unknown)
-      echo "WARN: リンク先を確かめられないので消さない: $link -> $(readlink "$link")"
-      ;;
-  esac
-done <<<"$_dotfiles_links"
-unset _dotfiles_links
 ln -sf ~/dotfiles/_claude/keybindings.json ~/.claude/keybindings.json
 ln -sf ~/dotfiles/_claude/CLAUDE.md ~/.claude/CLAUDE.md
 ln -sf ~/dotfiles/_claude/statusline-command.sh ~/.claude/statusline-command.sh
