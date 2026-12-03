@@ -36,7 +36,7 @@
 
 ## 確認の仕方
 
-**「走った証拠」の取り方 (lint gate・新規テスト・CI 上の検査・集約 target への配線・CI のジョブに足す依存・既存の物に足す依存) は、検査を通ったと判断する前と、CI のジョブ・スクリプト・module に依存を足す (依存を要するテストを足す) ときに `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+🚨 **「走った証拠」の取り方 (lint gate・新規テスト・CI 上の検査・集約 target への配線・CI のジョブに足す依存・既存の物に足す依存) は、検査を通ったと判断する前と、CI のジョブ・スクリプト・module に依存を足す (依存を要するテストを足す) ときに `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 **収集 0 件 / 対象 0 件は失敗扱いにする**。`検査対象 N 件を確認` のように数を出しておくと空振りが見える。
 入力 (ディレクトリ・ファイル群) が複数あるなら、**入力ごとに**「無い」「列挙に失敗した」「在るが見た対象が 0 件」を失敗にする
@@ -88,7 +88,7 @@
 
 ## 確認を求める外部コマンドは、非対話だと「何もせず rc=0」で返る
 
-**次のどれかに当たったら、`~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+🚨 **次のどれかに当たったら、`~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 - 確認 (`[y/N]`) を出す外部コマンドを非対話で走らせる
 - 対話の中で書き込み・保存の成否を判定する
 - 外部コマンド・アプリへ設定を書く
@@ -100,7 +100,7 @@
 
 ## 起動しなかった / 取り消された run は、その commit を検証していない (path filter・concurrency)
 
-**発動点: `paths:` 付き・concurrency のある CI の緑を完了の根拠にする / CI の起動経路を増やす / `make test` に lint が入っていない repo で Go・shell を触る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+🚨 **発動点: `paths:` 付き・concurrency のある CI の緑を完了の根拠にする / CI の起動経路を増やす / `make test` に lint が入っていない repo で Go・shell を触る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 ## 集約テストが赤いまま、その上で検証を続けない
 

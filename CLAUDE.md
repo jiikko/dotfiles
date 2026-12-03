@@ -6,7 +6,7 @@
 - macOS に `timeout(1)` は無い。**時間の上限付き実行は `bin/runtimeout`** (子孫ごと止める。スクリプト・テストからは
   `bin/lib/runtimeout.sh` で解決する)。背景起動 + kill の手組みや `gtimeout` を新しく書かない (issue 640 で寄せた。
   `timeout` / `gtimeout` / `( sleep; kill ) &` は `make test-lint` が落とす。`kill -0` で回す待ちの手組みは字句で決まらないのでレビューで見る)
-- 🚨 **残るのは「バージョン」の差**。CI runner の `/bin/bash` は 3.2、開発機は Homebrew の 5 系。
+- **残るのは「バージョン」の差**。CI runner の `/bin/bash` は 3.2、開発機は Homebrew の 5 系。
   workflow 側で brew の bash を PATH 先頭に出して揃えている。新しい workflow を足すときは同じ手当てが要る
 - bin のスクリプトの定型は手で書かない (issue 775): 秒数などの整数の引数の検査は `bin/lib/uint.sh` の `uint_ok`
   (`[!0-9]` は bash 3.2 の ja_JP で全角数字を通す)、自分の実体の置き場 (symlink 越し) は `readlink -f "$0"` (BSD の readlink も持つ)、
@@ -43,11 +43,11 @@
 - コメントに「以前は X だった」と書きたくなったら、X が今も選ばれうる書き方なら「X にしない。X だと〜が壊れる」に直し、そうでなければ消してコミットログへ回す
 - 外部の制約・実測値・却下した指摘の再提起条件は Why not に含める (`~/.claude/rules/pending-issue-rationale-in-code.md`)
 - コメントの経緯・出所の語は `make test-lint` の `test-comment-provenance` (`scripts/check_comment_provenance.sh`) が止める (語彙と検出しない形は script 冒頭)。書いた直後には PostToolUse の hook (`_claude/hooks/comment-provenance-on-edit.sh`) が、そのファイルだけを数えて知らせる。
-  🚨 hook は Edit / Write にしか掛からない。Bash (`cat >>`・python) で書いたコメントは、commit の前に `scripts/check_comment_provenance.sh --list <path>` を自分で打つ (retro 1030)
+  hook は Edit / Write にしか掛からない。Bash (`cat >>`・python) で書いたコメントは、commit の前に `scripts/check_comment_provenance.sh --list <path>` を自分で打つ (retro 1030)
 
 ## `_claude/` (Claude Code 設定の正本) を触るとき
 
-- 🚨 **`## やること / やらないこと` と `## 関連` は、ルール節に無いものだけを置く**。
+- **`## やること / やらないこと` と `## 関連` は、ルール節に無いものだけを置く**。
   前者は `## ルール` 節の逐語言い換えになりやすく、後者は相互リンクの網になりやすい。
   2026-09-03 にはこの 2 節が全体の 27% (691 行) を占め、節を指す参照は 0 件だった (要約としての価値しか無い)。
   2026-12-02 は 103 行まで減ったが、`やること` 系は 5 ファイルに残っている。
@@ -57,11 +57,11 @@
     リンクは足さない
   - 節が残り 1〜2 行になるなら節自体を廃止する。**触ったファイルで順次適用**する（一括改変はしない）
 - `_claude/rules/*.md` は `~/.claude/rules/` に link され、**毎セッション起動時に全文読まれる**。本文は規範だけにし、なぜ・起源・実例は同名の `_claude/rules-rationale/<name>.md` に置く (起動時には読まれない。ルールを疑う・改訂するときに読む)
-- 特定のファイル種別に触れたときだけ発火してよいルールは frontmatter `paths:` で条件ロードにする (例: `no-comment-line-starting-with-shellcheck.md`)。`paths` は一致するファイルの Read・Write・Edit で発火する (2.1.334 で headless の A-B を実測、2026-12-03。測り方は `_claude/skills/claude-md-compact/paths-probe.sh`)。🚨 2026-08-27 のバージョンでは Write で発火しなかったので、バージョンに頼る設計の前に測り直す。行動で発火するルール (commit / tmux / テスト作法) は、ファイルに触れずにその行動へ進む経路があるので無条件のまま置く
-- rule / hook / skill / agent / command を足すと、per-file link なので `~/.claude/` に link が張られるまで Claude Code から見えない。**link の漏れは SessionStart hook (`_claude/hooks/claude-links-sync.sh`) が次のセッション起動時に自動で補う** (欠けているときだけ `scripts/claude_links.sh apply` を回し、揃っていれば無言)。**すぐ使いたいときは `scripts/claude_links.sh apply` を手で叩く**。🚨 hook は張るだけで消さない: ファイルを**消した / 改名した**ときの旧 link (dangling) と、実ファイルや他ツールの link との衝突は `./setup.sh` が担う (issue 160)。漏れは `make test` (tests/claude/test_claude_links_complete.sh) も検出する
+- 特定のファイル種別に触れたときだけ発火してよいルールは frontmatter `paths:` で条件ロードにする (例: `no-comment-line-starting-with-shellcheck.md`)。`paths` は一致するファイルの Read・Write・Edit で発火する (2.1.334 で headless の A-B を実測、2026-12-03。測り方は `_claude/skills/claude-md-compact/paths-probe.sh`)。2026-08-27 のバージョンでは Write で発火しなかったので、バージョンに頼る設計の前に測り直す。行動で発火するルール (commit / tmux / テスト作法) は、ファイルに触れずにその行動へ進む経路があるので無条件のまま置く
+- rule / hook / skill / agent / command を足すと、per-file link なので `~/.claude/` に link が張られるまで Claude Code から見えない。**link の漏れは SessionStart hook (`_claude/hooks/claude-links-sync.sh`) が次のセッション起動時に自動で補う** (欠けているときだけ `scripts/claude_links.sh apply` を回し、揃っていれば無言)。**すぐ使いたいときは `scripts/claude_links.sh apply` を手で叩く**。hook は張るだけで消さない: ファイルを**消した / 改名した**ときの旧 link (dangling) と、実ファイルや他ツールの link との衝突は `./setup.sh` が担う (issue 160)。漏れは `make test` (tests/claude/test_claude_links_complete.sh) も検出する
 - **規範を常時ロードの場所 (`_claude/CLAUDE.md` / `_claude/rules/`) から hook の条件付き注入へ移すときは、
   常時ロード側に「注入された規約に従う」義務を 1 行残す**。hook の出力は背景情報 (`<system-reminder>`) として届き、
   CLAUDE.md と同じ拘束力を持たない (issue 401 の `_claude/issue-rules.md` がこの形)
 - **mods (関数 hook の plugin) は `_claude/mods/<name>/`**。読み込み・経路・テストの約束は [`docs/claude-mods.md`](docs/claude-mods.md)。link は張らない (settings の `env` の `CLAUDE_CODE_PLUGIN_DIRS` が `~/dotfiles/_claude/mods` を直接読む)
-- 🚨 **hook だけは例外で、link されていなくても動く**。hook の起動経路は `_claude/settings.json` の `command` **だけ**で、そこには dotfiles の実体パス (`~/dotfiles/_claude/hooks/...`) を書いている。起動時の `$0` も dotfiles 側だった (実測 2026-09-02 / issue 142)。**新しい hook を足して setup.sh を忘れても hook は動く** (テストは赤くなる)。
+- **hook だけは例外で、link されていなくても動く**。hook の起動経路は `_claude/settings.json` の `command` **だけ**で、そこには dotfiles の実体パス (`~/dotfiles/_claude/hooks/...`) を書いている。起動時の `$0` も dotfiles 側だった (実測 2026-09-02 / issue 142)。**新しい hook を足して setup.sh を忘れても hook は動く** (テストは赤くなる)。
   ただし `~/.claude/hooks/` の link は消さない: 2.1.257 のバイナリには `.claude/hooks` の文字列が 0 件だったが、2.1.334 には「hook のスクリプトを `~/.claude/hooks` へ移す」よう案内する文 (hook が何を実行するかを確かめる処理) が入っている。どの経路で出るか・dotfiles の実体パスがその確認で通るかは未確認 (2026-12-02)

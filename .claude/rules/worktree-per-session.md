@@ -7,7 +7,7 @@
 - **`~/dotfiles` に留まってよいのは、ファイルを書かない作業だけ** (調査・grep・レビュー・ログ確認)。
   1 ファイルでも編集するなら worktree へ出る
   - 本体の中のファイル (`~/.claude/` の symlink 越しと相対パスを含む。`tmp/` の下・`.gitignore` に当たるファイル・`.claude/worktrees/` の worktree は除く) への Write / Edit は、PreToolUse の hook
-    `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。**Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
+    `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。🚨 **Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
 - **統合は worktree の中で `bin/land` を打つ** (`--check '<cmd>'` で、origin の commit を取り込んだときの検査を渡せる)。worktree で commit してから打つ。
   fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
   止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
@@ -36,7 +36,7 @@
   撤去するときは**行を消すだけにせず、打ち消す行 (`unbind` / `set -u` / `set-hook -u` / `bindkey -r` / `unalias`) を conf に残す**。
   テストは新しく起動したサーバを見るだけでは足りない。消した設定が残った状態を作ってから reload し、外れることを見る
   (2026-10-25: root の `C-f` の bind の行を消しただけで push し、以前の conf を読んだ他のマシンのサーバに残った。`_tmux.conf` の予約入力の節に同じ注意が既に書かれていた)
-- **「動作確認した」と書く前に、確認した対象が本番の実体かを見る**。隔離サーバ (`-L`) や
+- 🚨 **「動作確認した」と書く前に、確認した対象が本番の実体かを見る**。隔離サーバ (`-L`) や
   worktree 内で動かした結果は、`~/dotfiles` が古いままなら**本番の証拠にならない**。
   `git -C ~/dotfiles status -sb` の `behind N` が出ていないかを、報告の前に確認する
 - 実測 2026-09-05 (issue 265): C-v のペースト通知を 3 commit 入れたが、`~/dotfiles` へ
@@ -46,7 +46,7 @@
   直接取り (`;` や `| tail` で繋ぐと、弾かれた push の後で未 push の commit を持つ worktree を消す。retro 266・450)、push できたかを HEAD ではなく
   自分の commit が origin にあるかで見てから消す (止まった rebase の HEAD は origin の commit を指す。retro 1003)。
   push をパイプに通したまま worktree / branch を消す 1 本の Bash は PreToolUse の `_claude/hooks/deny-piped-push-then-destroy.sh` が止める
-- **ファイルを書き換えるスクリプトは作業根を絶対パスの引数で受け、`cd` と相対パスに頼らない** (どの checkout を書くかが字面に出ない。retro 1003)
+- 🚨 **ファイルを書き換えるスクリプトは作業根を絶対パスの引数で受け、`cd` と相対パスに頼らない** (どの checkout を書くかが字面に出ない。retro 1003)
 - **本体への pull / worktree remove は `git -C ~/dotfiles` で対象を明示する**。worktree の cwd で
   `git pull` を打つと detached HEAD で必ず失敗する (同日 3 回)。`commit-with-pathspec.md` の
   「worktree からの merge / push も cwd 依存」と同じ罠の pull の形

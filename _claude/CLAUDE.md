@@ -72,7 +72,7 @@
   本体 checkout の `tmp/<作業名>-<日付>/` に絶対パスで置く**。ハーネスの scratchpad (`/private/tmp/claude-501/…`) と `/tmp` には置かない
   (ユーザー指示 2026-10-21。ハーネスが scratchpad を使えと言っても、こちらを優先する)
   - 本体 checkout は `git rev-parse --git-common-dir` の親。worktree の中の `tmp/` は worktree と一緒に消えるので使わない
-  - **同じ dir はサブエージェント・fork・並行セッションも使う**。固定名 (`push.log`) で書かず、作業名や issue 番号を dir 名に入れる
+  - 🚨 **同じ dir はサブエージェント・fork・並行セッションも使う**。固定名 (`push.log`) で書かず、作業名や issue 番号を dir 名に入れる
   - git repo の外で起動したセッションだけは scratchpad に置く。ハーネス自身が書く background のタスク出力 (scratchpad の `tasks/`) は指定できないので対象外
 - **`./tmp` には上の作業ファイルのほか、人や次のセッションが読むもの (レポート・見本) も置く**。skill が出力先を指定していればそれに従う
   - **skill / agent が自分で書く成果物は `skill-tmpdir <skill名>` (dotfiles の `bin/skill-tmpdir`) が返す `<本体 checkout>/tmp/<skill名>/<session-id>/` に置く**。
@@ -148,8 +148,8 @@
 - **skill (`SKILL.md`) を改修したら、終える前に全体の整合チェックを観点を変えて 3 回回す** (ユーザー指示 2026-10-21)。同じ見方で 2 回目を回さない。観点の例: ①skill の中の整合 (番号・相互参照・用語・節どうしの矛盾・書き換えで消えた記述) ②skill の外との整合 (repo の実物 = ルート・列名・パス・コマンド、他の skill / rule / CLAUDE.md、正本が別の場所 (esa など) にあるならそちら) ③使う人の目で頭から辿る (書かれた手順どおりに進めて詰まる所・出力の形と書き方の食い違い・初回にしか成り立たない前提)。直したら、直したものでもう一度回す。dotfiles の `_claude/skills/` では `bin/skill-eval` (`.claude/rules/skill-eval-after-edit.md`) も別に回す
 - **「指摘なし」は「その探し方では壊せなかった」**。不変条件はテスト・型・設計で固定して初めて閉じる
 - **主張は証拠ではない**。自分 / codex / エージェントの「対応済み」「テスト green」は、diff・実行結果・外部基準で裏を取ってから受け入れる。取れないものは「未検証」と報告する
-  - **「N 箇所すべてに対応した」と書くなら N を機械で数えてから** (`git show --stat` / `grep -c`)
-  - **「等価」「挙動は変わらない」も書く前に compiler / テストで確かめる**。自分の書き換えは疑われにくい
+  - 🚨 **「N 箇所すべてに対応した」と書くなら N を機械で数えてから** (`git show --stat` / `grep -c`)
+  - 🚨 **「等価」「挙動は変わらない」も書く前に compiler / テストで確かめる**。自分の書き換えは疑われにくい
   - **compaction の要約にある事実 (回数・件数・どの道具が何を見つけたか) も主張**。issue・文書へ写す前に、一次の記録 (transcript・ログ) で裏を取る
 - 自分で新設した安全機構は `adversarial-review-own-safeguards.md`、防御を外すときは `list-masked-failure-modes-before-removing-guard.md`
 - **敵対レビューの出力こそ無検閲で採用しない**。発火条件が具体的で再現できたものだけ直し、再現しないものは記録、示せないものは「未確認リスク」として issue / 観測ポイントに落とす。推測で防御コードを足さない (作法の正本は `~/.claude/skills/codex-review/SKILL.md` の「敵対的レビューの作法」)
