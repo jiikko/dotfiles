@@ -67,17 +67,21 @@ audit skill の全監査タイプを、tmux の設定 (`_tmux.conf`) と、tmux 
 - Q-1 の default socket ゲート・Q-2 のコメント (P3): `fix(tmux): 第 2 サーバの保存は lock を待たず、本番の観測ログにも書かずに最初に退く`
 - テストの書き直し (変異で緑のまま・理由を出さずに落ちた 3 本): `test(tmux): 刈らない側の境界と、後始末の順序の検査を、壊したときに理由つきで落ちる形にする`・`test(tmux): tt の再評価の検証で、退行したときに理由を出して落ちるようにする`
 - 文書: `docs(tmux): 観測ログの表に保存を見送った理由の行を足し、stub の共有 lib を案内する`
+- 2 周目の敵対的レビュー P2-1・P2-2・P3-2 (鮮度)・P3-4: `fix(tmux): 健診の見送りを exit 3 で返し、archive の書き込みに失敗して戻された世代は見送らない`
+- 2 周目の P3-1・P3-2 (間隔の引数): `fix(tmux): 観測ログの上限と保存の間隔の引数が 10 桁以上・数字でないときに、算術で回り込ませない`
+- 2 周目の P3-3: `docs(tmux): 予約入力の表示が重なる条件と job の行の読み手、debounce の失敗の記録をコメントに正しく書く`
+- 回り込む桁の説明 (rule-harvest の反証レビューで見つかった。10 桁からではなく 19 桁から): `docs(tmux): 算術の回り込みは 19 桁からと書き、10 桁で切る理由を上限の大きさに置く`
 
 直さない (理由を該当のコードに書いた。`docs(tmux): 直さないと決めた窓の理由を書く (runner の終わりの印・予約入力の表示と job の行)`):
 
-- D-3: job ファイルの行を位置で読む読み手は 4 つ (`read_job`・`refresh_pane_indicator`・`refresh_session_status`・`cancel_job` の `head -n 1`)。今は壊れていない。`read_job` に寄せると呼び出し側の `REPLY_*` を上書きする (各読み手の 🚨)。書き手の `new_reservation` の直前に読み手の一覧を書いた
-- K-7: 表示 (`@schedkeys-at`) だけの窓で、次にその pane の予約を変える経路が直す。lock を足すほどの実害の実例が無い。`refresh_pane_indicator` の直前に、古い表示が残り続けた実例が出たら再評価すると書いた
+- D-3: job ファイルの行を位置で読む読み手は 5 つ (`read_job`・`refresh_pane_indicator`・`refresh_session_status`・`prune_stale` の `sed -n 5p` と `head -n 1`・`cancel_job` の `head -n 1`。`prune_stale` は 2 周目のレビューで足した)。今は壊れていない。`read_job` に寄せると呼び出し側の `REPLY_*` を上書きする (各読み手の 🚨)。書き手の `new_reservation` の直前に読み手の一覧を書いた
+- K-7: 表示 (`@schedkeys-at`) だけの窓で、予約そのもの (.job) は正しい。同じ pane に同じ HH:MM の予約が 2 件あると、2 つの発火が重なって予約の無い pane に時刻が残りうる (2 周目のレビュー。読んだだけで、再現していない)。`refresh_pane_indicator` の直前に、再現した手順が出たら書いた後に数え直す形で直すと書いた
 - TC-5: hook の判定のハーネス (`decision()`) の写しは `tests/claude` の 4 本で、tmux の範囲の外 (ぼやきとして報告した)
 
 ## 変異の確認
 
-`bin/mutate-verify-list` で 1 本ずつ当てた。26 本すべて、狙った assert で red (rc=0):
-tc2・tc1・tc4・b1・b2・q1・q1b・q2a・q2b・k8・k6・k1・t1・tc3・td3・td4・td7・tp1・tp2・tp3 と、敵対的レビューの後の k1d (SKEW の条件を外す)・k1e (a_age>=0 を外す)・k6u (上限を max*2)・k6i (旧い式に戻す)・k6t (tail に元の値)・q1g (default socket の判定を元の位置へ)。
+`bin/mutate-verify-list` で 1 本ずつ当てた。36 本すべて、狙った assert で red (rc=0):
+tc2・tc1・tc4・b1・b2・q1・q1b・q2a・q2b・k8・k6・k1・t1・tc3・td3・td4・td7・tp1・tp2・tp3 と、敵対的レビューの後の k1d (SKEW の条件を外す)・k1e (a_age>=0 を外す)・k6u (上限を max*2)・k6i (旧い式に戻す)・k6t (tail に元の値)・q1g (default socket の判定を元の位置へ)、2 周目の敵対的レビューの後の hdir (集める dir の条件を外す)・hrc3 (見送りを exit 0 に戻す)・hfut (鮮度で未来の mtime を採る)・hhave (have_last を l_age>=0 に戻す)・wrc3 (watchdog の 3 を外す)・hlt (a_m < last_mtime を外す)・k6d (prune の 10 桁の上限を外す)・iv / iv0 / ivc (間隔の引数の検査・引数の 0・option の値の 10 桁の上限を外す)。
 
 最初の回で狙いどおりにならなかったもの (テストを直してから当て直した):
 
@@ -85,6 +89,7 @@ tc2・tc1・tc4・b1・b2・q1・q1b・q2a・q2b・k8・k6・k1・t1・tc3・td3
 - td3・tc3: `set -e` と `pipefail` の下で、検査の前のパイプ・コマンド置換が非 0 で抜け、理由を出さずに落ちた → `|| true` で抜けないようにして、狙った ✗ の行で落ちることを確かめた
 - k6i: 最初は stderr を見るテストを書いたが、`tmux_periodic_save.sh` は `exec 2>/dev/null` で stderr を捨てるので緑のまま (検査が vacuous) → 保存が走ったか・刈ったかで見る形に書き直した。旧い式の 08 は bash を終わらせるのではなく、最上位のコマンド (周期保存の while ループ) ごと打ち切る (ループの後の `periodic-save-end` は書かれる)。bash 3.2 と 5 系の両方で、算術の失敗の後に同じ行の後続が走らないことを確かめた
 - k1d: 変異の置換が行継続の `\` を残して構文エラー (第 3 の結果) → 置換の範囲を直して当て直した
+- ivc: -1 に回り込む 20 桁 (18446744073709551615) だけで当てると、`-gt 0` が先に止めて緑のまま → 1 に回り込む 18446744073709551617 のケースを足した
 
 ## 敵対的レビュー
 
@@ -97,6 +102,20 @@ P1 0・P2 1・P3 10。K-8 (agent panel の lock) と D-2 (save の lock の古�
 - 未検証として残す: b (健診の「archive の指紋が判定の間に変わった」の枝はテストが無い。指紋の前後の読みの間に書き込みを挟む fixture が要り、stub の date / stat を割り込ませる仕掛けが無い)
 - 前からあるもの (今回の修正で変わらない): c (restore.sh が終わった後、restore-end の行の前の TERM で restore-end と突合が両方抜ける。窓は数 ms)・e (runner の trap を張る前の TERM で rc=143 のまま落ちる)・j (`tests/tmux/lib/kill_socket.sh` の `tt__pid_of_socket` で socket のパスが無いと「持ち主なし」に数える。TMUX_TMPDIR の fallback の経路。テストの隔離 socket だけが対象)
 
+### 2 周目 (1 周目の指摘を直した差分。opus 1 体)
+
+P1 0・P2 2・P3 4 (中の項目 11)。default socket ゲートを先頭へ動かした変更 (q1g) は壊せなかった。
+
+- 直した:
+  - P2-1: 健診の「last を進めた後で archive が前の世代のまま」の見送りが、archive の書き込みに失敗して退避コピーが戻された保存 (`tt_archive_finalize` の修復) と区別できず、pane の出入りが多い使い方では報告が一度も出ない → 時間の窓に加えて、vendor が pane の中身を集める dir (`$rdir/save/pane_contents/`) が空でないことも条件にした (保存が途中で殺されると dir は空にならないので、時間の上限は残す)
+  - P2-2: 見送りが exit 0 (= ok) に畳まれ、watchdog が ok と ng を往復して同じ toast を出し直す → 健診は見送りを exit 3 で返し、watchdog の `check_health` は 3 を ok にも ng にも数えない
+  - P3-1: 観測ログの上限が 19 桁以上だと 64 bit の算術で回り込み (20 桁の 18446744073709551615 が -1)、ログを 1 行まで刈る → 上限に 10 桁は要らないので、10 桁以上は刈らない (空白入りの値も刈らない。前は `tail -n ' 2'` で刈れていたが、誰も設定しない値なので受け入れた)
+  - P3-2: `tt_save_interval_minutes` が引数 (`TT_PERIODIC_DEFAULT_MINUTES`) を検査せず算術に通す → 引数も option の値と同じ検査 (数字だけ・10 桁未満・0 でない) を先に通し、外れたら 15 分。鮮度の判定 (1 節) も未来の archive の mtime を採らない
+  - P3-3: コメントの食い違い 3 件 (予約入力の .job を行の位置で読む読み手に `prune_stale` が抜けていた・表示の重なりを「人の操作 2 つ」と書いていた・debounced_save の「保存スクリプト自身の失敗は書かない」)
+  - P3-4: テストの穴 (5d が 2 つの窓の取り違えを見ない・last の mtime が未来のケースが無い・archive が last より新しいのに pane が欠けた状態を窓の中で見るケースが無い・20 桁の上限) → 5d を 2 つの窓の間に置き直し、2b・5f・5g・5h・20 桁のケースを足した。last の mtime が未来だと pane の照合ごと飛ばしていたのは前からの穴で、同時に直した (`have_last`)
+- 未確認のリスクとして残す: 同じ pane に同じ HH:MM の予約が 2 件あると、2 つの fire が表示の書き直しで重なり、予約の無い pane に時刻の表示が残りうる (`tmux_schedule_keys.sh` の `refresh_pane_indicator`)。読んだだけで、再現していない。再提起するなら、同時刻の予約 2 件で表示が残ることを実測し、書いた後に件数を数え直す形で直す (コメントに書いた)
+- 直さない: 時計を戻した直後の保存の途中 (archive が前の世代で mtime が未来) は、WRITING でも SKEW でも見送られず、capture の数十秒だけ誤報が出る。変更前は見送られていた。未来の mtime を「書いたばかり」に数えると壊れた archive を見送り続ける (1 周目の P3 a) ので、時計の巻き戻しの直後の一時的な誤報の方を受け入れる
+
 ## 決定
 
 - D-6: `tmux_fzf_jump.sh` と `tmux_fzf_pane_move.sh get` は残し、冒頭の古い呼び出し元の記述だけを直す (ユーザー決定 2026-12-03)
@@ -104,3 +123,4 @@ P1 0・P2 1・P3 10。K-8 (agent panel の lock) と D-2 (save の lock の古�
 ## 進捗
 
 - 2026-12-03: 全タイプの監査を終えた。修正のうち D-2・TC-2 (save の lock)、B-1・Q-3・Q-4・TC-1・TC-4・TC-6 (予約入力・bin/tmux) を commit。5h 枠が尽きかけたため、残り (B-2・Q-1・Q-2・K-1・K-5・K-6・K-8・D-5・D-6 のコメント・T-1・T-3・T-4・T-6・TC-3・TP-1〜3・TD-1〜8 と変異の確認・敵対的レビュー・make test・push) は 23:10 のリセットの後に続ける
+- 2026-12-04: 残りの修正・変異の確認・1 周目の敵対的レビューと、その指摘の対応を commit。2 周目の敵対的レビュー (P2 2・P3 4) の指摘を直し、変異 10 本を当てて commit。残りは rule-harvest・make test・push
