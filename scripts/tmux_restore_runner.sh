@@ -135,5 +135,7 @@ else
   tmux set-option -g @tt-restore-in-progress 0 2>/dev/null || true
   tt_trigger_log "restore-aborted reason=rc-$rc epoch=$(date +%s)"
 fi
+# finished=1 を上の書き込みより前に置かない: その間に TERM が来ると cleanup が何も書かず、abort の行が 1 行も残らない。
+# 後に置くと、書き込みからここまでの窓の TERM で interrupted の行が 2 行目に足されるが、行が無いより読める
 finished=1
 exit 0
