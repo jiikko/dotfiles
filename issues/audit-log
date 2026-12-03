@@ -551,3 +551,7 @@
 2026-12-03 18:50	ci	direct	issues/1148-research-glogx-audit-2026-12-03.md (src/glogx。844 以降の差分が重点。内訳は 1148)
 2026-12-03 18:50	lint-from-done	direct	issues/1148-research-glogx-audit-2026-12-03.md (src/glogx。844 以降の差分が重点。内訳は 1148)
 2026-12-03 18:50	general	direct	issues/1148-research-glogx-audit-2026-12-03.md (src/glogx。844 以降の差分が重点。内訳は 1148)
+2026-12-03 20:30	concurrency	direct	issues/1151-research-audit-glogx-deep-2026-12-03.md (src/glogx の全 111 ファイル。束ごとの内訳は 1151)
+2026-12-03 20:30	resource-leaks	direct	issues/1151-research-audit-glogx-deep-2026-12-03.md (src/glogx の全 111 ファイル。束ごとの内訳は 1151)
+2026-12-03 20:30	error-handling	direct	issues/1151-research-audit-glogx-deep-2026-12-03.md (src/glogx の全 111 ファイル。束ごとの内訳は 1151)
+2026-12-03 20:30	false-green	direct	issues/1151-research-audit-glogx-deep-2026-12-03.md (src/glogx の全 111 ファイル。束ごとの内訳は 1151)
