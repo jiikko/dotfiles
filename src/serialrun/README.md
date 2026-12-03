@@ -55,7 +55,24 @@ serial-run -h                                                       # usage (rc=
 - 長い検証 (`isHeavy` の対象に `bin/skill-eval`・`tests/` の下の `.sh` を足したもの) を Bash 1 回の中の素の `&` で背景に回すコマンドは、書き換えずに deny し、
   `run_in_background` へ案内する (完了の通知が来ず、TaskStop でも止められない)。長い検証のコマンド自身に付けた `nohup` / `setsid`、直後の `disown`、zsh の `&|` / `&!` (detach) と、後ろに `wait` がある形は止めない。単位は zsh の規則で切る (`make test && echo ok &` は make test を前面で走らせるので止めない)。
   規則と検出しない形は `background.go` の `backgroundDenial`。書き換えと deny を同じ hook が出すので、別の hook との順番に依らない
-- 止め方: Claude Code の環境に `SERIAL_RUN_HOOK_DISABLE=1` (背景に回す形の deny も止まる)
+- 止め方: Claude Code の環境に `SERIAL_RUN_HOOK_DISABLE=1` (背景に回す形の deny も止まる。下の edit-guard も止まる)
+
+### 検証が走っている作業ツリーへの書き込みを止める (`serial-run edit-guard`)
+
+`_claude/hooks/deny-edit-under-running-verification.sh` (PreToolUse(Write|Edit|MultiEdit|NotebookEdit)) が `serial-run edit-guard` を呼ぶ。本体は `edit_guard.go`。
+`make test` の指紋の比べ (`scripts/tree_fingerprint.sh`) と `mutate-verify` の rc=9 は、編集の後に run が無効だったと分かるだけなので、その前で止める。
+
+- 走っている札だけを見る: 順番が来て子を起こした札 (`run_start` がある) と孤児。待っている札は数えない (`make test` は待ちの後に指紋を取るので、待っている間の編集は検査に混ざる)
+- 同じ木: 書く先を実パスに直し (symlink を解く。まだ無いファイルは在る祖先で解く)、その toplevel と札の cwd の toplevel が同じ dir か (`os.SameFile`) で見る。
+  札の cwd が toplevel より下なら、その下だけ。cwd 自身が `tmp/` の下・ignore された dir の run は数えない (使い捨ての実験の dir の run が外の木を止めない)
+- `tmp/` の下と git に ignore されたファイルは止めない (指紋が見ない。走っている間に報告やログを書くのは正当)
+- 誰の run か: serial-run は起動時の `CLAUDE_CODE_SESSION_ID` を札の `session` に書く (札の v 4)。hook の入力の `session_id` と同じなら deny し、
+  違う・空 (Claude の外で打った run・v 3 以前の札) なら止めずに `additionalContext` で知らせる。孤児は持ち主の serial-run が死んでいて `TaskStop` で止められないので、知らせるだけ
+  - 子の `claude -p` は継いだ値を自分の session id で上書きする (2.1.335 で実測)。subagent・workflow は親と同じ id なので、親の run の木で止まる
+- deny の文に、書く先・run の cwd とコマンド・取れる手 (終わりを待つ・`TaskStop` か pid の kill で止める・別の worktree で書く) を出す
+- fail-open: 札を読めない・git が答えない・入力が壊れているときは通す。通した理由は `hook.log` に `edit-guard:pass`、止めたときは `edit-guard:denied` で残る
+- `bin/serial-run` は `edit-guard` だけ古いバイナリで走らせ、ビルドを裏に回す (Write / Edit のたびに go build を待たない)。古いバイナリが `edit-guard` を知らなければ rc 125 で抜け、hook は通す
+- 検出しないもの: Bash の書き込み (`sed -i`・リダイレクト)・serial-run を通らない検証 (別の repo の道具が自前で走らせるもの)・同じ木の計測
 
 ## PATH shim (`bin/swift`・`bin/xcodebuild`)
 

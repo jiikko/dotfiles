@@ -32,6 +32,9 @@ dotfiles の `_claude/settings.json` の PreToolUse hook が、**どの repo で
 
 これらを並べたいときに、下の 2・3 を使う。`swift` と `xcodebuild` は、下の 1.5 の shim がスクリプトの中・人の端末の分も並べる。
 
+同じ settings の PreToolUse(Write / Edit) hook が、**このセッションが serial-run で走らせている run の作業ツリー**への書き込みを止める (どの repo でも。他の session の run は知らせるだけ)。
+止める範囲は [`src/serialrun/README.md`](../../src/serialrun/README.md) の「検証が走っている作業ツリーへの書き込みを止める」。
+
 ## 1.5. `swift` と `xcodebuild` は PATH の shim が並べる
 
 `~/dotfiles/bin/swift` と `~/dotfiles/bin/xcodebuild` は PATH shim (共通部分は `bin/lib/serial_run_shim.sh`) で、上の表の「並ぶ形」を
