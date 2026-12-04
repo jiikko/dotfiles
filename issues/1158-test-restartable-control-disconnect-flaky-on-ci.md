@@ -1,5 +1,7 @@
 # 1158 (test): restartable の TestControlDisconnectAfterCommitContinuesRestart が CI で 1 回落ちた
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-04〜）
+
 起票日: 2026-12-04
 
 ## 概要
