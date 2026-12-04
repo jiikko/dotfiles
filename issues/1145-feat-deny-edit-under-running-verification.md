@@ -129,4 +129,9 @@ PreToolUse (Edit / Write / NotebookEdit) の hook で、書く先のファイル
 
 - 2 周目の指摘を直した (上節)。変異: `TMP/` を (dev, ino) で見るのを外す / `relUnder` を文字列の比べに戻す (symlink を挟んだ cwd のテストでも red) / cwd の下に絞るのを外す / tmp/ の字面の判定を外す (shell のテストで red)
 
-残り: root の `make test`・land・land の後に本体の hook で止まるのを見る (未着手)
+- root の `make test` で `tests/bin/test_go_autobuild_warmup.sh` が赤だった: edit-guard の `--async` の行が `"$src"` を渡していて、検査が行の字面から src dir を解けなかった。
+  fix(serial-run): edit-guard の --async の行に src dir を字面で書く。直した後の `make test` の赤は `test-instruction-budget` だけ (別の repo の層が `OTHER_REPO_RESERVE` を 7 字超過。issue 1044。この変更は触れていない) なので、`bin/land --untested` で統合した
+- land の後に本体の hook で観測した (2026-12-04): 使い捨ての repo で、このセッションの session id の `serial-run` の run を fifo で止めて Write を打つと deny され、文に run の cwd・コマンド・serial-run の pid が載った。
+  run が終わった後の同じ Write は通った
+
+残り: なし
