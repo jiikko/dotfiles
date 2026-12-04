@@ -2,7 +2,7 @@
 
 なぜ: 「CI を待たずに push を重ね、完了の報告の前に ci-log を 1 回打つ」の 1 回を忘れ、赤いまま完了を報告した (retro 814・1015・689)。
 知らせ方はユーザー決定 (2026-12-04): 赤は block、走っている・取り消し・判定できないは systemMessage でユーザーにだけ出す。
-対象は repo の中に印のファイル (.claude/ci-check-on-stop) を commit した repo だけ (CI が赤いのが普通の repo で毎回知らせると読まれなくなる)。
+対象は有効化のファイル (.claude/ci-check-on-stop) を commit した repo だけ (CI が赤いのが普通の repo で毎回知らせると読まれなくなる)。
 
 拾う push: このセッションの Bash の呼び出しのうち push しうるコマンド (PUSH_CMD) を打ってから終わるまでの時刻の窓に入る、
 remote-tracking の ref の reflog の「update by push」の行 (transcript に出ない push も拾うため。bin/land は出力を変え、push をログへ落とす作法もある)。
@@ -32,7 +32,7 @@ push から PENDING_SEC を過ぎ、全部の run が終わり、判定できな
 同じ commit の後の run が緑になると前の赤 (再実行で消えた赤) を見ない / 他人の commit を fetch していない手元では、取り消しの後の run の commit を祖先と
 判定できず「後の run を待っている」が出続ける。
 PUSH_CMD は広く取る (cat bin/land も当たる): push でないコマンドの窓は短く、そこに入った先端も push の出力の照合で落ちるので、取りこぼしより安い。
-止めない: 環境変数 CLAUDE_STOP_CI_CHECK=off・印の無い repo・GitHub でない remote・push していないセッション。
+止めない: 環境変数 CLAUDE_STOP_CI_CHECK=off・有効化のファイルの無い repo・GitHub でない remote・push していないセッション。
 gh が無い・失敗した・時間の上限を越えたときは warn を残して黙る (session_marks の claude-hook-marks.log)。
 🚨 どの失敗も hook を止めない (exit 0)。
 """

@@ -20,13 +20,13 @@ export GIT_CONFIG_GLOBAL=/dev/null
 
 # gh の代わり: run list の --commit <sha> に FAKE の下の commit-<sha>.json (無ければ only-commit-<sha>.json) を、
 # --branch <b> に branch-<b>.json と全部の commit-*.json を合わせたもの (本物の branch の一覧は、その branch の commit の run を含む) を返す。
-# FAKE/fail があれば rc=1、FAKE/sleep があればその秒数だけ待つ。呼ばれた引数を FAKE/calls に足す
+# FAKE/fail があれば rc=1、FAKE/delay があればその秒数だけ待つ。呼ばれた引数を FAKE/calls に足す
 FAKE="$WORK/fake"; mkdir -p "$FAKE"
+# sleep-ok: stub: 偽の gh の本文の sleep は、hook の時間の上限を越える遅い gh を演じる
 cat >"$WORK/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE/calls"
-# sleep-ok: 窓を作る入力: hook の時間の上限を越える遅い gh を演じる
-[ -f "$FAKE/sleep" ] && sleep "$(cat "$FAKE/sleep")"
+[ -f "$FAKE/delay" ] && sleep "$(cat "$FAKE/delay")"
 [ -f "$FAKE/fail" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
 commit="" branch=""
 while [ "$#" -gt 0 ]; do
@@ -42,7 +42,7 @@ EOF
 chmod +x "$WORK/gh"
 export FAKE CLAUDE_STOP_CI_GH="$WORK/gh"
 
-mkrepo() { # $1=dir $2=remote の URL $3=印を置くか (1/0)
+mkrepo() { # $1=dir $2=remote の URL $3=有効化のファイル (.claude/ci-check-on-stop) を置くか (1/0)
   mkdir -p "$1" && git -C "$1" init -q . && git -C "$1" config user.email t@t && git -C "$1" config user.name t
   git -C "$1" remote add origin "$2"
   if [ "$3" = 1 ]; then mkdir -p "$1/.claude" && echo x >"$1/.claude/ci-check-on-stop"; fi
@@ -85,7 +85,7 @@ runs() { # $1=ファイル $2... = 「workflow|status|conclusion|id|headSha|crea
   local f="$FAKE/$1"; shift
   printf '%s\n' "$@" | jq -Rn '[inputs | split("|") | {workflowName:.[0],status:.[1],conclusion:.[2],databaseId:(.[3]|tonumber),headSha:.[4],createdAt:.[5]}]' >"$f"
 }
-reset_fake() { rm -f "$FAKE"/*.json "$FAKE/fail" "$FAKE/sleep" "$FAKE/calls"; }
+reset_fake() { rm -f "$FAKE"/*.json "$FAKE/fail" "$FAKE/delay" "$FAKE/calls"; }
 pushed=$(transcript pushed "git push origin HEAD:master" "$repo" $((T-5)) $((T+5)))
 
 # 1. 赤 → block。workflow と run の ID を挙げ、同じ run では 2 回目を止めない
@@ -128,26 +128,26 @@ check "gh の失敗は無出力" "" "$(run s5 "$pushed" "$repo")"
 check "gh の失敗を warn に残す" "gh run list が rc=1" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null)"
 
 # 6. 時間の上限: 遅い gh でも上限で抜け、Stop を止めない
-reset_fake; echo 5 >"$FAKE/sleep"; runs "commit-$tip.json" "Lint|completed|failure|61|$tip|2027-01-01T00:00:01Z"
+reset_fake; echo 5 >"$FAKE/delay"; runs "commit-$tip.json" "Lint|completed|failure|61|$tip|2027-01-01T00:00:01Z"
 s=$(date +%s); out=$(CLAUDE_STOP_CI_BUDGET_SEC=2 run s6 "$pushed" "$repo"); e=$(( $(date +%s) - s ))
 check "上限を越えた gh の結果では止めない" "" "$out"
 check "上限で抜ける (5 秒待つ gh を待たない)" "fast" "$([ "$e" -lt 5 ] && echo fast || echo "slow ${e}s")"
-rm -f "$FAKE/sleep"
+rm -f "$FAKE/delay"
 
-# 7. 拾う push の範囲: push を打っていない・窓の外の push・印の無い repo・GitHub でない remote・off では gh を呼ばない
+# 7. 拾う push の範囲: push を打っていない・窓の外の push・有効化のファイルの無い repo・GitHub でない remote・off では gh を呼ばない
 reset_fake; runs "commit-$tip.json" "Lint|completed|failure|71|$tip|2027-01-01T00:00:01Z"
 check "push でないコマンドでは黙る" "" "$(run s7a "$(transcript nopush "git status" "$repo" $((T-5)) $((T+5)))" "$repo")"
 check "窓の外の push では黙る" "" "$(run s7b "$(transcript outside "git push" "$repo" $((T+60)) $((T+70)))" "$repo")"
 check "bin/land の push も拾う" "run 71" "$(run s7c "$(transcript land "bin/land" "$repo" $((T-5)) $((T+5)))" "$repo" | field reason)"
-# 印の無い repo・GitHub でない remote の先端にも赤の run を用意する (判定を外したときに block が出る形にする)
+# 有効化のファイルの無い repo・GitHub でない remote の先端にも赤の run を用意する (判定を外したときに block が出る形にする)
 plain="$WORK/plain"; mkrepo "$plain" git@github.com:x/z.git 0; push_at "$plain" "$(git -C "$plain" rev-parse HEAD)" "$T"
 h=$(git -C "$plain" rev-parse HEAD); runs "commit-$h.json" "Lint|completed|failure|72|$h|2027-01-01T00:00:01Z"
-check "印の無い repo では黙る" "" "$(run s7d "$(transcript plain "git push" "$plain" $((T-5)) $((T+5)))" "$plain")"
+check "有効化のファイルの無い repo では黙る" "" "$(run s7d "$(transcript plain "git push" "$plain" $((T-5)) $((T+5)))" "$plain")"
 gl="$WORK/gl"; mkrepo "$gl" git@gitlab.com:x/z.git 1; push_at "$gl" "$(git -C "$gl" rev-parse HEAD)" "$T"
 h=$(git -C "$gl" rev-parse HEAD); runs "commit-$h.json" "Lint|completed|failure|73|$h|2027-01-01T00:00:01Z"
 check "GitHub でない remote では黙る" "" "$(run s7e "$(transcript gl "git push" "$gl" $((T-5)) $((T+5)))" "$gl")"
 n=$(grep -c . "$FAKE/calls" 2>/dev/null || true)
-check "7 で gh を呼んだのは bin/land の 1 回だけ (印の無い repo・GitHub でない remote・push でないコマンドでは呼ばない)" "calls=1." "calls=$n."
+check "7 で gh を呼んだのは bin/land の 1 回だけ (有効化のファイルの無い repo・GitHub でない remote・push でないコマンドでは呼ばない)" "calls=1." "calls=$n."
 check "CLAUDE_STOP_CI_CHECK=off で黙る" "" "$(CLAUDE_STOP_CI_CHECK=off run s7f "$pushed" "$repo")"
 
 # 8. run がまだ無い: push の直後なら systemMessage、時間がたっていれば黙る
@@ -252,11 +252,11 @@ check "時間がかかって自動で背景へ回された形 (after running for
 Command was moved to the background (ID: b8) after running for 180s. Output is being written to: $WORK/mid.output. You will be notified")" "$multi" | field reason)"
 
 # 6b. 時間の上限を過ぎたら、残りの repo (git の呼び出し) を見ずに終える
-reset_fake; echo 3 >"$FAKE/sleep"; rm -f "$XDG_CACHE_HOME/claude-hook-marks.log"
+reset_fake; echo 3 >"$FAKE/delay"; rm -f "$XDG_CACHE_HOME/claude-hook-marks.log"
 f6b=$(transcript two6b "git -C $repo push && git -C $multi push" "$multi" $((T-5)) $((T+25)))
 CLAUDE_STOP_CI_BUDGET_SEC=2 run s6b "$f6b" "$multi" >/dev/null
 check "時間の上限を過ぎたら残りの repo を見ない" "残りの repo を見ずに終えた" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null)"
-rm -f "$FAKE/sleep"
+rm -f "$FAKE/delay"
 
 # 13. action_required・stale は判定できないと出し、止めない
 reset_fake; runs "commit-$mA.json" "Deploy|completed|action_required|131|$mA|2027-01-01T00:00:01Z"
@@ -307,7 +307,7 @@ reset_fake; runs "commit-$mA.json" "Lint|completed|failure|171|$mA|2027-01-01T00
 out=$(XDG_CACHE_HOME="$WORK/notadir" run s17 "$two" "$multi")
 check "印を書けないときは止めない" "" "$(printf '%s' "$out" | field decision)"
 check "印を書けないときは赤を systemMessage に出す" "印を書けないので止めない" "$(printf '%s' "$out" | field systemMessage)"
-# 17b. 追記はできて詰め直しだけが失敗する (上限を越えた印のファイルの .tmp が dir) ときは、印が残るので止める
+# 17b. 追記はできて詰め直しだけが失敗する (上限を越えた印のファイル (claude-ci-pushed-tip.marks) の .tmp が dir) ときは、印が残るので止める
 c17="$WORK/cache17"; mkdir -p "$c17/claude-ci-pushed-tip.marks.tmp"
 head -c 70000 /dev/zero | tr '\0' 'x' >"$c17/claude-ci-pushed-tip.marks"
 check "詰め直しだけの失敗では止める" "run 171" "$(XDG_CACHE_HOME="$c17" run s17b "$two" "$multi" | field reason)"
