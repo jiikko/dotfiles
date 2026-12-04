@@ -4,4 +4,43 @@
 
 ## 概要
 
-本文は反証レビューの後に入れる。
+`make test-instruction-budget` (root の `make test` の `test-lint` の中) が、手元で次のように落ちる (2026-12-04 に実測):
+
+```
+他の repo の層: 最大 39007 字 (jiikko/dropbox-multi-video-player-electron:. (jiikko/my-products の apps/dropbox-multi-video-player-electron)。定数 39000)
+✗ 他の repo の層が定数 OTHER_REPO_RESERVE を 7 字超えている。そのセッションは global 層 110981 字と合わせて 149988 字になる。
+```
+
+dotfiles の木は関係なく、dropbox-multi-video-player-electron の指示ファイルの伸びで赤になった。同じ形を 1044 で一度直して done にしている。
+
+## 詳細
+
+- 他の repo の層の上位 (2026-12-04 の `make test-instruction-budget` の出力): dropbox-multi-video-player-electron 39,007 / obaket の macOS 38,601 / obaket 32,807 / vlc-multi-video-player 31,572 / ThumbnailThumb 28,156。
+  obaket の macOS も定数まで 399 字しかない
+- dropbox の 2026-12-03 の変更: CLAUDE.md が 5 回 (`0dc18b80`・`37d2c016`・`1ecfb214`・`edaa9113`・`29498901`)、`.claude/` が 4 回 (`37d2c016`・`65ade07b`・`7580e2de`・`5d8d68c4`)
+  (`gh api 'repos/jiikko/dropbox-multi-video-player-electron/commits?path=<path>&since=2026-12-03T00:00:00Z&until=2026-12-04T00:00:00Z'`)。層は両方を数える。どの commit で 39,000 を超えたかは測っていない
+- global 層は 110,981 字で、上限 111,000 (= 150,000 − 39,000) まで 19 字
+- 赤の影響: root の `make test` が緑で終わらないので、`scripts/verified_trees.sh` に緑の記録が書かれない。`bin/land` は「最後に緑で終わった検査が見ていない」で止まり、
+  どのセッションも、検査が壊れたときの口の `--untested '<理由>'` で通すことになる (retro 1155 の踏んだ所 4。issue 1145 と 1150 の land は 3 回とも `--untested` だった)。
+  `INSTRUCTION_BUDGET_REPOS=off` で他の repo を測らずに緑にもできるが、テスト用の口なので使わない
+- CI では他の repo を測らない (`scripts/check_instruction_budget.sh` の「CI では測らない」の行) ので、CI の Lint は緑のまま。赤は手元の `make test` にだけ出る
+
+## 対応方針 (案。どれを採るかはユーザーが決める)
+
+1. **dropbox の指示ファイルを縮める** (1044 の方針 2 と同じで、1044 では vlc と dropbox に当てた。claude-md-compact で規範を残して実例・重複を外へ移す)。my-products の作業で、dotfiles の変更ではない。
+   1044 で一度当てて CLAUDE.md を 27,687 → 21,314 字にしたが、umbrella を足した層は 1 か月足らずで 39,000 を超えた
+   (`scripts/measure_repo_instruction_layers.py` は umbrella の層を足して数える。dropbox と umbrella のどちらがどれだけ伸びたかは測っていない)
+2. **定数を上げて global 層を縮める** (1044 の方針 1 の形)。たとえば定数を 40,000 にするなら、global 層を 110,000 以下へ 981 字以上縮める (claude-md-compact)。
+   他の repo が伸びるたびに同じ判断を繰り返すことになる
+3. 1 と 2 を両方当てる (dropbox を縮めて余裕を作り、定数にも余裕を持たせる)
+
+## 関連ファイル
+
+- `scripts/check_instruction_budget.sh` (`OTHER_REPO_RESERVE`)
+- [issue 1044](done/1044-chore-instruction-budget-other-repo-reserve-underestimated.md)
+- [retro 1155](1155-retro-deny-edit-hook-and-tmux-audit-session-2026-12-04.md)
+
+## 進捗
+
+- [x] 反証レビュー (opus 1 体。retro 1155 と一緒に。12-03 の変更の数え違い (CLAUDE.md は 5 回・`.claude/` も 4 回)・`INSTRUCTION_BUDGET_REPOS=off` の口・対応方針の前置きの誤りを直した)
+- [ ] 方針を決める (ユーザー)
