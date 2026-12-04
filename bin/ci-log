@@ -30,8 +30,8 @@
 #                     rc=7: cancelled (後の push の run に取り消されたことが多い。その後の commit の run を見る)
 #                     rc=4: 待っても run が現れない (paths filter で起動しない。issues/ だけの commit では Tests / Lint は起動しない)
 #                     rc=5: その commit が GitHub に無い / rc=6: 期限までに run が終わらない
-#                     rc=1: gh の失敗が続いて判定できない (run の ID を gh の失敗で引けないまま期限が来たときも。rc=4 にはしない) /
-#                           workflow の名前が無い (読み直さずに抜ける) / rc=2: 引数・環境変数の誤り
+#                     rc=1: gh の失敗が続いて判定できない (run の ID を引けないまま期限が来て、直前の読み取りが gh の失敗だったときも。
+#                           rc=4 にはしない) / workflow が見つからない (読み直さずに抜ける) / rc=2: 引数・環境変数の誤り
 #                     環境変数 (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
 #                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。3600) / CI_LOG_WAIT_APPEAR (run が現れるまで待つ上限。300) /
 #                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
@@ -192,7 +192,7 @@ if $wait_mode; then
   # give_up_without_id <秒>: run の ID を引けないまま期限が来た。直前の回が gh の失敗なら、run が無いとは言えないので判定不能にする
   give_up_without_id() {
     if $id_failed; then
-      echo "ci-log: $1 秒のあいだ commit ${short} の「${wf}」の run の ID を gh の失敗で引けなかった。run があるかは分からない (緑とは読まない)" >&2
+      echo "ci-log: $1 秒の期限が来たとき、commit ${short} の「${wf}」の run の ID を引く直前の読み取りが gh の失敗だった。run があるかは分からない (緑とは読まない)" >&2
       exit 1
     fi
     echo "ci-log: $1 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
@@ -212,7 +212,7 @@ if $wait_mode; then
            # 名前の誤りは読み直しても直らない (gh 2.101.0 は「could not find any workflows named <名前>」を出して rc=1)
            if grep -q 'could not find any workflows named' "$errf"; then
              cat "$errf" >&2
-             echo "ci-log: workflow「${wf}」が無い。名前は .github/workflows/*.yml の name: を見る" >&2
+             echo "ci-log: workflow「${wf}」が見つからない (名前は .github/workflows/*.yml の name:。無効にされた workflow と、push した直後で GitHub がまだ登録していない workflow も見つからない)" >&2
              exit 1
            fi
            note_gh_fail "$(head -n 1 "$errf")" ;;  # gh 自身のエラー (502 など) か rc の行が先頭。後ろは gh_failed_msg の一般的な案内

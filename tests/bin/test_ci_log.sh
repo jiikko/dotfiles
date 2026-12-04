@@ -297,16 +297,26 @@ for sh in bash /bin/bash; do
     fail "[$sh] -w の続けた失敗の数え方: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
   # run の ID を引く gh が失敗し続けたまま現れるまでの期限が来たら、run が無い (rc=4) ではなく判定不能 (rc=1)
-  GH_ID_FAIL_N=99 CI_LOG_WAIT_APPEAR=0 w w_id_fail_appear
+  # 失敗の上限 (指定しなければ 5 回) で抜けたのと区別するため、上限を上げて期限の文言を見る
+  GH_ID_FAIL_N=99 CI_LOG_WAIT_APPEAR=0 CI_LOG_WAIT_GH_RETRIES=99 w w_id_fail_appear
   rc_ifa=$RC; err_ifa="$(cat "$ERR")"
-  GH_ID_ROWS="999\t$other_sha" GH_API=silent CI_LOG_WAIT_APPEAR=0 w w_api_silent
-  if [[ $rc_ifa -eq 1 && $RC -eq 1 && ! -s "$OUT" ]] && ! grep -q 'run が現れない' "$ERR" && [[ "$err_ifa" != *'run が現れない'* ]]; then
+  GH_ID_ROWS="999\t$other_sha" GH_API=silent CI_LOG_WAIT_APPEAR=0 CI_LOG_WAIT_GH_RETRIES=99 w w_api_silent
+  if [[ $rc_ifa -eq 1 && $RC -eq 1 && ! -s "$OUT" ]] && grep -q '0 秒の期限が来たとき.*直前の読み取りが gh の失敗' "$ERR" \
+       && [[ "$err_ifa" == *'0 秒の期限が来たとき'*'直前の読み取りが gh の失敗'* ]] && ! grep -q 'run が現れない' "$ERR"; then
     ok "[$sh] -w は run の ID を gh の失敗 (出力なしの時間切れを含む) で引けないまま期限が来たら rc=1 にし、run が無いとは言わない"
   else
     fail "[$sh] -w の ID を引けない期限: list の失敗 rc=$rc_ifa / api の時間切れ rc=$RC err=$(cat "$ERR")"
   fi
+  # 一度失敗した後に run が無いと読めたら、期限では run が現れない (rc=4) と言う。期限を 2 秒にするのは、1 回目の (失敗の) 読み取りの
+  # 直後の期限の判定に秒の境目で届かないため (1 秒だと境目をまたいだ瞬間に 1 回目の直後で判定し、rc=1 になりうる)
+  GH_ID_FAIL_N=1 GH_ID_ROWS="999\t$other_sha" CI_LOG_WAIT_APPEAR=2 w w_fail_then_absent
+  if [[ $RC -eq 4 && ! -s "$OUT" ]] && grep -q 'ci-log: 2 秒待っても .* run が現れない' "$ERR" && grep -q 'HTTP 502' "$ERR"; then
+    ok "[$sh] -w は失敗の後に run が無いと読めていれば、期限で run が現れない (rc=4) と言う"
+  else
+    fail "[$sh] -w の失敗の後の現れない run: rc=$RC err=$(cat "$ERR")"
+  fi
   GH_NO_WF=Tests w w_no_workflow
-  if [[ $RC -eq 1 && "$(grep -c -- 'run list --commit' "$LOG")" -eq 1 ]] && grep -q 'workflow「Tests」が無い' "$ERR" && ! grep -q 'gh の失敗 (' "$ERR"; then
+  if [[ $RC -eq 1 && "$(grep -c -- 'run list --commit' "$LOG")" -eq 1 ]] && grep -q 'workflow「Tests」が見つからない' "$ERR" && ! grep -q 'gh の失敗 (' "$ERR"; then
     ok "[$sh] -w は workflow の名前が無ければ読み直さずに rc=1"
   else
     fail "[$sh] -w の名前の誤り: rc=$RC err=$(cat "$ERR")"
