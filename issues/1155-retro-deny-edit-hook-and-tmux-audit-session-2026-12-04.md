@@ -70,10 +70,31 @@
 
 ## 進捗
 
-- [ ] 提案 1 (`ci-log -w`)
-- [ ] 提案 2 (land を worktree の外から打つ)
-- [ ] 提案 3 (mutation-verify のチェックリスト)
-- [ ] 提案 4 (`--untested` の前に issue を起こし、番号を理由に書く)
-- [ ] 提案 5 (サブエージェントの返答で届いた結果も issue に書く)
+- [x] 提案 1 (`ci-log -w`): 「feat(ci-log): CI の run が終わるまで待つ -w を足す (retro 1155)」ほか 6 commit
+  - 入口の寄せ: 「docs: retro 1155 の提案を入口へ当てる …」と「chore(land): 段 8 の説明を ci-log -w に揃え …」。
+    対象は `use-ci-log-for-ci-inspection.md`・`bench-watch-after-push.md`・`bin/land` の案内・skill codex-drive の phases-4-7
+  - テスト: `tests/bin/test_ci_log.sh` は 74 件 (bash と /bin/bash。`RUNTIMEOUT=/nonexistent` を継いでも同じ)
+  - 実装をわざと壊してテストが落ちるかを `mutate-verify-list` で確かめた。壊し方は 18 通りで、どれでもテストが落ちた
+    - 失敗の回数の扱い: 結論が空の回に戻す / 読めた回に戻さない / 上限を外す
+    - 結論の読み方: cancelled や skipped を success と読む / 状態が空の応答を読めた回と数える
+    - gh の呼び方: runtimeout を通さない / 継いだ RUNTIMEOUT を使う / run view に ID を渡さない / gh の上限 0 を通す / sleep を外す
+    - ID を引く段: 一度の失敗で抜ける / 名前の誤りを読み直す / push 済みかを出力の有無で判定する / まだ無いことを毎回言う
+    - 期限: 現れるまでの期限を外す / 期限で諦めない / 直前の失敗を見ない / 失敗の印を倒し忘れる
+    - 初回は、現れるまでの期限を外してもテストが通った。全体の期限が同じ rc と文言で抜けたため。秒数の文言で見る形に直し、落ちることを確かめた
+  - 敵対的レビュー: opus 3 体 (壊す・素通り・回帰) と、直した差分への opus 1 体
+    - 採った P2: gh の失敗が続く間に現れるまでの期限が来ると、rc=4 (paths filter で起動しない) を返していた (3 体とも)。
+      止まった gh api を、出力の有無で「commit は在る」と読んでいた
+    - 採ったテストの穴: 偽の gh が run の ID を見ない / 間隔が 0 でしか動かない / 続けた失敗を数えない、など
+    - 2 周目の P3 は 4 件で、全部採った (期限のケースの判定・失敗の後に run が無いケース・文言・見つからない workflow の案内)
+    - 却下: 止められると一時ファイルが残る (bash は SIGTERM でも EXIT の trap を走らせる。実測で rc=143、ファイルは消えた)
+    - 却下: 期限を最大約 150 秒過ぎる (3600 秒に対して小さい。分岐を増やさない)
+    - 却下: `CI_LOG_WAIT_INTERVAL=0` を通す (テストを即時に回すのに要る。明示して渡したときだけ起きる)
+    - 却下: gh api の失敗でも「gh run list に失敗しました」と出す (変更前からの文言。直前の行に rc と出所が出る)
+    - 未確認のリスク: 同じ commit の PR や workflow_dispatch の run を返しうる (-i と同じ照合で、変更前から。PR の run の headSha の形は未確認)
+    - 未確認のリスク: gh が端末で入力を求めて止まる (起きるかは未確認。起きても上限まで読み直して rc=1)
+- [x] 提案 2 (land を worktree の外から打つ): 「docs: retro 1155 の提案を入口へ当てる …」で `worktree-per-session.md` と `bin/land --help` を直した
+- [x] 提案 3 (mutation-verify のチェックリスト): 同じ commit で `_claude/rules-checklists/mutation-verify-new-tests.md` の既存の項に子の項を足した
+- [x] 提案 4 (`--untested` の前に issue を起こし、番号を理由に書く): 同じ commit で `worktree-per-session.md` の `--untested` の項に足した。今回の赤は 1156
+- [x] 提案 5 (サブエージェントの返答で届いた結果も issue に書く): 同じ commit で `move-report-conclusions-to-issues.md` の発動点に足した
 - [x] 反証レビュー (opus 1 体。P2 5 件・P3 4 件。全部採った: 502 の回数・land の rc=1 が 3 回中 2 回で条件が未確定 (提案 2 を文に下げた)・提案 3 の追記先は既存の項・
   却下していた踏んだ所 8 は既存の rule の発動点に入らない (提案 5 にした)・提案 4 の半分は既存・寄せる先に codex-drive が漏れていた)
