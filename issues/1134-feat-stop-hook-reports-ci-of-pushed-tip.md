@@ -65,7 +65,7 @@ Stop hook が (対象の repo だけ):
 - 新設か、既存の Stop hook (`issue-progress-check`・`commit-followup-check`) に相乗りか
 - 1133 の `bin/land` が CI を待つ形を取るなら、役割が重ならないようにする
 
-決めた (2026-12-04): 有効にする方法は repo の中の印のファイル (ユーザー決定)。既存の Stop hook に相乗りせず新設した (commit_followup_check と共通なのは transcript の読み取りだけで、それは `transcript_bash.py` に切り出した)。`bin/land` は CI を待たず、待つコマンドを案内するだけなので重ならない
+決めた (2026-12-04): 有効にする方法は repo の中の印のファイル (ユーザー決定。コードでは「有効化のファイル」と呼び、知らせた run を覚える印 (session_marks) と分けた)。既存の Stop hook に相乗りせず新設した (commit_followup_check と共通なのは transcript の読み取りだけで、それは `transcript_bash.py` に切り出した)。`bin/land` は CI を待たず、待つコマンドを案内するだけなので重ならない
 
 ## 関連ファイル
 
@@ -79,7 +79,7 @@ Stop hook が (対象の repo だけ):
 - [x] 知らせ方を決める (ユーザー決定 2026-12-04): **赤は 1 run につき 1 回だけ block** して、モデルに完了の報告へ赤を書かせる。
   走っている・取り消し・判定できないは `systemMessage` でユーザーにだけ出す (モデルに続きを処理させない)
 - [x] 対象の repo の決め方 (ユーザー決定 2026-12-04): **repo の中の印のファイル** を commit した repo だけを見る。dotfiles には同じ変更で置く
-- [x] 実装 (2026-12-04): Stop hook `_claude/hooks/ci-pushed-tip-check.sh` → `_claude/hooks/lib/ci_pushed_tip_check.py`。印のファイル `.claude/ci-check-on-stop` を dotfiles に置いた。
+- [x] 実装 (2026-12-04): Stop hook `_claude/hooks/ci-pushed-tip-check.sh` → `_claude/hooks/lib/ci_pushed_tip_check.py`。有効化のファイル `.claude/ci-check-on-stop` を dotfiles に置いた。
   transcript の Bash の読み取りと repo の解決は `commit_followup_check.py` と共通の `_claude/hooks/lib/transcript_bash.py` に切り出した (別の commit)。
   判定の規則と承知の上の制限は `ci_pushed_tip_check.py` の冒頭に書いた (ここには写さない)
   - 拾う push: push しうるコマンド (`PUSH_CMD`。git push・land・issue_claim) の時刻の窓に入る、remote-tracking の ref の reflog の「update by push」の行のうち、
