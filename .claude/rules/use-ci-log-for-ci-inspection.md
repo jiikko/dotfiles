@@ -16,6 +16,8 @@
     (待たない運用は「確認を後回しにする」であって「見ない」ではない。retro 1015: 10 回 push して一度も見ず、赤いまま完了を報告した)。名指しは
     「待つ対象」を決めるためのもので、名指ししなかった workflow (paths 付きの検査など) については何も言わない (retro 689: 3 本を名指しで
     待って緑を見続け、`unused` の赤を 10 本見逃した)
+  - Stop hook `ci-pushed-tip-check` (`_claude/hooks/lib/ci_pushed_tip_check.py`) が、このセッションが push した先端の run を引き、赤なら 1 run につき 1 回止める
+    (走っている・取り消しはユーザーへの表示だけ)。対象は `.claude/ci-check-on-stop` を commit した repo だけ。hook は打ち忘れの網で、上の 1 回を省いてよい理由にはならない
 - 🚨 **HEAD が緑でも「直前までが緑」ではない**。paths filter 付きの workflow は、その paths に触らない
   commit では起動しないので、赤いまま残った 1 つ前の commit が HEAD の緑に隠れる。`ci-log` は
   引数なしのとき「HEAD から辿れる commit における各 workflow の最新 run」も見て、まだ緑になって

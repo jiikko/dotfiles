@@ -60,6 +60,7 @@ def read_transcript(path):
     if read is None:
         return None
     calls, all_dirs, assistants = read
+    # 通知の来ていない背景の commit は窓を今まで広げない (t1=None で数えない): 広げると、走っている間に同じ checkout で他人が作った commit を自分の commit と数える
     commits = [(COMMIT_LINE.findall(c.text), c.dirs, c.t0, c.t1) for c in calls if not c.is_error and COMMIT_CMD.search(c.cmd)]
     return commits, all_dirs, assistants
 

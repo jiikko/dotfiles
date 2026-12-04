@@ -173,6 +173,7 @@ tip="$(git -C "$work/pullfail/wt" rev-parse HEAD)"
 PULL_MAIN_LOCKMAN=false land pullfail
 expect_rc "本体の pull で止まる" pullfail 4
 on_origin pullfail "$tip" || fail "pull の失敗: push していない"
+grep -qxF "land: pushed $tip to origin/master" "$work/pullfail.log" || fail "pull の失敗: push した先端の行が無い (後の段で止まっても出す)"
 wt_alive pullfail || fail "pull の失敗: worktree が消えた"
 land pullfail
 expect_rc "打ち直すと残りを片付ける" pullfail 0

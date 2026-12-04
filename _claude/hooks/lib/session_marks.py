@@ -78,12 +78,14 @@ def put(path, session, kind, value, on_warn=None):
     (lock の外で詰め直すと、その間の他の追記を置き換えで失う)。行の頭にも改行を付ける: 途中で切れた行 (書き込みの失敗・手で書いた行) に
     次の印が連結されて読めなくなるのを防ぐ (空行は load が読み飛ばし、詰め直しで消える)。詰め直せないと上限なく伸びるので、失敗は warn に出す。"""
     value = re.sub(r"[\t\n]", " ", str(value))
+    appended = False
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             with open(path, "a", encoding="utf-8") as f:
                 f.write("\n%s\t%s\t%s\n" % (session, kind, value))
+            appended = True
             if os.path.getsize(path) > MAX_BYTES:
                 with open(path, encoding="utf-8", errors="replace") as f:
                     lines = [l for l in f if l.strip()]
@@ -92,6 +94,7 @@ def put(path, session, kind, value, on_warn=None):
                 os.replace(path + ".tmp", path)
     except OSError as e:
         (on_warn or warn)("印のファイルに書けない・詰め直せない (%s): %s" % (path, e))
+    return appended  # 印が残ったか (詰め直しだけの失敗では True。印に頼って止める側が「書けない」と取り違えないため)
 
 
 def main(argv):

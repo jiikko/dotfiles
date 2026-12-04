@@ -22,7 +22,8 @@
 #   4. 自分の commit (origin/<branch>..HEAD) の先端を控えて `git push --porcelain origin HEAD:<branch>`。--no-verify は使わない。
 #      ref が拒否され、かつ origin の先端が動いていたら 2 へ戻る (LAND_ATTEMPTS 回まで。指定しないと 3)。それ以外の失敗は止める
 #   5. push の rc に関係なく origin を fetch し直し、控えた先端が origin/<branch> に入ったかを確かめる。入っていなければ止める
-#      (push は rc=0 なのに pushurl が別の repo / fetch できない)。rc≠0 でも入っていれば (ref の更新の後に push が死んだ) 先へ進む
+#      (push は rc=0 なのに pushurl が別の repo / fetch できない)。rc≠0 でも入っていれば (ref の更新の後に push が死んだ) 先へ進む。
+#      入ったら `land: pushed <sha> to origin/<branch>` の行を出す (後の段で止まっても出す。Stop hook ci-pushed-tip-check はこの行で自分の push を見分ける)
 #   6. 本体の checkout を scripts/pull_main_checkout.sh で pull する
 #   7. HEAD が 4 の時点から動いていたら止める (4 の後に commit が入った)。動いていなければ、worktree の reflog の commit のうち
 #      中身が origin/<branch> に無いもの (origin に重ねると衝突するか木が変わり (git merge-tree)、分岐点からの patch が origin の履歴に揃っていない)
@@ -33,7 +34,7 @@
 #      (雑音を減らす判定を足すと、子孫が祖先の変更を消した形で取りこぼす。残しすぎる向きに倒している)。
 #      worktree と一緒に消える ignored のファイル (ビルドの生成物・tmp/) を一覧で出し、`git -C <本体> worktree remove <worktree>`
 #      (--force は付けない。汚れていれば git が拒否する)
-#   8. push した先端を `land: pushed <sha> to origin/<branch>` の行で出し、CI を待つコマンド (bin/ci-log -i) を案内する
+#   8. CI を待つコマンド (bin/ci-log -i) を案内する
 #   自分の commit が 1 つも無い (rebase で全部 origin と同じになった) ときは 4・5 を飛ばして 6 へ進む
 #
 # 対象: 本体の checkout が DOTFILES_DIR (指定しなければ ~/dotfiles) の repo の、本体ではない worktree だけ。
@@ -299,6 +300,7 @@ for ((i = 1; i <= attempts; i++)); do
   die "push できなかった (pre-push の検査など。--no-verify は使わない。origin は変わっていない)" 1
 done
 if [ "$i" -gt "$attempts" ]; then stage=4; die "$attempts 回とも origin が先へ進んでいて push できなかった" 1; fi
+[ -z "$tip" ] || printf 'land: pushed %s to origin/%s\n' "$tip" "$branch"
 
 check_signal
 # --- 6 ---
@@ -341,7 +343,6 @@ git -C "$main" worktree remove "$wt" >"$work/rm.out" 2>&1 || {
 stage=8
 printf 'land: ✓ 本体 (%s) を pull し、worktree (%s) を消した\n' "$main" "$wt"
 if [ -n "$tip" ]; then
-  printf 'land: pushed %s to origin/%s\n' "$tip" "$branch"
   # shellcheck disable=SC2016 # 打つコマンドをそのまま見せる (展開しない)
   printf 'land: CI を待つなら: id=$(bin/ci-log -i Tests %s); gh run watch --exit-status "$id"  (rc=4 は run がまだ無い)\n' "${tip:0:9}"
 fi

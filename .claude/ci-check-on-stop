@@ -1,0 +1,2 @@
+# この repo では、Stop hook ci-pushed-tip-check (_claude/hooks/ci-pushed-tip-check.sh) が、セッションの push した先端の CI を見る。
+# CI が緑であるのが前提の repo にだけ置く (赤いのが普通の repo では、知らせが読まれなくなる)。中身は読まない。
