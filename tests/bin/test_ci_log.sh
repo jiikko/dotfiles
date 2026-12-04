@@ -258,7 +258,8 @@ for sh in bash /bin/bash; do
     fail "[$sh] -w の現れるまでの待ち: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
   GH_ID_ROWS="999\t$other_sha" CI_LOG_WAIT_APPEAR=0 w w_never
-  if [[ $RC -eq 4 && ! -s "$OUT" ]] && grep -q 'run が現れない' "$ERR"; then
+  # 全体の期限 (20 秒) も同じ rc=4 で抜けるので、現れるまでの期限 (0 秒) で抜けたことを秒数で見る
+  if [[ $RC -eq 4 && ! -s "$OUT" ]] && grep -q 'ci-log: 0 秒待っても .* run が現れない' "$ERR"; then
     ok "[$sh] -w は期限までに run が現れなければ rc=4"
   else
     fail "[$sh] -w の現れない run: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
