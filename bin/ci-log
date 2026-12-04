@@ -30,7 +30,8 @@
 #                     rc=7: cancelled (後の push の run に取り消されたことが多い。その後の commit の run を見る)
 #                     rc=4: 待っても run が現れない (paths filter で起動しない。issues/ だけの commit では Tests / Lint は起動しない)
 #                     rc=5: その commit が GitHub に無い / rc=6: 期限までに run が終わらない
-#                     rc=1: gh の失敗が続いて判定できない / rc=2: 引数・環境変数の誤り
+#                     rc=1: gh の失敗が続いて判定できない (run の ID を gh の失敗で引けないまま期限が来たときも。rc=4 にはしない) /
+#                           workflow の名前が無い (読み直さずに抜ける) / rc=2: 引数・環境変数の誤り
 #                     環境変数 (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
 #                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。3600) / CI_LOG_WAIT_APPEAR (run が現れるまで待つ上限。300) /
 #                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
@@ -59,11 +60,19 @@ for arg in "$@"; do
 done
 
 gh_failed_msg() {
-  echo "gh run list に失敗しました (認証切れ・ネットワーク断なら \`gh auth status\` で確かめる。-i なら workflow の名前の誤りもある)。CI の状態は分かりません" >&2
+  echo "gh run list に失敗しました (認証切れ・ネットワーク断なら \`gh auth status\` で確かめる。-i / -w なら workflow の名前の誤りもある)。CI の状態は分かりません" >&2
 }
 gh_failed() {
   gh_failed_msg
   exit 1
+}
+# gh_rc_reason <gh が出したもの> <rc>: 失敗の理由を出す。何も出さずに終わった gh も理由が空にならないようにする
+gh_rc_reason() {
+  if [ -n "$1" ]; then
+    printf '%s\n' "$1"
+  else
+    echo "gh が何も出さずに rc=$2 で終わった (124 は 1 回の呼び出しの時間切れ)"
+  fi
 }
 
 # -w のときだけ、gh の 1 回の呼び出しに時間の上限を付ける (止まった gh で待ちが期限を過ぎても抜けない形にしない)。
@@ -80,10 +89,15 @@ gh_call() {
 # resolve_id <workflow> <完全な SHA>: その commit のその workflow の run の ID を RID に入れる。
 # rc 0 = 見つかった / 4 = まだ無い / 5 = commit が GitHub に無い / 1 = gh の失敗 (理由は stderr に出してある)
 resolve_id() {
-  local wf="$1" sha="$2" rows found="" matched=0 rid rsha api_out api_err=""
+  local wf="$1" sha="$2" rows found="" matched=0 rid rsha api_out api_rc=0
   RID=""
   rows=$(gh_call run list --commit "$sha" --workflow "$wf" --limit 20 --json databaseId,headSha,createdAt \
-    --jq 'sort_by(.createdAt) | reverse | .[] | "\(.databaseId)\t\(.headSha)"') || { gh_failed_msg; return 1; }
+    --jq 'sort_by(.createdAt) | reverse | .[] | "\(.databaseId)\t\(.headSha)"') || {
+    local list_rc=$?
+    echo "gh run list が rc=$list_rc で終わった (124 は 1 回の呼び出しの時間切れ)" >&2
+    gh_failed_msg
+    return 1
+  }
   # 照合は bash の側で行う (一覧の並びや絞り込みを信用しない。先頭が別の commit の古い run だったことがある)
   while IFS=$'\t' read -r rid rsha; do
     [ -n "$rid" ] || continue
@@ -94,14 +108,16 @@ resolve_id() {
   if [ -z "$found" ]; then
     # push されたかは GitHub に聞く。ローカルの追跡 ref は fetch していなければ古く、URL への push や tag だけの push も
     # 映らない (それで「push していない」と言うと、来る run を待つのをやめさせてしまう)
-    api_out="$(gh_call api "repos/{owner}/{repo}/commits/$sha" --jq .sha 2>&1 >/dev/null)" || api_err="$api_out"
-    if [ -n "$api_err" ]; then
+    # 成否は出力の有無でなく rc で見る (runtimeout は時間切れのとき何も出さずに rc=124 を返す。出力の有無で見ると、
+    # 止まった問い合わせを「commit は在る・run はまだ無い」と読む)
+    api_out="$(gh_call api "repos/{owner}/{repo}/commits/$sha" --jq .sha 2>&1 >/dev/null)" || api_rc=$?
+    if [ "$api_rc" -ne 0 ]; then
       # gh はメッセージを翻訳しない。GitHub に無い commit は「No commit found for SHA … (HTTP 422)」になる (gh 2.101.0 で実測)
-      case "$api_err" in
+      case "$api_out" in
         *"HTTP 422"*)
           echo "commit $(git rev-parse --short "$sha") は GitHub にありません (push していない)。待っても run は来ません" >&2
           return 5 ;;
-        *) printf '%s\n' "$api_err" >&2; gh_failed_msg; return 1 ;;
+        *) gh_rc_reason "$api_out" "$api_rc" >&2; gh_failed_msg; return 1 ;;
       esac
     fi
     echo "commit $(git rev-parse --short "$sha") の workflow「${wf}」の run がまだありません (push 直後でまだ作られていない / paths filter で起動しない)" >&2
@@ -163,6 +179,7 @@ if $wait_mode; then
   rid=""
   last=""
   told_absent=false
+  id_failed=false   # 最後に run の ID を引いた回が gh の失敗だったか (期限で「run が現れない」と「判定できない」を分ける)
   # gh の失敗を数え、続けて上限を超えたら判定不能で抜ける (一時的な 5xx は読み直す。認証切れも同じ形で上限まで読み直してから抜ける)
   note_gh_fail() {
     gh_fails=$((gh_fails + 1))
@@ -172,21 +189,36 @@ if $wait_mode; then
       exit 1
     fi
   }
+  # give_up_without_id <秒>: run の ID を引けないまま期限が来た。直前の回が gh の失敗なら、run が無いとは言えないので判定不能にする
+  give_up_without_id() {
+    if $id_failed; then
+      echo "ci-log: $1 秒のあいだ commit ${short} の「${wf}」の run の ID を gh の失敗で引けなかった。run があるかは分からない (緑とは読まない)" >&2
+      exit 1
+    fi
+    echo "ci-log: $1 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
+    exit 4
+  }
   while :; do
     if [ -z "$rid" ]; then
       rc=0
       resolve_id "$wf" "$sha" 2>"$errf" || rc=$?
       case "$rc" in
-        0) rid="$RID"; gh_fails=0; cat "$errf" >&2
+        0) rid="$RID"; gh_fails=0; id_failed=false; cat "$errf" >&2
            echo "ci-log: run $rid を待つ ($wf / $short)" >&2 ;;
-        4) gh_fails=0
+        4) gh_fails=0; id_failed=false
            $told_absent || { cat "$errf" >&2; echo "ci-log: 現れるまで最大 $wait_appear 秒待つ" >&2; told_absent=true; } ;;
         5) cat "$errf" >&2; exit 5 ;;
-        *) note_gh_fail "$(head -n 1 "$errf")" ;;  # gh 自身のエラー (502 など) が先頭。後ろは gh_failed_msg の一般的な案内
+        *) id_failed=true
+           # 名前の誤りは読み直しても直らない (gh 2.101.0 は「could not find any workflows named <名前>」を出して rc=1)
+           if grep -q 'could not find any workflows named' "$errf"; then
+             cat "$errf" >&2
+             echo "ci-log: workflow「${wf}」が無い。名前は .github/workflows/*.yml の name: を見る" >&2
+             exit 1
+           fi
+           note_gh_fail "$(head -n 1 "$errf")" ;;  # gh 自身のエラー (502 など) か rc の行が先頭。後ろは gh_failed_msg の一般的な案内
       esac
       if [ -z "$rid" ] && [ $((SECONDS - start)) -ge "$wait_appear" ]; then
-        echo "ci-log: $wait_appear 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
-        exit 4
+        give_up_without_id "$wait_appear"
       fi
     fi
     if [ -n "$rid" ]; then
@@ -199,9 +231,9 @@ if $wait_mode; then
           echo "ci-log: run $rid: $status" >&2
           last="$status"
         fi
-        if [ "$status" = "completed" ] && [ -z "$concl" ]; then
-          # 読めた回として失敗の回数を 0 に戻さない (戻すと、結論が空のまま返り続ける run を上限まで数えられず、期限まで回り続ける)
-          note_gh_fail "run $rid は completed なのに結論が空"
+        if [ -z "$status" ] || { [ "$status" = "completed" ] && [ -z "$concl" ]; }; then
+          # 読めた回として失敗の回数を 0 に戻さない (戻すと、状態か結論が空のまま返り続ける run を上限まで数えられず、期限まで回り続ける)
+          note_gh_fail "run $rid の状態が読めない (status=${status:-空} conclusion=${concl:-空})"
         else
           gh_fails=0
           if [ "$status" = "completed" ]; then
@@ -219,15 +251,13 @@ if $wait_mode; then
           fi
         fi
       else
-        note_gh_fail "$(tail -n 1 "$errf")"
+        view_rc=$?
+        note_gh_fail "$(gh_rc_reason "$(tail -n 1 "$errf")" "$view_rc")"
       fi
     fi
     # 全体の期限は run の ID を引けたかに関わらず毎回見る (ID を引く段の判定に穴があっても、待ちが終わらない形にしない)
     if [ $((SECONDS - start)) -ge "$wait_timeout" ]; then
-      if [ -z "$rid" ]; then
-        echo "ci-log: ${wait_timeout} 秒待っても commit ${short} の「${wf}」の run を引けない" >&2
-        exit 4
-      fi
+      [ -n "$rid" ] || give_up_without_id "$wait_timeout"
       echo "ci-log: ${wait_timeout} 秒待っても run ${rid} が終わらない (最後の状態: ${last:-不明})" >&2
       exit 6
     fi

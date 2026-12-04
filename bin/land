@@ -345,6 +345,6 @@ git -C "$main" worktree remove "$wt" >"$work/rm.out" 2>&1 || {
 stage=8
 printf 'land: ✓ 本体 (%s) を pull し、worktree (%s) を消した\n' "$main" "$wt"
 if [ -n "$tip" ]; then
-  printf 'land: CI を待つなら: bin/ci-log -w Tests %s  (rc=0 は success。rc の意味は bin/ci-log --help)\n' "${tip:0:9}"
+  printf 'land: CI を待つなら: bin/ci-log -w Tests %s  (issues/ だけの push では Tests は起動しないので Issues を名指す。rc=0 は success。rc の意味は bin/ci-log --help)\n' "${tip:0:9}"
 fi
 exit 0

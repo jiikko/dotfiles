@@ -9,6 +9,8 @@
 set -euo pipefail
 unset CDPATH
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# 親が -w の設定を export していても、ケースが指定した値だけで動かす
+unset CI_LOG_WAIT_INTERVAL CI_LOG_WAIT_TIMEOUT CI_LOG_WAIT_APPEAR CI_LOG_WAIT_GH_RETRIES CI_LOG_WAIT_GH_TIMEOUT
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUT="$ROOT_DIR/bin/ci-log"
@@ -33,6 +35,8 @@ case "$1 $2" in
   "run list")
     case "$*" in
       *"--workflow"*) [ -n "${GH_FAIL_ID:-}" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
+                      # gh 2.101.0 の実測の文言
+                      [ -n "${GH_NO_WF:-}" ] && { echo "could not find any workflows named ${GH_NO_WF}" >&2; exit 1; }
                       # -w の待ち: 最初の GH_ID_FAIL_N 回は 502、続く GH_ID_ABSENT_N 回は空を返す
                       n=$(($(cat "$GH_LOG.idn" 2>/dev/null || echo 0) + 1)); echo "$n" > "$GH_LOG.idn"
                       [ "$n" -le "${GH_ID_FAIL_N:-0}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
@@ -47,6 +51,8 @@ case "$1 $2" in
   "run view")
     case "$*" in
       *"--json"*)   # -w が状態を読む。GH_VIEW_SEQ の n 回目 ('|' 区切り。尽きたら最後を繰り返す) を返す
+        # 本物の gh と同じく、ID が違えば別の run なので、そのケースの run (GH_VIEW_ID) 以外は答えない
+        [ "$3" = "${GH_VIEW_ID:-555}" ] || { echo "HTTP 404: Not Found (run $3)" >&2; exit 1; }
         n=$(($(cat "$GH_LOG.vn" 2>/dev/null || echo 0) + 1)); echo "$n" > "$GH_LOG.vn"
         item=$(printf '%s\n' "$GH_VIEW_SEQ" | tr '|' '\n' | sed -n "${n}p")
         [ -n "$item" ] || item=$(printf '%s\n' "$GH_VIEW_SEQ" | tr '|' '\n' | tail -n 1)
@@ -61,12 +67,20 @@ case "$1 $2" in
     case "${GH_API:-found}" in
       missing) echo '{"message":"No commit found"}'; echo "gh: No commit found for SHA: ${2##*/} (HTTP 422)" >&2; exit 1 ;;
       fail)    echo "error connecting to api.github.com" >&2; exit 1 ;;
+      silent)  exit 124 ;;   # runtimeout が時間切れで切ったときの形 (何も出さずに rc=124)
       *)       echo "${2##*/}"; exit 0 ;;
     esac ;;
 esac
 exit 0
 SH
 chmod +x "$WORK/fakebin/gh"
+# -w が読む間隔で sleep したかを見る (ほかのケースでは使わない。偽の gh の HANG は本物の sleep で止まる必要がある)
+mkdir -p "$WORK/sleepbin"
+cat > "$WORK/sleepbin/sleep" <<'SH'
+#!/bin/sh
+echo "$*" >> "$SLEEP_LOG"
+SH
+chmod +x "$WORK/sleepbin/sleep"
 
 for sh in bash /bin/bash; do
   # $1=名前、残り=ci-log の引数。環境は呼び出し側が渡す。RC / OUT / ERR / LOG
@@ -167,6 +181,12 @@ for sh in bash /bin/bash; do
   else
     fail "[$sh] -i と継いだ RUNTIMEOUT: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
+  GH_ID_ROWS="999\t$other_sha" GH_API=silent run_case id_api_silent -i Tests
+  if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q 'rc=124' "$ERR"; then
+    ok "[$sh] -i は何も出さずに失敗した push 済みの問い合わせを rc=1 にする (run がまだ無いとは言わない)"
+  else
+    fail "[$sh] -i の出力なしの API の失敗: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
   GH_FAIL_ID=1 run_case id_gh_fail -i Tests
   if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q 'gh run list に失敗' "$ERR"; then
     ok "[$sh] -i は gh の失敗で rc=1 (該当なしと区別する)"
@@ -220,7 +240,7 @@ for sh in bash /bin/bash; do
     fail "[$sh] -w の cancelled: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
   GH_VIEW_SEQ='completed:' CI_LOG_WAIT_GH_RETRIES=1 w w_empty_concl
-  if [[ $RC -eq 1 && ! -s "$OUT" ]]; then
+  if [[ $RC -eq 1 && ! -s "$OUT" && "$(cat "$LOG.vn")" == 2 ]]; then
     ok "[$sh] -w は completed で結論が空なら緑と読まず、読み直しが尽きたら rc=1"
   else
     fail "[$sh] -w の空の結論: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
@@ -261,13 +281,66 @@ for sh in bash /bin/bash; do
   else
     fail "[$sh] -w の止まった gh: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
+  # 一覧の先頭が別の commit の run でも、一致する run (555) を待つ。偽の gh は 555 以外の run view に 404 を返す
+  GH_ID_ROWS="999\t$other_sha\n555\t$head_sha" GH_VIEW_SEQ='completed:success' w w_stale_first
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q -- 'run view 555 --json status,conclusion' "$LOG"; then
+    ok "[$sh] -w は先頭の別の commit の run を飛ばし、一致する run の状態と結論を読む"
+  else
+    fail "[$sh] -w の照合: rc=$RC out=$(cat "$OUT") log=$(cat "$LOG") err=$(cat "$ERR")"
+  fi
+  # 失敗の回数は「続けて」数える: 間に読めた回があれば 0 に戻る (上限 1 でも、離れた 2 回の失敗では抜けない)
+  GH_VIEW_SEQ='FAIL|in_progress:|FAIL|completed:success' CI_LOG_WAIT_GH_RETRIES=1 w w_fail_apart
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]]; then
+    ok "[$sh] -w は読めた回を挟んだ失敗を続けた失敗と数えない"
+  else
+    fail "[$sh] -w の続けた失敗の数え方: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  # run の ID を引く gh が失敗し続けたまま現れるまでの期限が来たら、run が無い (rc=4) ではなく判定不能 (rc=1)
+  GH_ID_FAIL_N=99 CI_LOG_WAIT_APPEAR=0 w w_id_fail_appear
+  rc_ifa=$RC; err_ifa="$(cat "$ERR")"
+  GH_ID_ROWS="999\t$other_sha" GH_API=silent CI_LOG_WAIT_APPEAR=0 w w_api_silent
+  if [[ $rc_ifa -eq 1 && $RC -eq 1 && ! -s "$OUT" ]] && ! grep -q 'run が現れない' "$ERR" && [[ "$err_ifa" != *'run が現れない'* ]]; then
+    ok "[$sh] -w は run の ID を gh の失敗 (出力なしの時間切れを含む) で引けないまま期限が来たら rc=1 にし、run が無いとは言わない"
+  else
+    fail "[$sh] -w の ID を引けない期限: list の失敗 rc=$rc_ifa / api の時間切れ rc=$RC err=$(cat "$ERR")"
+  fi
+  GH_NO_WF=Tests w w_no_workflow
+  if [[ $RC -eq 1 && "$(grep -c -- 'run list --commit' "$LOG")" -eq 1 ]] && grep -q 'workflow「Tests」が無い' "$ERR" && ! grep -q 'gh の失敗 (' "$ERR"; then
+    ok "[$sh] -w は workflow の名前が無ければ読み直さずに rc=1"
+  else
+    fail "[$sh] -w の名前の誤り: rc=$RC err=$(cat "$ERR")"
+  fi
+  GH_VIEW_SEQ='completed:skipped' w w_skipped
+  if [[ $RC -eq 3 && "$(cat "$OUT")" == skipped ]]; then
+    ok "[$sh] -w は success 以外の結論 (skipped) を rc=3 にする"
+  else
+    fail "[$sh] -w の skipped: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  GH_VIEW_SEQ=':' CI_LOG_WAIT_GH_RETRIES=1 w w_empty_status
+  if [[ $RC -eq 1 && ! -s "$OUT" && "$(cat "$LOG.vn")" == 2 ]]; then
+    ok "[$sh] -w は状態が空の応答を読めた回と数えず、続けば rc=1"
+  else
+    fail "[$sh] -w の空の状態: rc=$RC out=$(cat "$OUT") 読んだ回数=$(cat "$LOG.vn" 2>/dev/null) err=$(cat "$ERR")"
+  fi
+  # 読む間隔で sleep する (sleep を外して API を間隔なしで叩き続ける退行を見る)
+  SLEEP_LOG="$WORK/sleep.$(basename "$sh").log"; : > "$SLEEP_LOG"
+  SLEEP_LOG="$SLEEP_LOG" PATH="$WORK/sleepbin:$PATH" CI_LOG_WAIT_INTERVAL=7 GH_VIEW_SEQ='in_progress:|in_progress:|completed:success' w w_interval
+  if [[ $RC -eq 0 && "$(tr '\n' ' ' < "$SLEEP_LOG")" == '7 7 ' ]]; then
+    ok "[$sh] -w は読むたびに CI_LOG_WAIT_INTERVAL 秒 sleep する"
+  else
+    fail "[$sh] -w の間隔: rc=$RC sleep の引数=$(tr '\n' ' ' < "$SLEEP_LOG") err=$(cat "$ERR")"
+  fi
   CI_LOG_WAIT_INTERVAL='１' GH_VIEW_SEQ='completed:success' w w_bad_env
   rc_env=$RC
+  CI_LOG_WAIT_TIMEOUT=abc GH_VIEW_SEQ='completed:success' w w_bad_timeout
+  rc_bt=$RC
+  CI_LOG_WAIT_GH_TIMEOUT=0 GH_VIEW_SEQ='completed:success' w w_zero_gh_timeout
+  rc_zt=$RC
   run_case w_usage -w
-  if [[ $rc_env -eq 2 && $RC -eq 2 ]]; then
-    ok "[$sh] -w は環境変数が整数でない (全角の数字を含む) か workflow の名前が無ければ rc=2"
+  if [[ $rc_env -eq 2 && $rc_bt -eq 2 && $rc_zt -eq 2 && $RC -eq 2 ]]; then
+    ok "[$sh] -w は環境変数が整数でない (全角の数字を含む)・gh の上限が 0・workflow の名前が無いなら rc=2"
   else
-    fail "[$sh] -w の引数の誤り: env rc=$rc_env / usage rc=$RC $(cat "$ERR")"
+    fail "[$sh] -w の引数の誤り: interval rc=$rc_env / timeout rc=$rc_bt / gh_timeout=0 rc=$rc_zt / usage rc=$RC $(cat "$ERR")"
   fi
   unset CI_LOG_WAIT_INTERVAL CI_LOG_WAIT_TIMEOUT
 done
