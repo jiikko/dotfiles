@@ -21,6 +21,20 @@
 #                           (issues/ だけの commit では Tests / Lint は起動しない。待つのは Issues)
 #                     rc=5: その commit が GitHub に無い (push していない。待っても run は来ない)
 #                     rc=1: gh の失敗 (認証・ネットワーク・workflow の名前の誤り) / rc=2: 引数の誤り
+#   ci-log -w <workflow> [<commit>]
+#                     その commit (省くと HEAD) の、その workflow の run が終わるまで待ち、結論を stdout に 1 語で出す。
+#                     CI の完了を待つときはこれを使う (gh run watch は jobs の API の一時的な 502 で途中で抜ける)。
+#                     run の ID は -i と同じ照合で引き、状態は jobs を読まない `gh run view --json status,conclusion` で読む。
+#                     gh の失敗 (5xx・ネットワーク・1 回の呼び出しの時間切れ) は間隔を空けて読み直し、続けて上限を超えたら判定不能で抜ける。
+#                     途中の状態の変化は stderr に出す。
+#                     rc=0: success / rc=3: success 以外の結論 (failure・timed_out など。ログは `ci-log <run-id>`)
+#                     rc=7: cancelled (後の push の run に取り消されたことが多い。その後の commit の run を見る)
+#                     rc=4: 待っても run が現れない (paths filter で起動しない。issues/ だけの commit では Tests / Lint は起動しない)
+#                     rc=5: その commit が GitHub に無い / rc=6: 期限までに run が終わらない
+#                     rc=1: gh の失敗が続いて判定できない / rc=2: 引数・環境変数の誤り
+#                     環境変数 (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
+#                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。3600) / CI_LOG_WAIT_APPEAR (run が現れるまで待つ上限。300) /
+#                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
 
 set -euo pipefail
 
@@ -29,38 +43,47 @@ command -v gh >/dev/null 2>&1 || { echo "gh (GitHub CLI) が必要です" >&2; e
 all=false
 list_only=false
 run_id=""
-id_wf=""
 id_mode=false
+wait_mode=false
 id_args=()
 for arg in "$@"; do
-  if $id_mode; then id_args+=("$arg"); continue; fi
+  if $id_mode || $wait_mode; then id_args+=("$arg"); continue; fi
   case "$arg" in
     -a|--all) all=true ;;
     -l|--list) list_only=true ;;
     -i|--id) id_mode=true ;;
+    -w|--wait) wait_mode=true ;;
     -h|--help) awk 'NR >= 3 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     -*) echo "不明なオプション: $arg" >&2; exit 2 ;;
     *) run_id="$arg" ;;
   esac
 done
 
-gh_failed() {
+gh_failed_msg() {
   echo "gh run list に失敗しました (認証切れ・ネットワーク断なら \`gh auth status\` で確かめる。-i なら workflow の名前の誤りもある)。CI の状態は分かりません" >&2
+}
+gh_failed() {
+  gh_failed_msg
   exit 1
 }
 
-# -i: commit と workflow を名指しして run の ID を返す
-if $id_mode; then
-  [ "${#id_args[@]}" -ge 1 ] && [ "${#id_args[@]}" -le 2 ] && [ -n "${id_args[0]}" ] \
-    || { echo "使い方: ci-log -i <workflow の名前> [<commit>]" >&2; exit 2; }
-  id_wf="${id_args[0]}"
-  # 🚨 --commit は 40 桁の完全な SHA でしか一致しない。短縮 SHA だとエラーにならず空が返り、「まだ起動していない」と誤診する
-  sha="$(git rev-parse --verify --quiet "${id_args[1]:-HEAD}^{commit}")" \
-    || { echo "commit を解決できません: ${id_args[1]:-HEAD}" >&2; exit 2; }
-  rows=$(gh run list --commit "$sha" --workflow "$id_wf" --limit 20 --json databaseId,headSha,createdAt \
-    --jq 'sort_by(.createdAt) | reverse | .[] | "\(.databaseId)\t\(.headSha)"') || gh_failed
+# -w のときだけ、gh の 1 回の呼び出しに時間の上限を付ける (止まった gh で待ちが期限を過ぎても抜けない形にしない)
+gh_call() {
+  if [ -n "${RUNTIMEOUT:-}" ]; then
+    "$RUNTIMEOUT" "$wait_gh_timeout" gh "$@"
+  else
+    gh "$@"
+  fi
+}
+
+# resolve_id <workflow> <完全な SHA>: その commit のその workflow の run の ID を RID に入れる。
+# rc 0 = 見つかった / 4 = まだ無い / 5 = commit が GitHub に無い / 1 = gh の失敗 (理由は stderr に出してある)
+resolve_id() {
+  local wf="$1" sha="$2" rows found="" matched=0 rid rsha api_out api_err=""
+  RID=""
+  rows=$(gh_call run list --commit "$sha" --workflow "$wf" --limit 20 --json databaseId,headSha,createdAt \
+    --jq 'sort_by(.createdAt) | reverse | .[] | "\(.databaseId)\t\(.headSha)"') || { gh_failed_msg; return 1; }
   # 照合は bash の側で行う (一覧の並びや絞り込みを信用しない。先頭が別の commit の古い run だったことがある)
-  found=""; matched=0
   while IFS=$'\t' read -r rid rsha; do
     [ -n "$rid" ] || continue
     [ "$rsha" = "$sha" ] || continue
@@ -70,23 +93,144 @@ if $id_mode; then
   if [ -z "$found" ]; then
     # push されたかは GitHub に聞く。ローカルの追跡 ref は fetch していなければ古く、URL への push や tag だけの push も
     # 映らない (それで「push していない」と言うと、来る run を待つのをやめさせてしまう)
-    api_err=""
-    api_out="$(gh api "repos/{owner}/{repo}/commits/$sha" --jq .sha 2>&1 >/dev/null)" || api_err="$api_out"
+    api_out="$(gh_call api "repos/{owner}/{repo}/commits/$sha" --jq .sha 2>&1 >/dev/null)" || api_err="$api_out"
     if [ -n "$api_err" ]; then
       # gh はメッセージを翻訳しない。GitHub に無い commit は「No commit found for SHA … (HTTP 422)」になる (gh 2.101.0 で実測)
       case "$api_err" in
         *"HTTP 422"*)
           echo "commit $(git rev-parse --short "$sha") は GitHub にありません (push していない)。待っても run は来ません" >&2
-          exit 5 ;;
-        *) printf '%s\n' "$api_err" >&2; gh_failed ;;
+          return 5 ;;
+        *) printf '%s\n' "$api_err" >&2; gh_failed_msg; return 1 ;;
       esac
     fi
-    echo "commit $(git rev-parse --short "$sha") の workflow「${id_wf}」の run がまだありません (push 直後でまだ作られていない / paths filter で起動しない)" >&2
-    exit 4
+    echo "commit $(git rev-parse --short "$sha") の workflow「${wf}」の run がまだありません (push 直後でまだ作られていない / paths filter で起動しない)" >&2
+    return 4
   fi
-  [ "$matched" -eq 1 ] || echo "同じ commit に「${id_wf}」の run が $matched 本あります。作成が新しいものを返します" >&2
-  printf '%s\n' "$found"
+  [ "$matched" -eq 1 ] || echo "同じ commit に「${wf}」の run が $matched 本あります。作成が新しいものを返します" >&2
+  RID="$found"
+  return 0
+}
+
+if $id_mode || $wait_mode; then
+  if $id_mode; then opt=-i; else opt=-w; fi
+  [ "${#id_args[@]}" -ge 1 ] && [ "${#id_args[@]}" -le 2 ] && [ -n "${id_args[0]}" ] \
+    || { echo "使い方: ci-log $opt <workflow の名前> [<commit>]" >&2; exit 2; }
+  wf="${id_args[0]}"
+  # 🚨 --commit は 40 桁の完全な SHA でしか一致しない。短縮 SHA だとエラーにならず空が返り、「まだ起動していない」と誤診する
+  sha="$(git rev-parse --verify --quiet "${id_args[1]:-HEAD}^{commit}")" \
+    || { echo "commit を解決できません: ${id_args[1]:-HEAD}" >&2; exit 2; }
+fi
+
+# -i: commit と workflow を名指しして run の ID を返す
+if $id_mode; then
+  rc=0
+  resolve_id "$wf" "$sha" || rc=$?
+  [ "$rc" -eq 0 ] || exit "$rc"
+  printf '%s\n' "$RID"
   exit 0
+fi
+
+# -w: run が終わるまで待ち、結論で rc を返す
+if $wait_mode; then
+  self="$(readlink -f "$0")" && [ -n "$self" ] || { echo "自分の実体を解決できない: $0" >&2; exit 1; }
+  root="$(cd "$(dirname "$self")/.." && pwd -P)"
+  # shellcheck source=bin/lib/uint.sh
+  . "$root/bin/lib/uint.sh" || { echo "$root/bin/lib/uint.sh を読めない" >&2; exit 1; }
+  wait_num() {  # $1=環境変数の名前 $2=指定しないときの値 → 値を stdout に出す。誤りなら rc=2 で抜ける
+    local v
+    eval "v=\${$1:-$2}"
+    uint_ok "$v" 9 || { echo "$1 は 9 桁までの整数で指定する (指定: $v)" >&2; exit 2; }
+    printf '%s\n' "$v"
+  }
+  wait_interval="$(wait_num CI_LOG_WAIT_INTERVAL 30)" || exit 2
+  wait_timeout="$(wait_num CI_LOG_WAIT_TIMEOUT 3600)" || exit 2
+  wait_appear="$(wait_num CI_LOG_WAIT_APPEAR 300)" || exit 2
+  wait_retries="$(wait_num CI_LOG_WAIT_GH_RETRIES 5)" || exit 2
+  wait_gh_timeout="$(wait_num CI_LOG_WAIT_GH_TIMEOUT 60)" || exit 2
+  [ "$wait_gh_timeout" -gt 0 ] || { echo "CI_LOG_WAIT_GH_TIMEOUT は 1 以上で指定する" >&2; exit 2; }
+  # shellcheck source=bin/lib/runtimeout.sh
+  if ! { . "$root/bin/lib/runtimeout.sh" && runtimeout_resolve "$root"; } >/dev/null; then
+    RUNTIMEOUT=""
+    echo "ci-log: ⚠ runtimeout を用意できないので、gh の 1 回の呼び出しに時間の上限を付けずに待つ" >&2
+  fi
+  short="$(git rev-parse --short "$sha")"
+  errf="$(mktemp)" || { echo "mktemp に失敗" >&2; exit 1; }
+  trap 'rm -f "$errf"' EXIT
+  start=$SECONDS
+  gh_fails=0
+  rid=""
+  last=""
+  told_absent=false
+  # gh の失敗を数え、続けて上限を超えたら判定不能で抜ける (一時的な 5xx は読み直す。認証切れも同じ形で上限まで読み直してから抜ける)
+  note_gh_fail() {
+    gh_fails=$((gh_fails + 1))
+    echo "ci-log: ⚠ gh の失敗 ($gh_fails 回続けて。上限 $wait_retries 回): ${1:-理由が出ていない}" >&2
+    if [ "$gh_fails" -gt "$wait_retries" ]; then
+      echo "ci-log: gh の失敗が続いたので待つのをやめる。run の結論は分からない (緑とは読まない)${rid:+。run $rid}" >&2
+      exit 1
+    fi
+  }
+  while :; do
+    if [ -z "$rid" ]; then
+      rc=0
+      resolve_id "$wf" "$sha" 2>"$errf" || rc=$?
+      case "$rc" in
+        0) rid="$RID"; gh_fails=0; cat "$errf" >&2
+           echo "ci-log: run $rid を待つ ($wf / $short)" >&2 ;;
+        4) gh_fails=0
+           $told_absent || { cat "$errf" >&2; echo "ci-log: 現れるまで最大 $wait_appear 秒待つ" >&2; told_absent=true; } ;;
+        5) cat "$errf" >&2; exit 5 ;;
+        *) note_gh_fail "$(head -n 1 "$errf")" ;;  # gh 自身のエラー (502 など) が先頭。後ろは gh_failed_msg の一般的な案内
+      esac
+      if [ -z "$rid" ] && [ $((SECONDS - start)) -ge "$wait_appear" ]; then
+        echo "ci-log: $wait_appear 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
+        exit 4
+      fi
+    fi
+    if [ -n "$rid" ]; then
+      out=""
+      if out="$(gh_call run view "$rid" --json status,conclusion --jq '"\(.status)\t\(.conclusion)"' 2>"$errf")"; then
+        status="${out%%$'\t'*}"
+        concl=""
+        case "$out" in *$'\t'*) concl="${out#*$'\t'}" ;; esac
+        if [ "$status" != "$last" ]; then
+          echo "ci-log: run $rid: $status" >&2
+          last="$status"
+        fi
+        if [ "$status" = "completed" ] && [ -z "$concl" ]; then
+          # 読めた回として失敗の回数を 0 に戻さない (戻すと、結論が空のまま返り続ける run を上限まで数えられず、期限まで回り続ける)
+          note_gh_fail "run $rid は completed なのに結論が空"
+        else
+          gh_fails=0
+          if [ "$status" = "completed" ]; then
+            case "$concl" in
+              success) echo success; exit 0 ;;
+              cancelled)
+                echo cancelled
+                echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る)" >&2
+                exit 7 ;;
+              *)
+                echo "$concl"
+                echo "ci-log: run ${rid} の結論は ${concl}。失敗ログは ci-log $rid" >&2
+                exit 3 ;;
+            esac
+          fi
+        fi
+      else
+        note_gh_fail "$(tail -n 1 "$errf")"
+      fi
+    fi
+    # 全体の期限は run の ID を引けたかに関わらず毎回見る (ID を引く段の判定に穴があっても、待ちが終わらない形にしない)
+    if [ $((SECONDS - start)) -ge "$wait_timeout" ]; then
+      if [ -z "$rid" ]; then
+        echo "ci-log: ${wait_timeout} 秒待っても commit ${short} の「${wf}」の run を引けない" >&2
+        exit 4
+      fi
+      echo "ci-log: ${wait_timeout} 秒待っても run ${rid} が終わらない (最後の状態: ${last:-不明})" >&2
+      exit 6
+    fi
+    sleep "$wait_interval"
+  done
 fi
 
 if $list_only; then
