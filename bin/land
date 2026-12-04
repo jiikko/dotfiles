@@ -6,7 +6,7 @@
 # いつ使う: dotfiles の worktree (.claude/rules/worktree-per-session.md) で作業を commit し終えたとき。手で
 #   push → pull_main_checkout.sh → worktree remove を組まない (前段の rc を見ずに後段へ進む・push 済みの判定を HEAD で行う、を踏む)。
 #   本体の checkout から `bin/land <worktree>` で打つ (worktree の中から打つと、land が worktree を消した後にシェルの cwd が無くなり、
-#   land が成功しても呼んだ側の Bash が rc=1 を返すことがある。retro 1155)。
+#   land が成功しても呼んだ側の Bash が rc=1 を返すことがある)。
 #
 # 段 (どこかで止まったら後段へ進まず、止まった段と rc を出す):
 #   1. worktree に未 commit の変更 (untracked・skip-worktree / assume-unchanged の印のファイルを含む)、途中の rebase / merge /
@@ -36,7 +36,7 @@
 #      (雑音を減らす判定を足すと、子孫が祖先の変更を消した形で取りこぼす。残しすぎる向きに倒している)。
 #      worktree と一緒に消える ignored のファイル (ビルドの生成物・tmp/) を一覧で出し、`git -C <本体> worktree remove <worktree>`
 #      (--force は付けない。汚れていれば git が拒否する)
-#   8. CI を待つコマンド (bin/ci-log -i) を案内する
+#   8. CI を待つコマンド (bin/ci-log -w) を案内する
 #   自分の commit が 1 つも無い (rebase で全部 origin と同じになった) ときは 4・5 を飛ばして 6 へ進む
 #
 # 対象: 本体の checkout が DOTFILES_DIR (指定しなければ ~/dotfiles) の repo の、本体ではない worktree だけ。
@@ -345,7 +345,6 @@ git -C "$main" worktree remove "$wt" >"$work/rm.out" 2>&1 || {
 stage=8
 printf 'land: ✓ 本体 (%s) を pull し、worktree (%s) を消した\n' "$main" "$wt"
 if [ -n "$tip" ]; then
-  # shellcheck disable=SC2016 # 打つコマンドをそのまま見せる (展開しない)
   printf 'land: CI を待つなら: bin/ci-log -w Tests %s  (rc=0 は success。rc の意味は bin/ci-log --help)\n' "${tip:0:9}"
 fi
 exit 0
