@@ -1,0 +1,1 @@
+../1160-feat-hook-deny-heredoc-delimiter-repeated-in-body.md
