@@ -363,6 +363,10 @@ func (r *testRunner) status() (control.Response, error) {
 	return control.Call(ctx, r.path, control.Status)
 }
 
+func (r *testRunner) describeStatus(status control.Response, err error) string {
+	return fmt.Sprintf("status=%+v statusErr=%v stderr=%s", status, err, readFile(r.stderr))
+}
+
 func (r *testRunner) waitStatus(t *testing.T, want string) control.Response {
 	t.Helper()
 	var response control.Response
@@ -946,10 +950,14 @@ func TestControlDisconnectAfterCommitContinuesRestart(t *testing.T) {
 	}{Command: "restart"}); err != nil {
 		t.Fatal(err)
 	}
+	var last control.Response
+	var lastErr error
+	// 診断の時点で status を読み直さない (待ちの間の状態ではなく、時間切れの後の状態が出る)
+	lastDiag := testwait.Diag(func() string { return "最後に読んだ " + r.describeStatus(last, lastErr) })
 	testwait.Until(t, "restart commit", func() bool {
-		status, err := r.status()
-		return err == nil && status.State == string(Stopping) && status.RestartPending
-	}, testwait.Within(10*time.Second))
+		last, lastErr = r.status()
+		return lastErr == nil && last.State == string(Stopping) && last.RestartPending
+	}, testwait.Within(10*time.Second), lastDiag)
 
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
@@ -958,9 +966,9 @@ func TestControlDisconnectAfterCommitContinuesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	testwait.Until(t, "committed restart despite disconnect", func() bool {
-		status, err := r.status()
-		return err == nil && status.State == string(Running) && status.Generation == 2 && status.PID != nil
-	}, testwait.Within(10*time.Second))
+		last, lastErr = r.status()
+		return lastErr == nil && last.State == string(Running) && last.Generation == 2 && last.PID != nil
+	}, testwait.Within(10*time.Second), lastDiag)
 
 	if got := strings.TrimSpace(readFile(count)); got != "2" {
 		t.Fatalf("build count after committed disconnect = %q", got)
@@ -973,8 +981,7 @@ func TestControlDisconnectAfterCommitContinuesRestart(t *testing.T) {
 func TestChildExitWinsOverLaterControlRestart(t *testing.T) {
 	r := startTestRunnerMode(t, map[string]string{"RESTARTABLE_TEST_RUN": "exit 0"}, false)
 	testwait.Recv(t, "runner did not exit after child: status", r.done, testwait.Within(3*time.Second), testwait.Diag(func() string {
-		status, err := r.status()
-		return fmt.Sprintf("runner did not exit after child: status=%+v statusErr=%v stderr=%s", status, err, readFile(r.stderr))
+		return r.describeStatus(r.status())
 	}))
 	err := r.waitErr
 	if err != nil {
@@ -1179,8 +1186,7 @@ func TestChildStdoutStderrOrderIsPreserved(t *testing.T) {
 	run := `printf 'out-1\n'; printf 'err-1\n' >&2; printf 'out-2\n'; printf 'err-2\n' >&2; exit 0`
 	r := startTestRunnerMode(t, map[string]string{"RESTARTABLE_TEST_RUN": run}, false)
 	testwait.Recv(t, "runner did not exit: status", r.done, testwait.Within(3*time.Second), testwait.Diag(func() string {
-		status, err := r.status()
-		return fmt.Sprintf("runner did not exit: status=%+v statusErr=%v stderr=%s", status, err, readFile(r.stderr))
+		return r.describeStatus(r.status())
 	}))
 	err := r.waitErr
 	if err != nil {

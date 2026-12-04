@@ -11,3 +11,5 @@ module 名をドット付きのパスにしているのは、dotfiles の外の 
 
 時間切れのときは、待った時間・`Diag` の出力・子孫のプロセス (`ps` の STAT の T = 止まった、+ = 端末の前面) と goroutine の一覧を
 `t.Fatalf` の文に出す。CI でしか起きない止まりを、落ちた 1 回のログで調べられるようにするため。
+条件が外の状態 (相手の status など) を読むなら、`Diag` は cond の中で控えた最後の値を出す (`Diag` の中で読み直すと、時間切れの後の状態が出て、待ちの間に何が起きていたかが分からない。
+実例は restartable の `TestControlDisconnectAfterCommitContinuesRestart`、issue 1158)。
