@@ -2,7 +2,7 @@
 
 起票日: 2026-12-04
 
-> **待っているもの (2026-12-04)**: skill・driver・検査の変更は済んだ。残りは、codex を次に使う run でしか確かめられない 2 点。
+> **2026-12-04: ユーザーの指示で done にした**。skill・driver・検査の変更は済んでいる。次の 2 点は確かめないまま閉じた (進捗の未チェックの 2 行)。codex を次に使う run で当たったら、新しい issue に起こす。
 > ① `codex exec -m gpt-6-luna -c model_reasoning_effort="max"` が通ること (最初の run の rc と本文)。通らなければ、モデル ID を一覧から選び直してこの issue を open に戻す。
 > ② luna-max の 1 本あたりの 5h 枠の消費と、切り替え (sol-high / astra-mid) の回数・理由の記録。溜まったら「検証・評価」の比較と切り替える条件の見直しに使う。
 
@@ -16,13 +16,13 @@
 
 [_claude/skills/codex-drive/SKILL.md](../../_claude/skills/codex-drive/SKILL.md) のモデル表では (着手前)、読む・判断する run は gpt-6.2-sol / high、書く run と merger は gpt-6.2-astra / medium。2026-10-26 のユーザー決定で書く run が Luna max から Astra medium になった。今回の変更はこの決定の見直しであり、モデルの変更によって既存の品質ゲートを緩めるものではない。
 
-[369](369-research-codex-drive-cut-wall-time-keep-quality.md) では Luna max の品質が低いマイルストーンだけ Astra へ上振れする方針が既にあった。今回はこの考え方に戻し、発動条件と記録方法を明確にする。369 の他の保留項目は本 issue で閉じない。
+[369](../waiting/369-research-codex-drive-cut-wall-time-keep-quality.md) では Luna max の品質が低いマイルストーンだけ Astra へ上振れする方針が既にあった。今回はこの考え方に戻し、発動条件と記録方法を明確にする。369 の他の保留項目は本 issue で閉じない。
 
 ### Luna の有効性 (issue の記録からの抽出)
 
 | 記録 | モデル・条件 | 評価 |
 |---|---|---|
-| [601](../done/601-research-restartable-audit-2026-10-01.md) (dotfiles) | GPT-6 Luna max、6 lens | FD 継承による再起動不能・プロセス履歴の増大・終了コードの未検査など P2 4 件を個別 issue 化。Claude が裏取り。設計の反証 P3 2 件も採用 |
+| [601](601-research-restartable-audit-2026-10-01.md) (dotfiles) | GPT-6 Luna max、6 lens | FD 継承による再起動不能・プロセス履歴の増大・終了コードの未検査など P2 4 件を個別 issue 化。Claude が裏取り。設計の反証 P3 2 件も採用 |
 | obaket 826 (2026-09-15) | GPT-5.6 Luna max、4 lens | SFTP の cancel・timeout・actor 再入・リソース管理等を検出。採用 6 件、修正後の敵対レビューでも P2 2 件を採用。修正後の make test は 4393 件、failed 0、skipped 5 |
 | obaket 758 (2026-09-09) | GPT-5.6 Luna max、3 lens | 帯域制限の整合性監査。重複除去後 13 件のうち 10 件を採用し 4 issue に分割。既存の追跡・却下・文書の訂正も記録 |
 | obaket 729 (2026-09-16) | Luna max | 整数演算の安全性の設計反証 13 件、実装後にも有効な P2。実装・修正・敵対レビュー 2 周を完了 |
@@ -34,8 +34,8 @@
 
 - obaket 573 (2026-08-24): GPT-5.6 Luna low は発散に使えたが、実装・収束では検閲コストが高かった。max への変更後は筋の通った実装に改善した例がある (別タスクとの比較、n=1)。自己申告とテストの検知力は max でも保証されない。
 - obaket 578: max でも自己申告の誤りがあり、Claude が検証を再実行している。
-- [597](../done/597-bug-restartable-control-lock-fd-inherited-by-children.md): 敵対レビューの指摘 2 件をコード・変異による裏取りで却下。ただし 597 の本文が Luna と書いているのは設計の反証 (指摘なし) だけで、却下した 2 件を出した敵対レビューのモデルは記録が無い。Luna の弱点の根拠には数えない (下の「裏取りの結果」)。
-- [150](../done/150-codex-fanout-timeout-for-adversarial-lenses.md): Luna max の反証構築で timeout が複数回起きた。軽い単価が短い壁時計時間を意味するわけではない。
+- [597](597-bug-restartable-control-lock-fd-inherited-by-children.md): 敵対レビューの指摘 2 件をコード・変異による裏取りで却下。ただし 597 の本文が Luna と書いているのは設計の反証 (指摘なし) だけで、却下した 2 件を出した敵対レビューのモデルは記録が無い。Luna の弱点の根拠には数えない (下の「裏取りの結果」)。
+- [150](150-codex-fanout-timeout-for-adversarial-lenses.md): Luna max の反証構築で timeout が複数回起きた。軽い単価が短い壁時計時間を意味するわけではない。
 - obaket 1633 (2026-12-02): Sol high による反証で P1 2 件を反映した記録があり、上位モデルによる独立反証を残す理由になる。ただし Luna が同じ問題を見逃すかは未確認。
 
 ### 利用枠
