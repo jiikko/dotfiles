@@ -67,10 +67,12 @@ gh_failed() {
   exit 1
 }
 
-# -w のときだけ、gh の 1 回の呼び出しに時間の上限を付ける (止まった gh で待ちが期限を過ぎても抜けない形にしない)
+# -w のときだけ、gh の 1 回の呼び出しに時間の上限を付ける (止まった gh で待ちが期限を過ぎても抜けない形にしない)。
+# 継いだ RUNTIMEOUT では分けない (make test・mutate-verify は export して子へ渡すので、-i まで上限つきの経路に入り、-w の設定の無いまま落ちる)
+ci_log_rt=""
 gh_call() {
-  if [ -n "${RUNTIMEOUT:-}" ]; then
-    "$RUNTIMEOUT" "$wait_gh_timeout" gh "$@"
+  if [ -n "$ci_log_rt" ]; then
+    "$ci_log_rt" "$wait_gh_timeout" gh "$@"
   else
     gh "$@"
   fi
@@ -149,8 +151,9 @@ if $wait_mode; then
   wait_gh_timeout="$(wait_num CI_LOG_WAIT_GH_TIMEOUT 60)" || exit 2
   [ "$wait_gh_timeout" -gt 0 ] || { echo "CI_LOG_WAIT_GH_TIMEOUT は 1 以上で指定する" >&2; exit 2; }
   # shellcheck source=bin/lib/runtimeout.sh
-  if ! { . "$root/bin/lib/runtimeout.sh" && runtimeout_resolve "$root"; } >/dev/null; then
-    RUNTIMEOUT=""
+  if { . "$root/bin/lib/runtimeout.sh" && runtimeout_resolve "$root"; } >/dev/null; then
+    ci_log_rt="$RUNTIMEOUT"
+  else
     echo "ci-log: ⚠ runtimeout を用意できないので、gh の 1 回の呼び出しに時間の上限を付けずに待つ" >&2
   fi
   short="$(git rev-parse --short "$sha")"

@@ -160,6 +160,13 @@ for sh in bash /bin/bash; do
   else
     fail "[$sh] -i の複数: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
+  # 親が RUNTIMEOUT を export している環境 (make test・mutate-verify) でも、-i は上限つきの経路に入らない
+  GH_ID_ROWS="555\t$head_sha" RUNTIMEOUT=/nonexistent/runtimeout run_case id_inherited_rt -i Tests
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == 555 ]]; then
+    ok "[$sh] -i は継いだ RUNTIMEOUT に左右されない"
+  else
+    fail "[$sh] -i と継いだ RUNTIMEOUT: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
   GH_FAIL_ID=1 run_case id_gh_fail -i Tests
   if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q 'gh run list に失敗' "$ERR"; then
     ok "[$sh] -i は gh の失敗で rc=1 (該当なしと区別する)"
