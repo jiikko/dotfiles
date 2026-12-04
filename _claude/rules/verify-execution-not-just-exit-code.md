@@ -134,7 +134,7 @@
 
 ## キャッシュされた緑と path filter は、鍵に数えない入力の変化を見ない
 
-**発動点: テストがキャッシュ鍵・paths filter に入らない入力を読む / 入力を戻しても同じ失敗が消えない / 道具の設定がパスで指すファイル (規則・plugin・schema) を変える。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**発動点: テストがキャッシュ鍵・paths filter に入らない入力を読む / 入力を戻しても同じ失敗が消えない / 道具の設定がパスで指すファイル (規則・plugin・schema) を変える / 検査の結果を記録して後の run で使い回す仕組みを作る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 ## 「有無で結果が変わらない観測」を証拠に数えない
 
