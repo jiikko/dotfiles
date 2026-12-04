@@ -58,11 +58,20 @@ EOS
   ! grep -qE '(^| )-C( |$)' "$CODEX_STUB_CALLS"
 }
 
-@test "モデルと effort の既定は sol / high (読む run の組)" {
+@test "モデルと effort を渡さなければ luna / max で起動する" {
   run "$RUN" -o "$WORK/out" review "$WORK/prompt.md"
+  [ "$status" -eq 0 ]
+  grep -q -- "-m gpt-6-luna" "$CODEX_STUB_CALLS"
+  grep -q "model_reasoning_effort=max" "$CODEX_STUB_CALLS"
+}
+
+@test "-m と -e を渡せば、その組で起動する (切り替え先の sol-high)" {
+  run "$RUN" -o "$WORK/out" -m gpt-6.2-sol -e high review "$WORK/prompt.md"
   [ "$status" -eq 0 ]
   grep -q -- "-m gpt-6.2-sol" "$CODEX_STUB_CALLS"
   grep -q "model_reasoning_effort=high" "$CODEX_STUB_CALLS"
+  ! grep -q -- "gpt-6-luna" "$CODEX_STUB_CALLS"
+  ! grep -q "model_reasoning_effort=max" "$CODEX_STUB_CALLS"
 }
 
 @test "rc が 0 でも本文が空なら警告を出す (成果物で判定させる)" {

@@ -35,7 +35,7 @@ issue のレビュー依頼。この issue の記述は間違っているとい�
 ---
 EOF
 cat issues/NNN-*.md >> tmp/issue-NNN-review-YYYYMMDD/prompt.md   # 必要なら関連コードも
-cat tmp/issue-NNN-review-YYYYMMDD/prompt.md | codex exec -m gpt-6.2-sol -c model_reasoning_effort="high" -s read-only --skip-git-repo-check --color never -
+cat tmp/issue-NNN-review-YYYYMMDD/prompt.md | codex exec -m gpt-6-luna -c model_reasoning_effort="max" -s read-only --skip-git-repo-check --color never -
 
 # 3. 指摘を反映して issue を訂正してから commit
 ```

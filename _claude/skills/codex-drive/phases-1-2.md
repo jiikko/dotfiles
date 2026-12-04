@@ -92,12 +92,12 @@
 ```bash
 # 最終応答・stdout・rc は **run 固有のパス** (<D>/<タスク>/。「出力の置き場」) に保存する。
 # 後から「空振りだったのか遅れて完了したのか」を診断するため (2026-08-25 obaket 581 で証拠が残らなかった)。`</dev/null` 必須 (codex-review ルール)。
-# 実装は書く run なので astra + effort **medium** (モデル表)。
+# モデルと effort は luna + **max** (モデル表)。
 # ROOT は repo root の絶対パス。cwd はサブディレクトリに残っていることがあるので `-C "$ROOT"` を必ず付ける
 # (Storage/ を cwd に起動され macOS/bin を書けず「対応できませんでした」で 30 分ロス: obaket 696 項目 1)。
 ROOT="$(git rev-parse --show-toplevel)"
 last_message="<D>/<タスク>/impl.out.md"; log="<D>/<タスク>/impl.log"; mkdir -p "<D>/<タスク>"
-command codex exec -s danger-full-access -C "$ROOT" -m gpt-6.2-astra -c model_reasoning_effort="medium" \
+command codex exec -s danger-full-access -C "$ROOT" -m gpt-6-luna -c model_reasoning_effort="max" \
   --json -o "$last_message" </dev/null "$(cat <<'EOF'
 <タスク>。git 操作 (commit / pull / checkout / stash 等) はしない (人間が検証して commit する)。作業根 (この repo root) の外には書かない。
 ファイルを書き、プロジェクト標準の build/test が green になるまで自分で反復すること。Swift プロジェクトなら swift build / swift test を使う。
@@ -151,15 +151,17 @@ EOF
   完了イベント・応答があっても実装の正しさは [3] の build/test/diff で検証する。
 
 - **モデルはマイルストーンの性質で振らない** (大原則のモデル振り分け): 機械的移植・boilerplate でも、
-  判断を含む実装・非自明な wire/protocol でも、一律 `gpt-6.2-astra` + `medium` (モデル表の書く run)。
-  - **唯一の例外は上振れ**: astra-mid の出力の質が低いと `[3]` の検閲で判定したマイルストーン
-    (「動くが筋が通っていない」/ 捏造 API / 同じ型エラーを 2 往復しても直らない、等) は、
-    **そのマイルストーンだけ `-m gpt-6.2-sol`** (effort は sol の `high`。モデル表) へ切り替えてよい
-    (ユーザー指示 2026-09-13、dotfiles issue 369 1-3。2026-09-30 に上振れ先を astra から `gpt-6.1-sol` へ変更 (ユーザー指示: コストが安いため)。2026-11-19 にユーザー指示で sol / astra とも 6.2 へ (probe 実測: codex-cli 0.169.0 で `gpt-6.2-sol`・`gpt-6.2-astra` とも rc 0))。
-    切り替えは**マイルストーン単位**で、checkpoint に「M<n> は sol へ。理由: …」を 1 行残す (前後比較の材料)。
+  判断を含む実装・非自明な wire/protocol でも、一律 `gpt-6-luna` + `max` (モデル表)。
+  - **唯一の例外は上振れ**: luna-max の出力の質が低いと `[3]` の検閲で判定したマイルストーン
+    (同じ種類の差し戻しが 2 往復しても直らない。種類は、設計と食い違う / 「動くが筋が通っていない」/ 捏造 API / 同じ型エラー・同じ指摘・同じ失敗) は、
+    3 回目を luna-max で投げず、**そのマイルストーンだけ `-m gpt-6.2-astra`** (effort は astra の `medium`。モデル表の条件 1) へ切り替える
+    (ユーザー決定 2026-12-04、dotfiles issue 1163。上振れ先は 2026-09-13 に `gpt-6-astra` + max (issue 369 1-3)、2026-09-30 に sol、書く run が astra-mid だった 2026-10-26 からは sol-high だった。
+    2026-11-19 の probe 実測: codex-cli 0.169.0 で `gpt-6.2-sol`・`gpt-6.2-astra` とも rc 0)。
+    切り替えは**マイルストーン単位**で、checkpoint に「M<n> は astra-mid へ。理由: …」を 1 行残す (前後比較の材料)。
+    astra-mid で 1 回投げても同じ失敗が残るなら forge / cross-review へ escalate する。枠切れ・時間切れで落ちた run は質の判定に数えない (モデル表)。
     下げる方向 (541 の low) は依然禁止。capacity 死はモデルを変えても起きうる (openai/codex #43398) ので回避策にはならない。
     駄目だった質の判定材料は「`[3]` で差し戻した回数と種類」であって印象ではない
-  - 上振れ先は書く run の既定より 1 run の消費が重いことがある。長い実装の run を上振れで起こす前に codex の 5h 枠の残量を見る
+  - 上振れ先は luna-max より 1 run の消費が重い。長い実装の run を上振れで起こす前に codex の 5h 枠の残量を見る
     (`subagent-model-tiering.md` の「1 本の重さも見る」。obaket 1003 で astra の run が 2 回とも実装の途中で枠切れになった)
 - `command codex` プレフィックス / `</dev/null` / `-o` の作法は **codex-review が正本**。独立レビューの `--ephemeral` は [2] の継続実装には付けない。
   `-o` は実行ログ全体ではなく最終応答 (`--output-last-message`) の保存先。標準出力/標準エラーは必要に応じて呼び出し側で保存する。
@@ -233,8 +235,8 @@ echo "A=$root/../wt-$stamp-a"; echo "B=$root/../wt-$stamp-b"   # ← この 2 �
 ```bash
 # --- 案a (Bash 呼び出し 2・run_in_background)。案b も同形で別呼び出し・別 worktree ---
 wt="/<控えた A の絶対パス>"; out="<D>/<literal-stamp>.implA.md"; log="$out.log"
-command codex exec -s danger-full-access -C "$wt" -m gpt-6.2-astra \
-  -c model_reasoning_effort="medium" --ephemeral -o "$out" </dev/null \
+command codex exec -s danger-full-access -C "$wt" -m gpt-6-luna \
+  -c model_reasoning_effort="max" --ephemeral -o "$out" </dev/null \
   "<[2] と同じプロンプト>" > "$log" 2>&1; tail -40 "$log"
 ```
 
@@ -245,7 +247,7 @@ command codex exec -s danger-full-access -C "$wt" -m gpt-6.2-astra \
   馴染むか → ④ テストが循環していないか。**「codex のサマリがよく書けている方」で選ばない** (overclaim は既知の弱点)。
 - **敗者剖検は codex にやらせる (検閲の前処理)**: 勝者と敗者の diff を渡し、「**敗者にだけある良い判断**
   (見落としていた異常系・簡潔な書き方・追加テスト・片方だけが踏んだ落とし穴) を列挙して、勝者へ移植する
-  最小 patch 案を出せ」と read-only (sol・high) で 1 本回す。Claude は剖検結果を検閲して移植を判断する
+  最小 patch 案を出せ」と read-only (luna・max) で 1 本回す。Claude は剖検結果を検閲して移植を判断する
   (2 本の diff 全文を並べて読む作業を digest 化する — 競作の主目的である「比較で見える落とし穴」を
   取りこぼさずに検閲単価を下げる)。移植の実施は `[2]` (codex) か trivial なら Claude 直接。
 - **勝者を本流に持ち込む (patch 経由・codex には commit させない)**: 勝者 worktree には commit が無く、
