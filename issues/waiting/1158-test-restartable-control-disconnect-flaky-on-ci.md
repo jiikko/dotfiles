@@ -1,8 +1,9 @@
 # 1158 (test): restartable の TestControlDisconnectAfterCommitContinuesRestart が CI で 1 回落ちた
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-04〜）
-
 起票日: 2026-12-04
+
+> **waiting: 再発を待つ。** 次に落ちたら、失敗の出力の「最後に読んだ status=…」を読む。最初の待ちで `statusErr` が nil でなければ status の読みの失敗、
+> nil で `State` が `running` のままなら restart の命令が runner に届いていない (か Stopping へ移る前で止まっている)。出たら open に戻して直す
 
 ## 概要
 
@@ -33,7 +34,10 @@ src_restartable の直近 30 run (2026-10-12〜12-03) で失敗はこの 1 回�
 
 ## 進捗
 
-- [ ] 待ちに Diag を足す
+- [x] 2 つの待ちに、cond の中で控えた最後の status・読みの誤り・runner の stderr を出す Diag を足した。同じファイルの 2 つの Diag の書式を `describeStatus` に寄せた
+  (commit「test(restartable): 再起動の待ちの時間切れに最後に読んだ status を出す (issue 1158)」)。条件を壊す変異で、出力に
+  `最後に読んだ status={… State:stopping … RestartPending:true …} statusErr=<nil>` が出ることを確かめた。`src/testwait/README.md` に Diag は控えた値を出す注意を足した
+- 敵対レビュー (opus 1 体、1157 と同じ回): last / lastErr は cond と diag が同じ goroutine で読み書きするので -race で data race にならない。寄せた 2 か所の前置きの文は Recv の what に同じ文があり、失われていない
 - [ ] 次の失敗の出力で原因を絞る
 
 ## 反証レビュー (2026-12-04、opus 1 体)

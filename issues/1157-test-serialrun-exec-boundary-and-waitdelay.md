@@ -46,9 +46,15 @@ slack-bbs は非テストの .go に `exec.Command` が 0 件 (2026-12-04 に `g
 
 ## 進捗
 
-- [ ] psFieldEnv・gitOutput を subproc の起動口へ寄せる
-- [ ] runChild に注記
-- [ ] exec_boundary_test.go と変異の確認
+- [x] psFieldEnv を `subproc.CommandContext`、gitOutput を `subproc.GitCommand` へ寄せた (commit「test(serialrun): 外部コマンドの起動口を subproc に寄せ、起動口の検査を足す (issue 1157)」)
+- [x] runChild は案 (a) の `subproc.Command` へ寄せた (注記は要らない。`cmd.Err = nil` の ErrDot の扱いは残した)。Cmd を自分で作るファイルが 0 件になったので `Allow` は空
+- [x] `src/serialrun/exec_boundary_test.go`。変異 (mutate-verify-list) で 3 か所をそれぞれ元の exec 直呼びに戻し、3 本とも `TestExecBoundary` が赤になった
+- 検査: `make -C src/serialrun test` (`go test -race`) 緑
+- 敵対レビュー (opus 1 体): P1・P2 なし。壊せなかった観点: runChild の WaitDelay (stdio が全部 `*os.File` で pipe の goroutine が無く、ctx も無いので Wait は前と同じ)・
+  psFieldEnv (打ち切りで ErrWaitDelay になっても known=false で「居ない」の判定は変わらない)・gitOutput (引数の順と Env は同じ)・検査の素通り (go list と件数を突き合わせる)
+- 範囲の外 (レビューの P3): serial-run は `proctree.Target.Stop` を通じて `src/proctree/tree.go` の `listProcs` で `ps -Ao` を WaitDelay なしで起こす。
+  proctree は別の module で、serialrun の検査の根の外 (boundarycheck の脅威モデル (e))。`ps -Ao` は孫を残さないので、今止まる経路は無い。
+  ほかに Allow が空で下限が 0 のため、字句の検出が壊れても serialrun の検査は緑のまま (字句の走査は boundarycheck 自身のテストが守る)
 
 ## 反証レビュー (2026-12-04、opus 1 体)
 
