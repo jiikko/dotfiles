@@ -43,4 +43,5 @@ dotfiles の木は関係なく、dropbox-multi-video-player-electron の指示�
 ## 進捗
 
 - [x] 反証レビュー (opus 1 体。retro 1155 と一緒に。12-03 の変更の数え違い (CLAUDE.md は 5 回・`.claude/` も 4 回)・`INSTRUCTION_BUDGET_REPOS=off` の口・対応方針の前置きの誤りを直した)
-- [ ] 方針を決める (ユーザー)
+- [x] 方針を決める (ユーザー): 2026-12-04 に方針 1 (dropbox の指示ファイルを縮める) を選んだ。dotfiles の定数は変えない
+- [ ] dropbox-multi-video-player-electron の指示ファイルを claude-md-compact で縮め、`make test-instruction-budget` が緑になることを確かめる (my-products の作業)
