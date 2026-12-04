@@ -76,11 +76,12 @@ SH
 chmod +x "$WORK/fakebin/gh"
 # -w が読む間隔で sleep したかを見る (ほかのケースでは使わない。偽の gh の HANG は本物の sleep で止まる必要がある)
 mkdir -p "$WORK/sleepbin"
+# sleep-ok: stub: 待つのでなく、ci-log が渡した間隔の秒数を記録する偽物を置く
 cat > "$WORK/sleepbin/sleep" <<'SH'
 #!/bin/sh
 echo "$*" >> "$SLEEP_LOG"
 SH
-chmod +x "$WORK/sleepbin/sleep"
+chmod +x "$WORK/sleepbin/sleep"   # sleep-ok: stub: 上の偽物に実行の権限を付ける
 
 for sh in bash /bin/bash; do
   # $1=名前、残り=ci-log の引数。環境は呼び出し側が渡す。RC / OUT / ERR / LOG
@@ -334,12 +335,12 @@ for sh in bash /bin/bash; do
     fail "[$sh] -w の空の状態: rc=$RC out=$(cat "$OUT") 読んだ回数=$(cat "$LOG.vn" 2>/dev/null) err=$(cat "$ERR")"
   fi
   # 読む間隔で sleep する (sleep を外して API を間隔なしで叩き続ける退行を見る)
-  SLEEP_LOG="$WORK/sleep.$(basename "$sh").log"; : > "$SLEEP_LOG"
+  SLEEP_LOG="$WORK/interval.$(basename "$sh").log"; : > "$SLEEP_LOG"
   SLEEP_LOG="$SLEEP_LOG" PATH="$WORK/sleepbin:$PATH" CI_LOG_WAIT_INTERVAL=7 GH_VIEW_SEQ='in_progress:|in_progress:|completed:success' w w_interval
   if [[ $RC -eq 0 && "$(tr '\n' ' ' < "$SLEEP_LOG")" == '7 7 ' ]]; then
-    ok "[$sh] -w は読むたびに CI_LOG_WAIT_INTERVAL 秒 sleep する"
+    ok "[$sh] -w は読むたびに CI_LOG_WAIT_INTERVAL 秒の間を空ける"
   else
-    fail "[$sh] -w の間隔: rc=$RC sleep の引数=$(tr '\n' ' ' < "$SLEEP_LOG") err=$(cat "$ERR")"
+    fail "[$sh] -w の間隔: rc=$RC 間隔の引数=$(tr '\n' ' ' < "$SLEEP_LOG") err=$(cat "$ERR")"
   fi
   CI_LOG_WAIT_INTERVAL='１' GH_VIEW_SEQ='completed:success' w w_bad_env
   rc_env=$RC

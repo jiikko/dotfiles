@@ -37,6 +37,7 @@
 #                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
 
 set -euo pipefail
+unset CDPATH
 
 command -v gh >/dev/null 2>&1 || { echo "gh (GitHub CLI) が必要です" >&2; exit 127; }
 
