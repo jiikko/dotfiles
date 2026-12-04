@@ -221,6 +221,22 @@ _canon="$( { git -C "$root" ls-files -z --full-name -- ":(literal)$file"
 # shellcheck source=devtool/lib/worktree_scratch.sh
 . "$_devtool_root/lib/worktree_scratch.sh" || die "$_devtool_root/lib/worktree_scratch.sh を読めない"
 
+# hint_repo_tools は、使い捨ての worktree で詰まったとき (構文検査を推定できない・変異前の本物で落ちる・baseline が赤い) に、
+# repo が持つ道具を知らせる。毎回は出さない: dotfiles のように bin/mutate を持つが shell が主の repo では、ただの雑音になる。
+# - bin/mutate: 今の作業ツリーで当てて戻すので、ビルドの成果物を使い回せる。この道具の worktree は .build・DerivedData が空から始まり、
+#   Swift の repo では 1 本ごとに全部の target を作り直す (obaket の shared で 1 本 10 分前後)
+# - .wt-setup: umbrella の bin/wt create が新しい worktree で打つ下準備 (依存の pin を揃える等)。この道具の worktree では走らない
+hint_repo_tools() {
+  if [ -f "$root/bin/mutate" ] && [ -x "$root/bin/mutate" ]; then
+    note "   ↳ この repo には bin/mutate がある。今の作業ツリーで当てて戻すので、ビルドの成果物を使い回せる"
+    note "     (この道具は使い捨ての worktree で毎回 1 から build する)。使い方は bin/mutate --help"
+  fi
+  if [ -f "$root/.wt-setup" ]; then
+    note "   ↳ この repo には .wt-setup (worktree の下準備) がある。この道具の worktree では走らないので、"
+    note "     要るなら --syntax の先頭で打つ (例: --syntax './.wt-setup && <構文検査>')"
+  fi
+}
+
 # --syntax の推定。**推定できない拡張子は明示必須** (黙って素通しすると検査 6 が消える)
 if [ -z "$syntax" ]; then
   # shellcheck disable=SC2016  # $MUTATE_FILE は run_in_wt の eval で展開させる (ここで展開してはいけない)
@@ -237,7 +253,9 @@ if [ -z "$syntax" ]; then
         '#!'*zsh)                      syntax='zsh -n "$MUTATE_FILE"' ;;
         '#!'*python*)                  syntax='python3 -m py_compile "$MUTATE_FILE"' ;;
         '#!'*ruby*)                    syntax='ruby -c "$MUTATE_FILE"' ;;
-        *) die "--syntax を推定できない ($file: 拡張子でも shebang でも決まらない)。明示すること (例: --syntax 'go test -vet=off -count=1 -run ^\$ ./...')" ;;
+        *) note "--syntax を推定できない ($file: 拡張子でも shebang でも決まらない)。明示すること (例: --syntax 'go test -vet=off -count=1 -run ^\$ ./...')"
+           hint_repo_tools
+           exit 2 ;;
       esac ;;
   esac
   note "--syntax を推定: $syntax"
@@ -511,6 +529,7 @@ run_in_wt "構文検査 (変異前)" "$syntax" > "$scratch/mv-syntax.log" 2>&1; 
 finish_if_timed_out "$scratch/mv-syntax.log"
 if [ "$syntax0_rc" -ne 0 ]; then
   note "🚨 構文検査 ($syntax) が**変異前の本物**でも落ちる。検査の選び方が合っていない (--syntax で明示すること)"
+  hint_repo_tools
   tail -10 "$scratch/mv-syntax.log" >&2; finish 3
 fi
 
@@ -520,6 +539,7 @@ run_in_wt "baseline の検証" "$verify" > "$base_out" 2>&1; base_rc=$?
 finish_if_timed_out "$base_out"
 if [ "$base_rc" -ne 0 ]; then
   note "🚨 baseline が green でない (rc=$base_rc)。変異を当てても red の増減を帰属できない"
+  hint_repo_tools
   tail -20 "$base_out" >&2; finish 3
 fi
 if ! grep -qE -e "$baseline_expect" "$base_out"; then

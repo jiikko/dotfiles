@@ -1006,6 +1006,39 @@ rc=$?
   || fail "🚨 検証コマンドが見た TEST_FAIL_LEDGER が [$(cat "$seen" 2>/dev/null)] (期待 baseline と変異の 2 回とも空 = ||)"
 
 # ---------------------------------------------------------------------------
+# 53. 構文検査を推定できないとき、repo の bin/mutate (今の作業ツリーで当てる) と .wt-setup (worktree の下準備) を案内する
+# ---------------------------------------------------------------------------
+d="$work/hint"; make_repo "$d"
+printf 'let x = 1\n' > "$d/A.swift"
+printf '#!/bin/bash\nexit 0\n' > "$d/.wt-setup"
+mkdir -p "$d/bin" && printf '#!/bin/bash\nexit 0\n' > "$d/bin/mutate"
+chmod +x "$d/.wt-setup" "$d/bin/mutate"
+git -C "$d" add -A && git -C "$d" commit -qm tools
+mv_run "$d" --file A.swift --apply 'echo x >> "$MUTATE_FILE"' --expect 'FAIL: reject-bad'
+rc=$?
+[ "$rc" -eq 2 ] || { fail "推定できない構文検査が rc=$rc (期待 2)"; cat "$work/out.log"; }
+grep -q 'この repo には bin/mutate がある' "$work/out.log" || { fail "推定できないときに bin/mutate を案内していない"; cat "$work/out.log"; }
+grep -q 'この repo には .wt-setup' "$work/out.log" || { fail "推定できないときに .wt-setup を案内していない"; cat "$work/out.log"; }
+
+# ---------------------------------------------------------------------------
+# 54. 構文検査が変異前の本物でも落ちるときも、同じ案内を出す (worktree に依存の pin が無くて build が落ちる形)
+# ---------------------------------------------------------------------------
+mv_run "$d" --file guard.sh --syntax 'false' --apply "$mutate_guard" --expect 'FAIL: reject-bad'
+rc=$?
+[ "$rc" -eq 3 ] || { fail "変異前に落ちる構文検査が rc=$rc (期待 3)"; cat "$work/out.log"; }
+grep -q 'この repo には bin/mutate がある' "$work/out.log" || { fail "変異前に落ちる構文検査で bin/mutate を案内していない"; cat "$work/out.log"; }
+grep -q 'この repo には .wt-setup' "$work/out.log" || { fail "変異前に落ちる構文検査で .wt-setup を案内していない"; cat "$work/out.log"; }
+
+# ---------------------------------------------------------------------------
+# 55. bin/mutate も .wt-setup も無い repo では案内しない (無い道具へ誘導しない)
+# ---------------------------------------------------------------------------
+d="$work/nohint"; make_repo "$d"
+mv_run "$d" --file guard.sh --syntax 'false' --apply "$mutate_guard" --expect 'FAIL: reject-bad'
+rc=$?
+[ "$rc" -eq 3 ] || { fail "道具の無い repo の落ちる構文検査が rc=$rc (期待 3)"; cat "$work/out.log"; }
+if grep -qE 'この repo には (bin/mutate|\.wt-setup)' "$work/out.log"; then fail "無い道具を案内した"; cat "$work/out.log"; fi
+
+# ---------------------------------------------------------------------------
 # 末尾. 🚨 全ケースを通した**後**の残骸ゼロ。
 #     この判定は必ずファイル末尾に置く — 2 周目に「末尾に置く」と書きながら、その後で
 #     新ケースを 3 つ判定より前に足して同じ穴を再生産した。
