@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"subproc"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,7 +26,7 @@ func psField(pid int, field string) (val string, known bool) { return psFieldEnv
 func psFieldEnv(pid int, field string, fixed bool) (val string, known bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), psTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, psBin(), "-o", field+"=", "-p", strconv.Itoa(pid))
+	cmd := subproc.CommandContext(ctx, psBin(), "-o", field+"=", "-p", strconv.Itoa(pid))
 	if fixed {
 		cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
 	}

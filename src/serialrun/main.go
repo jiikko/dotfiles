@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"subproc"
 	"syscall"
 	"time"
 )
@@ -636,7 +637,7 @@ func newNonce() string {
 // lock が外れ、子は lock の外で走り続けて次の待ち手と 2 本同時に走る。同じグループなら一緒に死ぬ (端末の job control も子に効く)。
 // 🚨 lock と札の fd は子へ渡さない (os.OpenFile は O_CLOEXEC で開く)。渡すと子が残した背景プロセスが lock を握ったまま残る
 func runChild(argv []string, held string, grace time.Duration, sigs <-chan os.Signal, stderr io.Writer, started func(pid int)) (int, syscall.Signal) {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := subproc.Command(argv[0], argv[1:]...)
 	if errors.Is(cmd.Err, exec.ErrDot) {
 		cmd.Err = nil
 	}

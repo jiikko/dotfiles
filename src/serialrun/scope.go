@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"subproc"
@@ -44,7 +43,7 @@ func lockFor(dir string) (string, error) {
 func gitOutput(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", subproc.GitArgs(append([]string{"-C", dir}, args...)...)...)
+	cmd := subproc.GitCommand(ctx, append([]string{"-C", dir}, args...)...)
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); !subproc.IsGitLocationEnv(name) {
 			cmd.Env = append(cmd.Env, kv)
