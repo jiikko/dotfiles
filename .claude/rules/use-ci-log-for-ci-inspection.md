@@ -5,11 +5,11 @@
 - **この repo で GitHub Actions の失敗を調べるときは `bin/ci-log` を使う**。`gh run list` → 失敗 run の id 特定 → `gh run view <id> --log-failed` を手で叩き分けない
 - 引数なしの `ci-log` は **HEAD コミットに紐づく全 run のうち失敗したものすべて**の失敗ログを出す。1 回の push で複数 workflow (Lint / Bench / Tests / src_* 等) が同時に落ちても取りこぼさない
 - 主なオプション: `ci-log <run-id>` = 指定 run の失敗ログ / `ci-log -a <run-id>` = 全 job ログ (成功含む) / `ci-log -l` = run 一覧
-- **CI の完了を待つときは、待つ run を `ci-log -i <workflow> [<commit>]` で名指しする** (その commit の run の ID を、headSha を照合して返す。commit を省くと HEAD)。
-  `id=$(ci-log -i Tests); rc=$?` で rc を受けてから `gh run watch --exit-status "$id"` で待つ
-  (`gh run watch "$(ci-log -i Tests)"` と引数の中で展開すると rc が捨てられる。`--exit-status` が無いと run が失敗しても rc=0 で終わる)。
+- **CI の完了を待つときは `ci-log -w <workflow> [<commit>]` で run を名指しして待つ** (その commit の run を headSha で照合して引き、終わるまで待って結論で rc を返す。commit を省くと HEAD)。
+  rc は 0 = success / 3 = それ以外の結論 / 7 = cancelled / 4 = run が現れない (paths filter で起動しない) / 5 = GitHub に無い (push していない) commit / 6 = 期限切れ / 1 = gh の失敗が続いて判定できない。
+  `gh run watch` で待たない: jobs の API を読むので、その API の一時的な 502 で途中で抜ける (retro 1155: 1 本の run の待ちで 4 回)。`-w` は jobs を読まず、gh の失敗を間隔を空けて読み直す。
   `gh run list --limit 1` のように「最新」で選ぶと、別の commit の run を拾うことがある (2026-10-02 に 2026-09-04 の run の success を拾いかけた。issue 634)。
-  rc=4 は「run がまだ無い」(push 直後 / paths filter で起動しない) なので上限つきで再試行する。rc=5 は GitHub に無い (push していない) commit で、待っても来ない。
+  run の ID だけが要るなら `ci-log -i <workflow> [<commit>]` (rc=4 は「run がまだ無い」、rc=5 は GitHub に無い commit)。
   **複数の commit をまとめて push したら、名指すのは push した範囲の先端の commit**。push の run は先端でしか走らないので、途中の commit を渡すと rc=4 が続き、再試行を使い切る (retro 1118)
   **issues/ だけの commit では Tests / Lint は起動しない** (paths-ignore)。その commit で待つのは `Issues`
   - 🚨 **名指しで待った run が緑でも、CI を待たずに push を重ねたときも、完了の報告の前に最後の commit で引数なしの `ci-log` を 1 回打ち、全 run の失敗を見る**

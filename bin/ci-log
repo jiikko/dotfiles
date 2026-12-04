@@ -13,10 +13,9 @@
 #   ci-log -a         対象 run の全 job ログ (成功も含む。run-id 指定時のみ意味を持つ)
 #   ci-log -l         直近の run 一覧を出すだけ (対象 id を選ぶ用)
 #   ci-log -i <workflow> [<commit>]
-#                     その commit (省くと HEAD) の、その workflow の run の ID だけを stdout に出す。待つときは
-#                     `id=$(ci-log -i Tests); rc=$?` で受けてから `gh run watch --exit-status "$id"` で待つ。`gh run watch "$(ci-log …)"`
-#                     と引数の中で展開すると ci-log の rc が捨てられ、空の ID で 404 になる。「最新の run」で選ぶと別の commit の
-#                     run を拾う。--exit-status が無いと run が失敗しても watch は rc=0 で終わる。
+#                     その commit (省くと HEAD) の、その workflow の run の ID だけを stdout に出す。完了を待つなら -w を使う。
+#                     ID を受けるときは `id=$(ci-log -i Tests); rc=$?` の形で rc を受ける (コマンドの引数の中で展開すると rc が捨てられ、
+#                     空の ID で 404 になる)。「最新の run」で選ぶと別の commit の run を拾う。
 #                     rc=4: run がまだ無い (push 直後でまだ作られていない / paths filter で起動しない)。上限つきで再試行する
 #                           (issues/ だけの commit では Tests / Lint は起動しない。待つのは Issues)
 #                     rc=5: その commit が GitHub に無い (push していない。待っても run は来ない)

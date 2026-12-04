@@ -8,10 +8,13 @@
   1 ファイルでも編集するなら worktree へ出る
   - 本体の中のファイル (`~/.claude/` の symlink 越しと相対パスを含む。`tmp/` の下・`.gitignore` に当たるファイル・`.claude/worktrees/` の worktree は除く) への Write / Edit は、PreToolUse の hook
     `_claude/hooks/deny-edit-in-main-checkout.sh` が止める。🚨 **Bash の書き込み (リダイレクト・`sed -i`・スクリプト) は止めない**ので、本体の cwd でファイルを書き換えるスクリプトを打たない
-- **統合は worktree の中で `bin/land` を打つ** (`--check '<cmd>'` で、origin の commit を取り込んだときの検査を渡せる)。worktree で commit してから打つ。
+- **統合は本体の checkout から `bin/land <worktree>` を打つ** (`--check '<cmd>'` で、origin の commit を取り込んだときの検査を渡せる)。worktree で commit してから打つ。
+  worktree の中から打たない: land が worktree を消すとシェルの cwd が無くなり、land が成功しても Bash が rc=1 を返すことがある (retro 1155)。
   fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
   止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
   - push の前に、自分の commit の木を最後に緑で終わった `make test` (か代わりの組) が見ていたかを照合し、見ていなければ止まる (文書だけの差は通す。回さずに出すなら `--untested '<理由>'`)
+  - **`--untested` の理由が master の木でも赤い検査 (他のセッションにも当たる赤) なら、その赤の issue を理由に番号で書く**。open の issue が無ければ起こして push してから打つ
+    (報告に書くだけだと、セッションごとに同じ赤を帰属し直し、全員が `--untested` で通して照合が働かなくなる。retro 1155 / issue 1156)
 - **push して `~/dotfiles` へ pull し、worktree を消すまでが担当範囲** (下節)。`bin/land` が rc=4 で止まったら、出力を見て残りを手で行う。
   worktree を消すときは `--force` を付けない (未コミットの変更ごと消すので hook `deny-force-worktree-remove.sh` が止める。汚れていれば git が拒否する)。残さない
 - **レビュー・CI を待つ間も、worktree の変更を未コミットのまま置かない** (WIP の commit でよい)。他のセッションが worktree を片付けると、

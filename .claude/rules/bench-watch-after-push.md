@@ -71,7 +71,7 @@ paths:
 ## watch の実務
 
 - run の特定と失敗ログは `bin/ci-log` (`.claude/rules/use-ci-log-for-ci-inspection.md`)。
-  完了待ちは同じ rule の手順どおり `id=$(ci-log -i Bench <sha>); rc=$?` で run を名指しして `gh run watch --exit-status "$id"` で待ち、報告の前に引数なしの `ci-log` で他の run の失敗も見る
+  完了待ちは同じ rule の手順どおり `ci-log -w Bench <sha>` で run を名指しして待ち、報告の前に引数なしの `ci-log` で他の run の失敗も見る
 - ホットパス (hook 経路・描画ループ・起動列) に触る規模の変更は push 前にローカルでも
   `tests/nvim/bench_nvim.sh` (BENCH_BASELINE=1) / `tests/tmux/bench_tmux.sh` を回し、
   実測の変化を commit メッセージに残す
