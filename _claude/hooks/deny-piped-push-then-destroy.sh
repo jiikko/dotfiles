@@ -35,7 +35,8 @@
 #   - `git` 以外の push (`hub push` 等)、引用符で書いた `"git"`、git のオプションの値に空白を含む形の一部
 #   - 算術の `<<n` の後ろに、区切り語と同じ語だけの行がある形 (heredoc と読んで、間の行を落とす)
 #   - 2 の形: 検査の語の一覧 (lib/check_cmd_vocab.sh) に無いコマンド (自作のスクリプト・`bash tests/x.sh`・`bin/` の検査) / 前置きの一覧 (runtimeout・serial-run・env・
-#     time・nice) に無い前置き / 検査と commit を `;` で繋いだ形 (成否で止める意図が無い) / `if 検査 | tail; then git commit; fi` のように && を
+#     time・nice) に無い前置き / 検査と commit を `;` で繋いだ形 (成否で止める意図が無い。書き換えのスクリプト・`sed -i` を `;`・改行で commit / push に
+#     繋いだ形は deny-edit-script-then-commit.sh が止める) / `if 検査 | tail; then git commit; fi` のように && を
 #     使わずに成否で分ける形 / commit を変数・関数・別の呼び出しに分けた形
 #
 # ## 分かっていて受ける偽陽性 (字面で見る代わり)

@@ -1,1 +1,0 @@
-../1159-feat-hook-deny-edit-script-chained-to-commit.md

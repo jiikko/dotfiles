@@ -132,6 +132,11 @@
             "type": "command"
           },
           {
+            "command": "~/dotfiles/_claude/hooks/deny-edit-script-then-commit.sh",
+            "timeout": 10,
+            "type": "command"
+          },
+          {
             "command": "~/dotfiles/_claude/hooks/warn-truncated-verification-output.sh",
             "timeout": 10,
             "type": "command"
