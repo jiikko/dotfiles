@@ -38,10 +38,11 @@ dotfiles の木は関係なく、dropbox-multi-video-player-electron の指示�
 
 - `scripts/check_instruction_budget.sh` (`OTHER_REPO_RESERVE`)
 - [issue 1044](done/1044-chore-instruction-budget-other-repo-reserve-underestimated.md)
-- [retro 1155](1155-retro-deny-edit-hook-and-tmux-audit-session-2026-12-04.md)
+- [retro 1155](done/1155-retro-deny-edit-hook-and-tmux-audit-session-2026-12-04.md)
 
 ## 進捗
 
 - [x] 反証レビュー (opus 1 体。retro 1155 と一緒に。12-03 の変更の数え違い (CLAUDE.md は 5 回・`.claude/` も 4 回)・`INSTRUCTION_BUDGET_REPOS=off` の口・対応方針の前置きの誤りを直した)
 - [x] 方針を決める (ユーザー): 2026-12-04 に方針 1 (dropbox の指示ファイルを縮める) を選んだ。dotfiles の定数は変えない
+- [x] retro 1155 は提案 1〜5 を当て終えて 2026-12-04 に done へ移した。この issue は残りの 1 項 (下) のために open のまま
 - [ ] dropbox-multi-video-player-electron の指示ファイルを claude-md-compact で縮め、`make test-instruction-budget` が緑になることを確かめる (my-products の作業)
