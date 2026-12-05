@@ -534,6 +534,7 @@ func (q queue) appendHistory(e historyEntry) {
 		session = printable(e.session)
 	}
 	// 結末と session は末尾に足す (古いバージョンの 7・8 列の行と同じファイルに混ざっても、前の列の位置が変わらない。コマンドは空白を 1 つに畳むのでタブを含まない)。
+	// 読み手の session-timeline (src/sessiontimeline の parseHistoryLine) は列の数で古い行を読み分けるので、列を足すときはそちらも直す。
 	// O_APPEND の 1 回の write で書く (並行する書き手と行が混ざらない)
 	_, _ = fmt.Fprintf(f, "%s\t%s\twait=%.1fs\tran=%s\trc=%s\t%s\t%s\t%s\t%s\n",
 		seq, e.enq.Format(time.RFC3339), e.waited.Seconds(), ran, rc, printable(e.cwd), e.cmd, e.outcome, session)

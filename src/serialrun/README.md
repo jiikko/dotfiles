@@ -16,7 +16,7 @@ serial-run -h                                                       # usage (rc=
 - rc: 子の rc (シグナルで死んだら 128+n) / `125` 道具の失敗 (誤用・置き場・待ちの上限・入口のビルドの失敗) / `126` 起動できない / `127` 見つからない
 - 待ちの上限は既定 1 時間 (`--max-wait 0` で上限なし)。超えたら子を起こさずに 125
 - 待っている間は stderr に順番を出す (順番が変わったときと 30 秒ごと)。先頭 (自分を止めている札のうち最も前のもの) の持ち主の説明は、順番・先頭の札・その状態 (走っている / 孤児 / 開けない)・長く持っているかが変わった行にだけ付ける。先頭が長く持っていたら `🚨 長く持っている` と pid・状態・取れる手を出す
-- 状態の置き場: `~/.local/state/serial-run/<lock名>/` (`XDG_STATE_HOME` / テストは `SERIAL_RUN_STATE_DIR`)。`history.log` に 1 本 1 行 (番号・札を出した時刻・待ち・所要・rc・cwd・コマンド・結末)。
+- 状態の置き場: `~/.local/state/serial-run/<lock名>/` (`XDG_STATE_HOME` / テストは `SERIAL_RUN_STATE_DIR`)。`history.log` に 1 本 1 行 (番号・札を出した時刻・待ち・所要・rc・cwd・コマンド・結末・札を出した session の id。Claude の外から打った run は `-`)。`bin/session-timeline` が session の id で transcript と突き合わせる。
   結末は `ran` / `timeout` (待ちの上限) / `signal` / `error` / `unqueued` (待ち列を使えず順番を待たずに走らせた。rc は見ないので `-`)。走らなかった run は所要が `ran=-`、札を出す前に抜けたら番号が `-`
 - `serial-run status` は置き場を作らない (使われていない lock 名なら「一度も使われていない」)。走っている札・孤児の子 (持ち主の serial-run だけが死んだ)・開けない札も 1 本に数える。
   見るだけで、死んだ札を消さず孤児の子も止めない (回収は待ち手)。札の一覧を読めなければ rc=125。
