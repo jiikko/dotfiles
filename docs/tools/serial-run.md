@@ -103,7 +103,7 @@ serial-run -- xcodebuild -scheme App test
 
 ```sh
 serial-run status                                   # cwd の列 (lock:)・走っている札と待ち (状態・種類・番号・pid・持ち主)・hook の最近の判断 (置き場を作らない)
-tail ~/.local/state/serial-run/repo-*/history.log   # 1 本 1 行: 番号・時刻・待ち・所要・rc・cwd・コマンド・結末 (列ごと)
+tail ~/.local/state/serial-run/repo-*/history.log   # 1 本 1 行: 番号・時刻・待ち・所要・rc・cwd・コマンド・結末・session の id (列ごと。session-timeline が transcript と突き合わせる)
 ```
 
 - 組み込んだ入口 (テスト) を同じ repo の 2 つの端末 (か 2 つの session・worktree) で同時に打ち、2 本目に `serial-run: 待ち 1 番目` が出て、

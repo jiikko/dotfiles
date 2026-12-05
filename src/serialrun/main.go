@@ -435,7 +435,7 @@ func runQueued(q queue, opt options, tn tunables, stderr io.Writer) int {
 	var abortSig syscall.Signal
 	errMaxWait := errors.New("待ちの上限")
 	hist := func(seq int64, waited, ran time.Duration, rc int, outcome string) {
-		q.appendHistory(historyEntry{seq: seq, enq: enq, waited: waited, ran: ran, rc: rc, outcome: outcome, cwd: cwd, cmd: info.Cmd})
+		q.appendHistory(historyEntry{seq: seq, enq: enq, waited: waited, ran: ran, rc: rc, outcome: outcome, cwd: cwd, cmd: info.Cmd, session: info.Session})
 	}
 	tk, err := q.enqueue(info, func() error {
 		select {

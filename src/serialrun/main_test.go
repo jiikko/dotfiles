@@ -1468,10 +1468,10 @@ func TestHistoryRecordsRunsThatDidNotRun(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("history.log の行数が 2 でない:\n%s", hist)
 	}
-	if !strings.Contains(lines[0], "\tran=-\trc=125\t") || !strings.HasSuffix(lines[0], "\ttimeout") {
+	if !strings.Contains(lines[0], "\tran=-\trc=125\t") || !strings.Contains(lines[0], "\ttimeout\t") {
 		t.Fatalf("上限で抜けた B の行が無い:\n%s", hist)
 	}
-	if !strings.Contains(lines[1], "\trc=0\t") || !strings.HasSuffix(lines[1], "\tran") || strings.Contains(lines[1], "ran=-") {
+	if !strings.Contains(lines[1], "\trc=0\t") || !strings.Contains(lines[1], "\tran\t") || strings.Contains(lines[1], "ran=-") {
 		t.Fatalf("走った A の行が無い:\n%s", hist)
 	}
 }
@@ -1859,6 +1859,26 @@ func TestHistoryRecordsChildRC(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(readFile(queue{dir: filepath.Join(f.state, defaultLock)}.historyPath())), "\n")
 	if !strings.Contains(lines[len(lines)-1], "\trc=3\t") {
 		t.Fatalf("history.log の rc: %q", lines[len(lines)-1])
+	}
+}
+
+// history.log の末尾の列は札を出した session の id (session-timeline が transcript と突き合わせる)。Claude の外から打てば "-"
+func TestHistoryRecordsSession(t *testing.T) {
+	f := newFixture(t)
+	for _, session := range []string{"sess-1166", ""} {
+		if rc := exitCode(t, f.start([]string{sessionEnv + "=" + session}, "--", "/bin/sh", "-c", "exit 0")); rc != 0 {
+			t.Fatalf("rc=%d", rc)
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(readFile(f.queue().historyPath())), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("history.log の行数が 2 でない:\n%s", strings.Join(lines, "\n"))
+	}
+	for i, want := range []string{"sess-1166", "-"} {
+		cols := strings.Split(lines[i], "\t")
+		if got := cols[len(cols)-1]; got != want || len(cols) != 9 {
+			t.Fatalf("%d 行目の session の列 = %q (列 %d)、want %q (列 9): %q", i+1, got, len(cols), want, lines[i])
+		}
 	}
 }
 

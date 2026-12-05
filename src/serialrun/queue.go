@@ -507,6 +507,10 @@ type historyEntry struct {
 	outcome string        // ran / timeout / signal / error / unqueued
 	cwd     string
 	cmd     string // displayCmd を通したもの (改行・タブ・制御文字を含まない)
+	// session は札を出した Claude Code の session の id (ticketInfo.Session。Claude の外から打てば空で、列は "-")。
+	// session-timeline (src/sessiontimeline) が transcript と突き合わせる鍵。時刻と cwd だけで照合すると、
+	// 同じ worktree を同じ時間に使う別の session の run を取り違える
+	session string
 }
 
 func (q queue) appendHistory(e historyEntry) {
@@ -525,10 +529,14 @@ func (q queue) appendHistory(e historyEntry) {
 	if e.rc >= 0 {
 		rc = strconv.Itoa(e.rc)
 	}
-	// 結末は末尾に足す (古い版の 7 列の行と同じファイルに混ざっても、cwd・コマンドの列の位置が変わらない。コマンドは空白を 1 つに畳むのでタブを含まない)。
+	session := "-"
+	if e.session != "" {
+		session = printable(e.session)
+	}
+	// 結末と session は末尾に足す (古いバージョンの 7・8 列の行と同じファイルに混ざっても、前の列の位置が変わらない。コマンドは空白を 1 つに畳むのでタブを含まない)。
 	// O_APPEND の 1 回の write で書く (並行する書き手と行が混ざらない)
-	_, _ = fmt.Fprintf(f, "%s\t%s\twait=%.1fs\tran=%s\trc=%s\t%s\t%s\t%s\n",
-		seq, e.enq.Format(time.RFC3339), e.waited.Seconds(), ran, rc, printable(e.cwd), e.cmd, e.outcome)
+	_, _ = fmt.Fprintf(f, "%s\t%s\twait=%.1fs\tran=%s\trc=%s\t%s\t%s\t%s\t%s\n",
+		seq, e.enq.Format(time.RFC3339), e.waited.Seconds(), ran, rc, printable(e.cwd), e.cmd, e.outcome, session)
 }
 
 // blockUntilReleased は札 seq に blocking の flock をかけて眠り、持ち主が lock を外したら woke へ seq を送る
