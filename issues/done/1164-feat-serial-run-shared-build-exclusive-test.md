@@ -1,7 +1,5 @@
 # 1164 (feat): serial-run の列でビルドは共有、テストの実行は排他にする
 
-> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-05〜）
-
 起票日: 2026-12-05
 
 ## 概要
@@ -83,6 +81,7 @@
 ## 進捗
 
 - 実装: 「serial-run のビルドを共有・テストを排他にする」と、レビューの指摘を直した commit (「レビューの指摘を直す (checkout の決め方・入れ子の範囲・分類・文書)」・「既知のテストは --kind build を付けてもテストとして並べる」・「codex の 2 周目の指摘を直す」・「codex の 3 周目の指摘を直す」・「条件付きの build setting … も置き場の指定として読む」)
+- 統合: 6bdffca73 で master へ。CI (Tests・Lint・src/serialrun・dupscan gate・unused・Bench・Issues) は全部 success。手元の `make test` の赤 5 本は master の木でも赤く (issue 1165・1158)、`bin/land --untested` で通した
 - 検証: `src/serialrun` の `go test -race` 緑・`make lint` 0 件・`make test-dupscan-gate` 新しい重複なし。実装を壊す書き換えは全部 red (下節)
 - 残り (スコープ外): obaket の `macOS/Makefile`・`bin/test-shared` でビルドの段 (`--kind build`) とテストの実行の段を分ける (別の repo。分けるまでは obaket の「走っているテストの後ろにビルドが並ぶ」場面は良くならない)。大きなビルドでの並行の比とメモリは未実測
 
