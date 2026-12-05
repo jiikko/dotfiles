@@ -252,7 +252,7 @@ func TestBuildWaitsForCheckoutLock(t *testing.T) {
 	if !ok {
 		t.Fatal("checkout を決められない")
 	}
-	cf, err := openLockFile(q.checkoutLockPath(c))
+	cf, err := os.OpenFile(q.checkoutLockPath(c), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,8 +510,12 @@ func TestBuildRunsExclusiveWhenCheckoutLockUnusable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// checkout の lock の置き場をファイルで塞ぐ (MkdirAll が失敗する)
-	if err := os.WriteFile(filepath.Dir(q.checkoutLockPath("x")), nil, 0o600); err != nil {
+	// checkout の lock の置き場をファイルで塞ぐ (openQueue が作った dir を消してファイルを置く。lock を開けなくなる)
+	cdir := filepath.Dir(q.checkoutLockPath("x"))
+	if err := os.Remove(cdir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cdir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ga, gb := f.gate("a"), f.gate("b")

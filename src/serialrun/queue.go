@@ -99,6 +99,8 @@ func openQueue(dir string) (queue, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "queue"), 0o700); err != nil {
 		return queue{dir: dir}, err
 	}
+	// checkout の lock の置き場 (checkoutLockPath)。作れなくても列は使える: lock を開けないビルドは run.lock を排他で取り、そこで stderr に出す (acquireRun)
+	_ = os.Mkdir(filepath.Join(dir, "checkout"), 0o700)
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return queue{dir: dir}, err

@@ -621,7 +621,7 @@ func (w *waiter) acquireRun(rf *os.File, deadline <-chan time.Time, sigs <-chan 
 	if runKind(w.info.Kind) == kindBuild {
 		how = syscall.LOCK_SH
 		p := w.q.checkoutLockPath(w.info.Checkout)
-		f, err := openLockFile(p)
+		f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
 		switch {
 		case err != nil:
 			// 開けないなら排他に倒して走らせる (走らせないより害が小さい。ビルドが 1 本ずつになるだけ)
@@ -636,13 +636,6 @@ func (w *waiter) acquireRun(rf *os.File, deadline <-chan time.Time, sigs <-chan 
 	}
 	res, sig := w.blockOn(rf, how, "run.lock", deadline, sigs)
 	return res, sig, cf
-}
-
-func openLockFile(p string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(p, os.O_RDWR|os.O_CREATE, 0o600)
 }
 
 // blockOn は f に blocking の flock をかけて待つ (待ちの上限・シグナルでは抜ける。抜けたとき flock の goroutine は残るので f を閉じない)
