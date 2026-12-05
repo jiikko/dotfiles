@@ -36,7 +36,7 @@ func (f *fixture) sub(name string) string { return filepath.Join(f.dir, name) }
 // neverStarts は窓の間 name が始まらないことを見る (起きないことの確認なので条件で待てない。窓は見直しの刻みの 5 回分)
 func (f *fixture) neverStarts(name, why string) {
 	f.t.Helper()
-	time.Sleep(negWindow(testTick, 5)) // sleep-ok: 否定の確認: 起きないことを見る窓
+	time.Sleep(negWindow(testTick, 5)) // sleep-ok: negative: 起きないことを見る窓
 	if f.hasLog("start " + name) {
 		f.t.Fatalf("%s: %q", why, f.logText())
 	}
