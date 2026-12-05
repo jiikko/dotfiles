@@ -37,8 +37,8 @@ dotfiles の木は関係なく、dropbox-multi-video-player-electron の指示�
 ## 関連ファイル
 
 - `scripts/check_instruction_budget.sh` (`OTHER_REPO_RESERVE`)
-- [issue 1044](done/1044-chore-instruction-budget-other-repo-reserve-underestimated.md)
-- [retro 1155](done/1155-retro-deny-edit-hook-and-tmux-audit-session-2026-12-04.md)
+- [issue 1044](1044-chore-instruction-budget-other-repo-reserve-underestimated.md)
+- [retro 1155](1155-retro-deny-edit-hook-and-tmux-audit-session-2026-12-04.md)
 
 ## 進捗
 
@@ -48,4 +48,10 @@ dotfiles の木は関係なく、dropbox-multi-video-player-electron の指示�
 - 2026-12-05 の実測 (`make test-instruction-budget`): 赤のまま。他の repo の層の最大は dropbox-multi-video-player-electron の 39,007 字で変わらず (定数を 7 字超過)、obaket の macOS は 38,835 字 (定数まで 165 字)。
   global 層は 110,992 字で、上限 111,000 まで 8 字。この日の checklist への追記 (commit「変異を何本当てるか・測定の使い回しを checklist に足す」) も `bin/land --untested` で通した
   (理由にこの issue でなく done の 1044 を書いた。書く番号は 1156)
-- [ ] dropbox-multi-video-player-electron の指示ファイルを claude-md-compact で縮め、`make test-instruction-budget` が緑になることを確かめる (my-products の作業)
+- [x] dropbox-multi-video-player-electron の指示ファイルを claude-md-compact で縮め、`make test-instruction-budget` が緑になることを確かめる (my-products の作業)
+  - 2026-12-05 に縮めた (dropbox の commit「docs: move tool examples and mechanics out of CLAUDE.md into docs/DEV_TOOLS.md」。umbrella の参照も上げて push 済み)。
+    repo 直下の CLAUDE.md が 22,307 → 20,293 字、umbrella を足した層が 39,007 → 36,993 字 (`scripts/measure_repo_instruction_layers.py`)。定数 39,000 まで 2,007 字。umbrella の指示ファイルは変えていない
+  - 移したもの: 「主要コマンド」の例と仕組みの説明 (ログの分類の例・dev のトーストの印・統合ログを書く経路・dev-fg-loop とスタブの詳細・app-cdp のコマンド例) と、クリーンアップ機構の 3 行の要約。
+    移し先は dropbox の `docs/DEV_TOOLS.md` (起動時に読まれない)。関門 (`fidelity.py`) は消えた部品 0 件。反証レビュー (opus 1 体) が挙げた、言い換えで落ちた条件・手順 4 件は CLAUDE.md に戻した
+  - `make test-instruction-budget` は rc=0 (2026-12-05)。他の repo の層の最大は obaket の macOS の 38,835 字に替わった (定数まで 165 字)。global 層は 110,992 字のまま (上限まで 8 字)
+  - 残り: obaket の macOS の層と global 層は余裕が小さく、どちらかが伸びると同じ赤になる。この issue の範囲 (dropbox を縮める) の外なので、ここでは扱っていない
