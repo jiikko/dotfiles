@@ -104,4 +104,70 @@ run 687 本、待ちの合計 555 分、実行の合計 957 分。1 分以上待
 
 ## 進捗
 
-(まだ無い)
+### 2026-12-05: `bin/session-timeline` (Go の module `src/sessiontimeline`) と serial-run の session の列
+
+commit:
+- `feat(serial-run): history.log の末尾に札を出した session の id の列を足す (issue 1166)` — 9 列目に `CLAUDE_CODE_SESSION_ID` (Claude の外は `-`)。
+  読み手は列の数で古い行 (7・8 列) を読み分ける
+- `docs(serial-run): history.log の session の列を README の列の説明と書き手のコメントに足す (issue 1166)`
+- `feat(session-timeline): Claude Code の session の時間の内訳と serial-run の列の待ちを transcript から出す (issue 1166)` — 道具の本体・テスト・`bin/session-timeline`・CI の workflow・`docs/README.md` の一覧・`src/PACKAGES.md`
+
+決めたこと (上の「決めること」):
+- 言語は Go (`src/` の module)。pro-con とは共有しない (読むものが違う)
+- 区分は description とコマンドの字面で分ける (`classify.go`)。背景で起こした Bash の中の待ち・再試行は「前景で待つ」に数えない
+- `history.log` とセッションの結び付けは、serial-run が書く session の id の列で確定し、列の無い古い行は推定する
+  (並んだ時刻が Bash の呼び出しの中・cwd がコマンドに出るパスの下 (その下の隠しディレクトリを除く)・先頭の語がコマンドに出る。
+  `bin/test`・`bin/test-shared` が渡す swift / xcodebuild と、`mutate-verify` の一時の worktree の run も合うとみなす)。
+  時刻と cwd は合ったがコマンドで外れた行の数を出す
+- 人の発話は `turnOrigin = "human"`。turnOrigin の無い古い transcript では、`<` で始まらない文の記録を人の発話とみなし、そう出す
+- 知らない記録・形の分からない行は読み飛ばし、種類ごとの件数を `--skipped` で出す。時間を割り当てる記録が 1 つも無ければ rc=2
+- サブエージェントの中身は読まない。終わりは知らせの時刻で取る
+
+受け入れ条件:
+- [x] d46fadd1 で上の表の区分の値を出せる。2026-12-05 23:34 に測った値 (範囲 12-04 09:11 〜 12-05 23:34、38h22m。手の集計より 45 分長い):
+  - 前景で背景の結果を待つ 2h21m (手 141 分。一致)
+  - テスト・lint・ビルド 4h03m (手 146 分。差は `bin/test`・`bin/test-shared` 経由のテスト (手の集計では「その他」に入っていた) と、範囲が 45 分長い分)
+  - push 2h04m (手 114 分。`bin/land`・`bump-submodule --push` も数える分)
+  - 壊す確認 5m18s (手 20 分。手の集計は「壊」を含む description をテストより先に数えた。道具はテストの字面を先に見る)
+  - その他の前景の Bash 1h05m (手 151 分。テストに移った分)
+  - モデルの生成 4h52m (手 156 分。手の集計は「結果が返ってから次の応答まで」だけを数えた。道具は turn の途中で前景の道具を待っていない時間を全部数える
+    (人の発話・知らせ・差し戻しから最初の応答まで、応答の記録どうしの間を含む)。内訳は未分解)
+  - Stop hook: 229 回・hook の所要の合計 16m41s (並行して走る hook を足した値) / 過ぎた時間 12m45s / 差し戻し 39 回
+  - compaction 23 回・23m49s
+  - 人の番 13h26m、手が空いて知らせを待つ 9h16m
+- [x] 落とし穴 1〜4 のとおりに数えるテスト (`timeline_test.go`・`serialrun_test.go`)。fixture は実物の記録の形 (2.1.335 の user・assistant・attachment の
+  queued_command・system の stop_hook_summary / compact_boundary、history.log の 7〜9 列) を写し、値 (id・時刻・文) は作った値にした
+  (実物の transcript には依頼の文・コマンドが入るので、そのまま切り出して commit しない)
+- [x] 列の待ちと実行を分けて出す。d46fadd1 で、この session の run 290 本 (推定 290・確定 0)、待ち 4h38m・実行 6h43m (run ごとの値の合計。重なりを含む)。
+  長く待った run の前で走っていた run を「この session / 別の session / Claude の外 / session の記録なし」で出す。
+  上位は自分の run が自分の run を待たせていた (12-05 18:17 の `swift test` が、この session の 1724 の `make test-only` の 20 分の後ろで 20 分待った)
+- [x] 入口: `bin/session-timeline --help` (使い方・読み方・出力に載せるもの・rc)、`docs/README.md` の「ツールの使い方」の表
+
+検証:
+- `make -C src/sessiontimeline lint` 0 件・`test` ok。`scripts/check_go_project_lanes.sh` ok
+- 壊して赤を見る確認 (`mutate-verify-list`、26 本すべて赤): 並べた組の選び方 (結果の順・優先順位・結果の時刻を先に結び付けること)・背景の印・stop_sequence・text の block の人の発話・時刻の並べ直し・turn の途中の知らせと人の発話・turn の途中の発話で起こし手を変えないこと・人の操作で turn を終えること・turnOrigin の無い transcript の推定と isMeta の扱い・`--since` の回数と一覧と範囲の外・背景の Bash の待ちの区分・`bin/test` の区分・history.log の秒の時刻・隠しディレクトリ・wrapper と mutate-verify の照合・session の id が空のとき・列の違う blockers・見出しの貼り付け・コマンドの本文を出さないこと。最初の 1 周で緑のまま通った 3 本 (並べた組の選び方 2 本・上限を超えた Bash の印) は、テストを足すか、実物で冗長と分かった条件を外して閉じた
+- 敵対的レビュー (opus、読み取りだけ) — 下の節
+
+### 敵対的レビュー (2026-12-05、opus) の結果: P1 2・P2 5・P3 9
+
+直したもの:
+- P1 turn の途中に届いた背景の知らせ (attachment の queued_command、`commandMode=task-notification`) を読んでいなかった。d46fadd1 に 92 件。
+  終わりの知らせが無い背景の呼び出しが 89 → 9 本、この session の run が 166 → 290 本に変わった。turn の途中の人の発話 (`commandMode=prompt`) も依頼に数える
+- P1 turnOrigin の無い transcript (2.1.247 など) で人の番が 0 になっていた → 文の形で推定し、出力に注意を出す。turnOrigin の無い isMeta の文は turn を始めない
+- P2 `bin/test-shared` が serial-run に渡す swift・`mutate-verify` の一時の worktree の run を推定から落としていた → wrapper を照合に入れた
+- P2 `--since` で切っても、回数・一覧・Stop hook・compaction は全期間の値を出していた → 範囲の前は状態を作るためだけに辿る。最後の記録より後の `--since` は rc=2
+- P2 `bin/test`・`bin/test-shared` を「その他」に入れていた → テストに入れた
+- P2 slash command・Esc での中断の後を「モデルの生成」に入れていた → 人の操作として turn を終える
+- P2 `--requests` の見出しに貼り付けの中身・host が差し込んだ文が出た → 外し、トークンに見える長い語を伏せる。usage に出力に載るものを書いた
+- P3 並べた組の代表の選び方が、結果の時刻をまだ読んでいない時点で選んでいた (優先順位だけで選ばれていた。壊す確認でも緑のまま通った) → 読み終えた時点で結果と知らせの時刻を結び付けてから辿る
+- P3 Stop hook の所要の合計 (並行の hook を足した値) と過ぎた時間の違いを出力に書いた / 列の待ちが重なりを含む合計だと書いた / 背景の Bash の中の待ちを「前景で待つ」に数えない /
+  パスの後ろのフラグを読む / 番号の無い行 (`-`) の同一性に並んだ時刻を入れた / 画像だけの人の発話を数える
+- テストが守っていなかった箇所 (compaction の区分・sidechain・列の違う blockers・`/.` の条件・session の id が空のとき・inRange・10 列以上の行・peer の起こし手) にテストを足した
+
+直さなかったもの (理由):
+- P3 同じ応答の thinking の記録が end_turn を持つとき、text の記録までが「その他の空き」に入る (2.1.319 で確認。d46fadd1 では 39s)。2.1.335 では起きず、量が小さい
+- P3 人の許可を待つ道具 (許可の確認・`start_session` の確認の板) の時間は道具の区分に入る。transcript に許可を待った時間の記録が無く分けられない
+- P2-1 の残り: `mutate-verify` の一時の worktree の run は、同じ時間に別の session も mutate-verify を流していると、この session の run に数える (推定の限界)。
+  serial-run の session の列が書かれた行 (この commit 以降) では起きない
+- 推定の照合は、`U=/Users/koji/src/my-products` のような広いパスを持つ Bash では cwd の照合を素通りし、コマンドの先頭の語だけが別の session の run を外す。
+  実物では誤った結び付けは見つかっていない (レビューが 171 本を確かめた)。確定の経路 (session の列) は、serial-run を作り直した後の run から実物で通る

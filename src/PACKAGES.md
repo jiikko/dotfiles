@@ -147,6 +147,7 @@
 - `src/safefs/sandbox` (`safefs/sandbox`) — Package sandbox はテストのための safefs.Guard: 明示的に登録した一時ディレクトリの外への操作を**実行前に**拒否する (`~/.claude/rules/sandbox-real-destructive-test-apis.md`)。
 - `src/schedkeys` (`schedkeys`) — 1 行のテキスト編集状態。 (main)
 - `src/serialrun` (`serialrun`) — serial-run — 重いコマンド (make test / xcodebuild 等) を順番待ちにする。 (main)
+- `src/sessiontimeline` (`sessiontimeline`) — Command session-timeline は Claude Code の session の transcript と serial-run の history.log を読み、時間がどこに使われたか (道具の実行・背景の結果の待ち・モデルの生成・人の番・Stop hook・compaction・検証の列の待ち) を出す。 (main)
 - `src/slack-bbs` (`slack-bbs`) — slack-bbs は購読した Slack のチャンネルの会話を、話題ごとに組み直して掲示板風に読むコマンド。 (main)
 - `src/slack-bbs/board` (`slack-bbs/board`) — Package board は会話の発言を「単位」(スレッド 1 本、またはスレッド外の発言 1 件) にまとめ直し、LLM の分類を検査して 話題ごとの板 (Board) に組む。
 - `src/slack-bbs/cache` (`slack-bbs/cache`) — Package cache はチャンネルごとに 2 つを残す: 取得してまとめ直した発言 (Raw) と、LLM の分類 (Summary)。

@@ -1,0 +1,8 @@
+#!/usr/bin/env zsh
+# session-timeline — Claude Code の session の時間がどこに使われたかを、transcript と serial-run の history.log から出す (読み取りだけ)。
+# Go implementation at:
+#   ~/dotfiles/src/sessiontimeline/
+#     session-timeline [--since <時間>] [--top N] [--requests] [--timeline] [--skipped] [<session の id か transcript のパス>] / session-timeline --help
+set -u
+source "${0:A:h}/lib/go_autobuild.zsh"
+go_autobuild_exec "${0:A:h}/../src/sessiontimeline" session-timeline -- "$@"
