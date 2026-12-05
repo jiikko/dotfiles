@@ -57,6 +57,7 @@ async function main() {
   }
   const only = o.fix ? "--fix を付けたとき"
     : o.dryRun ? "--dry-run を付けたとき"
+    : o.profile ? "--profile を付けたとき"
     : o.outputFile ? `出力をファイルへ書くとき (${o.outputFile})`
     : o.format !== "stylish" ? `出力の形を指定したとき (${o.format})`
     : "";

@@ -394,6 +394,15 @@ for form in '-f=json' '-o=OUT' '-o OUT'; do
   fi
 done
 
+# --profile は textlint の時間の表だけを出し、指摘を出さない。後ろに ja-writing lint を付けると、指摘があるのに textlint の分だけが消えて見える
+rc=0
+"$BIN" --profile "$work/w.md" >"$work/jp.out" 2>"$work/jp.err" || rc=$?
+if ! grep -qF 'ja-writing lint: ' "$work/jp.out" && grep -qF 'textlint profile' "$work/jp.out" && grep -qF 'ja-writing lint は掛けない' "$work/jp.err"; then
+  ok "--profile は textlint だけを掛け、標準出力に ja-writing lint を混ぜない"
+else
+  fail "--profile: rc=$rc: $(cat "$work/jp.out" "$work/jp.err")"
+fi
+
 # 標準入力が空でなければ textlint はファイルを読まないので、ファイルには掛けない (jb.md は ja-writing lint だけが error を出す)
 rc=0
 printf 'これは普通の文です。\n' | "$BIN" --stdin --stdin-filename s.md "$work/jb.md" >"$work/jsf.out" 2>"$work/jsf.err" || rc=$?
