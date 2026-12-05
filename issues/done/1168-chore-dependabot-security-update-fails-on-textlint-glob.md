@@ -1,7 +1,5 @@
 # 1168 (chore): ja-textlint の glob・minimatch の security update を Dependabot が毎回作れずに落ちる
 
-> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-06〜）
-
 起票日: 2026-12-06
 
 ## 概要

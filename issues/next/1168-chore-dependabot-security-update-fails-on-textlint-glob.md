@@ -1,1 +1,0 @@
-../1168-chore-dependabot-security-update-fails-on-textlint-glob.md
