@@ -1,0 +1,18 @@
+# 1165 (test): master の木で make test の 4 本 (ja-textlint・ja-writing の hook・pro-con の e2e・tmux の agent panel) が赤い
+
+起票日: 2026-12-05
+
+## 概要
+
+2026-12-05 に origin/master (79f5ee23e の 2 つ後) を detached の worktree に出し、次の 5 本を `bash <テスト>` で回すと全部 rc=1 だった (issue 1164 の land の前の比較。1164 の変更とは無関係)。
+
+- `tests/bin/test_ja_textlint.sh`・`tests/claude/test_ja_textlint_on_edit.sh`: `ja-textlint: textlint が入っていない (JA_TEXTLINT_NO_INSTALL なので入れない)` / ja-writing の知らせが空
+- `tests/claude/test_ja_writing_hook.sh`: 「3 回ビルドしても、ビルドしない形で ja-writing を起こせない」
+- `tests/pro-con/test_e2e_screen_relay.sh`: `--json` の出力の前に `pro-con: building... (go=go1.26.0 / go.mod=1.25.0 / sdk=MacOSX27.2.sdk)` が混ざり jq が読めない
+- `tests/tmux/test_agent_panel.sh`: follow の取り残し lock の回収・toggle off の孤児の掃討・save-hide が失敗
+
+`src/restartable` の `TestControlDisconnectAfterCommitContinuesRestart` の赤は issue 1158 の既知の flaky。
+
+## 対応方針
+
+未着手。原因 (このマシンの環境か、master の退行か) を 1 本ずつ切り分ける。
