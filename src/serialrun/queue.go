@@ -53,7 +53,7 @@ type ticketInfo struct {
 	// Session は札を出した Claude Code の session の id (環境の CLAUDE_CODE_SESSION_ID。Claude の外から打てば空)。
 	// edit-guard が「この hook を呼んだ session が起こした run か」を、hook の入力の session_id と比べて決める (edit_guard.go)
 	Session string `json:"session,omitempty"`
-	// Kind は 1 本の種類 (build / test)。空 (古いバージョンの札) はテストとして扱う (排他の向き)。Checkout はその checkout の実パス (kind.go の blockers)
+	// Kind は 1 本の種類 (build / test)。空 (古いバージョンの札) はテストとして扱う (排他の向き)。Checkout はビルドする checkout の実体 "dev:ino" (kind.go の checkoutOf。blockers が比べる)
 	Kind     string `json:"kind,omitempty"`
 	Checkout string `json:"checkout,omitempty"`
 	// V は札の書式の版 (今は ticketVersion)。読む側の判定には使っていない (子の開始時刻は ChildStartUTC の有無で見る)。書式を変えるときの目印
@@ -567,7 +567,7 @@ func blockLock(f *os.File, how int, got chan<- error) {
 	got <- flock(f, how)
 }
 
-// checkoutLockPath は checkout ごとの lock (ビルドが走る間 LOCK_EX で持つ)。置き場の中に checkout の実パスの hash で置き、消さない
+// checkoutLockPath は checkout ごとの lock (ビルドが走る間 LOCK_EX で持つ)。置き場の中に checkout の実体 (dev:ino) の hash で置き、消さない
 // (run.lock と同じく、走っている持ち主が古い inode を持つので、消すと同じ checkout の 2 本が別の inode を取る)
 func (q queue) checkoutLockPath(checkout string) string {
 	sum := sha256.Sum256([]byte(checkout))

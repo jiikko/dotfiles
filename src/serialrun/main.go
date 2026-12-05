@@ -505,8 +505,8 @@ type waiter struct {
 	info     ticketInfo // 自分の札 (種類と checkout で、どの前の札を待つかが決まる)
 	buildCap int        // 同時に走るビルドの上限 (0 は上限なし)
 	tn       tunables
-	stderr io.Writer
-	start  time.Time
+	stderr   io.Writer
+	start    time.Time
 
 	lastPos int
 	lastKey string // 先頭の説明つきの行を最後に出したときの順番・先頭の札・状態・長く持っているか
