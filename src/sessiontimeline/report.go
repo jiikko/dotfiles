@@ -55,7 +55,7 @@ func writeReport(w io.Writer, in reportInput, opt reportOptions) {
 	writeTotals(w, a.triggers, a.triggers.sum(), "  ")
 
 	fg, bg := splitCalls(a.calls)
-	fmt.Fprintf(w, "\n道具の呼び出し: 前景 %d 回 / 背景 %d 回 (終わりの知らせが無いもの %d。前景で打って上限を超えて背景へ回ったものは両方に数える)\n", len(fg), len(bg), countNoEnd(bg))
+	fmt.Fprintf(w, "\n道具の呼び出し: 前景 %d 回 / 背景 %d 回 (終わりの知らせが無いもの %d。前景で打って背景へ回ったものは両方に数える)\n", len(fg), len(bg), countNoEnd(bg))
 	fmt.Fprintf(w, "  前景で長かった呼び出し (呼び出しから結果まで。並べて打った組では短いものにも長い時間が付く。上位 %d):\n", opt.top)
 	writeCalls(w, fg, opt.top, func(c *call) time.Duration { return c.result.Sub(c.start) })
 	fmt.Fprintf(w, "  背景で長かった run (呼び出しから終わりの知らせまで。上位 %d):\n", opt.top)
