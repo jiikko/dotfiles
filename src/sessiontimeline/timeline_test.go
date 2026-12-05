@@ -15,8 +15,10 @@ func at(sec float64) string {
 	return t0.Add(time.Duration(sec * float64(time.Second))).Format(time.RFC3339Nano)
 }
 
-func line(t *testing.T, v map[string]any) string {
+// record は transcript の 1 行。どの記録も持つ type・timestamp・sessionId を足して JSON にする
+func record(t *testing.T, typ string, sec float64, v map[string]any) string {
 	t.Helper()
+	v["type"], v["timestamp"], v["sessionId"] = typ, at(sec), "sess-a"
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
@@ -24,14 +26,15 @@ func line(t *testing.T, v map[string]any) string {
 	return string(b)
 }
 
+// dupscan:allow-group 2 intentional 記録の種類ごとの fixture (人の発話と compaction の境目)。どちらも record を 1 回呼ぶ形だが、写す実物の記録が違う
 func human(t *testing.T, sec float64, text string) string {
-	return line(t, map[string]any{"type": "user", "timestamp": at(sec), "sessionId": "sess-a", "turnOrigin": "human",
+	return record(t, "user", sec, map[string]any{"turnOrigin": "human",
 		"message": map[string]any{"role": "user", "content": text}})
 }
 
 // humanBlocks は画像を貼ったときのように、text の block の list で来る人の発話
 func humanBlocks(t *testing.T, sec float64, text string) string {
-	return line(t, map[string]any{"type": "user", "timestamp": at(sec), "sessionId": "sess-a", "turnOrigin": "human",
+	return record(t, "user", sec, map[string]any{"turnOrigin": "human",
 		"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": text}, map[string]any{"type": "image"}}}})
 }
 
@@ -40,7 +43,7 @@ func toolUse(t *testing.T, sec float64, req string, uses ...map[string]any) stri
 	for _, u := range uses {
 		content = append(content, u)
 	}
-	return line(t, map[string]any{"type": "assistant", "timestamp": at(sec), "sessionId": "sess-a", "requestId": req,
+	return record(t, "assistant", sec, map[string]any{"requestId": req,
 		"message": map[string]any{"stop_reason": "tool_use", "content": content}})
 }
 
@@ -54,22 +57,21 @@ func tool(id, name string) map[string]any {
 }
 
 func result(t *testing.T, sec float64, id string, extra map[string]any) string {
-	v := map[string]any{"type": "user", "timestamp": at(sec), "sessionId": "sess-a",
-		"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id}}}}
+	v := map[string]any{"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": id}}}}
 	if extra != nil {
 		v["toolUseResult"] = extra
 	}
-	return line(t, v)
+	return record(t, "user", sec, v)
 }
 
 func notification(t *testing.T, sec float64, id string) string {
-	return line(t, map[string]any{"type": "user", "timestamp": at(sec), "sessionId": "sess-a", "turnOrigin": "task_notification",
+	return record(t, "user", sec, map[string]any{"turnOrigin": "task_notification",
 		"message": map[string]any{"role": "user", "content": "<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>" + id +
 			"</tool-use-id>\n<status>completed</status>\n</task-notification>"}})
 }
 
 func answer(t *testing.T, sec float64, stop string) string {
-	return line(t, map[string]any{"type": "assistant", "timestamp": at(sec), "sessionId": "sess-a",
+	return record(t, "assistant", sec, map[string]any{
 		"message": map[string]any{"stop_reason": stop, "content": []any{map[string]any{"type": "text", "text": "done"}}}})
 }
 
@@ -78,17 +80,17 @@ func stopHook(t *testing.T, sec float64, ms ...int64) string {
 	for _, m := range ms {
 		infos = append(infos, map[string]any{"command": "hook.sh", "durationMs": m})
 	}
-	return line(t, map[string]any{"type": "system", "subtype": "stop_hook_summary", "timestamp": at(sec), "sessionId": "sess-a",
+	return record(t, "system", sec, map[string]any{"subtype": "stop_hook_summary",
 		"hookInfos": infos, "preventedContinuation": false})
 }
 
 func feedback(t *testing.T, sec float64) string {
-	return line(t, map[string]any{"type": "user", "timestamp": at(sec), "sessionId": "sess-a", "isMeta": true,
+	return record(t, "user", sec, map[string]any{"isMeta": true,
 		"message": map[string]any{"role": "user", "content": "Stop hook feedback:\n[hook.sh]: 続きを書く"}})
 }
 
 func compact(t *testing.T, sec float64, ms int64) string {
-	return line(t, map[string]any{"type": "system", "subtype": "compact_boundary", "timestamp": at(sec), "sessionId": "sess-a",
+	return record(t, "system", sec, map[string]any{"subtype": "compact_boundary",
 		"compactMetadata": map[string]any{"trigger": "auto", "durationMs": ms}})
 }
 
@@ -166,7 +168,7 @@ func TestMidTurnHumanKeepsTrigger(t *testing.T) {
 	p := parse(t,
 		human(t, 0, "x"),
 		answer(t, 1, "end_turn"),
-		line(t, map[string]any{"type": "user", "timestamp": at(10), "sessionId": "sess-a", "turnOrigin": "peer", "isMeta": true,
+		record(t, "user", 10, map[string]any{"turnOrigin": "peer", "isMeta": true,
 			"message": map[string]any{"role": "user", "content": "<cross-session-message>…</cross-session-message>"}}),
 		queued(t, 20, "prompt", "急ぎで"),
 		answer(t, 40, "end_turn"),
@@ -208,22 +210,143 @@ func TestBackgroundBashEndsAtNotification(t *testing.T) {
 func TestTimedOutAndAsyncCallsAreBackground(t *testing.T) {
 	p := parse(t,
 		human(t, 0, "x"),
-		toolUse(t, 1, "req_1", bash("b1", "長い検証", "make test", false), tool("a1", "Agent")),
+		toolUse(t, 1, "req_1", bash("b1", "長い検証", "make test", false), tool("a1", "Agent"), bash("b3", "lint", "make lint", false)),
 		result(t, 2, "a1", map[string]any{"isAsync": true}),
+		result(t, 50, "b3", map[string]any{"backgroundedToDeliverMessage": true, "backgroundTaskId": "bg3"}),
 		result(t, 121, "b1", map[string]any{"timedOutAfterMs": 120000, "backgroundTaskId": "bg2"}),
+		notification(t, 250, "b3"),
 		notification(t, 300, "b1"),
 		notification(t, 400, "a1"),
 		answer(t, 401, "end_turn"),
 	)
 	a := walk(p, time.Time{})
 	checkWhole(t, a)
-	for _, id := range []string{"b1", "a1"} {
+	for _, id := range []string{"b1", "a1", "b3"} {
 		if c := p.calls[id]; !c.bg || c.end.IsZero() {
 			t.Errorf("%s: bg %v end %v, want 背景で、知らせの時刻で終わる", id, c.bg, c.end)
 		}
 	}
 	if a.unmatchedNotices != 0 {
 		t.Errorf("結び付かない知らせ %d", a.unmatchedNotices)
+	}
+	// 前景で待ってから背景へ回った Bash (上限を超えた b1・知らせを渡すために回した b3) は前景の一覧にも出る。背景で起こしたサブエージェントは出ない
+	fg, bg := splitCalls(a.calls)
+	if len(fg) != 2 || fg[0].id != "b1" || fg[1].id != "b3" || len(bg) != 3 {
+		t.Errorf("前景 %d (%v) / 背景 %d, want 前景は b1 と b3・背景 3", len(fg), fg, len(bg))
+	}
+	// 知らせの無い背景の呼び出しも、結果までを serial-run の照合に使う
+	if c := (&call{bg: true, result: t0.Add(sec(121))}); !c.stop().Equal(t0.Add(sec(121))) {
+		t.Errorf("知らせの無い背景の呼び出しの stop = %v, want 結果の時刻", c.stop())
+	}
+}
+
+// turn が始まった後、応答の記録が来ないまま次の turn が始まった時間は、モデルの生成に数えない
+func TestTurnWithoutResponseIsNotModelTime(t *testing.T) {
+	p := parse(t,
+		human(t, 0, "x"),
+		answer(t, 2, "end_turn"),
+		human(t, 10, "落ちる前の依頼"),
+		human(t, 5000, "再開"),
+		answer(t, 5003, "end_turn"),
+	)
+	a := walk(p, time.Time{})
+	checkWhole(t, a)
+	if got := a.totals[bucketNoResponse]; got != sec(4990) {
+		t.Errorf("応答の無い turn = %s, want 4990s", got)
+	}
+	if got := a.totals[bucketModel]; got != sec(5) {
+		t.Errorf("モデルの生成 = %s, want 5s", got)
+	}
+	// 応答の前に届いた turn の途中の発話は、考え中のモデルを待っている時間で、応答の無い turn ではない
+	q := parse(t, human(t, 0, "x"), queued(t, 30, "prompt", "追加"), answer(t, 40, "end_turn"))
+	if got := walk(q, time.Time{}).totals[bucketModel]; got != sec(40) {
+		t.Errorf("途中の発話を挟んだモデルの生成 = %s, want 40s", got)
+	}
+	// 人の発話以外で始まった turn (背景の知らせ・Stop hook の差し戻し) も、応答の無いまま次の起こし手 (人・別の session) が来たら応答の無い turn
+	peer := record(t, "user", 300, map[string]any{"turnOrigin": "peer", "message": map[string]any{"role": "user", "content": "<cross-session-message>…</cross-session-message>"}})
+	for name, lines := range map[string][]string{
+		"知らせ → 人":    {human(t, 0, "x"), answer(t, 1, "end_turn"), notification(t, 100, "b9"), human(t, 300, "y")},
+		"差し戻し → 人":   {human(t, 0, "x"), answer(t, 1, "end_turn"), stopHook(t, 2, 10), feedback(t, 100), human(t, 300, "y")},
+		"人 → 別の起こし手": {human(t, 0, "x"), answer(t, 1, "end_turn"), human(t, 100, "y"), peer},
+	} {
+		if got := walk(parse(t, lines...), time.Time{}).totals[bucketNoResponse]; got != sec(200) {
+			t.Errorf("%s: 応答の無い turn = %s, want 200s", name, got)
+		}
+	}
+}
+
+// turnOrigin を持つ transcript では、turnOrigin の無い知らせの後にモデルは応答しない。turn を始めたものに数えない
+func TestNotificationWithoutOriginDoesNotStartATurn(t *testing.T) {
+	quiet := func(sec float64, id string) string {
+		return record(t, "user", sec, map[string]any{"message": map[string]any{"role": "user",
+			"content": "<task-notification>\n<tool-use-id>" + id + "</tool-use-id>\n<status>completed</status>\n</task-notification>"}})
+	}
+	p := parse(t, human(t, 0, "x"), answer(t, 1, "end_turn"), quiet(10, "b8"), quiet(20, "b9"), human(t, 423, "y"), answer(t, 424, "end_turn"))
+	a := walk(p, time.Time{})
+	checkWhole(t, a)
+	if got := a.totals[catHuman]; got != sec(403) {
+		t.Errorf("人の番 = %s, want 403s", got)
+	}
+	if a.totals[bucketNoResponse] != 0 || a.triggers[triggerNotify] != 0 || a.totals[bucketModel] != sec(2) {
+		t.Errorf("応答の無い turn %s・知らせで始まった turn %s・モデルの生成 %s, want 0・0・2s",
+			a.totals[bucketNoResponse], a.triggers[triggerNotify], a.totals[bucketModel])
+	}
+	// turnOrigin の無い古い transcript では見分けられないので、知らせは turn を起こすものとみなす
+	plain := record(t, "user", 0, map[string]any{"message": map[string]any{"role": "user", "content": "直して"}})
+	q := walk(parse(t, plain, answer(t, 1, "end_turn"), quiet(10, "b8"), answer(t, 30, "end_turn")), time.Time{})
+	if got := q.triggers[triggerNotify]; got != sec(20) {
+		t.Errorf("古い transcript の知らせで始まった turn = %s, want 20s", got)
+	}
+	// バージョンをまたいで続いた transcript: turnOrigin を持つ最初の記録より前の知らせは turn を起こし、後の知らせは起こさない
+	r := walk(parse(t, plain, answer(t, 1, "end_turn"), quiet(10, "b8"), answer(t, 30, "end_turn"),
+		human(t, 100, "y"), answer(t, 101, "end_turn"), quiet(110, "b9"), human(t, 200, "z")), time.Time{})
+	if got := r.triggers[triggerNotify]; got != sec(20) {
+		t.Errorf("またぐ transcript の知らせで始まった turn = %s, want 20s (前半の 1 件だけ)", got)
+	}
+}
+
+// turnOrigin の無い古い transcript の isMeta の文は、host が差し込む文脈だけを読み飛ばし、それ以外 (別の session の知らせ・予約) は turn の起こし手に数える
+func TestLegacyMetaPromptStartsATurn(t *testing.T) {
+	meta := func(sec float64, text string) string {
+		return record(t, "user", sec, map[string]any{"isMeta": true, "message": map[string]any{"role": "user", "content": text}})
+	}
+	p := parse(t,
+		record(t, "user", 0, map[string]any{"message": map[string]any{"role": "user", "content": "直して"}}),
+		answer(t, 1, "end_turn"),
+		meta(5, "<system-reminder>x</system-reminder>"),
+		meta(6, "Base directory for this skill: /x"),
+		meta(7, "<local-command-caveat>Caveat: x</local-command-caveat>"),
+		meta(8, "<command-message>c</command-message>"),
+		meta(9, "# Workflow authoring reference"),
+		meta(10, "<cross-session-message from=\"a\">見て</cross-session-message>"),
+		answer(t, 30, "end_turn"),
+		meta(40, "予約した確認を回す"), // < で始まらない isMeta の文 (予約など) も人の発話ではない
+		answer(t, 45, "end_turn"),
+	)
+	a := walk(p, time.Time{})
+	if got := a.triggers["別の起こし手: other"]; got != sec(25) {
+		t.Errorf("別の起こし手で始まった turn = %s, want 25s (isMeta の知らせを読み飛ばした)", got)
+	}
+	if len(a.requests) != 1 {
+		t.Errorf("依頼 = %d, want 1 (isMeta の文を人の発話にした)", len(a.requests))
+	}
+	if got := p.skipped["user (host が差し込んだ文脈)"]; got != 5 {
+		t.Errorf("読み飛ばした文脈 = %d, want 5", got)
+	}
+}
+
+// 人が打った slash command (skill の起動) は turnOrigin=human の <command-message> で来る。人の依頼に数え、見出しは command にする
+func TestSlashCommandByHumanIsARequest(t *testing.T) {
+	p := parse(t,
+		human(t, 0, "<command-message>c</command-message>\n<command-name>/c</command-name>\n<command-args>push まで</command-args>"),
+		answer(t, 5, "end_turn"),
+	)
+	a := walk(p, time.Time{})
+	if len(a.requests) != 1 || a.requests[0].title != "/c push まで" {
+		t.Fatalf("依頼 = %+v, want 見出し「/c push まで」の 1 件", a.requests)
+	}
+	if got := a.totals[bucketModel]; got != sec(5) {
+		t.Errorf("モデルの生成 = %s, want 5s (slash command の後の turn を人の操作で終えた)", got)
 	}
 }
 
@@ -234,7 +357,7 @@ func TestStopHookCompactionAndFeedbackAreCounted(t *testing.T) {
 		stopHook(t, 9, 1500, 2500),
 		feedback(t, 9.5),
 		compact(t, 40, 30000),
-		line(t, map[string]any{"type": "user", "timestamp": at(41), "sessionId": "sess-a", "isCompactSummary": true,
+		record(t, "user", 41, map[string]any{"isCompactSummary": true,
 			"message": map[string]any{"role": "user", "content": "This session is being continued"}}),
 		answer(t, 50, "stop_sequence"),
 		human(t, 80, "y"),
@@ -335,7 +458,7 @@ func TestClassifyBash(t *testing.T) {
 
 // queued_command は turn の途中に届いたもの。実物 (2.1.335) の形を写した
 func queued(t *testing.T, sec float64, mode, prompt string) string {
-	return line(t, map[string]any{"type": "attachment", "timestamp": at(sec), "sessionId": "sess-a",
+	return record(t, "attachment", sec, map[string]any{
 		"attachment": map[string]any{"type": "queued_command", "commandMode": mode, "prompt": prompt, "isMeta": mode != "prompt"}})
 }
 
@@ -372,9 +495,9 @@ func TestHumanOperationEndsTheTurn(t *testing.T) {
 	p := parse(t,
 		human(t, 0, "x"),
 		toolUse(t, 1, "r1", bash("b1", "d", "make lint", false)),
-		line(t, map[string]any{"type": "user", "timestamp": at(5), "sessionId": "sess-a",
+		record(t, "user", 5, map[string]any{
 			"message": map[string]any{"role": "user", "content": "[Request interrupted by user for tool use]"}}),
-		line(t, map[string]any{"type": "user", "timestamp": at(20), "sessionId": "sess-a",
+		record(t, "user", 20, map[string]any{
 			"message": map[string]any{"role": "user", "content": "<command-name>/model</command-name>"}}),
 		human(t, 300, "y"),
 	)
@@ -391,7 +514,7 @@ func TestHumanOperationEndsTheTurn(t *testing.T) {
 // turnOrigin の無い古い transcript では、文の形から人の発話を推定する。しないと人の番が 0 になる
 func TestLegacyTranscriptWithoutTurnOrigin(t *testing.T) {
 	plain := func(sec float64, text string, meta bool) string {
-		return line(t, map[string]any{"type": "user", "timestamp": at(sec), "sessionId": "sess-a", "isMeta": meta,
+		return record(t, "user", sec, map[string]any{"isMeta": meta,
 			"message": map[string]any{"role": "user", "content": text}})
 	}
 	p := parse(t,
@@ -416,6 +539,12 @@ func TestLegacyTranscriptWithoutTurnOrigin(t *testing.T) {
 	q := parse(t, human(t, 0, "x"), answer(t, 1, "end_turn"), plain(30, "別の session から", false), answer(t, 31, "end_turn"))
 	if q.legacyHuman || len(walk(q, time.Time{}).requests) != 1 {
 		t.Error("turnOrigin を持つ transcript で、turnOrigin の無い文を人の発話にした")
+	}
+	// バージョンをまたいで続いた transcript: turnOrigin を持つ最初の記録より前だけを古い形として推定する
+	r := parse(t, plain(0, "前半の依頼", false), answer(t, 1, "end_turn"), human(t, 30, "後半の依頼"), answer(t, 31, "end_turn"),
+		plain(40, "別の session から", false), answer(t, 41, "end_turn"))
+	if ra := walk(r, time.Time{}); len(ra.requests) != 2 || ra.requests[0].title != "前半の依頼" {
+		t.Errorf("バージョンをまたぐ transcript の依頼 = %+v, want 前半の依頼と後半の依頼の 2 件", ra.requests)
 	}
 }
 
@@ -446,7 +575,7 @@ func TestAutoPromptTrigger(t *testing.T) {
 	p := parse(t,
 		human(t, 0, "x"),
 		answer(t, 1, "end_turn"),
-		line(t, map[string]any{"type": "user", "timestamp": at(10), "sessionId": "sess-a", "turnOrigin": "peer", "isMeta": true,
+		record(t, "user", 10, map[string]any{"turnOrigin": "peer", "isMeta": true,
 			"message": map[string]any{"role": "user", "content": "<cross-session-message>…</cross-session-message>"}}),
 		answer(t, 25, "end_turn"),
 	)
@@ -461,7 +590,7 @@ func TestAutoPromptTrigger(t *testing.T) {
 
 // sidechain (サブエージェントの記録) は本体の時間に数えない
 func TestSidechainIsSkipped(t *testing.T) {
-	side := line(t, map[string]any{"type": "assistant", "timestamp": at(500), "sessionId": "sess-a", "isSidechain": true,
+	side := record(t, "assistant", 500, map[string]any{"isSidechain": true,
 		"message": map[string]any{"stop_reason": "end_turn", "content": []any{}}})
 	p := parse(t, human(t, 0, "x"), answer(t, 2, "end_turn"), side)
 	if a := walk(p, time.Time{}); a.to.Sub(a.from) != sec(2) {
@@ -470,9 +599,9 @@ func TestSidechainIsSkipped(t *testing.T) {
 }
 
 func TestHeadlineHidesPastesRemindersAndTokens(t *testing.T) {
-	got := headline("<system-reminder>host の文</system-reminder>見て <pasted_content id=1>貼った秘密</pasted_content> sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 を")
-	if strings.Contains(got, "host の文") || strings.Contains(got, "貼った秘密") || strings.Contains(got, "ABCDEFGHIJKLMNOP") {
-		t.Errorf("headline = %q (host の文・貼り付けの中身・トークンが出た)", got)
+	got := headline("<system-reminder>host の文</system-reminder>見て <pasted_content id=1>貼った秘密</pasted_content> sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345 と wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY を src/sessiontimeline/transcript.go で")
+	if strings.Contains(got, "host の文") || strings.Contains(got, "貼った秘密") || strings.Contains(got, "ABCDEFGHIJKLMNOP") || strings.Contains(got, "K7MDENG") || !strings.Contains(got, "sessiontimeline") {
+		t.Errorf("headline = %q (host の文・貼り付けの中身・トークンが出た、またはパスを伏せた)", got)
 	}
 	if !strings.Contains(got, "見て") {
 		t.Errorf("headline = %q (人の文が消えた)", got)

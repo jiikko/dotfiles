@@ -171,3 +171,64 @@ commit:
   serial-run の session の列が書かれた行 (この commit 以降) では起きない
 - 推定の照合は、`U=/Users/koji/src/my-products` のような広いパスを持つ Bash では cwd の照合を素通りし、コマンドの先頭の語だけが別の session の run を外す。
   実物では誤った結び付けは見つかっていない (レビューが 171 本を確かめた)。確定の経路 (session の列) は、serial-run を作り直した後の run から実物で通る
+
+### 2 周目の敵対的レビュー (2026-12-05、opus。1 周目を直した commit が対象) の結果: P1 2・P2 3・P3 4
+
+直したもの:
+- P1 turnOrigin の無い isMeta の文を一律に読み飛ばしていた (1 周目の直し)。古い transcript では別の session の知らせ・予約・再開も isMeta で来るので、その turn の時間が前の区分に混ざる
+  → host が差し込む文脈 (`<system-reminder>`・`<local-command-caveat>`・`<command-message>`・`Base directory for this skill`・`# `) だけを読み飛ばし、それ以外は「別の起こし手」に数える。
+  isMeta の文は、< で始まらなくても人の発話と推定しない。文脈の形は最近の transcript 60 本で数えた (isMeta の `<local-command-caveat>` 54・`Base directory` 17・`<command-message>` 4・`# ` 4)
+- P1 turn が始まった後、応答の記録が来ないまま次の turn が始まった時間を「モデルの生成」に入れていた (86a3bfe3 で 386h) → 区分「応答の無い turn」に分けた
+  (直した後の 86a3bfe3: 応答の無い turn 384h09m・モデルの生成 2h13m。d46fadd1 は応答の無い turn 0.4s で、ほかの区分は 1 周目の後と同じ並び)。
+  turn の途中に届く人の発話 (queued_command の prompt) は、応答の前の考え中にも届くので含めない
+- P2 人が打った slash command (turnOrigin=human の `<command-message>`) を人の操作 (turn を終える) にしていた → 人の依頼に数え、見出しを command の名前と引数にする
+- P2 知らせの無い背景の呼び出し (TaskStop で止めた・上限を超えた後に知らせが来なかった) は終わりが zero になり、serial-run の照合から消えた → 結果の時刻までを照合に使う。
+  前景で打って上限 (timedOutAfterMs) を超えて背景へ回った Bash は、前景の一覧にも出す (上限まで前景で待った)
+- P2 バージョンをまたいで続く transcript (前半に turnOrigin が無い) で、後半の記録まで古い形として推定していた → turnOrigin を持つ最初の記録より前だけを推定する
+- P3 結び付かない知らせの理由に SendMessage・Monitor を足した / 人の発話が 0 件のときの注意の文を、AskUserQuestion と slash command の人の番が残ることに合わせた /
+  serial-run の照合に `--since` の前に始まった呼び出しも渡す (範囲の前に打った Bash が範囲の中に並べた run を取りこぼしていた) / 伏せ字の長い語に `/` `+` `=` を入れた
+
+壊す確認 (`mutate-verify-list`、10 本): 応答の無い turn をモデルの生成に戻す・途中の発話も応答の無い turn に数える・isMeta の文を全部読み飛ばす・isMeta の平文を人の発話にする・
+人の slash command を人の操作に戻す・見出しを command の名前にしない・上限を超えた Bash を前景の一覧から外す・知らせの無い背景の呼び出しの終わりを zero にする・
+照合に範囲の中の呼び出しだけを渡す・伏せ字から `/` `+` `=` を外す、と、バージョンをまたぐ transcript の前半も推定しない (1 本) の 11 本が全部赤 (それぞれ狙ったテストだけが落ちた)
+
+root の `make test` の赤: `test-shellcheck` (`bin/session-timeline` は zsh なので Makefile の `ZSH_SYNTAX_FILES` に足した) と `test-dupscan-gate`
+(`sortedKeys`・`sumInts` は標準の `slices.Sorted(maps.Keys(...))` と呼び出し元の数行に、テストの `line` は type・時刻・session を足す `record` にした) は直した。
+残りの ja-textlint・ja-writing の hook・tmux の agent panel は issue 1165 (master の木でも赤い) の既知の赤で、この変更と無関係。
+
+### 3 周目の反証レビュー (2026-12-06、opus。2 周目を直した差分が対象) の結果: P1 1・P2 1・P3 3
+
+直したもの:
+- P1 turnOrigin を持つ transcript で、turnOrigin の無い task-notification も turn を始めたものに数えていた。この知らせの後にモデルは応答しない
+  (直近 300 本で、task_notification の知らせは 1245 件中 1231 件で次の記録が応答。turnOrigin の無い知らせは 53 件中 0 件)。
+  そのため、知らせの後の人を待つ時間が「応答の無い turn」か「モデルの生成」に入っていた (0ab1f7c6 の 9762 行目: 知らせの 7 分後に人の発話)
+  → turn を起こすのは turnOrigin を持つ知らせだけにした。turnOrigin を書かない古い transcript では見分けられないので、知らせは turn を起こすものとみなす
+- P2 応答の無い turn のテストが人 → 人の並びしか見ておらず、知らせ・差し戻しで始まった turn と、次が別の起こし手のときを外しても緑だった → 3 つの並びを足した。
+  文脈の形 (`<local-command-caveat>`・`<command-message>`・`# `) も 1 つずつテストに入れた
+- P3 前景の Bash が知らせを渡すために背景へ回ったもの (`backgroundedToDeliverMessage`。timedOutAfterMs は付かない) を前景の一覧に出していなかった → 上限を超えたものと同じに扱う
+- P3 伏せ字の長い語に `/` を入れたので、見出しのパスまで伏せていた → `/` を外した (`+` `=` は残す)
+- P3 `stop()` のコメントが助かる範囲を言い過ぎていた (推定の照合は run の終わりが stop の 5 秒後までのものだけ) → 範囲どおりに直した
+
+直した後の値: 0ab1f7c6 は人の番 23h38m・モデルの生成 2h03m。d46fadd1 は人の番 13h26m・モデルの生成 5h03m。
+86a3bfe3 は turnOrigin を書かない 2.1.247〜2.1.275 の transcript で、2026-09-02 12:41 の知らせの後に応答が無く、16 日後の「Continue from where you left off.」で再開している。
+古い形では知らせが turn を起こしたかを見分けられないので、この 384h は「応答の無い turn」に残る (session を閉じていた時間)。
+
+壊せなかったもの (レビューの報告): turnOrigin=human を最初に見る順序 (1746 本で、origin の付いた `<command-name>`・中断の記録は 1 件で、その後に応答があった)・`callsInOrder` で範囲の前の呼び出しを渡すこと。
+
+壊す確認 (11 本: 古い transcript 以外の知らせも turn を起こす・古い transcript の知らせを起こさない・知らせ / 差し戻しで始まった turn で応答を待たない・次が別の起こし手でも応答の無い turn にしない・文脈の形を 1 つずつ外す (3 本)・知らせを渡すために回った Bash を前景から外す・伏せ字に `/` を入れる・`+` `=` を外す): 全部赤 (それぞれ狙ったテストだけが落ちた)
+
+### 4 周目の反証レビュー (2026-12-06、opus。3 周目の直しが対象) の結果: P1・P2 なし、P3 3
+
+誤った数字を出す入力は見つからなかった (直近 1746 本で数えた。turnOrigin を持つ最初の記録より後の turnOrigin の無い知らせ 66 件は、次が応答のものが 0 件。
+turnOrigin を持つ知らせ 1625 件は、turn の途中に来るものが実質無い。`backgroundedToDeliverMessage` は前景で打った Bash に 1 件だけで、前景から背景へ回った Bash 85 件はどれも timedOutAfterMs かこの印を持つ)。
+
+直したもの:
+- P3 バージョンをまたぐ transcript の前半の知らせが turn を起こすことを、テストが見ていなかった (実物の ff461c7c は前半に、次が応答の知らせが 79 件ある) → またぐ並びのテストを足した
+- P3 伏せ字から `/` を外したので、`/` を含む base64 の鍵 (区切った部分が 24 字に届かない) が出た → `/` を含む語は、大文字・小文字・数字が全部混ざるときだけ伏せる (パスは残す)。
+  実物の人の発話で、前の形だけが伏せていた 27 語はすべてパスで、本物のトークンは 0 件 (レビューの数え)
+- P3 `overran`・`wakes` のコメントが直した内容に追いついていなかった → 直した
+
+壊す確認 (3 本: 前半の知らせを turnOrigin の無い transcript のときだけ起こす・`/` を含む鍵を伏せない・パスも伏せる): 全部赤 (それぞれ狙ったテストだけが落ちた)。
+
+5 周目のレビューは回していない: 4 周目で直したのは P3 だけで、どれも変異で赤を確かめた。
+

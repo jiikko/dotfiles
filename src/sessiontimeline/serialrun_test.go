@@ -196,7 +196,7 @@ func TestRunReportsATranscript(t *testing.T) {
 	path := filepath.Join(dir, "sess-a.jsonl")
 	body := strings.Join([]string{
 		human(t, 0, "x"),
-		toolUse(t, 1, "r", bash("b1", "テストを回す", "TOKEN=SECRET-VALUE serial-run -- make test", false)),
+		toolUse(t, 1, "r", bash("b1", "テストを回す", "cd /Users/me/w && TOKEN=SECRET-VALUE serial-run -- make test", false)),
 		result(t, 31, "b1", nil),
 		answer(t, 32, "end_turn"),
 	}, "\n")
@@ -208,7 +208,8 @@ func TestRunReportsATranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	hist := histText("1", "2026-12-05T10:00:00Z", "0.0s", "10.0s", "/w", "make lint", "ran", "sess-b") + "\n" +
-		histText("2", "2026-12-05T10:00:05Z", "5.0s", "20.0s", "/w", "make test", "ran", "sess-a") + "\n"
+		histText("2", "2026-12-05T10:00:05Z", "5.0s", "20.0s", "/w", "make test", "ran", "sess-a") + "\n" +
+		histText("3", "2026-12-05T10:00:20Z", "0.0s", "5.0s", "/Users/me/w", "make test", "ran") + "\n" // session の列が無い古い行
 	if err := os.WriteFile(filepath.Join(state, "repo-x", "history.log"), []byte(hist), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestRunReportsATranscript(t *testing.T) {
 	if rc := run([]string{path, "--skipped"}, &out, &errb, t0); rc != 0 {
 		t.Fatalf("rc %d stderr %s", rc, errb.String())
 	}
-	for _, want := range []string{"session-timeline: sess-a", "30s", catTest, "この session の run 1 本 (session の id で確定 1",
+	for _, want := range []string{"session-timeline: sess-a", "30s", catTest, "この session の run 2 本 (session の id で確定 1・時刻と cwd とコマンドで推定 1)",
 		"← 実行      10s  別の session  make lint", "時間を割り当てなかった記録 (種類ごと)"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("出力に %q が無い:\n%s", want, out.String())
@@ -225,6 +226,15 @@ func TestRunReportsATranscript(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "SECRET-VALUE") {
 		t.Errorf("出力に transcript のコマンドの本文が出た:\n%s", out.String())
+	}
+	// --since の前に始まった Bash が範囲の中に並べた run も、推定で結び付ける
+	out.Reset()
+	errb.Reset()
+	if rc := run([]string{"--since", "2026-12-05T10:00:10Z", path}, &out, &errb, t0); rc != 0 {
+		t.Fatalf("--since: rc %d stderr %s", rc, errb.String())
+	}
+	if want := "この session の run 1 本 (session の id で確定 0・時刻と cwd とコマンドで推定 1)"; !strings.Contains(out.String(), want) {
+		t.Errorf("--since の出力に %q が無い:\n%s", want, out.String())
 	}
 	out.Reset()
 	errb.Reset()

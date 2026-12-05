@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // eventKind は時刻で並べた記録の種類。時間の割り当て (timeline.go の walk) が次の記録の種類を見て区分を決める
@@ -39,8 +40,13 @@ type event struct {
 	toolID string // evToolStart / evToolResult / evNotification
 	tool   *call  // evToolStart
 
-	// evToolResult: 結果がすぐ返り、終わりは後の知らせで来る呼び出し (背景の Bash・非同期のサブエージェント・前景の上限を超えて背景へ回った Bash)
+	// evToolResult: 結果がすぐ返り、終わりは後の知らせで来る呼び出し (背景の Bash・非同期のサブエージェント・前景から背景へ回った Bash)
 	backgrounded bool
+	overran      bool // backgrounded のうち、前景で打って背景へ回ったもの (上限 timedOutAfterMs を超えた・知らせを渡すために回した)
+
+	// evNotification: turn を起こす知らせか。turnOrigin を持つ最初の記録より後では、turnOrigin の無い知らせの後にモデルは応答しない
+	// (2.1.335 の transcript 300 本で、task_notification の知らせ 1245 件のうち 1231 件は次の記録が応答。turnOrigin の無い知らせは 53 件中 0 件)
+	wakes bool
 
 	durationMs  int64  // evStopHook (hook の所要の合計) / evCompact
 	origin      string // evAutoPrompt の turnOrigin
@@ -59,6 +65,7 @@ type call struct {
 	result   time.Time // 結果の記録の時刻 (前景ならここで終わる)
 	end      time.Time // 背景へ回ったものは知らせの時刻。知らせが無ければ zero
 	bg       bool      // 結果がすぐ返り、終わりは知らせで来る
+	overran  bool      // 前景で打ち、背景へ回った (上限 timedOutAfterMs を超えた・知らせを渡すために回した)。結果までは前景で待った
 	request  string    // 同じ応答の中で並べて打った呼び出しの組 (assistant の requestId)
 	paths    []string  // コマンドに出てくる絶対パス (serial-run の行の推定の照合に使う)
 	cmd      string    // 区分と照合にだけ使い、出力しない (秘密を含みうる)
@@ -126,6 +133,9 @@ type rawInput struct {
 type rawToolResult struct {
 	BackgroundTaskID string `json:"backgroundTaskId"`
 	IsAsync          bool   `json:"isAsync"`
+	TimedOutAfterMs  int64  `json:"timedOutAfterMs"`
+	// backgroundedToDeliverMessage は、前景で走っている Bash を、届いた知らせを渡すために背景へ回したもの
+	BackgroundedToDeliverMessage bool `json:"backgroundedToDeliverMessage"`
 }
 
 var (
@@ -137,14 +147,14 @@ var (
 // 記録は時刻順に書かれていない (attachment・assistant・user のどれも前の時刻へ戻ることがある) ので、読み終えてから並べ直す
 func readTranscript(r io.Reader) (*parsed, error) {
 	p := &parsed{calls: map[string]*call{}, skipped: map[string]int{}}
-	originSeen := false
+	firstOrigin := 0 // turnOrigin を持つ最初の記録の行。0 なら無い
 	br := bufio.NewReaderSize(r, 1<<20)
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {
 			p.lines++
-			if p.addLine(line) {
-				originSeen = true
+			if p.addLine(line) && firstOrigin == 0 {
+				firstOrigin = p.lines
 			}
 		}
 		if errors.Is(err, io.EOF) {
@@ -160,9 +170,7 @@ func readTranscript(r io.Reader) (*parsed, error) {
 	if len(p.events) == 0 {
 		return nil, fmt.Errorf("時間を割り当てる記録が 1 つも無い (%d 行を読んだ。transcript の形が変わった可能性がある)", p.lines)
 	}
-	if !originSeen {
-		p.promoteLegacyHuman()
-	}
+	p.inferLegacyOrigins(firstOrigin)
 	sort.SliceStable(p.events, func(i, j int) bool {
 		if !p.events[i].at.Equal(p.events[j].at) {
 			return p.events[i].at.Before(p.events[j].at)
@@ -173,13 +181,21 @@ func readTranscript(r io.Reader) (*parsed, error) {
 	return p, nil
 }
 
-// promoteLegacyHuman は turnOrigin の無い transcript (2.1.247 など) で、文の形が人の発話の記録を人の発話にする。
-// しないと人の番が 0 になり、人を待った時間が全部「手が空いて知らせを待つ」に入る
-func (p *parsed) promoteLegacyHuman() {
+// inferLegacyOrigins は turnOrigin を書かない Claude Code (2.1.247 など) の記録の起こし手を推定する。文の形が人の発話のものは人の発話にし
+// (しないと人の番が 0 になり、人を待った時間が全部「手が空いて知らせを待つ」に入る)、知らせは turn を起こすものとみなす (見分ける手がかりが無い)。
+// バージョンをまたいで続いた transcript があるので、turnOrigin を持つ最初の記録 (firstOrigin 行目) より前の記録だけを見る (0 なら全部)
+func (p *parsed) inferLegacyOrigins(firstOrigin int) {
 	for i := range p.events {
-		if ev := &p.events[i]; ev.kind == evAutoPrompt && ev.plainText {
+		ev := &p.events[i]
+		if firstOrigin > 0 && ev.seq >= firstOrigin {
+			continue
+		}
+		if ev.kind == evAutoPrompt && ev.plainText {
 			ev.kind = evHuman
 			p.legacyHuman = true
+		}
+		if ev.kind == evNotification {
+			ev.wakes = true
 		}
 	}
 }
@@ -195,12 +211,24 @@ func (p *parsed) link() {
 		}
 		if ev.kind == evToolResult && c.result.IsZero() {
 			c.result = ev.at
+			c.overran = ev.overran
 			c.bg = c.bg || ev.backgrounded
 		}
 		if ev.kind == evNotification && c.bg && c.end.IsZero() {
 			c.end = ev.at
 		}
 	}
+}
+
+// callsInOrder は全部の呼び出しを始まりの順で返す (範囲の前に始まり、範囲の中に run を並べた呼び出しも含む)
+func (p *parsed) callsInOrder() []*call {
+	var out []*call
+	for _, ev := range p.events {
+		if ev.kind == evToolStart {
+			out = append(out, ev.tool)
+		}
+	}
+	return out
 }
 
 // addLine は 1 行を読む。戻り値は turnOrigin を持つ記録だったか
@@ -314,6 +342,7 @@ func (p *parsed) addUser(base event, rec rawRecord) {
 			ev := base
 			ev.kind, ev.toolID = evToolResult, c.ToolUseID
 			ev.backgrounded = tr.BackgroundTaskID != "" || tr.IsAsync
+			ev.overran = tr.TimedOutAfterMs > 0 || tr.BackgroundedToDeliverMessage
 			p.events = append(p.events, ev)
 		case "text":
 			texts = append(texts, c.Text)
@@ -365,29 +394,41 @@ func (p *parsed) addUserText(base event, rec rawRecord, text string) {
 	case rec.IsCompactSummary:
 		base.kind = evCompactSummary
 	case strings.HasPrefix(text, "<task-notification"):
-		base.kind = evNotification
+		base.kind, base.wakes = evNotification, rec.TurnOrigin != ""
 		if m := notifyToolUseID.FindStringSubmatch(text); m != nil {
 			base.toolID = m[1]
 		}
-	case isHumanOperation(text):
-		base.kind = evHumanOp
 	case rec.TurnOrigin == "human":
-		base.kind, base.text = evHuman, headline(text)
+		// 人が打った slash command (skill の起動) も turnOrigin=human の <command-message> で来る。人の番を終えた依頼に数える
+		base.kind, base.text = evHuman, humanHeadline(text)
 	case rec.IsMeta && strings.HasPrefix(text, "Stop hook feedback"):
 		base.kind = evStopFeedback
-	case rec.TurnOrigin == "" && rec.IsMeta:
-		// turnOrigin の無い isMeta の文は host が差し込んだ文脈 (system-reminder など) で、turn を始めない。
-		// 始まりに数えると、その後の人を待つ時間がモデルの生成に入る
-		p.skipped["user (turnOrigin の無い isMeta の文)"]++
+	case rec.TurnOrigin == "" && rec.IsMeta && isInjectedContext(text):
+		// host が差し込んだ文脈 (system-reminder・skill の本文など) は turn を始めない。始まりに数えると、その後の人を待つ時間がモデルの生成に入る
+		p.skipped["user (host が差し込んだ文脈)"]++
 		return
+	case rec.TurnOrigin == "" && !rec.IsMeta && isHumanOperation(text):
+		base.kind = evHumanOp
 	default:
+		// turnOrigin の無い isMeta の文でも、文脈と分からないものは turn の起こし手に数える (turnOrigin の無い古い transcript の
+		// 別の session の知らせ・予約・再開は isMeta で来る。読み飛ばすと、その turn の時間が前の区分に混ざる)
 		base.kind, base.origin = evAutoPrompt, rec.TurnOrigin
 		if base.origin == "" {
 			base.origin = "other"
-			base.plainText, base.text = isPlainHumanText(text), headline(text)
+			base.plainText, base.text = !rec.IsMeta && isPlainHumanText(text), headline(text)
 		}
 	}
 	p.events = append(p.events, base)
+}
+
+// isInjectedContext は、host が turnOrigin も付けずに差し込む文脈の文 (Claude Code 2.1.335 の transcript で数えた形)
+func isInjectedContext(text string) bool {
+	for _, prefix := range []string{"<system-reminder>", "<local-command-caveat>", "<command-message>", "Base directory for this skill", "# "} {
+		if strings.HasPrefix(text, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // isHumanOperation は人の操作 (slash command の記録・Esc での中断) の文。turnOrigin が付かない
@@ -409,14 +450,49 @@ func isPlainHumanText(text string) bool {
 var (
 	pasteBlock    = regexp.MustCompile(`(?s)<pasted_content[^>]*>.*?</pasted_content>`)
 	reminderBlock = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>`)
-	longToken     = regexp.MustCompile(`[A-Za-z0-9_\-]{24,}`)
+	longToken     = regexp.MustCompile(`[A-Za-z0-9_\-/+=]{24,}`)
 )
+
+// maskToken はトークンに見える長い語を伏せる。/ を含む語は、大文字・小文字・数字が全部混ざるもの (base64 の鍵) だけを伏せ、
+// パス (src/sessiontimeline/transcript など) は残す
+func maskToken(word string) string {
+	if !strings.Contains(word, "/") {
+		return "…"
+	}
+	var upper, lower, digit bool
+	for _, r := range word {
+		upper = upper || unicode.IsUpper(r)
+		lower = lower || unicode.IsLower(r)
+		digit = digit || unicode.IsDigit(r)
+	}
+	if upper && lower && digit {
+		return "…"
+	}
+	return word
+}
+
+var (
+	commandName = regexp.MustCompile(`<command-name>([^<]*)</command-name>`)
+	commandArgs = regexp.MustCompile(`(?s)<command-args>(.*?)</command-args>`)
+)
+
+// humanHeadline は人の依頼の見出し。slash command なら command の名前と引数にする
+func humanHeadline(text string) string {
+	if m := commandName.FindStringSubmatch(text); m != nil && strings.HasPrefix(text, "<command-") {
+		args := ""
+		if a := commandArgs.FindStringSubmatch(text); a != nil {
+			args = " " + a[1]
+		}
+		return headline(m[1] + args)
+	}
+	return headline(text)
+}
 
 // headline は人の発話の先頭 (依頼の見出し)。貼り付けの中身と host が差し込んだ文を外し、トークンに見える長い語を伏せて 40 字で切る
 func headline(text string) string {
 	text = pasteBlock.ReplaceAllString(text, " [貼り付け] ")
 	text = reminderBlock.ReplaceAllString(text, " ")
-	text = longToken.ReplaceAllString(text, "…")
+	text = longToken.ReplaceAllStringFunc(text, maskToken)
 	text = strings.Join(strings.Fields(text), " ")
 	r := []rune(text)
 	if len(r) > 40 {

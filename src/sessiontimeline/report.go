@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 )
@@ -31,14 +33,18 @@ type reportInput struct {
 func writeReport(w io.Writer, in reportInput, opt reportOptions) {
 	p, a := in.parsed, in.an
 	span := a.to.Sub(a.from)
+	skipped := 0
+	for _, n := range p.skipped {
+		skipped += n
+	}
 	fmt.Fprintf(w, "session-timeline: %s\n  %s\n", p.sessionID, in.path)
 	fmt.Fprintf(w, "範囲: %s 〜 %s (%s)。読んだ行 %d、時間を割り当てなかった記録 %d (--skipped で種類別)\n",
-		clock(a.from, opt.location), clock(a.to, opt.location), dur(span), p.lines, sumInts(p.skipped))
+		clock(a.from, opt.location), clock(a.to, opt.location), dur(span), p.lines, skipped)
 	if p.legacyHuman {
 		fmt.Fprintln(w, "注意: この transcript の記録は turnOrigin を持たない (古い Claude Code)。人の発話は、< で始まらない文の記録から推定した")
 	}
 	if len(a.requests) == 0 {
-		fmt.Fprintln(w, "注意: 範囲の中に人の発話が 1 つも無い。人の番は 0 で出る")
+		fmt.Fprintln(w, "注意: 範囲の中に人の発話が 1 つも無い。依頼ごとの内訳 (--requests) は出ない。人の番は AskUserQuestion と slash command の前の待ちだけになる")
 	}
 	fmt.Fprintln(w)
 
@@ -49,7 +55,7 @@ func writeReport(w io.Writer, in reportInput, opt reportOptions) {
 	writeTotals(w, a.triggers, a.triggers.sum(), "  ")
 
 	fg, bg := splitCalls(a.calls)
-	fmt.Fprintf(w, "\n道具の呼び出し: 前景 %d 回 / 背景 %d 回 (終わりの知らせが無いもの %d)\n", len(fg), len(bg), countNoEnd(bg))
+	fmt.Fprintf(w, "\n道具の呼び出し: 前景 %d 回 / 背景 %d 回 (終わりの知らせが無いもの %d。前景で打って上限を超えて背景へ回ったものは両方に数える)\n", len(fg), len(bg), countNoEnd(bg))
 	fmt.Fprintf(w, "  前景で長かった呼び出し (呼び出しから結果まで。並べて打った組では短いものにも長い時間が付く。上位 %d):\n", opt.top)
 	writeCalls(w, fg, opt.top, func(c *call) time.Duration { return c.result.Sub(c.start) })
 	fmt.Fprintf(w, "  背景で長かった run (呼び出しから終わりの知らせまで。上位 %d):\n", opt.top)
@@ -64,7 +70,7 @@ func writeReport(w io.Writer, in reportInput, opt reportOptions) {
 		a.stopHooks, dur(a.stopHookTime), bucketStopHook, a.stopFeedbacks, triggerFeedback)
 	fmt.Fprintf(w, "compaction: %d 回・合計 %s (transcript の durationMs)\n", a.compactions, dur(a.compactTime))
 	if a.unmatchedResults > 0 || a.unmatchedNotices > 0 {
-		fmt.Fprintf(w, "呼び出しに結び付かなかった記録: 結果 %d・知らせ %d (範囲の外で始まった呼び出しなど)\n", a.unmatchedResults, a.unmatchedNotices)
+		fmt.Fprintf(w, "呼び出しに結び付かなかった記録: 結果 %d・知らせ %d (範囲の外で始まった呼び出し・SendMessage や Monitor の知らせなど)\n", a.unmatchedResults, a.unmatchedNotices)
 	}
 
 	writeSerial(w, in, opt)
@@ -76,7 +82,7 @@ func writeReport(w io.Writer, in reportInput, opt reportOptions) {
 	}
 	if opt.skipped {
 		fmt.Fprintln(w, "\n時間を割り当てなかった記録 (種類ごと):")
-		for _, k := range sortedKeys(p.skipped) {
+		for _, k := range slices.Sorted(maps.Keys(p.skipped)) {
 			fmt.Fprintf(w, "  %6d  %s\n", p.skipped[k], k)
 		}
 	}
@@ -189,7 +195,8 @@ func splitCalls(cs []*call) (fg, bg []*call) {
 	for _, c := range cs {
 		if c.bg {
 			bg = append(bg, c)
-		} else if !c.result.IsZero() {
+		}
+		if (!c.bg || c.overran) && !c.result.IsZero() {
 			fg = append(fg, c)
 		}
 	}
@@ -218,23 +225,6 @@ func sortedByDuration(t totals) []string {
 		return keys[i] < keys[j]
 	})
 	return keys
-}
-
-func sortedKeys(m map[string]int) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func sumInts(m map[string]int) int {
-	n := 0
-	for _, v := range m {
-		n += v
-	}
-	return n
 }
 
 func clock(t time.Time, loc *time.Location) string {

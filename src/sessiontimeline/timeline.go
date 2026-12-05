@@ -7,6 +7,7 @@ import (
 // 道具の呼び出しに当てはまらない時間の区分
 const (
 	bucketModel      = "モデルの生成"
+	bucketNoResponse = "応答の無い turn (始まった後、応答の記録が来ないまま次の turn が始まった)"
 	bucketIdle       = "手が空いて知らせを待つ (背景の結果・別の session)"
 	bucketStopHook   = "Stop hook の実行"
 	bucketCompaction = "compaction"
@@ -63,6 +64,7 @@ func walk(p *parsed, since time.Time) *analysis {
 	a := &analysis{totals: totals{}, triggers: totals{}}
 	outstanding := map[string]*call{}
 	turnEnded := true
+	responded := true // 今の turn に応答の記録 (assistant・道具の呼び出し) が来たか
 	trigger := triggerFirst
 	var cur *request
 	evs := p.events
@@ -78,7 +80,7 @@ func walk(p *parsed, since time.Time) *analysis {
 				from = a.from
 			}
 			if gap := to.Sub(from); gap > 0 {
-				b := bucketFor(outstanding, turnEnded, ev.kind)
+				b := bucketFor(outstanding, turnEnded, responded, ev.kind)
 				a.totals[b] += gap
 				if cur != nil {
 					cur.totals[b] += gap
@@ -94,7 +96,7 @@ func walk(p *parsed, since time.Time) *analysis {
 			if inRange {
 				a.calls = append(a.calls, ev.tool)
 			}
-			turnEnded = false
+			turnEnded, responded = false, true
 		case evToolResult:
 			if p.calls[ev.toolID] == nil {
 				if inRange {
@@ -107,17 +109,16 @@ func walk(p *parsed, since time.Time) *analysis {
 			if c := p.calls[ev.toolID]; (c == nil || !c.bg) && inRange {
 				a.unmatchedNotices++
 			}
-			if turnEnded {
-				trigger = triggerNotify
+			if turnEnded && ev.wakes {
+				trigger, turnEnded, responded = triggerNotify, false, false
 			}
-			turnEnded = false
 		case evHuman, evHumanMidTurn:
 			if inRange {
 				cur = &request{start: ev.at, title: ev.text, totals: totals{}}
 				a.requests = append(a.requests, cur)
 			}
 			if ev.kind == evHuman {
-				trigger, turnEnded = triggerHuman, false
+				trigger, turnEnded, responded = triggerHuman, false, false
 			}
 		case evHumanOp:
 			// slash command・Esc での中断は人の操作で、その後に assistant の end_turn は来ない。来るまでをモデルの生成に数えない
@@ -125,18 +126,18 @@ func walk(p *parsed, since time.Time) *analysis {
 			clear(outstanding)
 		case evAutoPrompt:
 			if turnEnded {
-				trigger = "別の起こし手: " + ev.origin
+				trigger, responded = "別の起こし手: "+ev.origin, false
 			}
 			turnEnded = false
 		case evStopFeedback:
 			if inRange {
 				a.stopFeedbacks++
 			}
-			trigger, turnEnded = triggerFeedback, false
+			trigger, turnEnded, responded = triggerFeedback, false, false
 		case evAssistant, evCompactSummary:
-			turnEnded = false
+			turnEnded, responded = false, true
 		case evTurnEnd:
-			turnEnded = true
+			turnEnded, responded = true, true
 		case evStopHook:
 			if inRange {
 				a.stopHooks++
@@ -155,7 +156,7 @@ func walk(p *parsed, since time.Time) *analysis {
 	return a
 }
 
-func bucketFor(outstanding map[string]*call, turnEnded bool, next eventKind) string {
+func bucketFor(outstanding map[string]*call, turnEnded, responded bool, next eventKind) string {
 	if c := representative(outstanding); c != nil {
 		return c.category
 	}
@@ -163,6 +164,11 @@ func bucketFor(outstanding map[string]*call, turnEnded bool, next eventKind) str
 		return bucketCompaction
 	}
 	if !turnEnded {
+		// 応答の無いまま次の turn の起こし手 (人の発話・別の起こし手) が来たなら、その turn は応答しなかった (落ちた・人が離れた)。
+		// モデルの生成に数えると、記録の無い数百時間がモデルの生成になる。turn の途中に届く人の発話 (evHumanMidTurn) は、応答の前の考え中にも届くので含めない
+		if !responded && (next == evHuman || next == evAutoPrompt) {
+			return bucketNoResponse
+		}
 		return bucketModel
 	}
 	switch next {

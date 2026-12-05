@@ -34,8 +34,8 @@ session の選び方: 引数がパス (/ を含むか .jsonl で終わる) な�
 
 結果の読み方:
   時間の内訳   隣り合う記録の間の時間を 1 つの区分へ割り当てた合計 (合計は範囲の長さと同じ)。結果の返っていない前景の道具が
-               あればその道具の区分 (Bash はコマンドの字面で分ける)、turn の途中で待っている道具が無ければ「モデルの生成」、
-               turn が終わった後は次に来たもので「人の番」「手が空いて知らせを待つ」「Stop hook の実行」に分ける
+               あればその道具の区分 (Bash はコマンドの字面で分ける)、turn の途中で待っている道具が無ければ「モデルの生成」
+               (応答の記録が 1 つも来ないまま次の turn が始まったら「応答の無い turn」)、turn が終わった後は次に来たもので「人の番」「手が空いて知らせを待つ」「Stop hook の実行」に分ける
   turn を始めたもの  turn の途中の時間を、その turn を起こしたもの (人の発話・Stop hook の差し戻し・背景の知らせ・別の session) ごとに
   serial-run の列  この session の run の列の待ちと実行。history.log の session の列で確定し、列の無い古い行は時刻・cwd・コマンドで推定する
   出力に載せるもの: 道具の description・区分・時刻、--requests では人の発話の先頭 40 字 (貼り付けの中身・host が差し込んだ文を外し、
@@ -119,7 +119,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	opt.stateDir, opt.serialErr = stateDir()
 	if opt.serialErr == nil {
 		in.history, in.badHist, opt.serialErr = readHistory(opt.stateDir)
-		in.matches, in.nearMiss = matchHistory(inRange(in.history, a.from, a.to), p.sessionID, a.calls)
+		in.matches, in.nearMiss = matchHistory(inRange(in.history, a.from, a.to), p.sessionID, p.callsInOrder())
 	}
 	writeReport(stdout, in, opt)
 	return 0

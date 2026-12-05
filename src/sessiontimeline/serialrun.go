@@ -230,9 +230,11 @@ func sameWork(c *call, h histLine) bool {
 	return strings.Contains(c.cmd, "bin/test") && (word == "swift" || word == "xcodebuild")
 }
 
-// stop は呼び出しが終わった時刻 (背景へ回ったものは知らせの時刻。知らせが無ければ zero)
+// stop は呼び出しが終わった時刻 (背景へ回ったものは知らせの時刻)
 func (c *call) stop() time.Time {
-	if c.bg {
+	// 知らせの無い背景の呼び出し (TaskStop で止めた・上限を超えて背景へ回った後に知らせが来なかった) は、結果の時刻までを照合に使う。
+	// zero にすると、結果より前に終わった run (推定の照合は run の終わりが stop の 5 秒後までのものだけ) も照合から消える
+	if c.bg && !c.end.IsZero() {
 		return c.end
 	}
 	return c.result
