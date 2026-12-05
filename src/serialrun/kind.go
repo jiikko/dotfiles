@@ -269,8 +269,8 @@ func knownTest(argv []string) bool {
 		}
 		return len(rest) > 0 && rest[0] == "test"
 	case "xcodebuild":
-		return slices.ContainsFunc(words[1:], func(a string) bool { return strings.HasPrefix(a, "-xctestrun") }) ||
-			slices.ContainsFunc(xcodeActionWords(words[1:]), func(a string) bool { return a == "test" || a == "test-without-building" })
+		acts := xcodeActionWords(words[1:])
+		return hasFlag(words[1:], "-xctestrun") || slices.Contains(acts, "test") || slices.Contains(acts, "test-without-building")
 	}
 	return false
 }

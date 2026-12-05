@@ -56,11 +56,11 @@ dotfiles の `_claude/settings.json` の PreToolUse hook が、**どの repo で
 
 ## 1.6. ビルドは並行、テストの実行は 1 本ずつ
 
-- ビルドに数えるのは `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` だけ (成果物の置き場を指す `-derivedDataPath`・`--scratch-path`・`SYMROOT=` などが無いもの)。
+- ビルドに数えるのは `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` だけ (成果物の置き場を指す `-derivedDataPath`・`--scratch-path`・`SYMROOT=`・`-xcconfig` などが無いもの)。
   それ以外はテストとして 1 本ずつ流れ、走っている間はビルドも待つ。同じ checkout (worktree) のビルドどうしも 1 本ずつ
 - 自分の入口がビルドだけ (テストを走らせない) なら `serial-run --kind build -- <コマンド>` で並べると、別の worktree のビルドと並べて走る。
   `swift test` を共有にしたいなら、ビルドの段 (`swift build --build-tests`) とテストの段 (`swift test --skip-build`) を別々に通す (serial-run は 2 段に分けない)
-  (`swift test`・`xcodebuild test`・`go test` に `--kind build` を付けても、テストとして並ぶ)
+  (`swift test`・`xcodebuild test`・`go test` と `env -S` / `env -C` の後ろは、`--kind build` を付けてもテストとして並ぶ)
 - 🚨 `--kind build` の入口の中からテストを打つと、走らせずに 125 で断る (並んで走る別のビルドと重なるため)。中でテストを走らせる入口は `--kind test` か省く
 - 同時に走るビルドの上限は 2 本 (`SERIAL_RUN_MAX_BUILDS`。0 は上限なし)。待ち手ごとに自分の環境の値で数えるので、変えるなら全部の呼び出し元で揃える
 - 詳しい規則は [src/serialrun/README.md](../../src/serialrun/README.md) の「ビルドは並行、テストの実行は 1 本ずつ」
