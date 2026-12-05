@@ -535,7 +535,8 @@ func TestSettleRunFallsBackToTestWhenGitFails(t *testing.T) {
 
 // 既知のテストに --kind build を付けても、テストとして並べる (テストの排他を呼び出し側の指定で外させない)
 func TestSettleRunKeepsKnownTestExclusive(t *testing.T) {
-	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}, {"go", "-C", "/x", "test"}, {"go", "-C=/x", "test"}, {"env", "-S", "swift test"}} {
+	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}, {"go", "-C", "/x", "test"}, {"go", "-C=/x", "test"}, {"env", "-S", "swift test"}, {"env", "-C", "/x", "swift", "build"},
+		{"xcodebuild", "test-without-building"}, {"xcodebuild", "-xctestrun", "a.xctestrun"}} {
 		var errb strings.Builder
 		if opt := settleRun(options{kind: kindBuild, argv: argv}, t.TempDir(), &errb); opt.kind != kindTest {
 			t.Fatalf("%q が --kind build でビルドになった", argv)
