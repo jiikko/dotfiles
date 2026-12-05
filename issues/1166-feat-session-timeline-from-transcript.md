@@ -33,8 +33,9 @@ Claude Code のセッションで、時間がどこに使われたか (コマン
 | その他の前景の Bash | 1163 | 151 分 |
 | 背景で起こした Bash | 140 | (起動だけ。終わりは下の落とし穴 2) |
 | モデルの生成 (結果が返ってから次の応答まで) | — | 156 分 |
-| Stop hook の差し戻し | 38 | 未測定 |
-| compaction | 22 | 未測定 (下の落とし穴 3) |
+| Stop hook のスクリプトの実行 (`system/stop_hook_summary` の `hookInfos[].durationMs`) | 221 回の Stop | 約 15 分 (`issue-progress-check.sh` が 11.0 分) |
+| Stop hook の差し戻し (block されて続きを処理した回数) | 38 | 差し戻しの後の作業の時間は未測定 |
+| compaction (`system/compact_boundary` の `compactMetadata.durationMs`) | 22 | 22.6 分 (最大 96 秒) |
 
 同じ期間 (2026-12-04 09:11 〜 12-05 22:49 JST) の obaket の列 (`repo-obaket-dd7aef0a/history.log`。並行するほかのセッションの run も含む):
 run 687 本、待ちの合計 555 分、実行の合計 957 分。1 分以上待った run は 99 本で、その待ちは 513 分。
@@ -47,13 +48,17 @@ run 687 本、待ちの合計 555 分、実行の合計 957 分。1 分以上待
 
 ## 手で出したときに踏んだ落とし穴 (道具が吸収すること)
 
-1. **1 つのメッセージで並べて打った道具の結果は、まとめて最後に記録される**。並べた中の短い呼び出し (`update_plan`・`Edit`) も、長い Bash が
-   終わった時刻で結果が付く。素直に足すと `update_plan` 126 回が 29 分、`Edit` 149 回が 20 分に見えた。並べた呼び出しの組は、時間を最も長い 1 本に寄せる
-2. **背景で起こした Bash の結果は起動の直後に返る**。実際の終わりは後で届く `task-notification` (task-id と tool-use-id を持つ) の時刻で取る。
-   サブエージェントも `task-notification` の `duration_ms` で取る
-3. **compaction の前後の記録の並びは時刻順とは限らない**。直前の記録から続きの記録までの間隔を素直に引くと負の値が出た。時刻で並べ直してから測る
-   (どの記録を compaction の始まりと読むかは、実物の jsonl で確かめてから決める)
-4. **人の番を分ける**。`AskUserQuestion` の 15.7 分は人が答えるまでの時間で、セッションの遅さではない。ユーザーの発話の前の空き時間も同じ
+1. **1 つのメッセージで並べて打った道具の結果は、遅い方の時刻に引かれることがある**。並べた中の短い呼び出し (`update_plan`・`Edit`) にも、長い Bash が
+   終わった頃の時刻で結果が付く組がある (付かない組もある)。素直に足すと `update_plan` 126 回が 29 分、`Edit` 149 回が 20 分に見えた。
+   並べた呼び出しの組は、時間を最も長い 1 本に寄せる
+2. **背景で起こした Bash の結果は起動の直後に返る** (`toolUseResult.backgroundTaskId` と `backgroundOutputPath` を返す)。実際の終わりは後で届く
+   `task-notification` の時刻で取る。task-id と tool-use-id の両方を持つ通知は d46fadd1 で 806 件で、片方しか無い通知 (hook の skip などを知らせるもの) が混ざる。
+   サブエージェントは `task-notification` の `duration_ms` で取る (165 件)
+3. **記録の並びは時刻順ではない**。d46fadd1 では時刻が前に戻る記録が 619 件あり (attachment 386・assistant 194・user 39。queue-operation も混ざる)、
+   compaction の前後に限らない。隣の記録との差を素直に引くと負の値が出た。種類ごとに時刻で並べ直してから測る。
+   compaction と Stop hook の所要は引き算で出さず、transcript の値 (上の表の `durationMs`) を読む
+4. **人の番を分ける**。`AskUserQuestion` の 15.7 分は人が答えるまでの時間で、セッションの遅さではない。ユーザーの発話の前の空き時間も同じ。
+   type が user の記録には、道具の結果・task-notification・hook の差し戻し・system-reminder も入るので、人の発話だけを選ぶ判定が要る
 
 ## 作るもの (案)
 
@@ -67,16 +72,25 @@ run 687 本、待ちの合計 555 分、実行の合計 957 分。1 分以上待
 
 ## 決めること
 
-- 言語と置き場所: Go (`src/` の module) か python か。transcript の読み取りは pro-con (`src/pro-con`) が既に持つので、共有できるかを先に見る
+- 言語と置き場所: Go (`src/` の module) か python か。pro-con も transcript を読むが、読むのはトークンの集計 (`src/pro-con/metrics/usage.go`) と
+  PG の再開の判定だけで、道具の呼び出しの時刻・task-notification を読む処理は無い。共有できるのは jsonl を開く部分くらい
 - 区分の決め方: description とコマンドの字面で分けるか (今回の手の集計の方法)、serial-run の記録と突き合わせて分けるか
 - `history.log` の行とセッションの結び付け方: 今は cwd と時刻しかない。serial-run が環境のセッションの id を行に足すか、
-  transcript の Bash の時刻と cwd で照合するか。`history.log` の保持 (今は追記だけで、消す処理は未確認)
-- 526 (pro-con の操作ごとの計測) の「Claude Code 待ちをどこまで割るか」と、transcript を読む部分を共有するか
+  transcript の Bash の時刻と cwd で照合するか。照合するなら、`history.log` のコマンドは `displayCmd` (`src/serialrun/display.go`) で空白を畳んで
+  120 字で切ってあるので前方一致になる。時刻は「並んだ時刻」(`enq`) で、走り始めは enq + wait、終わりはさらに + ran。
+  `outcome=unqueued` の行は ran が `-`
+- `history.log` は追記だけで、消す・切り詰める処理は無い (`src/serialrun` を grep して確認。obaket の列は 2026-10-25 からの行が残る)。
+  大きくなったときの扱いは別に決める
+- 人の発話の判定 (上の落とし穴 4)。サブエージェントの中身 (`<session>/subagents/*.jsonl`) まで読むか、通知の `duration_ms` だけで足りるか
+- 手の集計との差の許容幅 (受け入れ条件 1)。transcript の形が Claude Code のバージョンで変わったとき (d46fadd1 は 2.1.335)、知らない記録・欠けた
+  フィールドを失敗にするか読み飛ばすか (読み飛ばすなら件数を出す)
+- 526 (pro-con の操作ごとの計測) の「Claude Code 待ちをどこまで割るか」に、この issue の実測 (transcript の時刻・`durationMs` から割れる範囲) を返す
 
 ## 受け入れ条件
 
 - [ ] obaket のセッション d46fadd1 の transcript で、上の表と同じ区分の値を出せる (落とし穴 1〜4 を吸収した値。手の集計との差は理由を書く)
-- [ ] 並べて打った道具の組・背景の Bash・サブエージェントの時間を、上の落とし穴のとおりに数えるテストがある (実物の jsonl から切り出した fixture)
+- [ ] 並べて打った道具の組 (結果がまとまる組とまとまらない組の両方)・背景の Bash・サブエージェント・compaction・Stop hook の時間を、上の落とし穴のとおりに
+  数えるテストがある (実物の jsonl から切り出した fixture)
 - [ ] transcript の長い Bash と `history.log` の行を突き合わせ、列の待ちと実行を分けて出せる
 - [ ] 入口: `--help`、dotfiles の道具の一覧 (CLAUDE.md・README のどちらか、実装の時点で置き場を決める) に「いつ使うか」を書く
 
