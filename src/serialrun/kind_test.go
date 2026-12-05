@@ -114,11 +114,13 @@ func TestBuildsInSameCheckoutRunOneAtATime(t *testing.T) {
 func TestTestWaitsForBuildsAndBlocksLaterBuilds(t *testing.T) {
 	f := newFixture(t)
 	ga, gt, gb := f.gate("a"), f.gate("t"), f.gate("b")
-	a := f.heldAt(f.sub("wa"), "A", ga, nil, "--kind", "build")
+	// 上限なしで回す: 上限 2 だと、待っているテストの札を前のビルドと数え違える退行が、上限で止まって隠れる
+	env := append(shortTicks(), maxBuildsEnv+"=0")
+	a := f.heldAt(f.sub("wa"), "A", ga, env, "--kind", "build")
 	f.waitStarted("A")
-	tc := f.heldAt(f.sub("wt"), "T", gt, shortTicks(), "--kind", "test")
+	tc := f.heldAt(f.sub("wt"), "T", gt, env, "--kind", "test")
 	f.waitTickets(2)
-	b := f.heldAt(f.sub("wb"), "B", gb, shortTicks(), "--kind", "build")
+	b := f.heldAt(f.sub("wb"), "B", gb, env, "--kind", "build")
 	f.waitTickets(3)
 	f.neverStarts("T", "ビルドが走っている間にテストが始まった")
 	f.neverStarts("B", "待っているテストを後ろのビルドが追い越した")
@@ -239,7 +241,8 @@ func TestBuildWaitsForCheckoutLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Flock(int(cf.Fd()), syscall.LOCK_EX); err != nil {
+	// LOCK_SH で持つ: ビルドが checkout の lock を共有で取る退行も止まることを見る (LOCK_EX で持つと、共有の要求も止まって退行が隠れる)
+	if err := syscall.Flock(int(cf.Fd()), syscall.LOCK_SH); err != nil {
 		t.Fatal(err)
 	}
 	gb := f.gate("b")
