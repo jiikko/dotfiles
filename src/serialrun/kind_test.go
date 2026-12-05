@@ -80,6 +80,9 @@ func TestClassifyKind(t *testing.T) {
 		{[]string{"xcodebuild", "-scheme", "App", "archive"}, kindTest},
 		{[]string{"xcodebuild", "-resolvePackageDependencies"}, kindTest},
 		{[]string{"xcodebuild", "-showBuildSettings"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "build", "SYMROOT=/shared"}, kindTest},
+		{[]string{"xcodebuild", "-downloadPlatform", "iOS"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "build", "ONLY_ACTIVE_ARCH=YES"}, kindBuild},
 		{[]string{"env", "-C", "/x", "swift", "build"}, kindTest},
 		{[]string{"env", "--chdir=/x", "swift", "build"}, kindTest},
 		{[]string{"make", "test"}, kindTest},
@@ -332,10 +335,20 @@ func TestNestedTestUnderBuildIsRefused(t *testing.T) {
 		{"テスト", "--max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"},
 		{"別の checkout のビルド", "--max-wait 3 --kind build -- /bin/sh -c 'echo inner >> LOG'"},
 		{"別の列のテスト", "-l other --max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"}, // 別の列の札の持ち主が祖先か (heldInOtherLock) で見分ける
+		{"列を開けないテスト", "--max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"},           // 置き場を使えず順番を待たずに走る経路 (heldByToken)
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
 			inner := "env -u SERIAL_RUN_HELD " + bin + " " + strings.ReplaceAll(c.inner, "LOG", f.log)
+			if c.name == "列を開けないテスト" {
+				blocked := f.sub("statefile")
+				if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				inner = "env SERIAL_RUN_STATE_DIR=" + blocked + "/x " + bin + " " + strings.ReplaceAll(c.inner, "LOG", f.log)
+			}
+			errLog := f.sub("inner.err")
+			inner += " 2>> " + errLog
 			if c.name == "別の checkout のビルド" {
 				other := f.sub("wc")
 				if err := os.MkdirAll(other, 0o700); err != nil {
@@ -346,6 +359,10 @@ func TestNestedTestUnderBuildIsRefused(t *testing.T) {
 			rc, done := f.nestedUnder(inner)
 			if rc != rcTool || f.hasLog("inner") {
 				t.Fatalf("並んで走るビルドの中の入れ子を断らない: rc=%d log=%q", rc, f.logText())
+			}
+			// 125 は待ちの上限でも出るので、断った理由が出ていることを見る (列に並んで祖先を待った形を通さない)
+			if e := readFile(errLog); !strings.Contains(e, "ビルドとして並んだ") || strings.Contains(e, "待ちの上限") {
+				t.Fatalf("断った理由が出ていない: %q", e)
 			}
 			done()
 		})
@@ -465,6 +482,28 @@ func TestCheckoutOfIgnoresSpelling(t *testing.T) {
 	}
 }
 
+// git の rc 128 は、repo の外なら dir を checkout にし、repo の中 (safe.directory で拒まれた) なら決めない
+func TestCheckoutOfGit128InsideRepo(t *testing.T) {
+	bindir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bindir, "git"), []byte("#!/bin/sh\nexit 128\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bindir+":"+os.Getenv("PATH"))
+	repo := t.TempDir()
+	sub := filepath.Join(repo, "pkg")
+	for _, d := range []string{filepath.Join(repo, ".git"), sub} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c, ok := checkoutOf(sub, nil); ok {
+		t.Fatalf("repo の中の rc 128 で checkout を決めた: %q", c)
+	}
+	if _, ok := checkoutOf(t.TempDir(), nil); !ok {
+		t.Fatal("repo の外の rc 128 で checkout を決めない")
+	}
+}
+
 // checkout の dir が無いときは決めない (排他に倒す)
 func TestCheckoutOfMissingDir(t *testing.T) {
 	if c, ok := checkoutOf(t.TempDir(), []string{"swift", "build", "--package-path", "/nonexistent/x"}); ok {
@@ -491,7 +530,7 @@ func TestSettleRunFallsBackToTestWhenGitFails(t *testing.T) {
 
 // 既知のテストに --kind build を付けても、テストとして並べる (テストの排他を呼び出し側の指定で外させない)
 func TestSettleRunKeepsKnownTestExclusive(t *testing.T) {
-	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}} {
+	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}, {"go", "-C", "/x", "test"}, {"go", "-C=/x", "test"}} {
 		var errb strings.Builder
 		if opt := settleRun(options{kind: kindBuild, argv: argv}, t.TempDir(), &errb); opt.kind != kindTest {
 			t.Fatalf("%q が --kind build でビルドになった", argv)

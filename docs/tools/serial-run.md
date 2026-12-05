@@ -56,7 +56,7 @@ dotfiles の `_claude/settings.json` の PreToolUse hook が、**どの repo で
 
 ## 1.6. ビルドは並行、テストの実行は 1 本ずつ
 
-- ビルドに数えるのは `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` だけ (成果物の置き場を指す `-derivedDataPath`・`--scratch-path` などが無いもの)。
+- ビルドに数えるのは `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` だけ (成果物の置き場を指す `-derivedDataPath`・`--scratch-path`・`SYMROOT=` などが無いもの)。
   それ以外はテストとして 1 本ずつ流れ、走っている間はビルドも待つ。同じ checkout (worktree) のビルドどうしも 1 本ずつ
 - 自分の入口がビルドだけ (テストを走らせない) なら `serial-run --kind build -- <コマンド>` で並べると、別の worktree のビルドと並べて走る。
   `swift test` を共有にしたいなら、ビルドの段 (`swift build --build-tests`) とテストの段 (`swift test --skip-build`) を別々に通す (serial-run は 2 段に分けない)

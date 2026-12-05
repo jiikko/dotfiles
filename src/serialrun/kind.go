@@ -62,7 +62,11 @@ func classifyKind(argv []string) runKind {
 				}
 			}
 		}
-		if !hasFlag(words[1:], "-derivedDataPath", "-archivePath", "-resultBundlePath", "-clonedSourcePackagesDirPath", "-packageCachePath") {
+		if !hasFlag(words[1:], "-derivedDataPath", "-archivePath", "-resultBundlePath", "-clonedSourcePackagesDirPath", "-packageCachePath") &&
+			!slices.ContainsFunc(words[1:], func(a string) bool {
+				k, _, ok := strings.Cut(a, "=")
+				return ok && slices.Contains(xcodeOutputSettings, k)
+			}) {
 			return kindBuild
 		}
 	}
@@ -77,7 +81,11 @@ var xcodeNonBuildActions = map[string]bool{
 }
 
 // xcodeNonBuildFlagPrefixes はコンパイルではない動作に切り替える xcodebuild のフラグ (-xctestrun はテストだけの入力)
-var xcodeNonBuildFlagPrefixes = []string{"-xctestrun", "-export", "-import", "-resolvePackageDependencies", "-create-xcframework", "-list", "-show", "-version"}
+var xcodeNonBuildFlagPrefixes = []string{"-xctestrun", "-export", "-import", "-resolvePackageDependencies", "-create-xcframework", "-list", "-show", "-version",
+	"-download", "-runFirstLaunch", "-checkFirstLaunchStatus", "-license", "-find"}
+
+// xcodeOutputSettings は成果物の置き場を変える build setting (`SYMROOT=/shared` の形で渡す)。hasFlag の置き場のフラグと同じ扱い
+var xcodeOutputSettings = []string{"SYMROOT", "OBJROOT", "DSTROOT", "CONFIGURATION_BUILD_DIR", "CONFIGURATION_TEMP_DIR", "BUILD_DIR", "BUILD_ROOT", "SHARED_PRECOMPS_DIR", "PROJECT_TEMP_DIR"}
 
 // hasFlag は words に flags のどれか (`--x v` か `--x=v`) があるか。
 // 🚨 成果物の置き場を指すフラグがあれば、ビルドでもテストとして並べる: worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書く
@@ -132,12 +140,28 @@ func checkoutOf(cwd string, argv []string) (string, bool) {
 			return "", false
 		}
 		p = s
-	case errors.As(err, &ee) && ee.ExitCode() == 128:
-		// git の外 (か dir が無い。無ければ dirKey が ok=false を返す)。dir そのものを checkout にする
+	case errors.As(err, &ee) && ee.ExitCode() == 128 && !insideGitDir(dir):
+		// git の外 (か dir が無い。無ければ dirKey が ok=false を返す)。dir そのものを checkout にする。
+		// 🚨 rc 128 だけで外と読まない: repo の中でも safe.directory で拒まれると 128 になり、同じ repo の 2 つのサブディレクトリを別の checkout と読む
 	default:
 		return "", false
 	}
 	return dirKey(p)
+}
+
+// insideGitDir は dir かその上のどれかに .git (dir か worktree のファイル) があるか。git の rc 128 が「repo の外」か「repo の中で拒まれた」かを
+// git の文言 (翻訳される) に頼らずに分ける
+func insideGitDir(dir string) bool {
+	for d := dir; ; {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return true
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return false
+		}
+		d = up
+	}
 }
 
 // dirKey は dir の実体 (dev, ino) を "dev:ino" で返す。パスの文字列は比べない: 大小文字を区別しない APFS では
@@ -201,8 +225,17 @@ func knownTest(argv []string) bool {
 		return false
 	}
 	switch filepath.Base(words[0]) {
-	case "swift", "go":
+	case "swift":
 		return words[1] == "test"
+	case "go":
+		rest := words[1:]
+		for len(rest) > 0 && strings.HasPrefix(rest[0], "-C") { // go -C dir test / go -C=dir test
+			if rest[0] == "-C" && len(rest) > 1 {
+				rest = rest[1:]
+			}
+			rest = rest[1:]
+		}
+		return len(rest) > 0 && rest[0] == "test"
 	case "xcodebuild":
 		return slices.ContainsFunc(words[1:], func(a string) bool {
 			return a == "test" || a == "test-without-building" || strings.HasPrefix(a, "-xctestrun")

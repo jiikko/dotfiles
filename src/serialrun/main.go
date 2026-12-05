@@ -152,7 +152,29 @@ func run(args []string, stderr io.Writer) int {
 			return runWithQueue(q, opt, stderr)
 		}
 	}
+	// 列を使えなくても、ビルドの札の中から打った入れ子なら断る判定は通す (順番を待たずに走らせると、並んで走る別のビルドと重なる)
+	if anc, ok := heldByToken(); ok {
+		cwd, _ := os.Getwd()
+		if why := nestedRefusal(anc, settleRun(opt, cwd, stderr)); why != "" {
+			fmt.Fprintf(stderr, "serial-run: %s。%s\n", why, notRunHint)
+			return rcTool
+		}
+	}
 	return runUnqueued(opt.argv, err, stderr)
+}
+
+// heldByToken は SERIAL_RUN_HELD の値が指す置き場で、祖先の札を探す (置き場の親が使えないときの入れ子の判定)
+func heldByToken() (ticketInfo, bool) {
+	v := os.Getenv(heldEnv)
+	dir, _, _, ok := parseHeld(v)
+	if !ok {
+		return ticketInfo{}, false
+	}
+	q, err := openExistingQueue(dir)
+	if err != nil {
+		return ticketInfo{}, false
+	}
+	return q.heldByAncestor(v)
 }
 
 // runStatus は見るだけの入口。置き場を作らない (typo の lock 名で空の置き場を作り「無い」と答えない)
@@ -216,14 +238,8 @@ func nestedAncestor(q queue) (ticketInfo, bool) {
 // 祖先で見る枝は、持ち主が生きている (flock を持つ) 札だけを数える (ビルドは並んで走るので先頭に限らない)。開始時刻で確かめられない孤児の札は、
 // 子の pid の使い回しで関係の無い祖先 (シェル・Claude Code) と一致しうるので、全部の列の素通しの根拠にしない
 func heldInOtherLock(base, self string) (ticketInfo, bool) {
-	if v := os.Getenv(heldEnv); v != "" {
-		if dir, _, _, ok := parseHeld(v); ok {
-			if q, err := openExistingQueue(dir); err == nil {
-				if info, ok := q.heldByAncestor(v); ok {
-					return info, true
-				}
-			}
-		}
+	if info, ok := heldByToken(); ok {
+		return info, true
 	}
 	ents, err := os.ReadDir(base)
 	if err != nil {
@@ -536,18 +552,18 @@ func (w *waiter) blocking() ([]pred, error) {
 // wakeBuf は札の待ちの送り先の容量。送りは詰まったら捨てる (blockUntilReleased) ので、溢れても起きるのが保険の見直しまで遅れるだけ
 const wakeBuf = 256
 
-// isBuild は seq の札がビルドか (読めなければ false)
-func (w *waiter) isBuild(seq int64) bool {
+// isOtherCheckoutBuild は seq の札が別の checkout のビルドか (読めなければ false)。上限の本数で止めるのはこれらだけで、どれが先に終わってもよいように見張る
+func (w *waiter) isOtherCheckoutBuild(seq int64) bool {
 	info, ok := w.q.readInfo(seq)
-	return ok && runKind(info.Kind) == kindBuild
+	return ok && runKind(info.Kind) == kindBuild && info.Checkout != "" && info.Checkout != w.info.Checkout
 }
 
 // waitPredecessors は自分の走り出しを止めている前の札 (blocking) が無くなるまで待つ。
 // 待ち方はイベント駆動: 止めている札それぞれに blocking の flock をかけて眠り、どれかの持ち主が lock を外したら起きて数え直す
 // (ユーザー指示 2026-10-22。ポーリングにしない)。新しく来た人は必ず大きい番号になるので、前の札は減る一方。
-// 見るのは止めている札の最後の 1 枚とビルドの札。最後の札が残る間は走れず (外れたら数え直して次の最後を見る)、ビルドは並んで走り
-// 「前のビルドが上限の本数」で止めるので、どれが先に終わってもよいように全部を見る。
-// 🚨 テストの札を全部は見ない: 数百本並ぶと待ち手ごとに数百の flock の goroutine と fd を持ち、fd が尽きると見張りを張れない
+// 見るのは止めている札の最後の 1 枚と、別の checkout のビルドの札。最後の札が残る間は走れず (外れたら数え直して次の最後を見る)、
+// 別の checkout のビルドは並んで走り「前のビルドが上限の本数」で止めるので、どれが先に終わってもよいように全部を見る。
+// 🚨 テストの札・同じ checkout の札を全部は見ない: 数百本並ぶと待ち手ごとに数百の flock の goroutine と fd を持ち、fd が尽きると見張りを張れない
 // 起きる理由が壊れていたとき (起こされない) の保険として、fallback ごとに列挙し直す。
 func (w *waiter) waitPredecessors(deadline <-chan time.Time, sigs <-chan os.Signal) (waitResult, syscall.Signal) {
 	fallback := time.NewTicker(w.tn.fallback)
@@ -575,7 +591,7 @@ func (w *waiter) waitPredecessors(deadline <-chan time.Time, sigs <-chan os.Sign
 				case p.state != stateAlive:
 					recheck = time.After(w.tn.recheck)
 				case watching[p.seq]:
-				case i == len(preds)-1 || w.isBuild(p.seq):
+				case i == len(preds)-1 || w.isOtherCheckoutBuild(p.seq):
 					watching[p.seq] = true
 					if !w.tn.noBlock {
 						go blockUntilReleased(w.q.ticketPath(p.seq), p.seq, woke, failed)

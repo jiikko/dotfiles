@@ -138,12 +138,12 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
 - 種類の決め方: `--kind build|test` があればそれ。無ければ `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` がビルド。
   それ以外 (`swift test`・`xcodebuild test` / `archive` / `clean` / `-exportArchive`・`make test*`・`go test`・`mutate-verify`・`serial-run -- npm test` など) はテスト。
   判定できないものはテストに倒す (並行に倒すと、テストが他の 1 本と重なる)
-  - 成果物の置き場を指すビルド (`-derivedDataPath`・`-archivePath`・`--scratch-path`・`--build-path` など) もテストとして並べる。worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書くため (置き場ごとの lock は持たない)
+  - 成果物の置き場を指すビルド (`-derivedDataPath`・`-archivePath`・`--scratch-path`・`--build-path`・`SYMROOT=` などの build setting) もテストとして並べる。worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書くため (置き場ごとの lock は持たない)
   - `env -S` (値の文字列を分けて別のコマンドを起こす) と `env -C` (cwd を変える) の後ろもテストとして並べる
-  - `swift test`・テストの action の `xcodebuild`・`go test` は `--kind build` を付けてもテストとして並べる (テストの排他を呼び出し側の指定で外させない)
+  - `swift test`・テストの action の `xcodebuild`・`go test` (`go -C dir test` も) は `--kind build` を付けてもテストとして並べる (テストの排他を呼び出し側の指定で外させない)
 - 🚨 同じ checkout のビルドは 1 本ずつ。同じ checkout で xcodebuild と swift build が重なると package graph の解決が止まる (`_claude/rules/no-concurrent-spm-build-during-xcodebuild.md`)。
   checkout はビルドする対象から決める (`swift build --package-path`・`xcodebuild -project` / `-workspace` の親。無ければ cwd) の git の toplevel (git の外は対象の dir) の実体 `(dev, ino)`。
-  パスの文字列では比べない (大小文字を区別しない APFS では同じ dir を 2 つの綴りで指せる)。git が時間切れ・失敗したときと dir が無いときは、ビルドをテストとして並べる (stderr に出す)
+  パスの文字列では比べない (大小文字を区別しない APFS では同じ dir を 2 つの綴りで指せる)。git が時間切れ・失敗したとき (repo の中の rc 128 = safe.directory で拒まれた、も含む) と dir が無いときは、ビルドをテストとして並べる (stderr に出す)
 - 同時に走るビルドは 2 本まで (`SERIAL_RUN_MAX_BUILDS` で変える。0 は上限なし)。swift build・xcodebuild は 1 本でもコアを使い切るので、本数を増やしても速くならずメモリだけ増える。
   上限は待ち手ごとに自分の環境の値で数える (列の設定ではない)。変えるなら全部の呼び出し元の環境で揃える
 - 順番 (`blockers`): テストは前の札が全部止める。ビルドは前のテストの札・種類の無い札 (古いバージョン)・同じ checkout の札・開けない札が止め、前のビルドが上限の本数以上ならそれも止める。
