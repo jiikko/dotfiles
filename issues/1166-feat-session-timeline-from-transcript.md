@@ -1,5 +1,7 @@
 # 1166 (feat): セッションの時間の内訳を transcript と serial-run の history.log から出す道具
 
+> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-05〜）
+
 起票日: 2026-12-05
 
 ## 概要
