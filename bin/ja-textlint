@@ -18,7 +18,7 @@
 #   引数はこのスクリプトで読まず、textlint と同じ関数で読む bin/lib/ja_textlint_targets.cjs に任せる (`-f=json`・`--` の後ろの名前なども textlint と同じに読む)。
 #   補助が失敗したら textlint だけ掛けて rc 3 以上。textlint の依存が無いときは、オプションの無い形 (ファイルだけ) のときだけ拡張子で選んで掛ける。
 #   `--fail-on error` を付けて起こすので、warn と info だけなら rc 0 (textlint の warning と同じ扱い)。
-#   textlint の出力だけを返し ja-writing lint を掛けない形 (標準エラーに 1 行出す): --fix / --dry-run・-f / --format が stylish 以外・-o・textlint が引数を読めないとき。
+#   textlint の出力だけを返し ja-writing lint を掛けない形 (標準エラーに 1 行出す): --fix / --dry-run / --profile・-f / --format が stylish 以外・-o・textlint が引数を読めないとき。
 #     --fix は ja-writing lint が直さないので、直した後にもう一度打つ。整形の指定は機械が読む出力で、別の形の文を混ぜると読めなくなる
 #     (_claude/hooks/ja-textlint-on-edit.sh は -f json を jq で読む)。
 #   -h・-v・--init・--print-config・--mcp は textlint だけで、何も足さない。
