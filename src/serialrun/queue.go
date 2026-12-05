@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,12 +53,15 @@ type ticketInfo struct {
 	// Session は札を出した Claude Code の session の id (環境の CLAUDE_CODE_SESSION_ID。Claude の外から打てば空)。
 	// edit-guard が「この hook を呼んだ session が起こした run か」を、hook の入力の session_id と比べて決める (edit_guard.go)
 	Session string `json:"session,omitempty"`
+	// Kind は 1 本の種類 (build / test)。空 (古いバージョンの札) はテストとして扱う (排他の向き)。Checkout はその checkout の実パス (kind.go の blockers)
+	Kind     string `json:"kind,omitempty"`
+	Checkout string `json:"checkout,omitempty"`
 	// V は札の書式の版 (今は ticketVersion)。読む側の判定には使っていない (子の開始時刻は ChildStartUTC の有無で見る)。書式を変えるときの目印
 	V int `json:"v,omitempty"`
 }
 
-// ticketVersion は今の札の書式の版 (4: session を足した。3: seq を外し run_start を足した。2: ChildStartUTC と Pgid を持つ)
-const ticketVersion = 4
+// ticketVersion は今の札の書式のバージョン (5: kind と checkout を足した。4: session を足した。3: seq を外し run_start を足した。2: ChildStartUTC と Pgid を持つ)
+const ticketVersion = 5
 
 // unverifiedOrphanTTL は、子の同一性を開始時刻で確かめられない孤児の札を生かしておく上限。確かめられない札の pid を、
 // 子が死んだ後に無関係な長命のプロセスが使い回すと、札は消えず、後ろは毎回待ちの上限まで待たされる
@@ -478,14 +482,16 @@ func (t *ticket) setChild(pid int, runStart time.Time) error {
 	return errors.New("ps で子の開始時刻を取れない")
 }
 
-// release は札を消して閉じ、最後に run.lock (持っていれば) を放す。
+// release は札を消して閉じ、最後に run.lock と checkout の lock (持っていれば。nil は飛ばす) を放す。
 // 🚨 札を消してから run.lock を放す。後ろの待ち手は札の flock で起きて run.lock を取りに来るので、逆にすると
 // 札が残ったまま run.lock が空き、起きた待ち手がまだ前に札があると読んで眠り直す (遅れるだけで壊れはしない)
-func (t *ticket) release(runLock *os.File) {
+func (t *ticket) release(locks ...*os.File) {
 	_ = os.Remove(t.path)
 	_ = t.f.Close()
-	if runLock != nil {
-		_ = runLock.Close()
+	for _, l := range locks {
+		if l != nil {
+			_ = l.Close()
+		}
 	}
 }
 
@@ -523,30 +529,45 @@ func (q queue) appendHistory(e historyEntry) {
 		seq, e.enq.Format(time.RFC3339), e.waited.Seconds(), ran, rc, printable(e.cwd), e.cmd, e.outcome)
 }
 
-// blockUntilReleased は path の札に blocking の flock をかけて眠り、持ち主が lock を外したら woke を閉じる
+// blockUntilReleased は札 seq に blocking の flock をかけて眠り、持ち主が lock を外したら woke へ seq を送る
 // (取った lock はすぐ放す。死んだ札を消すのは起きた側が列挙し直すときに行う)。
 // blocking の flock は止められないので goroutine で待つ。待ち手が抜けるときはプロセスごと終わり、lock はカーネルが外す
-// 🚨 札を開けない・flock が失敗したときは woke で起こさず failed を閉じる。即座に起こし返すと、列挙し直して
+// 🚨 札を開けない・flock が失敗したときは woke で起こさず failed へ送る。即座に起こし返すと、列挙し直して
 // また同じ札で眠ろうとする空回り (CPU 100%) になる。呼び出し側は failed を見て、短い間隔の見直しに切り替える
-func blockUntilReleased(path string, woke, failed chan<- struct{}) {
+// 🚨 送りで止まらない (詰まっていたら捨てる)。止まると、取った flock を持ったまま残り、持ち主が SIGKILL で死んで残った札を
+// 他の待ち手に生きていると見せ続ける。受け手が先に抜けた (自分の番が来た) 後の送りも同じ
+func blockUntilReleased(path string, seq int64, woke, failed chan<- int64) {
+	send := func(ch chan<- int64) {
+		select {
+		case ch <- seq:
+		default:
+		}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			close(woke)
+			send(woke)
 		} else {
-			close(failed)
+			send(failed)
 		}
 		return
 	}
 	defer f.Close()
 	if err := flock(f, syscall.LOCK_EX); err != nil {
-		close(failed)
+		send(failed)
 		return
 	}
-	close(woke)
+	send(woke)
 }
 
-// blockLock は f に blocking の flock をかけ、取れたら結果を返す
-func blockLock(f *os.File, got chan<- error) {
-	got <- flock(f, syscall.LOCK_EX)
+// blockLock は f に blocking の flock (how は LOCK_EX か LOCK_SH) をかけ、取れたら結果を返す
+func blockLock(f *os.File, how int, got chan<- error) {
+	got <- flock(f, how)
+}
+
+// checkoutLockPath は checkout ごとの lock (ビルドが走る間 LOCK_EX で持つ)。置き場の中に checkout の実パスの hash で置き、消さない
+// (run.lock と同じく、走っている持ち主が古い inode を持つので、消すと同じ checkout の 2 本が別の inode を取る)
+func (q queue) checkoutLockPath(checkout string) string {
+	sum := sha256.Sum256([]byte(checkout))
+	return filepath.Join(q.dir, "checkout", hex.EncodeToString(sum[:8])+".lock")
 }

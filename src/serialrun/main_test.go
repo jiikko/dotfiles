@@ -1429,7 +1429,7 @@ func TestStatusShowsOrphanChildAsRunning(t *testing.T) {
 	}
 	writeDeadTicket(t, f, ticketInfo{Pid: 999999, Start: time.Now().Add(-time.Minute), Cmd: "make test", ChildPid: child, ChildStartUTC: start, V: ticketVersion})
 	rc, out, _ := f.status()
-	if rc != 0 || !strings.Contains(out, "先頭") || !strings.Contains(out, "子 pid "+strconv.Itoa(child)+" がまだ走っている") || strings.Contains(out, "無い") {
+	if rc != 0 || !strings.Contains(out, "実行\t") || !strings.Contains(out, "子 pid "+strconv.Itoa(child)+" がまだ走っている") || strings.Contains(out, "無い") {
 		t.Fatalf("孤児の子を走っているものとして出さない: rc=%d out=%q", rc, out)
 	}
 }
