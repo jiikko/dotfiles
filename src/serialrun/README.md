@@ -138,8 +138,9 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
 - 種類の決め方: `--kind build|test` があればそれ。無ければ `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` がビルド。
   それ以外 (`swift test`・`xcodebuild test` / `archive` / `clean` / `-exportArchive`・`make test*`・`go test`・`mutate-verify`・`serial-run -- npm test` など) はテスト。
   判定できないものはテストに倒す (並行に倒すと、テストが他の 1 本と重なる)
-  - 成果物の置き場を指すビルド (`-derivedDataPath`・`-archivePath`・`--scratch-path`・`--build-path`・`SYMROOT=` などの build setting) もテストとして並べる。worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書くため (置き場ごとの lock は持たない)
-  - `env -S` (値の文字列を分けて別のコマンドを起こす) と `env -C` (cwd を変える) の後ろもテストとして並べる
+  - 成果物の置き場を指すビルド (`-derivedDataPath`・`-archivePath`・`--scratch-path`・`--build-path`・`SYMROOT=` などの build setting・中で置き場を変えうる `-xcconfig`) もテストとして並べる。worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書くため (置き場ごとの lock は持たない)
+  - `env -S` (値の文字列を分けて別のコマンドを起こす) と `env -C` (cwd を変える) の後ろもテストとして並べる (`--kind build` を付けても)
+  - xcodebuild の action は、値を取るフラグ (`-scheme` など) の次の語を除いて読む (`-scheme test build` はビルド)。知らないフラグの値が偶然 `test` ならテストに倒れる
   - `swift test`・テストの action の `xcodebuild`・`go test` (`go -C dir test` も) は `--kind build` を付けてもテストとして並べる (テストの排他を呼び出し側の指定で外させない)
 - 🚨 同じ checkout のビルドは 1 本ずつ。同じ checkout で xcodebuild と swift build が重なると package graph の解決が止まる (`_claude/rules/no-concurrent-spm-build-during-xcodebuild.md`)。
   checkout はビルドする対象から決める (`swift build --package-path`・`xcodebuild -project` / `-workspace` の親。無ければ cwd) の git の toplevel (git の外は対象の dir) の実体 `(dev, ino)`。

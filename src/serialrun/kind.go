@@ -37,12 +37,8 @@ func classifyKind(argv []string) runKind {
 	if len(words) < 2 {
 		return kindTest
 	}
-	// env -S は値の中の文字列を分けて別のコマンドを起こし (`env -S 'sh -c "go test"' swift build` の swift build は引数になる)、
-	// env -C は cwd を変える (checkout を引数から決められない)。どちらもテストに倒す
-	for _, a := range argv[:len(argv)-len(words)] {
-		if strings.HasPrefix(a, "-S") || strings.HasPrefix(a, "-C") || strings.HasPrefix(a, "--split-string") || strings.HasPrefix(a, "--chdir") {
-			return kindTest
-		}
+	if opaqueEnv(argv) {
+		return kindTest
 	}
 	switch filepath.Base(words[0]) {
 	case "swift":
@@ -50,19 +46,20 @@ func classifyKind(argv []string) runKind {
 			return kindBuild
 		}
 	case "xcodebuild":
-		// action は値を取るフラグの後ろの語と区別できないので、コンパイル以外の action の語・フラグがどこかにあればテストにする。
-		// 値が偶然 test (`-scheme test`) でもテストに倒れる (排他の向き)
+		// コンパイル以外の action の語・フラグがあればテストにする。値を取るフラグ (xcodeValueFlags) の次の語は action として見ない
+		// (`-scheme test build` はビルド)。知らないフラグの値が偶然 test でもテストに倒れる (排他の向き)
 		for _, a := range words[1:] {
-			if xcodeNonBuildActions[a] {
-				return kindTest
-			}
 			for _, pre := range xcodeNonBuildFlagPrefixes {
 				if strings.HasPrefix(a, pre) {
 					return kindTest
 				}
 			}
 		}
-		if !hasFlag(words[1:], "-derivedDataPath", "-archivePath", "-resultBundlePath", "-clonedSourcePackagesDirPath", "-packageCachePath") &&
+		if slices.ContainsFunc(xcodeActionWords(words[1:]), func(a string) bool { return xcodeNonBuildActions[a] }) {
+			return kindTest
+		}
+		// -xcconfig は中で置き場 (SYMROOT など) を変えうるので、置き場の指定と同じ扱いにする
+		if !hasFlag(words[1:], "-derivedDataPath", "-archivePath", "-resultBundlePath", "-clonedSourcePackagesDirPath", "-packageCachePath", "-xcconfig") &&
 			!slices.ContainsFunc(words[1:], func(a string) bool {
 				k, _, ok := strings.Cut(a, "=")
 				return ok && slices.Contains(xcodeOutputSettings, k)
@@ -71,6 +68,40 @@ func classifyKind(argv []string) runKind {
 		}
 	}
 	return kindTest
+}
+
+// opaqueEnv は前置きの env が引数から読めない形か。env -S は値の中の文字列を分けて別のコマンドを起こし
+// (`env -S 'sh -c "go test"' swift build` の swift build は引数になる)、env -C は cwd を変える (checkout を引数から決められない)
+func opaqueEnv(argv []string) bool {
+	words := unwrapPrefix(argv)
+	return slices.ContainsFunc(argv[:len(argv)-len(words)], func(a string) bool {
+		return strings.HasPrefix(a, "-S") || strings.HasPrefix(a, "-C") || strings.HasPrefix(a, "--split-string") || strings.HasPrefix(a, "--chdir")
+	})
+}
+
+// xcodeValueFlags は次の語を値に取る xcodebuild のフラグ (その値は action ではない)
+var xcodeValueFlags = map[string]bool{
+	"-scheme": true, "-target": true, "-project": true, "-workspace": true, "-configuration": true, "-destination": true,
+	"-sdk": true, "-arch": true, "-xcconfig": true, "-derivedDataPath": true, "-resultBundlePath": true, "-archivePath": true,
+	"-exportPath": true, "-exportOptionsPlist": true, "-testPlan": true, "-toolchain": true, "-jobs": true,
+	"-destination-timeout": true, "-clonedSourcePackagesDirPath": true, "-packageCachePath": true, "-xctestrun": true,
+	"-testProductsPath": true, "-resultStreamPath": true, "-scmProvider": true, "-localizationPath": true, "-exportLanguage": true,
+}
+
+// xcodeActionWords は xcodebuild の引数のうち、フラグでもフラグの値でもない語 (action と build setting の代入)
+func xcodeActionWords(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case xcodeValueFlags[a]:
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // xcodeNonBuildActions はコンパイルだけではない xcodebuild の action (ビルドにするのは build・build-for-testing・action 無しだけ。
@@ -85,7 +116,8 @@ var xcodeNonBuildFlagPrefixes = []string{"-xctestrun", "-export", "-import", "-r
 	"-download", "-runFirstLaunch", "-checkFirstLaunchStatus", "-license", "-find"}
 
 // xcodeOutputSettings は成果物の置き場を変える build setting (`SYMROOT=/shared` の形で渡す)。hasFlag の置き場のフラグと同じ扱い
-var xcodeOutputSettings = []string{"SYMROOT", "OBJROOT", "DSTROOT", "CONFIGURATION_BUILD_DIR", "CONFIGURATION_TEMP_DIR", "BUILD_DIR", "BUILD_ROOT", "SHARED_PRECOMPS_DIR", "PROJECT_TEMP_DIR"}
+var xcodeOutputSettings = []string{"SYMROOT", "OBJROOT", "DSTROOT", "CONFIGURATION_BUILD_DIR", "CONFIGURATION_TEMP_DIR", "BUILD_DIR", "BUILD_ROOT",
+	"BUILT_PRODUCTS_DIR", "TARGET_BUILD_DIR", "SHARED_PRECOMPS_DIR", "PROJECT_TEMP_DIR"}
 
 // hasFlag は words に flags のどれか (`--x v` か `--x=v`) があるか。
 // 🚨 成果物の置き場を指すフラグがあれば、ビルドでもテストとして並べる: worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書く
@@ -237,18 +269,17 @@ func knownTest(argv []string) bool {
 		}
 		return len(rest) > 0 && rest[0] == "test"
 	case "xcodebuild":
-		return slices.ContainsFunc(words[1:], func(a string) bool {
-			return a == "test" || a == "test-without-building" || strings.HasPrefix(a, "-xctestrun")
-		})
+		return slices.ContainsFunc(words[1:], func(a string) bool { return strings.HasPrefix(a, "-xctestrun") }) ||
+			slices.ContainsFunc(xcodeActionWords(words[1:]), func(a string) bool { return a == "test" || a == "test-without-building" })
 	}
 	return false
 }
 
 // settleRun は opt.checkout を決める。次のときはビルドでもテストとして並べる (排他。黙らずに stderr に出す):
-// checkout を決められない・`--kind build` を付けた既知のテスト (テストの排他は呼び出し側の指定で外させない)
+// checkout を決められない・`--kind build` を付けた既知のテストと env -S / -C の後ろ (テストの排他は呼び出し側の指定で外させない)
 func settleRun(opt options, cwd string, stderr io.Writer) options {
-	if opt.kind == kindBuild && knownTest(opt.argv) {
-		fmt.Fprintf(stderr, "serial-run: 🚨 テストを走らせるコマンドなので、--kind build を付けてもテストとして 1 本ずつ並べる\n")
+	if opt.kind == kindBuild && (knownTest(opt.argv) || opaqueEnv(opt.argv)) {
+		fmt.Fprintf(stderr, "serial-run: 🚨 テストを走らせるコマンドか、env -S / -C で中身を読めないので、--kind build を付けてもテストとして 1 本ずつ並べる\n")
 		opt.kind = kindTest
 	}
 	c, ok := checkoutOf(cwd, opt.argv)

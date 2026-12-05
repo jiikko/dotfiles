@@ -83,6 +83,10 @@ func TestClassifyKind(t *testing.T) {
 		{[]string{"xcodebuild", "-scheme", "App", "build", "SYMROOT=/shared"}, kindTest},
 		{[]string{"xcodebuild", "-downloadPlatform", "iOS"}, kindTest},
 		{[]string{"xcodebuild", "-scheme", "App", "build", "ONLY_ACTIVE_ARCH=YES"}, kindBuild},
+		{[]string{"xcodebuild", "-scheme", "test", "build"}, kindBuild},
+		{[]string{"xcodebuild", "-scheme", "clean", "-configuration", "archive"}, kindBuild},
+		{[]string{"xcodebuild", "-scheme", "App", "-xcconfig", "common.xcconfig", "build"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "build", "BUILT_PRODUCTS_DIR=/shared"}, kindTest},
 		{[]string{"env", "-C", "/x", "swift", "build"}, kindTest},
 		{[]string{"env", "--chdir=/x", "swift", "build"}, kindTest},
 		{[]string{"make", "test"}, kindTest},
@@ -335,7 +339,7 @@ func TestNestedTestUnderBuildIsRefused(t *testing.T) {
 		{"テスト", "--max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"},
 		{"別の checkout のビルド", "--max-wait 3 --kind build -- /bin/sh -c 'echo inner >> LOG'"},
 		{"別の列のテスト", "-l other --max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"}, // 別の列の札の持ち主が祖先か (heldInOtherLock) で見分ける
-		{"列を開けないテスト", "--max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"},           // 置き場を使えず順番を待たずに走る経路 (heldByToken)
+		{"列を開けないテスト", "--max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"},        // 置き場を使えず順番を待たずに走る経路 (heldByToken)
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
@@ -530,15 +534,17 @@ func TestSettleRunFallsBackToTestWhenGitFails(t *testing.T) {
 
 // 既知のテストに --kind build を付けても、テストとして並べる (テストの排他を呼び出し側の指定で外させない)
 func TestSettleRunKeepsKnownTestExclusive(t *testing.T) {
-	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}, {"go", "-C", "/x", "test"}, {"go", "-C=/x", "test"}} {
+	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}, {"go", "-C", "/x", "test"}, {"go", "-C=/x", "test"}, {"env", "-S", "swift test"}} {
 		var errb strings.Builder
 		if opt := settleRun(options{kind: kindBuild, argv: argv}, t.TempDir(), &errb); opt.kind != kindTest {
 			t.Fatalf("%q が --kind build でビルドになった", argv)
 		}
 	}
-	var errb strings.Builder
-	if opt := settleRun(options{kind: kindBuild, argv: []string{"make", "build"}}, t.TempDir(), &errb); opt.kind != kindBuild {
-		t.Fatal("未知のコマンドの --kind build を外した")
+	for _, argv := range [][]string{{"make", "build"}, {"xcodebuild", "-scheme", "test", "build"}} {
+		var errb strings.Builder
+		if opt := settleRun(options{kind: kindBuild, argv: argv}, t.TempDir(), &errb); opt.kind != kindBuild {
+			t.Fatalf("テストではない %q の --kind build を外した", argv)
+		}
 	}
 }
 
