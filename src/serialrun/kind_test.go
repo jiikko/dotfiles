@@ -489,6 +489,20 @@ func TestSettleRunFallsBackToTestWhenGitFails(t *testing.T) {
 	}
 }
 
+// 既知のテストに --kind build を付けても、テストとして並べる (テストの排他を呼び出し側の指定で外させない)
+func TestSettleRunKeepsKnownTestExclusive(t *testing.T) {
+	for _, argv := range [][]string{{"swift", "test"}, {"xcodebuild", "-scheme", "A", "test"}, {"go", "test", "./..."}} {
+		var errb strings.Builder
+		if opt := settleRun(options{kind: kindBuild, argv: argv}, t.TempDir(), &errb); opt.kind != kindTest {
+			t.Fatalf("%q が --kind build でビルドになった", argv)
+		}
+	}
+	var errb strings.Builder
+	if opt := settleRun(options{kind: kindBuild, argv: []string{"make", "build"}}, t.TempDir(), &errb); opt.kind != kindBuild {
+		t.Fatal("未知のコマンドの --kind build を外した")
+	}
+}
+
 // checkout の lock を開けないビルドは、run.lock を排他で取って走る (走らずに 125 で落ちない。並んで走るビルドとも重ならない)
 func TestBuildRunsExclusiveWhenCheckoutLockUnusable(t *testing.T) {
 	f := newFixture(t)

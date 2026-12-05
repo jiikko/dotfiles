@@ -194,8 +194,30 @@ func targetDir(cwd string, argv []string) string {
 	return cwd
 }
 
-// settleRun は opt.checkout を決める。ビルドなのに checkout を決められないときは、テストとして並べる (排他。黙らずに stderr に出す)
+// knownTest は、テストを走らせると分かっているコマンドか (`swift test`・テストの action の xcodebuild・`go test`)
+func knownTest(argv []string) bool {
+	words := unwrapPrefix(argv)
+	if len(words) < 2 {
+		return false
+	}
+	switch filepath.Base(words[0]) {
+	case "swift", "go":
+		return words[1] == "test"
+	case "xcodebuild":
+		return slices.ContainsFunc(words[1:], func(a string) bool {
+			return a == "test" || a == "test-without-building" || strings.HasPrefix(a, "-xctestrun")
+		})
+	}
+	return false
+}
+
+// settleRun は opt.checkout を決める。次のときはビルドでもテストとして並べる (排他。黙らずに stderr に出す):
+// checkout を決められない・`--kind build` を付けた既知のテスト (テストの排他は呼び出し側の指定で外させない)
 func settleRun(opt options, cwd string, stderr io.Writer) options {
+	if opt.kind == kindBuild && knownTest(opt.argv) {
+		fmt.Fprintf(stderr, "serial-run: 🚨 テストを走らせるコマンドなので、--kind build を付けてもテストとして 1 本ずつ並べる\n")
+		opt.kind = kindTest
+	}
 	c, ok := checkoutOf(cwd, opt.argv)
 	if !ok && opt.kind == kindBuild {
 		fmt.Fprintf(stderr, "serial-run: 🚨 ビルドする checkout を決められない (git が時間切れか失敗した) ので、テストとして 1 本ずつ並べる: %s\n", targetDir(cwd, opt.argv))

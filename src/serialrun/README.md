@@ -140,6 +140,7 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
   判定できないものはテストに倒す (並行に倒すと、テストが他の 1 本と重なる)
   - 成果物の置き場を指すビルド (`-derivedDataPath`・`-archivePath`・`--scratch-path`・`--build-path` など) もテストとして並べる。worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書くため (置き場ごとの lock は持たない)
   - `env -S` (値の文字列を分けて別のコマンドを起こす) と `env -C` (cwd を変える) の後ろもテストとして並べる
+  - `swift test`・テストの action の `xcodebuild`・`go test` は `--kind build` を付けてもテストとして並べる (テストの排他を呼び出し側の指定で外させない)
 - 🚨 同じ checkout のビルドは 1 本ずつ。同じ checkout で xcodebuild と swift build が重なると package graph の解決が止まる (`_claude/rules/no-concurrent-spm-build-during-xcodebuild.md`)。
   checkout はビルドする対象から決める (`swift build --package-path`・`xcodebuild -project` / `-workspace` の親。無ければ cwd) の git の toplevel (git の外は対象の dir) の実体 `(dev, ino)`。
   パスの文字列では比べない (大小文字を区別しない APFS では同じ dir を 2 つの綴りで指せる)。git が時間切れ・失敗したときと dir が無いときは、ビルドをテストとして並べる (stderr に出す)
