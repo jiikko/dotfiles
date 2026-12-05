@@ -143,11 +143,14 @@ same="$TMP_ROOT/same.md"
 block=$(for _ in $(seq 500); do printf '黙って捨てる。\n'; done)
 expect_contains "同じ行の多い new_string でも知らせる" "$(run "$(edit_input "$same" "$block")")" "ほか 980 件"
 
-# 行の区切りを textlint に揃える: 行の中の U+2028 (LS) で textlint は行を分ける。hook が分けないと行の番号が食い違って知らせが消える
+# 行の区切りを textlint に揃える: 行の中の U+2028 (LS)・U+2029 (PS) で textlint は行を分けない。hook が分けると行の番号が食い違って知らせが消える
+# 区切りの字は書いた行より前に置く (書いた行の中に置くと、hook が分けても分けなくても当たる行が書いた行に入り、違いが出ない)
 ls_f="$TMP_ROOT/ls.md"
-printf '一行目。\n二行目。\n前置き\xe2\x80\xa8後ろで潰す。\n' > "$ls_f"
-ls_new=$(printf '前置き\xe2\x80\xa8後ろで潰す。')
-expect_lines "行の中の U+2028 で textlint が行を分けても知らせる" "$(run "$(edit_input "$ls_f" "$ls_new")")" "4"
+printf '一行目。\n前置き\xe2\x80\xa8後ろ。\n黙って捨てる。\n' > "$ls_f"
+expect_lines "U+2028 を含む行より後ろの行も正しい行で知らせる" "$(run "$(edit_input "$ls_f" "黙って捨てる。")")" "3"
+ps_f="$TMP_ROOT/ps.md"
+printf '一行目。\n前置き\xe2\x80\xa9後ろ。\n黙って捨てる。\n' > "$ps_f"
+expect_lines "U+2029 を含む行より後ろの行も正しい行で知らせる" "$(run "$(edit_input "$ps_f" "黙って捨てる。")")" "3"
 
 # CR だけで改行したファイルでも、textlint と同じ行の番号で知らせる
 cr_f="$TMP_ROOT/cr.md"

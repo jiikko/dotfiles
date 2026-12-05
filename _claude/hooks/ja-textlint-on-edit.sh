@@ -21,8 +21,6 @@
 #   (何もビルドされていない木では 2 回。初めてのビルドの後は 1 回作り直す。ja-textlint を 1 回打っても、中で 2 回起こすので入る)。
 #   --async にしない: 古いバイナリの結果を今の結果と取り違える。時間は 1 回 1 秒で止める (3000 行で 0.4 秒。一覧の無い repo では 2 回起こす。
 #   jq 3 + textlint 10 + 1 + 1 で hook の上限 15 秒に収める)。
-#   行の番号は ja-writing lint の数え方で、U+2028・U+2029 を改行に数えない。それを含む行より後ろの ja-writing の知らせは、範囲 (textlint に合わせて数える) と
-#   食い違って出ないことがある (分かっていて受ける。textlint の知らせを優先する)。
 #   ja-textlint は -f json のとき ja-writing lint を掛けない (機械が読む出力に別の形を混ぜない) ので、ここで直接起こす。
 # 🚨 **ja-writing lint で知らせる規則は jw_rules だけ** (2026-11-25 に dotfiles の文書 80 本の当たりを読んで決めた)。
 #   外したもの: emoji_prohibited (🚨 は dotfiles の書き方)・trailing_colon (行末の「:」も同じ)・dash_decoration など装飾のダッシュ (ユーザー決定)・
@@ -75,8 +73,9 @@ runtimeout="$hook_repo/bin/runtimeout"
 [ -x "$runtimeout" ] || exit 0
 
 # 書いた行の番号を鍵にした object を出す ({"all": true} は全部の行)。行は 1 始まり。
-# jq の indices と文字列の切り出しはどちらもコードポイント単位。行の区切りは textlint に揃える: CRLF・CR だけ・U+2028・U+2029 を
+# jq の indices と文字列の切り出しはどちらもコードポイント単位。行の区切りは textlint に揃える: CRLF と CR だけを
 # 位置を探す前に LF へ寄せる (CRLF のファイルでも new_string は LF で届く。揃えないと textlint と行の番号が食い違って知らせが消える)。
+# U+2028・U+2029 は行の中の字として残す。textlint (16 から) は改行に数えないので、LF へ寄せると行の番号が 1 つずつずれる。
 # - 行は「前にある改行の数 + 1」で数える。改行の位置は 1 度だけ集め、出現ごとに二分探索で引く (出現ごとに先頭から数え直すと、
 #   短い new_string の replace_all で出現の数の 2 乗で遅くなる)。split の要素数で数えない (空の文字列の split は 0 要素で、先頭が 0 行目になる)
 # - old_string にある行は書いた行に数えない。同じ行を old_string より多く書いたら (写し)、増えた分は書いた行に数える。
@@ -84,7 +83,7 @@ runtimeout="$hook_repo/bin/runtimeout"
 # - 鍵にした object にするのは重複を除くため (出現の数 × 行の数の配列にすると、知らせを組む段が指摘の数 × その数で遅くなる)
 # shellcheck disable=SC2016  # 単一引用符の中は jq のプログラム ($c は jq の変数)。runtimeout を前に置くと shellcheck が jq と見分けない
 ranges=$(printf '%s' "$input" | "$runtimeout" 3 jq -c --rawfile c "$file" '
-  def nl: gsub("\r\n"; "\n") | gsub("[\r\u2028\u2029]"; "\n");
+  def nl: gsub("\r\n"; "\n") | gsub("\r"; "\n");
   ($c | nl) as $c
   | if .tool_name == "Edit" then
       (.tool_input.new_string // "" | nl) as $s
