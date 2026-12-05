@@ -45,4 +45,7 @@ dotfiles の木は関係なく、dropbox-multi-video-player-electron の指示�
 - [x] 反証レビュー (opus 1 体。retro 1155 と一緒に。12-03 の変更の数え違い (CLAUDE.md は 5 回・`.claude/` も 4 回)・`INSTRUCTION_BUDGET_REPOS=off` の口・対応方針の前置きの誤りを直した)
 - [x] 方針を決める (ユーザー): 2026-12-04 に方針 1 (dropbox の指示ファイルを縮める) を選んだ。dotfiles の定数は変えない
 - [x] retro 1155 は提案 1〜5 を当て終えて 2026-12-04 に done へ移した。この issue は残りの 1 項 (下) のために open のまま
+- 2026-12-05 の実測 (`make test-instruction-budget`): 赤のまま。他の repo の層の最大は dropbox-multi-video-player-electron の 39,007 字で変わらず (定数を 7 字超過)、obaket の macOS は 38,835 字 (定数まで 165 字)。
+  global 層は 110,992 字で、上限 111,000 まで 8 字。この日の checklist への追記 (commit「変異を何本当てるか・測定の使い回しを checklist に足す」) も `bin/land --untested` で通した
+  (理由にこの issue でなく done の 1044 を書いた。書く番号は 1156)
 - [ ] dropbox-multi-video-player-electron の指示ファイルを claude-md-compact で縮め、`make test-instruction-budget` が緑になることを確かめる (my-products の作業)
