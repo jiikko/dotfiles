@@ -62,6 +62,7 @@ func classifyKind(argv []string) runKind {
 		if !hasFlag(words[1:], "-derivedDataPath", "-archivePath", "-resultBundlePath", "-clonedSourcePackagesDirPath", "-packageCachePath", "-xcconfig") &&
 			!slices.ContainsFunc(words[1:], func(a string) bool {
 				k, _, ok := strings.Cut(a, "=")
+				k, _, _ = strings.Cut(k, "[") // 条件付きの設定 (`SYMROOT[sdk=iphoneos*]=/x`) は条件の前が名前
 				return ok && slices.Contains(xcodeOutputSettings, k)
 			}) {
 			return kindBuild

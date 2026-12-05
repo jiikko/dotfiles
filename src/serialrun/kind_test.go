@@ -81,6 +81,7 @@ func TestClassifyKind(t *testing.T) {
 		{[]string{"xcodebuild", "-resolvePackageDependencies"}, kindTest},
 		{[]string{"xcodebuild", "-showBuildSettings"}, kindTest},
 		{[]string{"xcodebuild", "-scheme", "App", "build", "SYMROOT=/shared"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "build", "CONFIGURATION_BUILD_DIR[sdk=iphonesimulator*]=/shared"}, kindTest},
 		{[]string{"xcodebuild", "-downloadPlatform", "iOS"}, kindTest},
 		{[]string{"xcodebuild", "-scheme", "App", "build", "ONLY_ACTIVE_ARCH=YES"}, kindBuild},
 		{[]string{"xcodebuild", "-scheme", "test", "build"}, kindBuild},
