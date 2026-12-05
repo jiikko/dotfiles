@@ -96,6 +96,34 @@ C は、検査の道具を想定外の依存で動かす割に守るものが小
 壊せなかったもの: alert 33〜37 の値・lock のバージョン・textlint 16 で直るのは 35 だけ・Dependabot の log の値。
 submodule の 403 と、dependabot.yml に npm が無いことも壊せなかった。
 
-- [ ] 案を決める
-- [ ] (A なら) textlint を上げて、ja-textlint のテストを回す
-- [ ] (B なら) alert を理由つきで閉じる
+- [x] 案を決める: A と B (ユーザー決定 2026-12-06)
+- [x] A: textlint を 16.1.4 に上げた。
+  commit は「chore(ja-textlint): textlint を 16.1.4 に上げ、hook の行の数え方を合わせる (1168)」。
+  lock の glob が 13.0.7 になり、alert 35 は 2026-12-05T16:19:59Z に fixed で閉じた。minimatch は 10.2.6 のまま
+- [ ] B: 残る alert 33・34・36・37 を理由つきで閉じる。Claude が打った `gh api -X PATCH .../dependabot/alerts/<N>` は権限で止められたので、ユーザーが閉じる
+
+### A で分かったこと・直したこと (2026-12-06)
+
+- textlint 16 は行を LF・CR・CRLF だけで数え、U+2028・U+2029 で分けない。`一行目。\n二行目。\n前置き<U+2028>後ろで潰す。` の指摘は 15.8.0 で 4 行目、16.1.4 で 3 行目。
+  ja-textlint-on-edit の hook は U+2028・U+2029 も LF へ寄せていたので、その字を含む行より後ろの指摘が知らせから消える。寄せるのを CRLF と CR だけにした
+- 直す前のテストは、区切りの字を書いた行の中に置いていた。この形では、当たる行が hook の分け方と関係なく書いた行に入る。
+  そのため hook をわざと元の形に戻しても緑のままだった。テストでは、区切りの字を書いた行より前の行へ移した。
+  hook を元の形に戻すと、U+2028・U+2029 の 2 本がどちらも落ちる
+- dotfiles の md 182 本に 15.8.0 と 16.1.4 を掛けて比べた。指摘は 2883 件と 2884 件で、差は preset の 3 件 (no-unmatched-pair 1・sentence-length 2)。
+  自作の規則 (ja-ai-vocabulary 822・ja-bold-not-rendered 37) は同じだった
+- ja-textlint のテスト 3 本 (test_ja_textlint・test_ja_textlint_on_edit・test_ja_writing_hook) を変更の前後で回した。
+  失敗の行は変更前と同じだった。
+  残る赤は、このマシンで ja-writing を起こせない issue 1165 の分。`make test-lint` は rc 0
+
+### 敵対レビュー (2026-12-06、opus 1 体) の結果: P1・P2 なし、P3 5
+
+- P3 textlint 16 で増えた `--profile` を lint の扱いにしていた。表の後ろに ja-writing lint が付き、textlint の指摘だけが消える (実測で rc 0) → `--dry-run` と同じく textlint だけで終える形にした。
+  commit は「fix(ja-textlint): --profile を付けたら textlint だけを掛ける (1168)」。cjs の行をわざと外すと、足したテストが落ちる
+- P3 Node が 22.12 より古いと textlint 16 は動かない。ensure_textlint は Node のバージョンを見ない → 直さない。手元は 24.12.0、`global_node_version` は 22.14.0。
+  CI の runner (xcode-27) の Node でも textlint 16 は動く。push の後の Tests (run 47541376199、891bf4681) で、ja-textlint のテスト 3 本が [ok] だった
+- P3 NEL (U+0085) などを nl に足す退行を捕まえるテストが無い → 直さない。15・16 とも NEL・VT・FF・FS・RS では行を分けない (レビューの実測)。
+  今の nl はこれと合っていて、足す動機が無い
+- P3 lock に古い写しが残る → 直さない。
+  残るのは `@textlint/ast-node-types` 15.8.0・textlint-tester 13.4.1 の kernel・structured-source 4.0.0。
+  hook が拾う自作の規則は kernel の表で行に直すので影響しない。preset の規則の行は structured-source の数え方で、16 の kernel と食い違いうる
+- P3 lock の hash が変わるので、pull したマシンでは hook の textlint の知らせが止まる。手で `ja-textlint` を 1 回打つと依存が入る (`JA_TEXTLINT_NO_INSTALL` の、以前からの仕様)
