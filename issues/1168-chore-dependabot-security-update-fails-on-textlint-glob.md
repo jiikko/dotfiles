@@ -100,7 +100,11 @@ submodule の 403 と、dependabot.yml に npm が無いことも壊せなかっ
 - [x] A: textlint を 16.1.4 に上げた。
   commit は「chore(ja-textlint): textlint を 16.1.4 に上げ、hook の行の数え方を合わせる (1168)」。
   lock の glob が 13.0.7 になり、alert 35 は 2026-12-05T16:19:59Z に fixed で閉じた。minimatch は 10.2.6 のまま
-- [ ] B: 残る alert 33・34・36・37 を理由つきで閉じる。Claude が打った `gh api -X PATCH .../dependabot/alerts/<N>` は権限で止められたので、ユーザーが閉じる
+- [x] B: 残る alert 33・34・36・37 を理由つきで閉じた。Claude が打った `gh api -X PATCH .../dependabot/alerts/<N>` は権限で止められ、ユーザーが閉じた。
+  4 件とも dismissed (tolerable_risk、2026-12-05T16:41Z)。open の alert は 0 件 (`gh api repos/jiikko/dotfiles/dependabot/alerts` で 2026-12-06 に確かめた)
+
+再開の条件: textlint の要求が glob >= 14.0.6・minimatch >= 11.0.8 に上がったら、textlint を上げて lock を作り直す。
+新しい advisory が出たときは、また Dependabot の run が失敗で残る (dismiss したのは今ある 4 件だけ)。
 
 ### A で分かったこと・直したこと (2026-12-06)
 
