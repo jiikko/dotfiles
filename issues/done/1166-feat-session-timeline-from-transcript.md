@@ -1,7 +1,5 @@
 # 1166 (feat): セッションの時間の内訳を transcript と serial-run の history.log から出す道具
 
-> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-05〜）
-
 起票日: 2026-12-05
 
 ## 概要
@@ -90,11 +88,11 @@ run 687 本、待ちの合計 555 分、実行の合計 957 分。1 分以上待
 
 ## 受け入れ条件
 
-- [ ] obaket のセッション d46fadd1 の transcript で、上の表と同じ区分の値を出せる (落とし穴 1〜4 を吸収した値。手の集計との差は理由を書く)
-- [ ] 並べて打った道具の組 (結果がまとまる組とまとまらない組の両方)・背景の Bash・サブエージェント・compaction・Stop hook の時間を、上の落とし穴のとおりに
+- [x] obaket のセッション d46fadd1 の transcript で、上の表と同じ区分の値を出せる (落とし穴 1〜4 を吸収した値。手の集計との差は理由を書く)
+- [x] 並べて打った道具の組 (結果がまとまる組とまとまらない組の両方)・背景の Bash・サブエージェント・compaction・Stop hook の時間を、上の落とし穴のとおりに
   数えるテストがある (実物の jsonl から切り出した fixture)
-- [ ] transcript の長い Bash と `history.log` の行を突き合わせ、列の待ちと実行を分けて出せる
-- [ ] 入口: `--help`、dotfiles の道具の一覧 (CLAUDE.md・README のどちらか、実装の時点で置き場を決める) に「いつ使うか」を書く
+- [x] transcript の長い Bash と `history.log` の行を突き合わせ、列の待ちと実行を分けて出せる
+- [x] 入口: `--help`、dotfiles の道具の一覧 (CLAUDE.md・README のどちらか、実装の時点で置き場を決める) に「いつ使うか」を書く
 
 ## 関連
 
