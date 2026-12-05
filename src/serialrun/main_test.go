@@ -932,10 +932,10 @@ func TestHeldMatchesAcrossSymlinkSpellings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !q2.heldByAncestor(heldToken(filepath.Join(real, "default"), seq, "n1")) {
+	if _, ok := q2.heldByAncestor(heldToken(filepath.Join(real, "default"), seq, "n1")); !ok {
 		t.Fatal("symlink 越しに開いた置き場で、実パスの SERIAL_RUN_HELD を持ち主と読めない")
 	}
-	if !q1.heldByAncestor(heldToken(filepath.Join(link, "default"), seq, "n1")) {
+	if _, ok := q1.heldByAncestor(heldToken(filepath.Join(link, "default"), seq, "n1")); !ok {
 		t.Fatal("実パスで開いた置き場で、symlink 越しの SERIAL_RUN_HELD を持ち主と読めない")
 	}
 }

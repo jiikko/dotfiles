@@ -152,8 +152,8 @@ func queueNote(cwd string) string {
 			head += n + "。"
 		}
 	}
-	return fmt.Sprintf("serial-run: このコマンドの重い部分は serial-run の順番待ちに入る (同じ repo の重いコマンドを 1 本ずつ流す仕組み。SERIAL_RUN_SCOPE=machine ならマシン全体で 1 本)。"+
-		"前に %d 本ある。%s待っている間は Bash の出力が返らない (固まったのではない)。"+
+	return fmt.Sprintf("serial-run: このコマンドの重い部分は serial-run の順番待ちに入る (同じ repo のテストを 1 本ずつ流し、別の worktree のビルドは並べて走らせる仕組み。SERIAL_RUN_SCOPE=machine ならマシン全体で 1 本の列)。"+
+		"前に %d 本ある (並んで走るビルドも数える。ビルドなら待たずに走ることがある)。%s待っている間は Bash の出力が返らない (固まったのではない)。"+
 		"foreground の Bash の timeout は最大 10 分なので、前が長いなら run_in_background で起こす。同じコマンドを打ち直すと列の最後尾に並び直す。"+
 		"状況は別の呼び出しで `serial-run status` を打って見る。"+
 		"待ちの上限は既定 %sで、超えたら実行せずに rc=%d で抜ける (stderr に「待ちの上限」と出る。テストの失敗ではない)",

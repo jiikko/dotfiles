@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# serial-run — 重いコマンド (make test / xcodebuild 等) を順番待ちにし、同時には 1 本だけ走らせる (SERIAL_RUN_SCOPE が未設定なら repo ごと、machine ならマシン全体)。
+# serial-run — 重いコマンド (make test / xcodebuild 等) を順番待ちにする。テストは 1 本ずつ、別の checkout のビルドは並行 (SERIAL_RUN_SCOPE が未設定なら repo ごと、machine ならマシン全体)。
 # Go implementation at:
 #   ~/dotfiles/src/serialrun/
 #     serial-run [-l <lock名>] [--max-wait <秒>] -- <コマンド> [引数…]

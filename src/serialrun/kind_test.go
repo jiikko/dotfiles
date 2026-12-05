@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -71,6 +72,16 @@ func TestClassifyKind(t *testing.T) {
 		{[]string{"xcodebuild", "build", "test"}, kindTest},
 		{[]string{"xcodebuild", "test-without-building", "-scheme", "App"}, kindTest},
 		{[]string{"xcodebuild", "-xctestrun", "a.xctestrun", "-destination", "x"}, kindTest},
+		{[]string{"env", "-S", "sh -c 'go test ./...'", "swift", "build"}, kindTest},
+		{[]string{"swift", "build", "--scratch-path", "/shared"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "build", "-derivedDataPath", "/shared"}, kindTest},
+		{[]string{"xcodebuild", "-exportArchive", "-archivePath", "a", "-exportPath", "b"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "clean", "build"}, kindTest},
+		{[]string{"xcodebuild", "-scheme", "App", "archive"}, kindTest},
+		{[]string{"xcodebuild", "-resolvePackageDependencies"}, kindTest},
+		{[]string{"xcodebuild", "-showBuildSettings"}, kindTest},
+		{[]string{"env", "-C", "/x", "swift", "build"}, kindTest},
+		{[]string{"env", "--chdir=/x", "swift", "build"}, kindTest},
 		{[]string{"make", "test"}, kindTest},
 		{[]string{"go", "test", "./..."}, kindTest},
 		{[]string{"mutate-verify", "--apply", "x"}, kindTest},
@@ -237,7 +248,11 @@ func TestBuildWaitsForCheckoutLock(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cf, err := openLockFile(q.checkoutLockPath(checkoutOf(dir)))
+	c, ok := checkoutOf(dir, nil)
+	if !ok {
+		t.Fatal("checkout を決められない")
+	}
+	cf, err := openLockFile(q.checkoutLockPath(c))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,36 +270,246 @@ func TestBuildWaitsForCheckoutLock(t *testing.T) {
 	wantRC0(t, b)
 }
 
-// 先頭ではない走っているビルドの中から打った serial-run も入れ子として素通しする (SERIAL_RUN_HELD があってもなくても)
-func TestNestedUnderConcurrentBuildPassesThrough(t *testing.T) {
+// nestedUnder は、2 本並んで走るビルド (A は wa、B は wb) のうち先頭でない B の中から inner を打ち、その rc を返す。
+// 先頭でない B で打つのは、入れ子の判定が先頭の札だけを見る退行を見分けるため
+func (f *fixture) nestedUnder(inner string) (rc int, done func()) {
+	f.t.Helper()
+	ga := f.gate("a")
+	a := f.heldAt(f.sub("wa"), "A", ga, nil, "--kind", "build")
+	f.waitStarted("A")
+	dir := f.sub("wb")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	b := exec.Command(bin, "--kind", "build", "--", "/bin/sh", "-c", inner+"; echo rc=$? >> "+f.log)
+	b.Dir = dir
+	b.Env = f.env("PWD=" + dir)
+	f.track(b)
+	if err := b.Start(); err != nil {
+		f.t.Fatal(err)
+	}
+	wantRC0(f.t, b)
+	return f.innerRC(), func() { f.release(ga); wantRC0(f.t, a) }
+}
+
+func (f *fixture) innerRC() int {
+	f.t.Helper()
+	for _, l := range strings.Split(f.logText(), "\n") {
+		if v, ok := strings.CutPrefix(l, "rc="); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				f.t.Fatalf("rc の行を読めない: %q", l)
+			}
+			return n
+		}
+	}
+	f.t.Fatalf("入れ子の rc が無い: %q", f.logText())
+	return -1
+}
+
+// 並んで走るビルドの中から打った同じ checkout のビルドは、入れ子として素通しする (SERIAL_RUN_HELD があってもなくても)。
+// 素通しにならないと、外側の札の後ろに並んで待ちの上限 (3 秒) で 125 になる
+func TestNestedBuildInSameCheckoutPassesThrough(t *testing.T) {
 	for _, c := range []struct{ name, prefix string }{
 		{"held あり", ""},
-		{"held を落とす", "env -u SERIAL_RUN_HELD "},
+		{"held を落とす", "env -u SERIAL_RUN_HELD "}, // 自分の列の札の持ち主が祖先か (heldByAncestorProcess) だけで見分ける
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			ga := f.gate("a")
-			a := f.heldAt(f.sub("wa"), "A", ga, nil, "--kind", "build")
-			f.waitStarted("A")
-			inner := c.prefix + bin + " --max-wait 3 -- /bin/sh -c 'echo inner >> " + f.log + "'"
-			dir := f.sub("wb")
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
+			rc, done := f.nestedUnder(c.prefix + bin + " --max-wait 3 --kind build -- /bin/sh -c 'echo inner >> " + f.log + "'")
+			if rc != 0 || !f.hasLog("inner") {
+				t.Fatalf("並んで走るビルドの中の同じ checkout のビルドが素通しにならない: rc=%d log=%q", rc, f.logText())
 			}
-			b := exec.Command(bin, "--kind", "build", "--", "/bin/sh", "-c", inner)
-			b.Dir = dir
-			b.Env = f.env("PWD=" + dir)
-			f.track(b)
-			if err := b.Start(); err != nil {
-				t.Fatal(err)
-			}
-			if rc := exitCode(t, b); rc != 0 || !f.hasLog("inner") {
-				t.Fatalf("並んで走るビルドの中の入れ子が待った: rc=%d log=%q", rc, f.logText())
-			}
-			f.release(ga)
-			wantRC0(t, a)
+			done()
 		})
 	}
+}
+
+// 並んで走るビルドの中から打ったテスト・別の checkout のビルドは、走らせずに 125 で断る
+// (素通しにすると、並んで走る別のビルドと重なる。別の列 (-l) で打っても同じ)
+func TestNestedTestUnderBuildIsRefused(t *testing.T) {
+	for _, c := range []struct{ name, inner string }{
+		{"テスト", "--max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"},
+		{"別の checkout のビルド", "--max-wait 3 --kind build -- /bin/sh -c 'echo inner >> LOG'"},
+		{"別の列のテスト", "-l other --max-wait 3 -- /bin/sh -c 'echo inner >> LOG'"}, // 別の列の札の持ち主が祖先か (heldInOtherLock) で見分ける
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			inner := "env -u SERIAL_RUN_HELD " + bin + " " + strings.ReplaceAll(c.inner, "LOG", f.log)
+			if c.name == "別の checkout のビルド" {
+				other := f.sub("wc")
+				if err := os.MkdirAll(other, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				inner = "cd " + other + " && " + inner
+			}
+			rc, done := f.nestedUnder(inner)
+			if rc != rcTool || f.hasLog("inner") {
+				t.Fatalf("並んで走るビルドの中の入れ子を断らない: rc=%d log=%q", rc, f.logText())
+			}
+			done()
+		})
+	}
+}
+
+// SERIAL_RUN_HELD だけで持ち主と読む (子孫でないプロセスに値を渡す)。先頭でない走っているビルドの値でも素通しになる
+func TestHeldTokenOfSecondRunningBuildPassesThrough(t *testing.T) {
+	f := newFixture(t)
+	ga, gb := f.gate("a"), f.gate("b")
+	a := f.heldAt(f.sub("wa"), "A", ga, nil, "--kind", "build")
+	b := f.heldAt(f.sub("wb"), "B", gb, nil, "--kind", "build")
+	f.waitStarted("A")
+	f.waitStarted("B")
+	// 2 本は同時に起こすので、どちらが先に札を取るかは決まらない。後ろの札 (先頭でない方) の値を渡す
+	info, ok := f.queue().readInfo(2)
+	if !ok {
+		t.Fatal("2 番の札を読めない")
+	}
+	in := exec.Command(bin, "--max-wait", "3", "--kind", "build", "--", "/bin/sh", "-c", "echo inner >> "+f.log)
+	in.Dir = info.Cwd
+	in.Env = f.env("PWD="+in.Dir, heldEnv+"="+heldToken(f.queue().dir, 2, info.Nonce))
+	f.track(in)
+	if err := in.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if rc := exitCode(t, in); rc != 0 || !f.hasLog("inner") {
+		t.Fatalf("先頭でない走っているビルドの SERIAL_RUN_HELD で素通しにならない: rc=%d log=%q", rc, f.logText())
+	}
+	f.release(ga)
+	f.release(gb)
+	wantRC0(t, a, b)
+}
+
+// --kind を省くと、コマンドから種類を決めて札に書く (分類の関数だけでなく、引数の解釈から配線されていること)
+func TestParseArgsClassifiesKind(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want runKind
+	}{
+		{[]string{"--", "swift", "build"}, kindBuild},
+		{[]string{"--", "xcodebuild", "-scheme", "App", "build"}, kindBuild},
+		{[]string{"--", "swift", "test"}, kindTest},
+		{[]string{"--kind", "build", "--", "make", "x"}, kindBuild},
+	} {
+		opt, err := parseArgs(c.args)
+		if err != nil || opt.kind != c.want {
+			t.Fatalf("parseArgs(%q).kind = %q, %v (want %q)", c.args, opt.kind, err, c.want)
+		}
+	}
+}
+
+// checkout は cwd ではなく対象のパスから決める。git の中なら toplevel (同じ repo の別のサブディレクトリも同じ checkout)
+func TestCheckoutOf(t *testing.T) {
+	repo := gitRepo(t, "r")
+	realRepo, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(repo, "pkg", "a")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(sub, link); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	key := func(p string) string {
+		t.Helper()
+		k, ok := dirKey(p)
+		if !ok {
+			t.Fatalf("dirKey(%q) を取れない", p)
+		}
+		return k
+	}
+	realRepo, realOut := key(realRepo), key(out)
+	for _, c := range []struct {
+		name string
+		cwd  string
+		argv []string
+		want string
+	}{
+		{"サブディレクトリは toplevel", sub, []string{"swift", "build"}, realRepo},
+		{"--package-path", out, []string{"swift", "build", "--package-path", sub}, realRepo},
+		{"--package-path=", out, []string{"env", "A=1", "swift", "build", "--package-path=" + sub}, realRepo},
+		{"相対の --package-path", repo, []string{"swift", "build", "--package-path", "pkg/a"}, realRepo},
+		{"-project の親", out, []string{"xcodebuild", "-project", filepath.Join(sub, "App.xcodeproj"), "build"}, realRepo},
+		{"-workspace=", out, []string{"xcodebuild", "-workspace=" + filepath.Join(sub, "App.xcworkspace")}, realRepo},
+		{"git の外は cwd", out, []string{"swift", "build"}, realOut},
+		{"引数を見ないコマンドは cwd", out, []string{"make", "-C", sub, "build"}, realOut},
+		{"symlink 越しの cwd", link, []string{"swift", "build"}, realRepo},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := checkoutOf(c.cwd, c.argv)
+			if !ok || got != c.want {
+				t.Fatalf("checkoutOf(%q, %q) = %q, %v (want %q)", c.cwd, c.argv, got, ok, c.want)
+			}
+		})
+	}
+}
+
+// 大小文字を区別しない APFS では、綴りの違う 2 つのパスが同じ dir を指す。checkout は綴りでなく実体で比べる
+func TestCheckoutOfIgnoresSpelling(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Package")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	alt := filepath.Join(filepath.Dir(dir), "package")
+	if _, err := os.Stat(alt); err != nil {
+		t.Skip("大小文字を区別するファイルシステム")
+	}
+	a, okA := checkoutOf(dir, nil)
+	b, okB := checkoutOf(alt, nil)
+	if !okA || !okB || a != b {
+		t.Fatalf("同じ dir の別の綴りが別の checkout になった: %q %v / %q %v", a, okA, b, okB)
+	}
+}
+
+// checkout の dir が無いときは決めない (排他に倒す)
+func TestCheckoutOfMissingDir(t *testing.T) {
+	if c, ok := checkoutOf(t.TempDir(), []string{"swift", "build", "--package-path", "/nonexistent/x"}); ok {
+		t.Fatalf("無い dir の checkout を決めた: %q", c)
+	}
+}
+
+// git が rc 128 (git の外) 以外で失敗したら checkout を決めず、ビルドをテストとして並べる (cwd に落とすと別の checkout と読みうる)
+func TestSettleRunFallsBackToTestWhenGitFails(t *testing.T) {
+	bindir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bindir, "git"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bindir+":"+os.Getenv("PATH"))
+	var errb strings.Builder
+	opt := settleRun(options{kind: kindBuild, argv: []string{"swift", "build"}}, t.TempDir(), &errb)
+	if opt.kind != kindTest || opt.checkout != "" {
+		t.Fatalf("git が失敗したのにビルドのまま: kind=%s checkout=%q", opt.kind, opt.checkout)
+	}
+	if !strings.Contains(errb.String(), "決められない") {
+		t.Fatalf("テストとして並べることを stderr に出していない: %q", errb.String())
+	}
+}
+
+// checkout の lock を開けないビルドは、run.lock を排他で取って走る (走らずに 125 で落ちない。並んで走るビルドとも重ならない)
+func TestBuildRunsExclusiveWhenCheckoutLockUnusable(t *testing.T) {
+	f := newFixture(t)
+	q, err := openQueue(filepath.Join(f.state, defaultLock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// checkout の lock の置き場をファイルで塞ぐ (MkdirAll が失敗する)
+	if err := os.WriteFile(filepath.Dir(q.checkoutLockPath("x")), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ga, gb := f.gate("a"), f.gate("b")
+	a := f.heldAt(f.sub("wa"), "A", ga, nil, "--kind", "build")
+	f.waitStarted("A")
+	b := f.heldAt(f.sub("wb"), "B", gb, nil, "--kind", "build")
+	f.waitTickets(2)
+	f.neverStarts("B", "checkout の lock を開けずに排他で走るビルドと、別の checkout のビルドが重なった")
+	f.release(ga)
+	f.waitStarted("B")
+	f.release(gb)
+	wantRC0(t, a, b)
 }
 
 // status は並んで走るビルドを両方とも実行と出し、種類も出す

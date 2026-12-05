@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// scopeEnv は -l を省いたときの列の範囲 (repo: 既定。同じ git の repo のコマンドだけが 1 本ずつ / machine: マシン全体で 1 本)
+// scopeEnv は -l を省いたときの列の範囲 (repo: 既定。同じ git の repo のコマンドだけが同じ列に並ぶ / machine: マシン全体で 1 本の列)
 const scopeEnv = "SERIAL_RUN_SCOPE"
 
 // gitTimeout は repo を調べる git 1 回の上限 (詰まった git で待ち列に入れなくならないため。超えたらマシン全体の列に並ぶ)

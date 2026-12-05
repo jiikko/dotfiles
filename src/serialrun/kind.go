@@ -1,11 +1,17 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // 列の 1 本の種類。ビルド (コンパイルだけ) は読み手で、別の checkout のビルドどうしは並行して走る。
@@ -31,22 +37,60 @@ func classifyKind(argv []string) runKind {
 	if len(words) < 2 {
 		return kindTest
 	}
+	// env -S は値の中の文字列を分けて別のコマンドを起こし (`env -S 'sh -c "go test"' swift build` の swift build は引数になる)、
+	// env -C は cwd を変える (checkout を引数から決められない)。どちらもテストに倒す
+	for _, a := range argv[:len(argv)-len(words)] {
+		if strings.HasPrefix(a, "-S") || strings.HasPrefix(a, "-C") || strings.HasPrefix(a, "--split-string") || strings.HasPrefix(a, "--chdir") {
+			return kindTest
+		}
+	}
 	switch filepath.Base(words[0]) {
 	case "swift":
-		if words[1] == "build" {
+		if words[1] == "build" && !hasFlag(words[2:], "--scratch-path", "--build-path", "--cache-path") {
 			return kindBuild
 		}
 	case "xcodebuild":
-		// action は値を取るフラグの後ろの語と区別できないので、テストの action の語か -xctestrun (テストだけの入力) がどこかにあればテストにする。
-		// 値が偶然 test (`-scheme test`) でもテストに倒れるだけ (排他の向き)
+		// action は値を取るフラグの後ろの語と区別できないので、コンパイル以外の action の語・フラグがどこかにあればテストにする。
+		// 値が偶然 test (`-scheme test`) でもテストに倒れる (排他の向き)
 		for _, a := range words[1:] {
-			if a == "test" || a == "test-without-building" || a == "-xctestrun" {
+			if xcodeNonBuildActions[a] {
 				return kindTest
 			}
+			for _, pre := range xcodeNonBuildFlagPrefixes {
+				if strings.HasPrefix(a, pre) {
+					return kindTest
+				}
+			}
 		}
-		return kindBuild
+		if !hasFlag(words[1:], "-derivedDataPath", "-archivePath", "-resultBundlePath", "-clonedSourcePackagesDirPath", "-packageCachePath") {
+			return kindBuild
+		}
 	}
 	return kindTest
+}
+
+// xcodeNonBuildActions はコンパイルだけではない xcodebuild の action (ビルドにするのは build・build-for-testing・action 無しだけ。
+// archive・clean・export などは書く物が違うので排他にする)
+var xcodeNonBuildActions = map[string]bool{
+	"test": true, "test-without-building": true, "analyze": true, "archive": true,
+	"install": true, "installsrc": true, "clean": true, "docbuild": true,
+}
+
+// xcodeNonBuildFlagPrefixes はコンパイルではない動作に切り替える xcodebuild のフラグ (-xctestrun はテストだけの入力)
+var xcodeNonBuildFlagPrefixes = []string{"-xctestrun", "-export", "-import", "-resolvePackageDependencies", "-create-xcframework", "-list", "-show", "-version"}
+
+// hasFlag は words に flags のどれか (`--x v` か `--x=v`) があるか。
+// 🚨 成果物の置き場を指すフラグがあれば、ビルドでもテストとして並べる: worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書く
+// (置き場ごとの lock は持たない。指定の無いビルドは checkout の中か checkout ごとの置き場に書く)
+func hasFlag(words []string, flags ...string) bool {
+	for _, a := range words {
+		for _, f := range flags {
+			if a == f || strings.HasPrefix(a, f+"=") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func parseKind(s string) (runKind, error) {
@@ -70,20 +114,114 @@ func maxBuilds() int {
 	return n
 }
 
-// checkoutOf は cwd の checkout (worktree の toplevel の実パス)。git の外は cwd の実パス。
+// checkoutOf はコマンドがビルドする checkout の実体 (worktree の toplevel の dirKey)。git の外は対象の dir の dirKey。
+// 対象の dir は cwd ではなく引数から取る (`swift build --package-path X`・`xcodebuild -project X/App.xcodeproj` は cwd と別の checkout を
+// ビルドする。cwd で決めると、同じ checkout の 2 本を別の checkout と読んで並べる)。
+// ok=false は決められなかったとき (git が時間切れ・rc 128 以外で失敗した・dir が無い)。cwd に落とすと別の checkout と読みうるので、呼び出し側は排他に倒す。
 // 🚨 同じ checkout のビルドは並行させない: 同じ checkout で xcodebuild と swift build が重なると、package graph の解決が競合して止まる
 // (_claude/rules/no-concurrent-spm-build-during-xcodebuild.md)。別の worktree は .build と DerivedData が別なので並行できる
-func checkoutOf(dir string) string {
+func checkoutOf(cwd string, argv []string) (string, bool) {
+	dir := targetDir(cwd, argv)
 	p := dir
-	if out, err := gitOutput(dir, "rev-parse", "--show-toplevel"); err == nil {
-		if s := strings.TrimSpace(string(out)); s != "" {
-			p = s
+	out, err := gitOutput(dir, "rev-parse", "--show-toplevel")
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		s := strings.TrimSpace(string(out))
+		if s == "" {
+			return "", false
+		}
+		p = s
+	case errors.As(err, &ee) && ee.ExitCode() == 128:
+		// git の外 (か dir が無い。無ければ dirKey が ok=false を返す)。dir そのものを checkout にする
+	default:
+		return "", false
+	}
+	return dirKey(p)
+}
+
+// dirKey は dir の実体 (dev, ino) を "dev:ino" で返す。パスの文字列は比べない: 大小文字を区別しない APFS では
+// 同じ dir を `PWD=/x/Package` と `PWD=/x/package` の 2 つの綴りで指せ、EvalSymlinks は綴りを直さない
+func dirKey(p string) (string, bool) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("%d:%d", st.Dev, st.Ino), true
+}
+
+// targetDir はコマンドがビルドする対象の dir。`swift build` の `--package-path`、`xcodebuild` の `-project` / `-workspace` (の親の dir)。
+// 無ければ cwd。相対パスは cwd から解く
+func targetDir(cwd string, argv []string) string {
+	words := unwrapPrefix(argv)
+	if len(words) == 0 {
+		return cwd
+	}
+	var flags []string
+	parent := false
+	switch filepath.Base(words[0]) {
+	case "swift":
+		flags = []string{"--package-path"}
+	case "xcodebuild":
+		flags, parent = []string{"-project", "-workspace"}, true
+	default:
+		return cwd
+	}
+	for i, a := range words[1:] {
+		for _, fl := range flags {
+			v, hit := "", false
+			if a == fl && i+2 < len(words) {
+				v, hit = words[i+2], true
+			} else if strings.HasPrefix(a, fl+"=") {
+				v, hit = strings.TrimPrefix(a, fl+"="), true
+			}
+			if !hit || v == "" {
+				continue
+			}
+			if !filepath.IsAbs(v) {
+				v = filepath.Join(cwd, v)
+			}
+			if parent {
+				v = filepath.Dir(v)
+			}
+			return filepath.Clean(v)
 		}
 	}
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		p = real
+	return cwd
+}
+
+// settleRun は opt.checkout を決める。ビルドなのに checkout を決められないときは、テストとして並べる (排他。黙らずに stderr に出す)
+func settleRun(opt options, cwd string, stderr io.Writer) options {
+	c, ok := checkoutOf(cwd, opt.argv)
+	if !ok && opt.kind == kindBuild {
+		fmt.Fprintf(stderr, "serial-run: 🚨 ビルドする checkout を決められない (git が時間切れか失敗した) ので、テストとして 1 本ずつ並べる: %s\n", targetDir(cwd, opt.argv))
+		opt.kind = kindTest
 	}
-	return p
+	opt.checkout = c
+	return opt
+}
+
+// nestedRefusal は、祖先の札 anc の中で素通しにできない入れ子なら、その理由を返す (空なら素通しにしてよい)。
+// 祖先がテスト (と種類の無い札) なら run.lock を排他で持つので、中は何でも素通しにできる。祖先がビルドなら共有の lock の中なので、
+// 素通しにできるのは同じ checkout のビルドだけ (祖先が持つ checkout の lock の中で走る)。
+// 🚨 それ以外は断る: 素通しにすると並んで走る別のビルドと重なり (テストの間はビルドも待つ、に反する)、列に並ぶと祖先の札を待って親子で止まる
+func nestedRefusal(anc ticketInfo, opt options) string {
+	if runKind(anc.Kind) != kindBuild {
+		return ""
+	}
+	if opt.kind == kindBuild && opt.checkout != "" && opt.checkout == anc.Checkout {
+		return ""
+	}
+	what := "テスト"
+	if opt.kind == kindBuild {
+		what = "別の checkout のビルド"
+	}
+	return fmt.Sprintf("ビルドとして並んだ 1 本 (%s) の中から%sを打った。ビルドは他のビルドと並んで走るので、素通しにすると重なり、"+
+		"列に並ぶと外側を待って止まる。外側を --kind test で並べ直す", anc.Cmd, what)
 }
 
 // blockers は、info の札が走り出すのを止めている前の札を返す (空なら自分の番)。buildCap は同時に走るビルドの上限 (0 以下は上限なし)。
@@ -91,8 +229,7 @@ func checkoutOf(dir string) string {
 //   - テスト (と種類の無い札): 前の札が全部止める (今までの直列と同じ)
 //   - ビルド: テストの札・種類の無い札 (古いバージョン)・同じ checkout の札・開けない札・読めない札が止める。前のビルドが buildCap 本以上なら、それらも止める
 //
-// 🚨 走っている札にとって、この結果は空のまま変わらない (前の札は減る一方)。入れ子の照合 (heldByAncestor) はこれに頼る。
-// ただし buildCap はプロセスごとの環境で決まるので、入れ子の照合には buildCap を渡さない
+// 🚨 走っている札にとって、この結果は空のまま変わらない (前の札は減る一方)。入れ子の照合 (heldByAncestor) はこれに頼る
 func (q queue) blockers(info ticketInfo, preds []pred, buildCap int) []pred {
 	if runKind(info.Kind) != kindBuild {
 		return preds
@@ -104,6 +241,9 @@ func (q queue) blockers(info ticketInfo, preds []pred, buildCap int) []pred {
 			continue
 		}
 		pi, ok := q.readInfo(p.seq)
+		if !ok && stateOf(q.ticketPath(p.seq)) == stateGone {
+			continue // 一覧を取った後に終わった札 (読めないのは消えたから。止める札に数えると、走っている札の結果が空でなくなる)
+		}
 		if !ok || runKind(pi.Kind) != kindBuild || pi.Checkout == "" || pi.Checkout == info.Checkout {
 			block = append(block, p)
 			continue
@@ -112,6 +252,7 @@ func (q queue) blockers(info ticketInfo, preds []pred, buildCap int) []pred {
 	}
 	if buildCap > 0 && len(builds) >= buildCap {
 		block = append(block, builds...)
+		slices.SortFunc(block, func(a, b pred) int { return cmp.Compare(a.seq, b.seq) }) // 小さい順 (先頭の持ち主の説明は block[0] を読む)
 	}
 	return block
 }

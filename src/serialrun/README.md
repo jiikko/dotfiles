@@ -1,13 +1,13 @@
 # serialrun
 
-重いコマンド (`make test` / `go test` / `xcodebuild` / `mutate-verify` 等) を**順番待ち (FIFO)** にし、同時には 1 本だけ走らせる CLI。
+重いコマンド (`make test` / `go test` / `xcodebuild` / `mutate-verify` 等) を**順番待ち (FIFO)** にし、テストの実行は 1 本ずつ、ビルド (コンパイルだけ) は別の checkout のビルドと並べて走らせる CLI (下の「ビルドは並行、テストの実行は 1 本ずつ」)。
 列の範囲は既定で **git の repo ごと** (同じ repo の worktree どうしは同じ列。別の repo とは同時に走る)。`SERIAL_RUN_SCOPE=machine` でマシン全体の 1 本の列にできる。
 並行して動く Claude Code の session がそれぞれの worktree で重いコマンドを打っても、マシンが重くならないようにする。入口は `bin/serial-run`。
 設計の正本は issue 869。
 
 ```sh
-serial-run [-l <lock名>] [--max-wait <秒>] [--if-heavy] -- <コマンド> [引数…]   # 順番を待ってから実行し、子の rc を返す
-serial-run status [-l <lock名>]                                     # 先頭と待ち行列を出す
+serial-run [-l <lock名>] [--max-wait <秒>] [--if-heavy] [--kind build|test] -- <コマンド> [引数…]   # 順番を待ってから実行し、子の rc を返す
+serial-run status [-l <lock名>]                                     # 走っている札と待ち行列を出す (状態・種類・番号・pid・持ち主)
 serial-run hook                                                     # Claude Code の PreToolUse(Bash) hook の本体
 serial-run -h                                                       # usage (rc=0)
 ```
@@ -15,7 +15,7 @@ serial-run -h                                                       # usage (rc=
 - `--if-heavy`: コマンドが hook と同じ判定 (`isHeavy`) で直列化の対象でなければ、置き場に触らずにそのまま exec する。PATH shim (`bin/swift`・`bin/xcodebuild`) が呼び出しを渡す口
 - rc: 子の rc (シグナルで死んだら 128+n) / `125` 道具の失敗 (誤用・置き場・待ちの上限・入口のビルドの失敗) / `126` 起動できない / `127` 見つからない
 - 待ちの上限は既定 1 時間 (`--max-wait 0` で上限なし)。超えたら子を起こさずに 125
-- 待っている間は stderr に順番を出す (順番が変わったときと 30 秒ごと)。先頭の持ち主の説明は、順番・先頭の札・その状態 (走っている / 孤児 / 開けない)・長く持っているかが変わった行にだけ付ける。先頭が長く持っていたら `🚨 長く持っている` と pid・状態・取れる手を出す
+- 待っている間は stderr に順番を出す (順番が変わったときと 30 秒ごと)。先頭 (自分を止めている札のうち最も前のもの) の持ち主の説明は、順番・先頭の札・その状態 (走っている / 孤児 / 開けない)・長く持っているかが変わった行にだけ付ける。先頭が長く持っていたら `🚨 長く持っている` と pid・状態・取れる手を出す
 - 状態の置き場: `~/.local/state/serial-run/<lock名>/` (`XDG_STATE_HOME` / テストは `SERIAL_RUN_STATE_DIR`)。`history.log` に 1 本 1 行 (番号・札を出した時刻・待ち・所要・rc・cwd・コマンド・結末)。
   結末は `ran` / `timeout` (待ちの上限) / `signal` / `error` / `unqueued` (待ち列を使えず順番を待たずに走らせた。rc は見ないので `-`)。走らなかった run は所要が `ran=-`、札を出す前に抜けたら番号が `-`
 - `serial-run status` は置き場を作らない (使われていない lock 名なら「一度も使われていない」)。走っている札・孤児の子 (持ち主の serial-run だけが死んだ)・開けない札も 1 本に数える。
@@ -116,8 +116,8 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
 - 採番 (`seq`) から札の rename までを seq の flock の中で行う (離すと、札がまだ無い間に後から来た人が先頭だと読む)
 - `seq` は固定長で同じ位置に上書きする (truncate・tmp + rename にしない)。壊れていたら残っている札の最大 + 1 から続ける
 - 札は `.tmp-<id>` で作って flock してから rename する (src/pro-con/flockmark の Create と同じ理由)
-- 待ちはイベント駆動: 自分の 1 つ前の札に blocking の flock をかけて眠る。保険として 2 分ごとに列挙し直す (blocking の待ちが起こされなかったとき)
-- 実行権は `run.lock` の flock。札の順番は公平さ、run.lock は排他を受け持つ
+- 待ちはイベント駆動: 自分を止めている札のうち最後の 1 枚とビルドの札に blocking の flock をかけて眠り、どれかが外れたら数え直す。保険として 2 分ごとに列挙し直す (blocking の待ちが起こされなかったとき)
+- 実行権は flock (テストは `run.lock` を LOCK_EX、ビルドは checkout の lock を LOCK_EX で取ってから `run.lock` を LOCK_SH)。札の順番は公平さ、flock は排他を受け持つ
 - `ps` (子の開始時刻・状態・親) は `LC_ALL=C TZ=UTC` と時間の上限 2 秒で呼ぶ (`proc.go`)。「その pid は居ない」と「ps が使えない (判定不能)」を分け、
   判定不能の札は消さずに 5 秒ごとに見直す
 - 持ち主の serial-run だけが死んで子が残った札 (孤児) は、子が生きている間は生きている扱い。子の同一性は開始時刻で確かめる (開始時刻を書けなかった札は、
@@ -126,5 +126,34 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
 - テストの差し込み口 (`SERIAL_RUN_TEST_*`) は `-tags serialrun_testseam` でビルドしたときだけ読む (`seam_on.go`)。本番のバイナリは読まない
 - 子は serial-run と同じプロセスグループに置く (別に置くと、グループごとの SIGKILL で serial-run だけが死に、子が lock の外で走り続ける)。
   lock の fd は子へ渡さない (O_CLOEXEC)。子には `SERIAL_RUN_HELD=<置き場>:<番号>:<nonce>` を渡し、中からの同じ lock の呼び出しは待たずに通す (置き場は symlink を解決して比べる)。
-  環境変数が途中で落とされても、先頭の札の持ち主 (または孤児の子) が自分の祖先なら素通しする
+  環境変数が途中で落とされても、走っている札の持ち主 (または孤児の子) が自分の祖先なら素通しする (並んで走るビルドがあるので先頭に限らない)。
+  祖先の札がビルドなら、素通しにするのは同じ checkout のビルドだけで、テストと別の checkout のビルドは 125 で断る (下の節)
 - 置き場は消さない・作り直さない (走っている持ち主は古い run.lock の inode を持っているので、作り直すと排他が破れる)
+
+## ビルドは並行、テストの実行は 1 本ずつ (`kind.go`)
+
+列の 1 本には種類がある。ビルド (コンパイルだけ) は別の checkout のビルドと並行して走り、テストの実行は 1 本ずつ走って、走っている間はビルドも待つ
+(読み手と書き手の lock。テストは負荷で不安定になるので排他のまま。ユーザー決定 2026-12-05、issue 1164)。
+
+- 種類の決め方: `--kind build|test` があればそれ。無ければ `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` がビルド。
+  それ以外 (`swift test`・`xcodebuild test` / `archive` / `clean` / `-exportArchive`・`make test*`・`go test`・`mutate-verify`・`serial-run -- npm test` など) はテスト。
+  判定できないものはテストに倒す (並行に倒すと、テストが他の 1 本と重なる)
+  - 成果物の置き場を指すビルド (`-derivedDataPath`・`-archivePath`・`--scratch-path`・`--build-path` など) もテストとして並べる。worktree をまたいで同じ置き場を指すと、checkout が別でも同じ物を書くため (置き場ごとの lock は持たない)
+  - `env -S` (値の文字列を分けて別のコマンドを起こす) と `env -C` (cwd を変える) の後ろもテストとして並べる
+- 🚨 同じ checkout のビルドは 1 本ずつ。同じ checkout で xcodebuild と swift build が重なると package graph の解決が止まる (`_claude/rules/no-concurrent-spm-build-during-xcodebuild.md`)。
+  checkout はビルドする対象から決める (`swift build --package-path`・`xcodebuild -project` / `-workspace` の親。無ければ cwd) の git の toplevel (git の外は対象の dir) の実体 `(dev, ino)`。
+  パスの文字列では比べない (大小文字を区別しない APFS では同じ dir を 2 つの綴りで指せる)。git が時間切れ・失敗したときと dir が無いときは、ビルドをテストとして並べる (stderr に出す)
+- 同時に走るビルドは 2 本まで (`SERIAL_RUN_MAX_BUILDS` で変える。0 は上限なし)。swift build・xcodebuild は 1 本でもコアを使い切るので、本数を増やしても速くならずメモリだけ増える。
+  上限は待ち手ごとに自分の環境の値で数える (列の設定ではない)。変えるなら全部の呼び出し元の環境で揃える
+- 順番 (`blockers`): テストは前の札が全部止める。ビルドは前のテストの札・種類の無い札 (古いバージョン)・同じ checkout の札・開けない札が止め、前のビルドが上限の本数以上ならそれも止める。
+  待っている前の札も数えるので、テストの後ろに来たビルドはテストを追い越さない
+- 排他は flock が受け持つ: テストは run.lock を LOCK_EX、ビルドは checkout の lock (`<置き場>/checkout/<hash>.lock`) を LOCK_EX で取ってから run.lock を LOCK_SH。
+  lock の順番は checkout → run.lock に固定する。checkout の lock を開けないビルドは run.lock を LOCK_EX で取って走る
+- `swift test` と `xcodebuild test` はビルドと実行を 1 本で行うので、ビルドの段も排他になる。共有にしたい呼び出し側は、ビルドの段 (`swift build --build-tests` / `xcodebuild build-for-testing`) とテストの段
+  (`swift test --skip-build` / `xcodebuild test-without-building`) を別々に serial-run に通す。shim は 2 段に写さない (ビルドの成果物を変える引数と実行だけの引数を写し分け損ねると、`--skip-build` が古い成果物を走らせる)
+- 入れ子: 祖先の札がビルド (共有の lock の中) なら、素通しにするのは同じ checkout のビルドだけ。テスト・別の checkout のビルドは走らせずに 125 で断る
+  (素通しにすると並んで走る別のビルドと重なり、列に並ぶと祖先の札を待って親子で止まる)。ビルドの中からテストを起こす呼び出し (Run Script の phase の `swift test`、`--kind build` を付けた make の target の中のテスト) は、外側を `--kind test` で並べる。
+  build setting だけで走るテスト (`TEST_AFTER_BUILD=YES`) は見分けられない
+- 古いバージョンの serial-run (札に種類が無い) と混ざっても排他は破れない: 種類の無い札はテストとして扱い、古いバージョンは run.lock を LOCK_EX で取る。
+  例外は入れ子: 並んで走るビルドの中から古いバージョンを打つと、先頭でない札の中では祖先を見分けられずに待ちの上限まで止まり、先頭の札の中では素通しになる (古いバージョンの判定は先頭だけを見る)。
+  `bin/serial-run` は呼ばれるたびにソースから作り直すので、古いバージョンが残るのは古い dotfiles の worktree の shim から打ったときだけ

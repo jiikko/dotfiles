@@ -552,8 +552,10 @@ func blockUntilReleased(path string, seq int64, woke, failed chan<- int64) {
 		}
 		return
 	}
-	defer f.Close()
-	if err := flock(f, syscall.LOCK_EX); err != nil {
+	err = flock(f, syscall.LOCK_EX)
+	// 🚨 送る前に閉じる (lock を外す)。持ったまま送ると、起きた待ち手が数え直したときに、この lock を持ち主の生存と読み、孤児の札に眠り直す
+	_ = f.Close()
+	if err != nil {
 		send(failed)
 		return
 	}

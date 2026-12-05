@@ -1,4 +1,4 @@
-// serial-run — 重いコマンド (make test / xcodebuild 等) をマシン全体で順番待ちにし、同時には 1 本だけ走らせる。
+// serial-run — 重いコマンド (make test / xcodebuild 等) を順番待ちにする。テストの実行は 1 本ずつ、ビルドは別の checkout のビルドと並べて走らせる (kind.go)。
 //
 //	serial-run [-l <lock名>] [--max-wait <秒>] [--if-heavy] -- <コマンド> [引数…]
 //	serial-run status [-l <lock名>]
@@ -62,10 +62,11 @@ var usage = fmt.Sprintf(`usage: serial-run [-l <lock名>] [--max-wait <秒>] [--
   --max-wait  待ちの上限 (秒。既定 %d。0 は上限なし)。超えたら実行せずに rc=%d
   --if-heavy  コマンドが直列化の対象 (hook と同じ判定) でなければ、列に並ばずにそのまま実行する (bin/swift・bin/xcodebuild の PATH shim が使う)
   --kind      1 本の種類。build は別の checkout の build と並行して走る (同時に %d 本まで。%s で変える。0 は上限なし)。
-              test は 1 本ずつ走り、走っている間は build も待つ。省くと swift build と test の action の無い xcodebuild が build、それ以外は test
+              test は 1 本ずつ走り、走っている間は build も待つ。省くと swift build と build / build-for-testing / action 無しの xcodebuild が build
+              (成果物の置き場を指すもの・env -S / -C の後ろを除く)、それ以外は test。build の中から打った test は走らせずに rc=%d
 rc: 子の rc / %d 道具の失敗 / %d 起動できない / %d 見つからない
 hook を止める: Claude Code の環境に SERIAL_RUN_HOOK_DISABLE=1
-`, defaultLock, int(defaultMaxWait.Seconds()), rcTool, defaultMaxBuilds, maxBuildsEnv, rcTool, rcCannotExec, rcNotFound)
+`, defaultLock, int(defaultMaxWait.Seconds()), rcTool, defaultMaxBuilds, maxBuildsEnv, rcTool, rcTool, rcCannotExec, rcNotFound)
 
 // notRunHint は待ちの上限で抜けたときの、次に取れる手
 const notRunHint = "コマンドは実行していない。もう一度打つと列の最後尾に並び直す。--max-wait 0 なら上限なしで待つ"
@@ -84,6 +85,8 @@ type options struct {
 	ifHeavy bool
 	kind    runKind // --kind の値 (空なら classifyKind で決める)
 	argv    []string
+	// checkout はビルドする checkout (kind.go の settleRun が runWithQueue の頭で決める。決められなければ空)
+	checkout string
 }
 
 // tunables は待ちの刻み。本番では既定値で、テストのビルドだけが縮める (seam_on.go)
@@ -180,10 +183,29 @@ func runUnqueued(argv []string, why error, stderr io.Writer) int {
 }
 
 func runWithQueue(q queue, opt options, stderr io.Writer) int {
-	if q.heldByAncestor(os.Getenv(heldEnv)) || q.heldByAncestorProcess() || heldInOtherLock(filepath.Dir(q.dir)) {
+	cwd, _ := os.Getwd()
+	opt = settleRun(opt, cwd, stderr)
+	if anc, ok := nestedAncestor(q); ok {
+		if why := nestedRefusal(anc, opt); why != "" {
+			fmt.Fprintf(stderr, "serial-run: %s。%s\n", why, notRunHint)
+			return rcTool
+		}
 		return execDirect(opt.argv, stderr)
 	}
 	return runQueued(q, opt, loadTunables(), stderr)
+}
+
+// nestedAncestor は、この serial-run が別の serial-run の中で呼ばれているなら、その祖先の札を返す (入れ子)。
+// 見分け方は 3 つ: SERIAL_RUN_HELD の値 (heldByAncestor)・この列の札の持ち主が祖先か (heldByAncestorProcess。環境変数が落とされたとき)・
+// 別の列の札の持ち主が祖先か (heldInOtherLock)
+func nestedAncestor(q queue) (ticketInfo, bool) {
+	if info, ok := q.heldByAncestor(os.Getenv(heldEnv)); ok {
+		return info, true
+	}
+	if info, ok := q.heldByAncestorProcess(); ok {
+		return info, true
+	}
+	return heldInOtherLock(filepath.Dir(q.dir), q.dir)
 }
 
 // heldInOtherLock は、別の列 (別の repo の列・default・-l で名指しした列) の serial-run の中で走っているか。中なら 2 本目の列は取らずに素通しにする。
@@ -193,17 +215,19 @@ func runWithQueue(q queue, opt options, stderr io.Writer) int {
 // (その資源の直列は、入れ子の外から打った分にだけ効く)。
 // 祖先で見る枝は、持ち主が生きている (flock を持つ) 札だけを数える (ビルドは並んで走るので先頭に限らない)。開始時刻で確かめられない孤児の札は、
 // 子の pid の使い回しで関係の無い祖先 (シェル・Claude Code) と一致しうるので、全部の列の素通しの根拠にしない
-func heldInOtherLock(base string) bool {
+func heldInOtherLock(base, self string) (ticketInfo, bool) {
 	if v := os.Getenv(heldEnv); v != "" {
 		if dir, _, _, ok := parseHeld(v); ok {
-			if q, err := openExistingQueue(dir); err == nil && q.heldByAncestor(v) {
-				return true
+			if q, err := openExistingQueue(dir); err == nil {
+				if info, ok := q.heldByAncestor(v); ok {
+					return info, true
+				}
 			}
 		}
 	}
 	ents, err := os.ReadDir(base)
 	if err != nil {
-		return false
+		return ticketInfo{}, false
 	}
 	var anc map[int]bool // 祖先の一覧は ps を段の数だけ呼ぶので、要るときに 1 回だけ取る
 	for _, e := range ents {
@@ -211,8 +235,8 @@ func heldInOtherLock(base string) bool {
 			continue
 		}
 		q, err := openExistingQueue(filepath.Join(base, e.Name()))
-		if err != nil {
-			continue
+		if err != nil || q.dir == self {
+			continue // 自分の列は heldByAncestorProcess が見る
 		}
 		preds, err := q.lineup()
 		if err != nil {
@@ -230,11 +254,11 @@ func heldInOtherLock(base string) bool {
 				anc = ancestors()
 			}
 			if anc[info.Pid] {
-				return true
+				return info, true
 			}
 		}
 	}
-	return false
+	return ticketInfo{}, false
 }
 
 // stateBase は状態の置き場の親を返す。どの枝も絶対パスにする (相対だと cwd ごとに別の待ち行列ができる)。
@@ -277,25 +301,28 @@ func parseHeld(v string) (dir string, seq int64, nonce string, ok bool) {
 // heldByAncestor は、呼び出し元の serial-run がこの lock の実行権を今持っているかを SERIAL_RUN_HELD で判定する (入れ子)。
 // 持っているのに並ぶと、親が子の終わりを待ち、子が親の終わりを待って止まる。
 // その番号の札が生きていて (持ち主の serial-run だけが死んで子が残った孤児も含む)、nonce が一致し、前にその札を止める札が無いときだけ
-// 持ち主とみなす (ビルドは別の checkout のビルドと並んで走るので、前の札の有無では見ない。kind.go の blockers。上限の本数は渡さない)
+// 持ち主とみなし、その札を返す (ビルドは別の checkout のビルドと並んで走るので、前の札の有無では見ない。kind.go の blockers)
 // (親が終わった後に生き残った孫・置き場が作り直されて番号が使い回された後の古い値では、普通に並ぶ)
-func (q queue) heldByAncestor(v string) bool {
+func (q queue) heldByAncestor(v string) (ticketInfo, bool) {
 	dir, seq, nonce, ok := parseHeld(v)
 	if !ok {
-		return false
+		return ticketInfo{}, false
 	}
 	if real, err := filepath.EvalSymlinks(dir); err != nil || real != q.dir {
-		return false
+		return ticketInfo{}, false
 	}
 	if st := stateOf(q.ticketPath(seq)); st != stateAlive && st != stateOrphan {
-		return false
+		return ticketInfo{}, false
 	}
 	info, ok := q.readInfo(seq)
 	if !ok || info.Nonce != nonce {
-		return false
+		return ticketInfo{}, false
 	}
 	preds, err := q.predecessors(seq)
-	return err == nil && len(q.blockers(info, preds, 0)) == 0
+	if err != nil || len(q.blockers(info, preds, maxBuilds())) != 0 {
+		return ticketInfo{}, false
+	}
+	return info, true
 }
 
 // heldByAncestorProcess は、環境変数が途中で落とされても (`env -u SERIAL_RUN_HELD`・`env -i HOME=…`) 入れ子を見分ける保険。
@@ -303,10 +330,10 @@ func (q queue) heldByAncestor(v string) bool {
 // 孤児 (持ち主の serial-run だけが死んで子が走っている) なら、その子が祖先かで見る。
 // 先頭だけでなく全部の札を見る (ビルドは並んで走るので、走っている札は先頭とは限らない。待っている serial-run はまだ子を持たないので、
 // その子孫として呼ばれることは無い)
-func (q queue) heldByAncestorProcess() bool {
+func (q queue) heldByAncestorProcess() (ticketInfo, bool) {
 	preds, err := q.lineup()
 	if err != nil || len(preds) == 0 {
-		return false
+		return ticketInfo{}, false
 	}
 	var anc map[int]bool // 祖先の一覧は ps を段の数だけ呼ぶので、要るときに 1 回だけ取る
 	for _, p := range preds {
@@ -329,10 +356,10 @@ func (q queue) heldByAncestorProcess() bool {
 			anc = ancestors()
 		}
 		if anc[pid] {
-			return true
+			return info, true
 		}
 	}
-	return false
+	return ticketInfo{}, false
 }
 
 func execDirect(argv []string, stderr io.Writer) int {
@@ -388,7 +415,7 @@ func runQueued(q queue, opt options, tn tunables, stderr io.Writer) int {
 	cwd, _ := os.Getwd()
 	enq := time.Now()
 	info := ticketInfo{Pid: os.Getpid(), Start: enq, Cwd: cwd, Cmd: displayCmd(opt.argv), Nonce: newNonce(), Pgid: syscall.Getpgrp(),
-		Session: os.Getenv(sessionEnv), Kind: string(opt.kind), Checkout: checkoutOf(cwd), V: ticketVersion}
+		Session: os.Getenv(sessionEnv), Kind: string(opt.kind), Checkout: opt.checkout, V: ticketVersion}
 	var abortSig syscall.Signal
 	errMaxWait := errors.New("待ちの上限")
 	hist := func(seq int64, waited, ran time.Duration, rc int, outcome string) {
@@ -509,10 +536,18 @@ func (w *waiter) blocking() ([]pred, error) {
 // wakeBuf は札の待ちの送り先の容量。送りは詰まったら捨てる (blockUntilReleased) ので、溢れても起きるのが保険の見直しまで遅れるだけ
 const wakeBuf = 256
 
+// isBuild は seq の札がビルドか (読めなければ false)
+func (w *waiter) isBuild(seq int64) bool {
+	info, ok := w.q.readInfo(seq)
+	return ok && runKind(info.Kind) == kindBuild
+}
+
 // waitPredecessors は自分の走り出しを止めている前の札 (blocking) が無くなるまで待つ。
 // 待ち方はイベント駆動: 止めている札それぞれに blocking の flock をかけて眠り、どれかの持ち主が lock を外したら起きて数え直す
 // (ユーザー指示 2026-10-22。ポーリングにしない)。新しく来た人は必ず大きい番号になるので、前の札は減る一方。
-// テストは前の札が全部止めるので、最後の札だけを見ても足りるが、ビルドは「前のビルドが上限の本数」で止まるので、どれが先に終わってもよいように全部を見る。
+// 見るのは止めている札の最後の 1 枚とビルドの札。最後の札が残る間は走れず (外れたら数え直して次の最後を見る)、ビルドは並んで走り
+// 「前のビルドが上限の本数」で止めるので、どれが先に終わってもよいように全部を見る。
+// 🚨 テストの札を全部は見ない: 数百本並ぶと待ち手ごとに数百の flock の goroutine と fd を持ち、fd が尽きると見張りを張れない
 // 起きる理由が壊れていたとき (起こされない) の保険として、fallback ごとに列挙し直す。
 func (w *waiter) waitPredecessors(deadline <-chan time.Time, sigs <-chan os.Signal) (waitResult, syscall.Signal) {
 	fallback := time.NewTicker(w.tn.fallback)
@@ -535,11 +570,12 @@ func (w *waiter) waitPredecessors(deadline <-chan time.Time, sigs <-chan os.Sign
 			recheck = time.After(w.tn.recheck)
 		} else {
 			w.reportPos(preds, false)
-			for _, p := range preds {
+			for i, p := range preds {
 				switch {
 				case p.state != stateAlive:
 					recheck = time.After(w.tn.recheck)
-				case !watching[p.seq]:
+				case watching[p.seq]:
+				case i == len(preds)-1 || w.isBuild(p.seq):
 					watching[p.seq] = true
 					if !w.tn.noBlock {
 						go blockUntilReleased(w.q.ticketPath(p.seq), p.seq, woke, failed)
@@ -586,13 +622,16 @@ func (w *waiter) acquireRun(rf *os.File, deadline <-chan time.Time, sigs <-chan 
 		how = syscall.LOCK_SH
 		p := w.q.checkoutLockPath(w.info.Checkout)
 		f, err := openLockFile(p)
-		if err != nil {
-			fmt.Fprintf(w.stderr, "serial-run: checkout の lock を開けない: %v\n", err)
-			return waitError, 0, nil
-		}
-		cf = f
-		if res, sig := w.blockOn(f, syscall.LOCK_EX, "checkout の lock", deadline, sigs); res != waitTurn {
-			return res, sig, cf
+		switch {
+		case err != nil:
+			// 開けないなら排他に倒して走らせる (走らせないより害が小さい。ビルドが 1 本ずつになるだけ)
+			fmt.Fprintf(w.stderr, "serial-run: 🚨 checkout の lock を開けないので、他の 1 本と並ばずに走る: %v\n", err)
+			how = syscall.LOCK_EX
+		default:
+			cf = f
+			if res, sig := w.blockOn(f, syscall.LOCK_EX, "checkout の lock", deadline, sigs); res != waitTurn {
+				return res, sig, cf
+			}
 		}
 	}
 	res, sig := w.blockOn(rf, how, "run.lock", deadline, sigs)

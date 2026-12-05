@@ -1,8 +1,8 @@
 # serial-run を他のプロジェクトに組み込む
 
-`serial-run` は重いコマンドを 1 本ずつ流す待ち列 (本体と設計は [src/serialrun/README.md](../../src/serialrun/README.md))。
+`serial-run` は重いコマンドを順番に流す待ち列 (本体と設計は [src/serialrun/README.md](../../src/serialrun/README.md))。テストの実行は 1 本ずつ、ビルド (コンパイルだけ) は別の checkout のビルドと 2 本まで並べて走る (下の 1.6)。
 
-- **既定は git の repo ごとの列**。同じ repo のコマンドは worktree が違っても 1 本ずつ、別の repo とは同時に走る
+- **既定は git の repo ごとの列**。同じ repo のコマンドは worktree が違っても同じ列に並び (テストは 1 本ずつ)、別の repo とは同時に走る
   (置き場は `~/.local/state/serial-run/repo-<dir 名>-<hash>/`)
 - **マシン全体で 1 本にしたいとき**は `SERIAL_RUN_SCOPE=machine` (置き場は `~/.local/state/serial-run/default/`)。
   Claude Code の hook も含めて全部をそうするなら、Claude Code の設定の env とシェルの環境の両方に置く
@@ -54,6 +54,16 @@ dotfiles の `_claude/settings.json` の PreToolUse hook が、**どの repo で
   (列の中の呼び出しも serial-run を通る)。
   `xcodebuild -version` は実物で 99〜114 ms が 140〜147 ms になる (情報表示も serial-run を通るため)
 
+## 1.6. ビルドは並行、テストの実行は 1 本ずつ
+
+- ビルドに数えるのは `swift build` と、`build` / `build-for-testing` / action 無しの `xcodebuild` だけ (成果物の置き場を指す `-derivedDataPath`・`--scratch-path` などが無いもの)。
+  それ以外はテストとして 1 本ずつ流れ、走っている間はビルドも待つ。同じ checkout (worktree) のビルドどうしも 1 本ずつ
+- 自分の入口がビルドだけ (テストを走らせない) なら `serial-run --kind build -- <コマンド>` で並べると、別の worktree のビルドと並べて走る。
+  `swift test` を共有にしたいなら、ビルドの段 (`swift build --build-tests`) とテストの段 (`swift test --skip-build`) を別々に通す (serial-run は 2 段に分けない)
+- 🚨 `--kind build` の入口の中からテストを打つと、走らせずに 125 で断る (並んで走る別のビルドと重なるため)。中でテストを走らせる入口は `--kind test` か省く
+- 同時に走るビルドの上限は 2 本 (`SERIAL_RUN_MAX_BUILDS`。0 は上限なし)。待ち手ごとに自分の環境の値で数えるので、変えるなら全部の呼び出し元で揃える
+- 詳しい規則は [src/serialrun/README.md](../../src/serialrun/README.md) の「ビルドは並行、テストの実行は 1 本ずつ」
+
 ## 2. Makefile がある repo: 入口の target を包む
 
 共有の断片 `~/dotfiles/make/serial-run.mk` を include し、重い入口の recipe の先頭に `$(serial_run)` を置く。本体は別の target に分ける。
@@ -91,11 +101,11 @@ serial-run -- xcodebuild -scheme App test
 ## 4. 動作の確かめ方
 
 ```sh
-serial-run status                                   # cwd の列 (lock:)・先頭・待ち・hook の最近の判断 (置き場を作らない)
+serial-run status                                   # cwd の列 (lock:)・走っている札と待ち (状態・種類・番号・pid・持ち主)・hook の最近の判断 (置き場を作らない)
 tail ~/.local/state/serial-run/repo-*/history.log   # 1 本 1 行: 番号・時刻・待ち・所要・rc・cwd・コマンド・結末 (列ごと)
 ```
 
-- 組み込んだ入口を同じ repo の 2 つの端末 (か 2 つの session・worktree) で同時に打ち、2 本目に `serial-run: 待ち 1 番目` が出て、
+- 組み込んだ入口 (テスト) を同じ repo の 2 つの端末 (か 2 つの session・worktree) で同時に打ち、2 本目に `serial-run: 待ち 1 番目` が出て、
   history.log の 2 本目の `wait=` が 1 本目の所要と同じくらいになれば並んでいる
 - Makefile に入れたなら、`make -n test` が待たずに返ることも見る
 
