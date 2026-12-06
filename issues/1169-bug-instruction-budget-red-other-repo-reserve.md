@@ -1,5 +1,7 @@
 # 1169 (bug): test-instruction-budget が master で赤い (他の repo の層が OTHER_REPO_RESERVE を 296 字超える)
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-06〜）
+
 起票日: 2026-12-06
 
 ## 概要
