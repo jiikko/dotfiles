@@ -576,7 +576,7 @@ func (ix *treeIndex) gone(m *Model, abs string) bool {
 			ix.byDir[cur] = byName
 		}
 		next := byName[part]
-		// 辿った先がファイルでも消えた: 走査の結果のキーはフォルダだけで、走査は lstat で symlink を辿らないので、ファイルの node の下には来ない
+		// 辿った先がファイルでも消えた: 走査の結果のキーはフォルダだけで、走査が潜る先は木と同じ readEntries の種別 (lstat) で決めるので、ファイルの node の下には来ない
 		// (同じ名前のままフォルダがファイルに変わったときに、フォルダだった頃の記録を捨てる)
 		if next == nil || !next.dir {
 			return true
