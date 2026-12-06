@@ -129,6 +129,25 @@ else
     || bad "組の検査: ディレクトリを別の理由で落とした: $(grep '✗' "$work/wf.out" | head -1)"
 fi
 
+# --- make test の並列腕は tests/selftest を回さない (CI では self の job だけが回す。外し忘れると手元の所要が戻り、CI では 2 回走る) ---
+# 腕が発見に使う find を make -n から取り出し、repo で実際に評価して見る
+for arm in test-discovered-parallel test-discovered-rest-parallel; do
+  found_cmd=$(run_make -n "$arm" 2>/dev/null | perl -ne 'if (/(find tests .*?-print)/) { print "$1\n"; exit }')
+  if [ -z "$found_cmd" ]; then
+    bad "$arm: make -n から発見の find を取り出せない (検査できない)"; continue
+  fi
+  found=$(cd "$ROOT_DIR" && eval "$found_cmd")
+  if [ -z "$found" ]; then
+    bad "$arm: 発見の find が 0 件 (検査できない)"
+  elif grep -q '^tests/selftest/' <<< "$found"; then
+    bad "$arm が tests/selftest のテストを発見する: $(grep -m1 '^tests/selftest/' <<< "$found")"
+  elif ! grep -q '^tests/scripts/' <<< "$found"; then
+    bad "$arm: tests/scripts のテストを発見しない (find の取り出しが別のものを拾った)"
+  else
+    ok "$arm は tests/selftest を回さない ($(grep -c . <<< "$found") 件を発見)"
+  fi
+done
+
 # --- runner はテストへ MAKEFLAGS を渡さない ---
 # 外側の make がコマンド行で受けた TEST_SHARD は MAKEFLAGS に乗る。テストの中の make に届くと、そのテストの偽の suite まで組で割る
 mkdir -p "$work/envsuite"

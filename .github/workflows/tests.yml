@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 実行時間短縮のため heavy / rest に分割し (rest はさらに TEST_SHARD で 2 job)、各ジョブの中でも xargs -P 並列
+  # 実行時間短縮のため heavy / rest / self (tests/selftest) に分割し (rest はさらに TEST_SHARD で 2 job)、各ジョブの中でも xargs -P 並列
   # (Makefile の run_tests_parallel)。テスト増殖で heavy が 5.6 分に育った実測 (2026-07-20)
   # を受けての措置。
   # グループ定義 (どのディレクトリが heavy か) は Makefile 側に集約 (CI_HEAVY_TEST_DIRS)。

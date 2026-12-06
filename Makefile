@@ -369,7 +369,7 @@ test-fresh:
 # test-runtime の実行本体。tests/ 全体を走査するため、新ディレクトリ tests/foo/ を作っても
 # 自動で拾われる (ディレクトリ単位の死蔵も発生しない。新ディレクトリは並列腕に入る)。
 #
-# 並列腕 (tests/ から SERIAL_TEST_DIRS を除いた全部) と直列腕 (SERIAL_TEST_DIRS) の 2 本に分け、
+# 並列腕 (tests/ から SERIAL_TEST_DIRS と SELF_TEST_DIRS を除いた全部) と直列腕 (SERIAL_TEST_DIRS) の 2 本に分け、
 # run_test_arms (= run_all_targets + 両腕の失敗テスト名 / skip 件数の合算) で**両方走らせてから**
 # 失敗をまとめる (片方が落ちてももう片方は必ず走る)。
 # 直列に据え置くのは共有資源 (tmux サーバ / nvim の状態) に触り、並列時の競合を検証していない領域。

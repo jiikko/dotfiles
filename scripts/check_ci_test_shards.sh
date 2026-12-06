@@ -2,6 +2,7 @@
 # CI (.github/workflows/tests.yml) の TEST_SHARD の組 (rest の並列腕を複数の job に分ける。Makefile の test_shard_filter) を検査する:
 # rest の並列腕の make-target に字で書かれ、1/n〜n/n を欠けずに 1 回ずつ持ち、test-runtime-rest がちょうど 1 つであるか。
 # 組が欠けると、その組に振られたテストはどの job でも走らず、残りの job は緑のまま終わる。
+# あわせて make-target: test-self の job (tests/selftest を回す唯一の場所) がちょうど 1 つあるかも見る。
 #
 # 使い方: scripts/check_ci_test_shards.sh [WORKFLOW]   (WORKFLOW を省くと .github/workflows/tests.yml。make test-ci-test-shards が呼ぶ)
 # rc: 0 = 揃っている (TEST_SHARD が無いときも 0) / 1 = 揃っていない・読めない
