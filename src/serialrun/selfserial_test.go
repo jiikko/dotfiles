@@ -41,7 +41,15 @@ func selfRepo(t *testing.T, decl string) (top, macos, other string) {
 	return top, macos, other
 }
 
+// clearMakeEnv は make の下から go test を起こしたときに継承する MAKEFLAGS・MAKEFILES を外す (どちらかがあると宣言を当てない)
+func clearMakeEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("MAKEFLAGS", "")
+	t.Setenv("MAKEFILES", "")
+}
+
 func TestSelfSerializedDecision(t *testing.T) {
+	clearMakeEnv(t)
 	top, macos, other := selfRepo(t, ". lint\nmacOS lint\nmacOS\tlint-fast\nmacOS lint-bad extra\n")
 	link := filepath.Join(t.TempDir(), "via-link")
 	if err := os.Symlink(macos, link); err != nil {
@@ -86,6 +94,13 @@ func TestSelfSerializedDecision(t *testing.T) {
 	if dir, _ := selfSerialized(link, []string{"make", "lint"}, nil); dir != "macOS" {
 		t.Errorf("宣言の dir: %q", dir)
 	}
+	for _, name := range []string{"MAKEFILES", "MAKEFLAGS"} {
+		t.Setenv(name, "x")
+		if _, ok := selfSerialized(macos, []string{"make", "lint"}, nil); ok {
+			t.Errorf("%s があるのに列から外した", name)
+		}
+		t.Setenv(name, "")
+	}
 }
 
 func TestSelfSerializedWithoutDeclarationQueues(t *testing.T) {
@@ -100,6 +115,7 @@ func TestSelfSerializedWithoutDeclarationQueues(t *testing.T) {
 }
 
 func TestSelfSerializedInHookReadsLeadingCd(t *testing.T) {
+	clearMakeEnv(t)
 	top, macos, _ := selfRepo(t, "macOS lint\n")
 	cases := []struct {
 		cmd, cwd string
@@ -129,6 +145,7 @@ func TestSelfSerializedInHookReadsLeadingCd(t *testing.T) {
 
 // hook は宣言で列から外れる run に「順番待ちに入る」と知らせない (差し込みはそのまま)
 func TestHookOmitsQueueNoteForSelfSerializedRun(t *testing.T) {
+	clearMakeEnv(t)
 	state := t.TempDir()
 	t.Setenv("SERIAL_RUN_STATE_DIR", state)
 	_, macos, _ := selfRepo(t, "macOS lint\n")
@@ -157,6 +174,7 @@ func TestHookOmitsQueueNoteForSelfSerializedRun(t *testing.T) {
 
 // 宣言の run は、前の札が走っていても札を出さずに走り、history に self を残す。宣言の無い target は列に並ぶ
 func TestSelfSerializedMakeSkipsQueue(t *testing.T) {
+	clearMakeEnv(t)
 	f := newFixture(t)
 	_, macos, _ := selfRepo(t, "macOS lint\n")
 	fake := filepath.Join(f.dir, "fakebin")

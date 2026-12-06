@@ -63,6 +63,10 @@ func selfSerialized(cwd string, argv []string, warn io.Writer) (string, bool) {
 	if b := filepath.Base(argv[0]); b != "make" && b != "gmake" {
 		return "", false
 	}
+	// MAKEFILES・MAKEFLAGS は argv の外から Makefile を足し・変える (宣言した target に重い prerequisite を足せる)。どちらかがあれば列に並ぶ
+	if os.Getenv("MAKEFILES") != "" || os.Getenv("MAKEFLAGS") != "" {
+		return "", false
+	}
 	ma := readMakeArgs(argv[1:])
 	if ma.elsewhere || ma.noRun || len(ma.targets) == 0 {
 		return "", false

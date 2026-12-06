@@ -97,8 +97,11 @@ make の target の中の重い部分を自分で列に並べている repo (oba
   macOS     lint
   ```
 - 当たる条件 (全部): `-l` で列を名指ししていない・argv[0] の basename が `make` / `gmake` (`env make` などの包みの後ろは見ない)・`-C` / `-f` / `--directory` / `--file` / `--makefile` で別の dir・Makefile を指していない・
-  dry-run 等でない・cwd が宣言の dir と同じ dir ((dev, ino) で比べる)・target (オプション・その値・`VAR=value` を除いた語) が 1 個以上あって全部が、その dir の宣言にある。
+  dry-run 等でない・環境変数 `MAKEFILES` / `MAKEFLAGS` が空 (argv の外から Makefile を足して、宣言した target に重い prerequisite を付けられるため)・
+  cwd が宣言の dir と同じ dir ((dev, ino) で比べる)・target (オプション・その値・`VAR=value` を除いた語) が 1 個以上あって全部が、その dir の宣言にある。
   一部の target だけが宣言済みなら丸ごと列に並ぶ
+- 宣言のファイルが symlink でも読む (拒否しない)。宣言を置ける人は通常のファイルでも同じ宣言を書けるので、symlink を拒否しても外せる範囲は変わらない。
+  宣言した target の recipe が shim を通らずに重い処理 (絶対パスの xcodebuild など) を起こすと、それは列の外で走る。宣言する repo が守る
 - 当たると stderr に `serial-run: <dir> の make <target> は repo が自分で列に並べると宣言しているので、順番待ちに入れない (.serial-run-self-serialized)` を出し、history.log に結末 `self` で 1 行残す
 - 入れ子 (外側の serial-run の列の中から打った分) の扱いは変わらない (素通し・ビルドの札の中のテストは 125 で断る)。宣言は入れ子の判定の後に見る
 - 🚨 宣言で外した run は札を出さないので、edit-guard に守られない (走っている間に同じ木を Write / Edit しても止まらない) し、`serial-run status` にも出ない。
