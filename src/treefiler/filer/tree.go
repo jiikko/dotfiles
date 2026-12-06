@@ -52,6 +52,9 @@ type node struct {
 	virtSeq              int       // 最後に仮想化した layout の通し番号
 	wasCulled            bool      // 画面から遠いのでアニメを捨てた (次に配置したとき、湧かせずに前の位置から動かす)
 	culledBatch          int       // 捨てたアニメの batch (戻すときに描く順を保つ)
+	// detached は読み直しで木から外れた (自分か祖先が親の kids に居ない)。外れた node は使い直さないので戻らない。
+	// 毎フレームの判定 (裏の走査を頼むか) に使う。inTree は親の kids を舐めるので、m.order の全部に毎フレーム当てると重い
+	detached bool
 }
 
 func (n *node) path() string { return n.abs }
@@ -227,12 +230,24 @@ func (n *node) reload() {
 		if o, ok := old[k.raw]; ok && o.dir == k.dir {
 			o.mtime, o.size = k.mtime, k.size
 			n.kids[i] = o
+			delete(old, k.raw)
 			o.reload()
 		}
+	}
+	for _, o := range old {
+		o.detach()
 	}
 	n.kidsVer++ // 新しい並びへ古いノードを差し戻した
 	if n.last != nil && !slices.Contains(n.kids, n.last) {
 		n.last = nil
+	}
+}
+
+// detach は木から外れた n と、読み込み済みの配下に印を付ける。
+func (n *node) detach() {
+	n.detached = true
+	for _, k := range n.kids {
+		k.detach()
 	}
 }
 

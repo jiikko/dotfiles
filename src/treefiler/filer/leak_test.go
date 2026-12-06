@@ -174,6 +174,37 @@ func TestWalkResultsDropRemovedDirsOnLiveUpdate(t *testing.T) {
 	}
 }
 
+// ライブ更新で消えたフォルダは、消えた次のフレーム (縮むアニメ (ghost) が付く step より前に取り込む) でも走査を頼み直さない。
+// 頼み直すと queue の底に残り、最後に消えたフォルダを読んで記録を書き戻す。
+func TestRemovedDirNotRequestedBeforeGhost(t *testing.T) {
+	isolateConfig(t)
+	root := t.TempDir()
+	m := newAt(t, root)
+	m.Resize(100, 30)
+	now := fixedNow
+	d := filepath.Join(root, "tmp")
+	mkEmptyFiles(t, d, 1)
+	m.applyChange(dirChange{dir: root, changed: []string{"tmp"}, listing: true})
+	waitWalked(t, m, &now, d)
+	if err := os.RemoveAll(d); err != nil {
+		t.Fatal(err)
+	}
+	m.applyChange(dirChange{dir: root, removed: []string{"tmp"}, listing: true})
+	m.walker.mu.Lock()
+	asked := m.walker.asked[d]
+	m.walker.mu.Unlock()
+	if asked {
+		t.Fatal("前提: 読み直しで drop したのに依頼の記録が残る")
+	}
+	m.takeBackground()
+	m.walker.mu.Lock()
+	asked = m.walker.asked[d]
+	m.walker.mu.Unlock()
+	if asked {
+		t.Fatal("消えたフォルダの走査を頼み直した")
+	}
+}
+
 // 走査の結果は配下の全部のフォルダを持つ。node の無い未展開の子孫の結果は、読み直しでも捨てない (捨てると開くたびに数え直す)。
 func TestWalkResultsKeepUnexpandedDescendants(t *testing.T) {
 	isolateConfig(t)

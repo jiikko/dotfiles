@@ -463,7 +463,10 @@ func (m *Model) takeBackground() {
 		if !n.dir {
 			continue
 		}
-		if a := m.anims[n]; a == nil || !a.ghost { // 消えて縮んでいる項目 (ghost) は頼まない (消えたフォルダを数え直し続ける。issue 727)
+		// 消えて縮んでいる項目 (ghost) は頼まない (消えたフォルダを数え直し続ける)。
+		// 🚨 ghost だけで判定しない: ghost は step の sync で付くので、読み直しで外れた次のフレームはまだ付いておらず、drop した直後に頼み直す
+		// (頼み直しは queue の底に残り、最後に消えたフォルダを読んで記録を書き戻す)
+		if a := m.anims[n]; !n.detached && (a == nil || !a.ghost) {
 			m.walker.request(n.path())
 		}
 		if n.expanded && n.loaded { // ライブ更新の見張りは今までどおり (畳んで縮んでいる間も見張る)
