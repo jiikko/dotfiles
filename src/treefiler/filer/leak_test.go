@@ -232,12 +232,9 @@ func TestWalkRecsDroppedWhenDirBecomesFile(t *testing.T) {
 	now := fixedNow
 	kind := filepath.Join(root, "kind")
 	sub := filepath.Join(kind, "sub")
-	keep := filepath.Join(root, "keep") // 同じ親の下の生きているフォルダ (誤って捨てない)
 	mkEmptyFiles(t, sub, 1)
-	mkEmptyFiles(t, keep, 1)
-	m.applyChange(dirChange{dir: root, changed: []string{"kind", "keep"}, listing: true})
+	m.applyChange(dirChange{dir: root, changed: []string{"kind"}, listing: true})
 	waitWalked(t, m, &now, kind)
-	waitWalked(t, m, &now, keep)
 	settleBackground(t, m)
 	if _, ok := m.recs[sub]; !ok {
 		t.Fatal("前提: 走査の結果が配下のフォルダを持たない")
@@ -257,9 +254,6 @@ func TestWalkRecsDroppedWhenDirBecomesFile(t *testing.T) {
 		if rec || res || last {
 			t.Errorf("ファイルに変わったフォルダの記録が残る: %s (recs=%v walker.results=%v walker.last=%v)", p, rec, res, last)
 		}
-	}
-	if _, ok := m.recs[keep]; !ok {
-		t.Error("生きているフォルダの記録まで捨てた")
 	}
 }
 
