@@ -85,7 +85,7 @@
 - done へ移す commit では、その番号を参照している open issue にも「NNN で解消 / 継続」を 1 行足す。
   done の issue に残した「残る制約」・残課題を後の issue が解消したら、その done の issue にも「→ NNN で解消」を 1 行足す (obaket retro 1760: 4 本の連鎖で、前の issue が古いまま残った)
 - 取りこぼしは Stop hook（`issue-progress-check.sh`）が差し戻す。ただし hook が見るのは構造までで、本文の正しさは書く側の責任
-- **「既存の提案・決定が無い」と書く前に、issues/ 全体 (別の epic・pending・done) を概念の語で探す**。epic の中だけを探すと、同じ道具の前の epic にある保留を見落とす (dotfiles retro 1012)
+- **「既存の提案・決定が無い」と書く前に、issues/ 全体 (別の epic・pending・done) と、計画を書いた文書 (todo・docs・README) を概念の語で探す**。epic の中だけを探すと、同じ道具の前の epic にある保留を見落とす (dotfiles retro 1012。swift-smbee retro 248: 決定が todo2.md にだけあった)
   - **観測した挙動を不具合・改善 (`bug` / `ux`) として起票する前にも、その挙動を決めた issue・ユーザー決定を同じように探す**。見つかったら、決定を名指しして変える理由を書いた見直しの提案にする (obaket retro 1397: 失敗の間も前回の一覧を出す挙動を直すものとして書き、502 のユーザー決定と食い違った)
 - **段階 (phase) に分けた子 issue を書くときは、前例の同じ段階の issue の本文と commit の変更ファイルを読み、各段階が単独で build とテストを通るかを段階ごとに書く**
   (型を足した時点で compile が止める箇所・同時に変えないと赤くなる不変条件)。前例を語の grep の断片で読まない (obaket retro 1478: 前例の本文に「後ろに回さない」と
