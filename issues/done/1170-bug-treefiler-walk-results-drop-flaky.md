@@ -1,7 +1,5 @@
 # 1170 (bug): treefiler の TestWalkResultsDropRemovedDirsOnLiveUpdate が make test の負荷で落ちる
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-06〜）
-
 起票日: 2026-12-06
 
 ## 概要
@@ -39,3 +37,25 @@ drop の直後に `takeBackground` (model.go) から tmp0 が頼み直され、2
 最初の仮説で `walker.drop` が queue の依頼も捨てる・走査中に drop したフォルダを `store` で書かない (droppedLog) を入れたが、
 probe の筋書きで赤のままだった (頼み直しが drop の後に来るため)。どちらも残る記録は次の `takeBackground` の `treeIndex.gone` の判定で捨てられる
 自己回復の範囲なので、外した。
+
+## 敵対的レビュー (opus、2026-12-06) — 採用 3 / 記録 1
+
+- 採用 (P2): 消える前に読み始めた走査の結果は drop の後に store され、次の取り込みまで walker に残る。leak の 2 本は 5 フレームの直後に数えていたので、
+  この窓でも落ちうる → `settleBackground` で裏の走査が止まり取り込み終えるのを待ってから数える (test(treefiler): 裏の走査が止まってから数え、…)。
+  droppedLog を戻す案は採らない: 残る記録は次の取り込みの `treeIndex.gone` で捨てられ、不変条件は「止まった後に残らない」で足りる
+- 採用 (P2): 回帰テストが開いていないフォルダしか消していなかった → 開いたフォルダの子フォルダ (`detach` の再帰) と、同じ名前でファイルに変わったフォルダを足した。
+  変異 2 本で赤を確認: ③`detach` の再帰を外す ④`reload` の `delete(old, k.raw)` を種別の判定の外へ出す
+- 採用 (P3): `node.detached` のコメントが印の付く集合を広く書いていた (root の差し替えで捨てる node には付かない。どれも `m.order` に入らない) → 直した
+- 記録 (P3、修正前から・この issue の外): 同じ名前でフォルダからファイルに変わったとき、`treeIndex.gone` は辿った先がファイルの node でも false を返すので、
+  `dropGoneRecs` がフォルダだった頃の `m.recs` / `walker.results` を捨てない (名前ごとに 1 件残る)。表示への影響は未確認
+- 壊せなかった観点: detached の node が木に戻る経路 (kids を書き換える全経路を grep)、reload 以外で木から外れて m.order に入る経路、inTree・ghost との二重化
+
+## 敵対的レビュー 2 周目 (opus、2026-12-06) — 採用 2 / 記録 2
+
+- 採用 (P2): forget / drop は queue を刈らないので、waitWalked が別のフォルダの走査の結果で返ると消すフォルダ自身の依頼が queue に残り、
+  回帰テストの前提の assert が負荷の下で落ちうる → 消す前に `settleBackground` で止め切る (test(treefiler): 頼み直しの回帰テストは消す前に裏の走査を止め切る)
+- 採用 (P3): 消す前に読み始めた root の走査の store が `deferred` を消し、種別の変わったフォルダの頼み直しを見落とす筋 → 同じ変更で塞がる
+- 記録 (P3): leak の 2 本 (`TestWalkResultsDropRemovedDirs` / `...OnLiveUpdate`) は止まるまで待つので、消えたフォルダの頼み直し (この issue の退行) は
+  次の取り込みで消えて緑になる。頼み直しを見張るのは `TestRemovedDirNotRequestedBeforeGhost` だけ
+- 記録 (P3): queue に残った依頼が消えたフォルダを読んで記録を書き戻す経路は残る (後始末は `takeBackground` の `treeIndex.gone`)。一時的な窓で、止まった後には残らない
+- 最終のテストで変異 4 本 (①〜④) が赤なのを mutate-verify で確認した
