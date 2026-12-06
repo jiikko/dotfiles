@@ -42,6 +42,7 @@ func selfRepo(t *testing.T, decl string) (top, macos, other string) {
 }
 
 // clearMakeEnv は make の下から go test を起こしたときに継承する MAKEFLAGS・MAKEFILES を外す (どちらかがあると宣言を当てない)
+// dupscan:allow intentional glogx の testenv.PinFallbackEditor と形が同じだが、別 module で外す環境変数も意味も違う (片方の仕様が変わってももう片方は変わらない)
 func clearMakeEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("MAKEFLAGS", "")
