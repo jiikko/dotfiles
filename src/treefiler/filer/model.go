@@ -554,7 +554,7 @@ func newTreeIndex(m *Model) *treeIndex {
 	return &treeIndex{rootPrefix: withSep(m.root.abs), byDir: map[*node]map[string]*node{}}
 }
 
-// gone は abs が消えたと木から分かるか: root から名前を辿り、読み込み済みのフォルダの子に次の名前が無ければ消えた。
+// gone はフォルダ abs が消えたと木から分かるか: root から名前を辿り、読み込み済みのフォルダの子に次の名前が無いか、ファイルなら消えた。
 // 🚨 読み込んでいないフォルダに行き着いたら「分からない」(false)。走査の結果は配下の全部のフォルダ (node の無い未展開の子孫も) を持つので、
 // node が見つからないことを「消えた」とすると、その結果まで捨てて開くたびに数え直させる。
 func (ix *treeIndex) gone(m *Model, abs string) bool {
@@ -576,7 +576,9 @@ func (ix *treeIndex) gone(m *Model, abs string) bool {
 			ix.byDir[cur] = byName
 		}
 		next := byName[part]
-		if next == nil {
+		// 辿った先がファイルでも消えた: 走査の結果のキーはフォルダだけで、走査は lstat で symlink を辿らないので、ファイルの node の下には来ない
+		// (同じ名前のままフォルダがファイルに変わったときに、フォルダだった頃の記録を捨てる)
+		if next == nil || !next.dir {
 			return true
 		}
 		cur = next

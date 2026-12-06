@@ -223,6 +223,40 @@ func TestRemovedDirNotRequestedBeforeGhost(t *testing.T) {
 	}
 }
 
+// 同じ名前のままフォルダがファイルに変わったら、フォルダだった頃の走査の記録 (配下も) を捨てる (残すと入れ替えるたびに伸びる)。
+func TestWalkRecsDroppedWhenDirBecomesFile(t *testing.T) {
+	isolateConfig(t)
+	root := t.TempDir()
+	m := newAt(t, root)
+	m.Resize(100, 30)
+	now := fixedNow
+	kind := filepath.Join(root, "kind")
+	sub := filepath.Join(kind, "sub")
+	mkEmptyFiles(t, sub, 1)
+	m.applyChange(dirChange{dir: root, changed: []string{"kind"}, listing: true})
+	waitWalked(t, m, &now, kind)
+	settleBackground(t, m)
+	if _, ok := m.recs[sub]; !ok {
+		t.Fatal("前提: 走査の結果が配下のフォルダを持たない")
+	}
+	if err := os.RemoveAll(kind); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, kind, "")
+	m.applyChange(dirChange{dir: root, changed: []string{"kind"}, listing: true})
+	settleBackground(t, m)
+	m.walker.mu.Lock()
+	defer m.walker.mu.Unlock()
+	for _, p := range []string{kind, sub} {
+		_, rec := m.recs[p]
+		_, res := m.walker.results[p]
+		_, last := m.walker.last[p]
+		if rec || res || last {
+			t.Errorf("ファイルに変わったフォルダの記録が残る: %s (recs=%v walker.results=%v walker.last=%v)", p, rec, res, last)
+		}
+	}
+}
+
 // walkerRequested は p の走査を頼んだ記録 (頼んだ・積んだ・間を空けて待っている) があるか。
 func walkerRequested(w *walker, p string) bool {
 	w.mu.Lock()
