@@ -18,6 +18,12 @@ grep -qE '^test-instruction-budget:' "$ROOT_DIR/Makefile" && grep -qE '^\t@scrip
   && grep -qE 'run_make_targets_parallel\.sh .*test-instruction-budget' "$ROOT_DIR/Makefile" \
   || { printf '✗ Makefile の test-lint が check_instruction_budget.sh を回していない (配線が外れている)\n'; exit 1; }
 
+# 境界の値はスクリプトの定数から組む (定数を変えるたびにテストを書き換えない)。定数が十分な大きさかはこのテストでは見ない:
+# 見るのは手元の実行で他の repo の層を測る分岐 (scripts/check_instruction_budget.sh の measurer) で、ここは境界の契約だけを固定する
+RESERVE="$(sed -n 's/^OTHER_REPO_RESERVE=\([0123456789]*\)$/\1/p' "$CHECK")"
+[ -n "$RESERVE" ] || { printf '✗ %s から OTHER_REPO_RESERVE=<数> の行を読めない\n' "$CHECK"; exit 1; }
+GLOBAL_LIMIT=$((150000 - RESERVE))
+
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/test-check-instruction-budget.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -59,18 +65,18 @@ if [ "$RC" -eq 0 ] && grep -q 'global 層 102000 字 (_claude/CLAUDE.md + rule 2
 else bad "上限の内が通らない / 字数が違う (rc=$RC): $OUT"; fi
 
 new_tree over
-ascii 110000 > "$T/_claude/rules/big.md"
+ascii $((GLOBAL_LIMIT - 1000)) > "$T/_claude/rules/big.md"
 run
-if [ "$RC" -eq 1 ] && grep -q 'global 層が 1000 字超えている' <<<"$OUT"; then ok 'global 層が上限 (111,000) を超えたら落とす'
+if [ "$RC" -eq 1 ] && grep -q 'global 層が 1000 字超えている' <<<"$OUT"; then ok "global 層が上限 ($GLOBAL_LIMIT) を超えたら落とす"
 else bad "global 層の上限超えが落ちない (rc=$RC): $OUT"; fi
 
 new_tree edge
-ascii 109000 > "$T/_claude/rules/big.md"
+ascii $((GLOBAL_LIMIT - 2000)) > "$T/_claude/rules/big.md"
 run
 rc_at=$RC
 printf 'a' >> "$T/_claude/rules/big.md"
 run
-if [ "$rc_at" -eq 0 ] && [ "$RC" -eq 1 ]; then ok '上限ちょうど (111,000) は通し、1 字超えたら落とす'
+if [ "$rc_at" -eq 0 ] && [ "$RC" -eq 1 ]; then ok "上限ちょうど ($GLOBAL_LIMIT) は通し、1 字超えたら落とす"
 else bad "上限の境界が違う (ちょうど rc=$rc_at / 1 字超え rc=$RC): $OUT"; fi
 
 new_tree subdir
@@ -143,12 +149,12 @@ if [ "$RC" -eq 1 ] && grep -q 'dotfiles のセッションが上限を 2000 字�
 else bad ".claude/CLAUDE.md を数えていない (rc=$RC): $OUT"; fi
 
 new_tree repos-under
-run_repos "$(fake_measurer under 39000 0)"
-if [ "$RC" -eq 0 ] && grep -q '他の repo の層: 最大 39000 字 (o/heavy:.。定数 39000)' <<<"$OUT"; then ok '他の repo の層が定数ちょうどなら通し、最大を出す'
+run_repos "$(fake_measurer under "$RESERVE" 0)"
+if [ "$RC" -eq 0 ] && grep -qF "他の repo の層: 最大 $RESERVE 字 (o/heavy:.。定数 $RESERVE)" <<<"$OUT"; then ok '他の repo の層が定数ちょうどなら通し、最大を出す'
 else bad "他の repo の層が定数の内で通らない (rc=$RC): $OUT"; fi
 
 new_tree repos-over
-run_repos "$(fake_measurer over 39001 0)"
+run_repos "$(fake_measurer over $((RESERVE + 1)) 0)"
 if [ "$RC" -eq 1 ] && grep -q '定数 OTHER_REPO_RESERVE を 1 字超えている' <<<"$OUT"; then ok '他の repo の層が定数を 1 字超えたら落とす'
 else bad "他の repo の層の定数超えが落ちない (rc=$RC): $OUT"; fi
 

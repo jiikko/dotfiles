@@ -40,10 +40,8 @@
   ガード起因の失敗経路がテストから構造的に見えず、修正が悪化を作っていても green になる。
   **受け側が失敗を握って正常に返す (`_safe*` のラッパー・戻り値で伝える) こともある**。「依存が失敗したら X しない」形の修正は、失敗の伝わり方を受け側の実装で確かめ、本物の受け側とつないだテストを 1 本置く (throw する fake だけでは、本番では呼ばれない catch を緑にする)
   **fake が検索・照合を模すなら、照合の向き (含む / 含まれる / 前方 / 完全) も受け側の実装から写す**: 向きの無い fake は、引いた語に応じた行を返すだけで、受け側が返さない候補も返す
-  **HTTP の fake・stub は、受け側が応答を届ける時点を変える header (Content-Type・Content-Length・Transfer-Encoding) を本物に合わせて付け、
-  「header が届いた後」を前提にするテストは、その状態に入ったことを assert する**。省くと受け側の待ち方が変わり、テストは狙った状態に入らないまま緑になる
-- **protocol に、conformer が書かなくても使われる実装 (extension の実装) つきで要件を足すときは、本物を包む conformer (proxy / decorator / wrapper) を全部挙げ、転送を同じ変更で足すか起票する**。
-  その実装 (何もしない・1 件だけ返す) はビルドを落とさないので、包む側が転送し忘れると機能が気づかないうちに消える
+  **HTTP の fake・stub を書くときは `~/dotfiles/_claude/rules-checklists/survey-receiver-guards-before-passing-new-values.md` の「HTTP の fake・stub」を Read する** (header を本物に合わせる)
+- **protocol に、conformer が書かなくても使われる実装 (extension の実装) つきで要件を足すときは、同じ checklist の「extension の実装つきの要件」を Read する** (包む conformer の転送)
 - **逆向きも同じ**: 既存経路を共通 helper に差し替えるとき、**helper が新たに throw する
   error** と旧経路が throw していた error の意味論を突き合わせる。呼び出し側の catch / 変換は
   旧 error だけを想定して書かれており、新 error は素通りして汎用エラーに落ちる。

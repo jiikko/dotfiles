@@ -17,7 +17,7 @@
 # OTHER_REPO_RESERVE は、global 層に repo 層を足すセッションのうち最も重いものの repo 層 (repo の指示ファイルの字数)。
 #   CI からは他の repo を読めないので定数で持つ。
 #   測り方: scripts/measure_repo_instruction_layers.py (gh api で umbrella と各 submodule の CLAUDE.md・.claude/rules を数える。clone は要らない)。
-#   2026-11-08: 最大は obaket の macOS/ で起動したセッションの 38,190 (umbrella 13,459 を含む)。2 位は vlc の 37,908。
+#   2026-12-06: 最大は obaket の macOS/ で起動したセッションの 39,296 (umbrella 15,316 を含む)。2 位は dropbox-multi-video-player-electron の 37,309。
 #   手元の実行 (CI でなく gh が認証済み) では、上の道具で測った最大がこの定数を超えたら落とす。超えたら、重い repo を縮めるか定数を上げる。
 #   定数を下げるのも測り直したときだけ。INSTRUCTION_BUDGET_REPOS=off で手元でも測らない (テスト用)。
 #
@@ -31,7 +31,7 @@ set -uo pipefail
 unset CDPATH
 
 LIMIT=150000
-OTHER_REPO_RESERVE=39000
+OTHER_REPO_RESERVE=40500
 root="${INSTRUCTION_BUDGET_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 
 # rc=0: frontmatter に paths: がある (条件ロード)
