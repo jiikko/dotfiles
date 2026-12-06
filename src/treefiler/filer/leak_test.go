@@ -200,6 +200,8 @@ func TestRemovedDirNotRequestedBeforeGhost(t *testing.T) {
 	if !slices.ContainsFunc(m.order, func(n *node) bool { return n.path() == sub }) {
 		t.Fatal("前提: 開いたフォルダの子フォルダが描く項目に居ない")
 	}
+	// 消す前に裏の走査を止め切る (積まれたままの依頼と、消す前に読み始めた走査の store が、下の判定に混ざる)
+	settleBackground(t, m)
 	if err := os.RemoveAll(d); err != nil {
 		t.Fatal(err)
 	}
