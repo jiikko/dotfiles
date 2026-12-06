@@ -45,4 +45,8 @@ if [ -n "$shards" ]; then
   shard_note="TEST_SHARD は 1/${ns}〜${ns}/${ns}"
 fi
 
-printf '✓ CI の組: %s\n' "$shard_note"
+# 自己テスト (tests/selftest) は make test から外してあり、CI の make-target: test-self の job だけが回す。消すと誰も回さず、2 つにすると 2 回走る
+[ "$(grep -cE '^[[:space:]]*(-[[:space:]]+)?make-target:[[:space:]]+test-self[[:space:]]*$' <<< "$body")" -eq 1 ] \
+  || fail "$workflow に make-target: test-self の job がちょうど 1 つ無い (tests/selftest は make test に入っていないので、CI でどこからも走らなくなる)"
+
+printf '✓ CI の組: %s / test-self の job: 1 つ\n' "$shard_note"

@@ -72,11 +72,15 @@ for case in '3/2|組が 0 件' '0/2|k/n (1 桁の数) で渡す' 'x|k/n (1 桁�
 done
 
 # --- workflow の組の検査 (scripts/check_ci_test_shards.sh) ---
-check_wf() {  # $1=workflow の本文。rc は検査の rc
-  printf '%s\n' "$1" > "$work/wf.yml"
+check_wf() {  # $1=workflow の本文 (自己テストの job の行を後ろに足す)。rc は検査の rc
+  printf '%s\n%s\n' "$1" "$self_job" > "$work/wf.yml"
+  check_wf_raw
+}
+check_wf_raw() {  # $work/wf.yml をそのまま検査する
   "$ROOT_DIR/scripts/check_ci_test_shards.sh" "$work/wf.yml" > "$work/wf.out" 2>&1
 }
 r='  make-target: test-runtime-rest'
+self_job='  make-target: test-self'
 p='  make-target: test-discovered-rest-parallel'
 check_wf "$r TEST_SHARD=1/2"$'\n'"$p TEST_SHARD=2/2"$'\n'"  # $p TEST_SHARD=3/3 (コメントは数えない)" \
   && ok "組の検査: rest の並列腕に 1/2 と 2/2 が揃っていれば通す" || { bad "組の検査: 揃っているのに落とした"; cat "$work/wf.out"; }
@@ -106,6 +110,17 @@ env: で渡す|make-target の TEST_SHARD=k/n 以外の書き方|  env:\n    TES
 両方を test-runtime-rest にした (直列腕が 2 回)|ちょうど 1 つ|$r TEST_SHARD=1/2\n$r TEST_SHARD=2/2
 run が読まない key に書いた|rest の並列腕以外|$r TEST_SHARD=1/2\n  old-make-target: test-discovered-rest-parallel TEST_SHARD=2/2
 EOF
+# 自己テストの job (tests/selftest は make test に入らず、CI のこの job だけが回す)
+for n in 0 2; do
+  { printf '%s\n' "$r TEST_SHARD=1/2" "$p TEST_SHARD=2/2"; [ "$n" -eq 2 ] && printf '%s\n' "$self_job" "$self_job"; } > "$work/wf.yml"
+  if check_wf_raw; then
+    bad "組の検査: test-self の job が $n 個の workflow を通した"
+  elif grep -qF 'test-self の job がちょうど 1 つ無い' "$work/wf.out"; then
+    ok "組の検査: test-self の job が $n 個なら落とす"
+  else
+    bad "組の検査: test-self の job が $n 個の workflow を別の理由で落とした: $(grep '✗' "$work/wf.out" | head -1)"
+  fi
+done
 mkdir -p "$work/wf-dir"
 if "$ROOT_DIR/scripts/check_ci_test_shards.sh" "$work/wf-dir" > "$work/wf.out" 2>&1; then
   bad "組の検査: workflow のパスがディレクトリでも通した"

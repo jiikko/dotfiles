@@ -67,6 +67,12 @@ jobs:
             make-target: test-discovered-rest-parallel TEST_SHARD=2/2
             needs-nvim: true
             needs-go: true
+          # 自己テスト (tests/selftest。検査の仕組みそのもののテスト) は手元の make test から外してあり、ここだけが毎回回す
+          - group: self
+            deps-group: rest
+            make-target: test-self
+            needs-nvim: false
+            needs-go: true
     name: dotfiles-tests (${{ matrix.group }})
     # 対象は macOS のみ。Linux はサポート対象外なので CI もそちらへ揃える。
     # 🚨 `macos-latest` にしない。同じ commit の setup-nvim が「stable にせず明示 pin する

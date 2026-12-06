@@ -5,7 +5,7 @@ include $(dir $(lastword $(MAKEFILE_LIST)))make/serial-run.mk
 # 🚨 継承した git の repo の場所を recipe から外す。hook から起動された make test は GIT_DIR などを
 # 持ったまま走り、テストの `git -C <一時 dir>` はそれに負けて継承した repo の config やブランチを書き換える。
 # 一覧は `git rev-parse --local-env-vars` と同じ集合 (src/subproc/gitenv.go の gitLocationEnv も同じ)。漏れは
-# tests/scripts/test_make_unexports_git_location_env.sh が本物の git と突き合わせて落とす。
+# tests/selftest/test_make_unexports_git_location_env.sh が本物の git と突き合わせて落とす。
 # GIT_CONFIG_KEY_<n> / VALUE_<n> は GIT_CONFIG_COUNT を外せば読まれない。$(shell ...) には効かない (make 3.81。読むだけなので受ける)。
 unexport GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_NAMESPACE GIT_PREFIX GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE \
@@ -80,7 +80,7 @@ JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 RUBY_SYNTAX_FILES := Brewfile _pryrc
 KARABINER_CLI := /Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli
 
-.PHONY: ci-commands-heavy ci-commands-rest pull test test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
+.PHONY: ci-commands-heavy ci-commands-rest pull test test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
 
 # ./tmp のスクラッチを掃除する (既定は 30 日より古いトップレベルのエントリ。中に新しい更新があるフォルダは残す。
 # skill の dir (bin/skill-tmpdir の印 .skill-tmpdir がある tmp/<skill名>/) は中の session ごとの dir を単位にする)。
@@ -181,9 +181,9 @@ fi
 endef
 
 # runner が起動する各テストへ空で渡す、runner 自身の集計先。テストの中で runner をわざと落とす make
-# (tests/scripts/test_test_fail_ledger.sh) が受け継ぐと、偽の失敗が外側の全腕合計と本物の記録に混ざる。
+# (tests/selftest/test_test_fail_ledger.sh) が受け継ぐと、偽の失敗が外側の全腕合計と本物の記録に混ざる。
 # MAKEFLAGS なども空にする: 外側の make がコマンド行で受けた値 (CI の TEST_SHARD=1/2 など) は MAKEFLAGS に乗り、
-# テストの中の make に届いて、偽の suite を組で割る (tests/scripts/test_no_failfast_entrypoints.sh が落ちた)。
+# テストの中の make に届いて、偽の suite を組で割る (tests/selftest/test_no_failfast_entrypoints.sh が落ちた)。
 # コマンド行の値は環境変数としても子へ渡るので TEST_SHARD も空にする (本物の Makefile を読まない make や make -e が拾う)。
 TEST_CHILD_ENV := TEST_FAIL_LEDGER= TEST_FAILS_SUMMARY= TEST_SKIPS_SUMMARY= MAKEFLAGS= MFLAGS= MAKELEVEL= TEST_SHARD= PATH="$$TEST_PATH"
 
@@ -364,7 +364,7 @@ endef
 #    未コミットの変更は検査しない — これは「新品チェックアウト」の定義そのもの。
 # 後始末と残骸掃除の正本は scripts/with_fresh_worktree.sh。
 test-fresh:
-	@./scripts/with_fresh_worktree.sh $(MAKE) test-discovered test-bats
+	@./scripts/with_fresh_worktree.sh $(MAKE) test-discovered test-self test-bats
 
 # test-runtime の実行本体。tests/ 全体を走査するため、新ディレクトリ tests/foo/ を作っても
 # 自動で拾われる (ディレクトリ単位の死蔵も発生しない。新ディレクトリは並列腕に入る)。
@@ -380,11 +380,22 @@ test-fresh:
 SERIAL_TEST_DIRS := tests/tmux tests/nvim tests/zshrc/tmux-session
 SERIAL_PRUNE := \( $(foreach d,$(SERIAL_TEST_DIRS),-path $(d) -o) -false \) -prune -o
 
+# 自己テスト (lint の検査スクリプト・テストの runner・CI の構成・golangci の設定など、検査の仕組みそのものを検査するテスト) の置き場。
+# make test (test-discovered / test-discovered-rest) からは外し、make test-self と CI の self の job (tests.yml) で回す
+# (make test の所要を、利用者向けの道具と設定のテストに使うため)。tests/ を走査する除外方式なので、ここに置いたテストは
+# 登録なしで test-self の対象になり、make test からは外れる。🚨 利用者向けの道具のテストと、src の規約を pin するテストはここに置かない
+# (make test で守らなくなる)。パスを動かしたら test-self の 0 件検知が落ちるのでここを直す
+SELF_TEST_DIRS := tests/selftest
+SELF_PRUNE := \( $(foreach d,$(SELF_TEST_DIRS),-path $(d) -o) -false \) -prune -o
+
+test-self:
+	@$(call run_tests_parallel,$(SELF_TEST_DIRS))
+
 test-discovered:
 	@+$(call run_test_arms,test-discovered-parallel test-discovered-serial)
 
 test-discovered-parallel:
-	@$(call run_tests_parallel,tests $(SERIAL_PRUNE))
+	@$(call run_tests_parallel,tests $(SERIAL_PRUNE) $(SELF_PRUNE))
 
 test-discovered-serial:
 	@$(call run_tests,$(SERIAL_TEST_DIRS))
@@ -511,7 +522,6 @@ test-go-project-lanes:
 
 test-go-packages-index:
 	@scripts/go_packages_index.sh --check
-	@bash tests/scripts/test_go_packages_index.sh
 
 # heavy は 21 本 × ~16s (CI 実測) の直列で 5.6 分に育ったため並列実行する
 # (av1ify/concat は tempdir 独立で並列安全。2026-07-20 に 338s → 数十秒へ)
@@ -524,7 +534,7 @@ test-discovered-rest:
 	@+$(call run_test_arms,test-discovered-rest-parallel test-discovered-serial)
 
 test-discovered-rest-parallel:
-	@$(call run_tests_parallel,tests $(CI_HEAVY_PRUNE) $(SERIAL_PRUNE))
+	@$(call run_tests_parallel,tests $(CI_HEAVY_PRUNE) $(SERIAL_PRUNE) $(SELF_PRUNE))
 
 # CI の rest ジョブ入口 (test-runtime から test-discovered を rest に差し替えたもの)
 test-runtime-rest:
@@ -708,7 +718,7 @@ endef
 #   golangci-lint は既定で os.TempDir() のグローバル file lock を取り、別インスタンスが走っていると
 #   "parallel golangci-lint is running" で落ちる。**1 プロジェクトでも設定が抜けると、そのプロジェクト
 #   だけが他の起動タイミング次第で落ちる** (flaky に見える)。共通の塊 (src/.golangci.yml) が持ち、差分で上書きしない
-#   (tests/scripts/test_golangci_parallel_runners.sh が漏れを検出する)。
+#   (tests/selftest/test_golangci_parallel_runners.sh が漏れを検出する)。
 # 出力はプロジェクトごとに一時ファイルへ隔離し、全部終わってから発見順に吐く (run_tests_parallel と
 # 同じ理由: 並列で行が混ざると、どの失敗がどのプロジェクトか読めない)。rc ファイルが無い =
 # サブシェルが結果を書く前に死んだ、なので失敗に数える (沈黙を緑にしない)。

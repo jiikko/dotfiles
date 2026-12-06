@@ -85,7 +85,7 @@ test-all:
 - 🚨 本体を別の target に分ける (`test:` の recipe の中で `$(MAKE) test` を呼ばない)。`$(serial_run)` が空のときに自分自身を呼んで無限に回る
 - 入れ子は気にしなくてよい。hook が包んだ `make test` の中・`make test` の中の `make` は、serial-run が札を照合して素通しにする (二重に並ばない)
 - 包むのは時間のかかる入口 (`test` / `lint` / `build` の重いもの) だけにする。秒で終わる target まで包むと、他の重いコマンドの後ろで待たされる
-- その repo に Makefile の lint や「集約は `test` にある」ことを見るテストがあれば、`test-all` に向け直す (dotfiles では `tests/scripts/test_no_failfast_entrypoints.sh` をそうした)
+- その repo に Makefile の lint や「集約は `test` にある」ことを見るテストがあれば、`test-all` に向け直す (dotfiles では `tests/selftest/test_no_failfast_entrypoints.sh` をそうした)
 
 ## 3. Makefile が無い repo: コマンドの前に `serial-run --` を書く
 

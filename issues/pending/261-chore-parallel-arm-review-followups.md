@@ -15,7 +15,7 @@
 ## 対応状況 (2026-09-05)
 
 - **P2-3 / P2-1 / P2-2: 対応済み**。`run_test_arms` (Makefile) が両腕の失敗テスト名と skip を合算して
-  最後に出し、`tests/scripts/test_no_failfast_entrypoints.sh` が test-discovered / test-discovered-rest を
+  最後に出し、`tests/selftest/test_no_failfast_entrypoints.sh` が test-discovered / test-discovered-rest を
   「本物の Makefile を include した一時 Makefile で腕のレシピだけを偽のテストディレクトリに差し替える」
   形で検査する (prerequisite 形への退行 / 合算の追記外し / rc 握り潰し の変異 6 本で red を確認)。
 - **P2-4: 未対応 (残す)**。下記に調査結果を追記。

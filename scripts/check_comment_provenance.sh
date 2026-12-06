@@ -71,7 +71,7 @@ classify() {
   REPLY=''
   case "$1" in
     issues/*|*/vendor/*|vendor/*|src/ja-writing/third_party/regexp2/*|*/testdata/*|testdata/*|*.md|*.json) return 0 ;;
-    scripts/check_comment_provenance.sh|tests/scripts/test_check_comment_provenance.sh|"$ALLOW") return 0 ;;
+    scripts/check_comment_provenance.sh|tests/selftest/test_check_comment_provenance.sh|"$ALLOW") return 0 ;;
   esac
   [ -f "$1" ] && [ ! -L "$1" ] || return 0
   case "$1" in *$'\t'*|*$'\n'*) printf '✗ path にタブか改行がある (一覧の形にできない。判定できないので緑にしない): %s\n' "$1"; exit 1 ;; esac

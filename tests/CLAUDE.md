@@ -6,6 +6,10 @@
 ## 発見規約 (登録不要 = 死蔵しない)
 
 - `tests/**/test_*.sh` (名前に `helper` を含まない) を置くだけで `make test` と CI の対象になる。Makefile に登録しない (手動列挙は「書いたのに走らない」テストを生む)
+- **`tests/selftest/` だけは `make test` から外れ、`make test-self` と CI の self の job が回す**。置くのは検査の仕組みそのもののテスト
+  (lint の `check_*.sh`・Makefile の runner・CI の構成・golangci の設定・`verified_trees` などの道具の配線)。
+  利用者向けの道具 (`bin/`・`scripts/` で人が打つもの) のテストと、src の規約を pin するテスト (`test_git_calls_hardened.sh` など) は `tests/scripts/` などに置く (`make test` で守るため)。
+  仕組みを変えたら `make test-self` も回す (`make test-changed` は `tests/selftest/` を参照で辿るので、渡したパスの名前を含むテストは拾う)
 - ヘルパーは `lib/` か `test_` で始まらない名前に置く。`.bats` も自動発見 (bats 未導入環境は skip を表示して通る)
 - lint は shebang で方言判別する: zsh shebang → `zsh -n`、それ以外 → `shellcheck -S warning`。shebang を忘れると zsh 構文のまま shellcheck に回って落ちる
 - 単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分だけは `make test-changed PATHS="..."` (写像は `scripts/test_changed.sh --help`)
@@ -71,6 +75,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 ## 何をいつ回すか
 
 - **普段回すのは `make test`** (並列化の後の通しで 190 秒)。コミット前はこれを通す
+- **Makefile・`scripts/check_*.sh`・CI の workflow・golangci の設定など検査の仕組みを触ったら、`make test-self` も回す** (`make test` には入っていない)
 - **`make test-changed PATHS="<触ったファイル>"` で代替してよいのは、時間が取れないときだけ**。
   その場合は**全体を回していない事実を報告に書く** (「docs だけだから省いた」を前例として
   積まない。issue 185 項目 4 / issue 188)
@@ -94,7 +99,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 - 記録先は `TEST_FAIL_LEDGER` で変えられ、空にすると書かない。runner は起動する各テストへ空で渡す
   (runner をわざと落とすテストの中の make が、本物の記録に偽の失敗を足さないため。`bin/mutate-verify` の検証コマンドと
   `make test-assert-reaches-exit` の probe にも空で渡す)。runner を外から叩くテストを書くなら、記録を見たいときだけ
-  一時ファイルを `TEST_FAIL_LEDGER` に渡し、そうでなければ冒頭で `export TEST_FAIL_LEDGER=` する (`tests/scripts/test_test_fail_ledger.sh`)
+  一時ファイルを `TEST_FAIL_LEDGER` に渡し、そうでなければ冒頭で `export TEST_FAIL_LEDGER=` する (`tests/selftest/test_test_fail_ledger.sh`)
 
 ## 「0 件」「skip」「沈黙」の扱い
 
@@ -114,7 +119,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 - 書き方は 2 つ。どちらでもよいが、**どちらかは必ず持つ**:
   - **fail カウンタ**: 失敗を数える関数で報告し、末尾で `if (( FAIL_COUNT > 0 )); then exit 1; fi`。
     落ちた assert を全部出せるので既定はこちら
-    (参照実装: `tests/scripts/test_run_make_targets_parallel.sh` /
+    (参照実装: `tests/selftest/test_run_make_targets_parallel.sh` /
     `tests/zshrc/av1ify/test_av1ify_prefetch.sh`)
   - **即 `exit 1`**: そこから先を検査しても意味がない「前提の崩れ」向け
     (参照実装: `tests/bin/test_go_autobuild.sh` の `fail()`)
@@ -181,7 +186,7 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 - `tests/tmux/lib/isolate_env.sh` は HOME / XDG / **TMPDIR** / ロケールの隔離で、socket は対象外
   (TMPDIR は issue 325 で足した。`make test` の runner も各テストへ使い捨ての TMPDIR を配るので、
   これは「isolate_env を source する tmux テストが単体実行されたとき」の受け皿)
-- **テストが自分で HOME を差し替えるなら、差し替える前に `tests/lib/pin_go_caches.sh` を source する** (isolate_env.sh は source 済み)。本物の conf を読むサーバや scripts/ の道具は `bin/tmux-toast` → `bin/termwidth` を起こし、未ビルドの checkout ではその場で go build が走る。固定しないと、差し替えた HOME の下に module cache (読み取り専用で `rm -rf` が消せない) と build cache ができ、一時 dir ごと `$TMPDIR` に残る。順序は `tests/scripts/test_isolated_home_keeps_go_caches.sh` が見る (新しく HOME を差し替えるテストは、その一覧にも足す)
+- **テストが自分で HOME を差し替えるなら、差し替える前に `tests/lib/pin_go_caches.sh` を source する** (isolate_env.sh は source 済み)。本物の conf を読むサーバや scripts/ の道具は `bin/tmux-toast` → `bin/termwidth` を起こし、未ビルドの checkout ではその場で go build が走る。固定しないと、差し替えた HOME の下に module cache (読み取り専用で `rm -rf` が消せない) と build cache ができ、一時 dir ごと `$TMPDIR` に残る。順序は `tests/selftest/test_isolated_home_keeps_go_caches.sh` が見る (新しく HOME を差し替えるテストは、その一覧にも足す)
 - 実サーバを止めてから隔離 dir を消すときは、`kill-server` の直後に `rm -rf` せず `tests/tmux/lib/stop_server.sh` の `tt_tmux_stop_server` で止める (bash / zsh 両用)。サーバは抜けるときに history-file を書き、hook のジョブも後から観測ログを書くので、消した dir が `$TMPDIR` に作り直される。socket ファイルも片付けるなら、その後に `tests/tmux/lib/kill_socket.sh` の `tt_tmux_kill_socket` を呼ぶ (bash だけ。これ単独ではサーバの hook のジョブを待たない)
 - scripts/ の unit テストは stub 方式 (PATH 先頭に偽 tmux / gum / fzf を置いて呼び出しを記録。共有アサートは tests/tmux/lib/stub_assert_helper.sh、date (`STUB_NOW`) と fzf の stub は tests/tmux/lib/stub_bins.sh の `tt_stub_date` / `tt_stub_fzf`。テストへ写さない)。実サーバが要るテストだけ Darwin skip
 - shim を PATH 先頭に置くときは実体を絶対パスで解決してから exec する (相対名は自分自身に解決して無音で無限再帰。`~/.claude/rules/path-shim-must-resolve-real-binary.md`)

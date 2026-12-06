@@ -86,10 +86,10 @@ expect "tests/lib の helper の変更は、helper を使うテストへ振る" 
 expect_no "tests/lib の helper の変更で tests/lib 自体は渡さない" 'tests/lib' tests/lib/wait_until.sh
 # 逆引きで当たるディレクトリを先に全部渡しておく (「対象が増えたか」で当たりを判定する実装だと、ここで tests/lib を渡してしまう)
 expect_no "他のパスと一緒に渡しても tests/lib は渡さない" 'tests/lib' \
-  tests/bin/x.sh tests/pro-con/x.sh tests/scripts/x.sh tests/tmux/x.sh tests/zshrc/x.sh tests/lib/wait_until.sh
+  tests/bin/x.sh tests/pro-con/x.sh tests/scripts/x.sh tests/selftest/x.sh tests/tmux/x.sh tests/zshrc/x.sh tests/lib/wait_until.sh
 # 逆引きがどこにも当たらないテスト無しのディレクトリは従来どおり渡し、runner の「0 件」で気づかせる。
 # 実在するディレクトリで試す (実在しないと find が失敗し「テスト有り」に倒れて、この分岐を通らない)。
-# 名前は実行時に組み立てる (このファイルに完全な名前を書くと、逆引きが tests/scripts に当たってしまう)
+# 名前は実行時に組み立てる (このファイルに完全な名前を書くと、逆引きが tests/selftest に当たってしまう)
 unref_name="__synth""_unref_$$.sh"
 expect "どこからも参照されない tests/lib のファイルは tests/lib を渡す" 'tests: .*tests/lib' "tests/lib/$unref_name"
 # tests/ 直下の .bats は test-dir ではなく test-bats が回す (tests/codex_fanout.bats が tests/lib/wait_until.sh を source する)

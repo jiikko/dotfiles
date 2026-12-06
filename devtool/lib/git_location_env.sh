@@ -6,7 +6,7 @@
 # cwd の repo を相手にする道具は、起動直後にこれを呼ぶ。継承した GIT_DIR が別の repo を指すと、`git rev-parse --show-toplevel` は
 # cwd を返すのに、worktree の作成や差分の取得は GIT_DIR 側の repo を読み、2 つの repo が混ざった木で動く。
 # 🚨 一覧を手で写さない: git 自身の `git rev-parse --local-env-vars` を使う (Makefile の unexport と src/subproc/gitenv.go の
-#    gitLocationEnv は写しで、tests/scripts/test_make_unexports_git_location_env.sh と gitenv_test.go が本物の git と突き合わせている)。
+#    gitLocationEnv は写しで、tests/selftest/test_make_unexports_git_location_env.sh と gitenv_test.go が本物の git と突き合わせている)。
 #    GIT_NAMESPACE は --local-env-vars に出ないが ref の見え方を変えるので足す (上の 2 つも足している)
 git_location_env_unset() {
   _gle_vars=$(git rev-parse --local-env-vars 2>/dev/null) && [ -n "$_gle_vars" ] || return 1

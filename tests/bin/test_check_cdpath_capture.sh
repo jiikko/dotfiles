@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bin/check-cdpath-capture の「repo から対象を探す」部分の契約を固定する (判定そのものは tests/scripts/test_check_cdpath_before_cd_capture.sh)。
+# bin/check-cdpath-capture の「repo から対象を探す」部分の契約を固定する (判定そのものは tests/selftest/test_check_cdpath_before_cd_capture.sh)。
 #
 # 守るもの: git が知っているファイル (追跡 + ignore されていない未追跡) の shell script を全部見る (拡張子・shebang) /
 # ignore されたもの・消したもの・symlink・shell でないものは見ない / --exclude で外せて、当たらない --exclude は落とす /
