@@ -52,7 +52,8 @@ type node struct {
 	virtSeq              int       // 最後に仮想化した layout の通し番号
 	wasCulled            bool      // 画面から遠いのでアニメを捨てた (次に配置したとき、湧かせずに前の位置から動かす)
 	culledBatch          int       // 捨てたアニメの batch (戻すときに描く順を保つ)
-	// detached は読み直しで木から外れた (自分か祖先が親の kids に居ない)。外れた node は使い直さないので戻らない。
+	// detached は自分か祖先が reload で親の kids から外れた。外れた node は使い直さないので戻らない。
+	// 木から外れた node の全部ではない (root の差し替えで捨てる node には付けない。どれも描く項目 m.order に入らない)。
 	// 毎フレームの判定 (裏の走査を頼むか) に使う。inTree は親の kids を舐めるので、m.order の全部に毎フレーム当てると重い
 	detached bool
 }

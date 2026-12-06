@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -139,6 +140,8 @@ func TestWalkResultsDropRemovedDirs(t *testing.T) {
 		m.Refresh()
 		now = runFrames(m, now, 5)
 	}
+	// 裏の走査が止まり、結果を取り込み終えてから数える (消す前に読み始めた走査の結果は、次の取り込みで捨てる)
+	settleBackground(t, m)
 	m.walker.mu.Lock()
 	nr, nl := len(m.walker.results), len(m.walker.last)
 	m.walker.mu.Unlock()
@@ -166,6 +169,8 @@ func TestWalkResultsDropRemovedDirsOnLiveUpdate(t *testing.T) {
 		m.applyChange(dirChange{dir: root, removed: []string{name}, listing: true})
 		now = runFrames(m, now, 5)
 	}
+	// 裏の走査が止まり、結果を取り込み終えてから数える (消す前に読み始めた走査の結果は、次の取り込みで捨てる)
+	settleBackground(t, m)
 	m.walker.mu.Lock()
 	nr, nl := len(m.walker.results), len(m.walker.last)
 	m.walker.mu.Unlock()
@@ -176,6 +181,7 @@ func TestWalkResultsDropRemovedDirsOnLiveUpdate(t *testing.T) {
 
 // ライブ更新で消えたフォルダは、消えた次のフレーム (縮むアニメ (ghost) が付く step より前に取り込む) でも走査を頼み直さない。
 // 頼み直すと queue の底に残り、最後に消えたフォルダを読んで記録を書き戻す。
+// 開いていたフォルダの子フォルダも、同じ名前のままファイルに変わったフォルダも同じ。
 func TestRemovedDirNotRequestedBeforeGhost(t *testing.T) {
 	isolateConfig(t)
 	root := t.TempDir()
@@ -183,26 +189,44 @@ func TestRemovedDirNotRequestedBeforeGhost(t *testing.T) {
 	m.Resize(100, 30)
 	now := fixedNow
 	d := filepath.Join(root, "tmp")
-	mkEmptyFiles(t, d, 1)
-	m.applyChange(dirChange{dir: root, changed: []string{"tmp"}, listing: true})
-	waitWalked(t, m, &now, d)
+	sub := filepath.Join(d, "sub")
+	kind := filepath.Join(root, "kind")
+	mkEmptyFiles(t, sub, 1)
+	mkEmptyFiles(t, kind, 1)
+	m.applyChange(dirChange{dir: root, changed: []string{"tmp", "kind"}, listing: true})
+	m.loadPath(d).expanded = true
+	waitWalked(t, m, &now, sub)
+	waitWalked(t, m, &now, kind)
+	if !slices.ContainsFunc(m.order, func(n *node) bool { return n.path() == sub }) {
+		t.Fatal("前提: 開いたフォルダの子フォルダが描く項目に居ない")
+	}
 	if err := os.RemoveAll(d); err != nil {
 		t.Fatal(err)
 	}
-	m.applyChange(dirChange{dir: root, removed: []string{"tmp"}, listing: true})
-	m.walker.mu.Lock()
-	asked := m.walker.asked[d]
-	m.walker.mu.Unlock()
-	if asked {
-		t.Fatal("前提: 読み直しで drop したのに依頼の記録が残る")
+	if err := os.RemoveAll(kind); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, kind, "")
+	m.applyChange(dirChange{dir: root, changed: []string{"kind"}, removed: []string{"tmp"}, listing: true})
+	for _, p := range []string{d, sub, kind} {
+		if walkerRequested(m.walker, p) {
+			t.Fatalf("前提: 読み直しの後も %s の依頼が残る", p)
+		}
 	}
 	m.takeBackground()
-	m.walker.mu.Lock()
-	asked = m.walker.asked[d]
-	m.walker.mu.Unlock()
-	if asked {
-		t.Fatal("消えたフォルダの走査を頼み直した")
+	for _, p := range []string{d, sub, kind} {
+		if walkerRequested(m.walker, p) {
+			t.Errorf("木から外れたフォルダの走査を頼み直した: %s", p)
+		}
 	}
+}
+
+// walkerRequested は p の走査を頼んだ記録 (頼んだ・積んだ・間を空けて待っている) があるか。
+func walkerRequested(w *walker, p string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, deferred := w.deferred[p]
+	return w.asked[p] || deferred || slices.Contains(w.queue, p)
 }
 
 // 走査の結果は配下の全部のフォルダを持つ。node の無い未展開の子孫の結果は、読み直しでも捨てない (捨てると開くたびに数え直す)。
