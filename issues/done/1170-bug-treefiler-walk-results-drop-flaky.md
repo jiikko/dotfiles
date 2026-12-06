@@ -47,7 +47,7 @@ probe の筋書きで赤のままだった (頼み直しが drop の後に来る
   変異 2 本で赤を確認: ③`detach` の再帰を外す ④`reload` の `delete(old, k.raw)` を種別の判定の外へ出す
 - 採用 (P3): `node.detached` のコメントが印の付く集合を広く書いていた (root の差し替えで捨てる node には付かない。どれも `m.order` に入らない) → 直した
 - 記録 (P3、修正前から・この issue の外): 同じ名前でフォルダからファイルに変わったとき、`treeIndex.gone` は辿った先がファイルの node でも false を返すので、
-  `dropGoneRecs` がフォルダだった頃の `m.recs` / `walker.results` を捨てない (名前ごとに 1 件残る)。表示への影響は未確認
+  `dropGoneRecs` がフォルダだった頃の `m.recs` / `walker.results` を捨てない (名前ごとに 1 件残る)。表示への影響は未確認 → issue 1171 で解消
 - 壊せなかった観点: detached の node が木に戻る経路 (kids を書き換える全経路を grep)、reload 以外で木から外れて m.order に入る経路、inTree・ghost との二重化
 
 ## 敵対的レビュー 2 周目 (opus、2026-12-06) — 採用 2 / 記録 2
