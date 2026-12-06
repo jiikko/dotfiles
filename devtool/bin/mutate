@@ -47,6 +47,9 @@
 #   rc では見ない (make を通すと rc 75 が 2 に包まれる)。待って再試行するかは呼び出し側に任せる。
 #   理由を lock 待ちに置き換えるのは、実行件数を抽出できなかった (テストが走っていない) ときだけ。件数が出ている run では元の理由を残し、
 #   lock の文言があったことを注記する (テストが文言を引用しただけの run を「回し直せばよい」と誤読させない)。
+# 未使用で落ちた build: 変異の run が判定不能で抜けるとき、出力に未使用の値・import の compile error (Swift の `error: … was never used`、
+#   Go の `declared and not used` / `imported and not used`) があれば、その行と、値を使ったまま評価を止める形で当て直す案内を注記する。
+#   判定は変えない (判定不能のまま)。判定を外す変異で、その判定だけが使っていた値が未使用になると、警告をエラーにする build はここで落ちる。
 # 前提: 環境変数 DEVTOOL_RUNTIMEOUT (runtimeout のバイナリの絶対パス) と DEVTOOL_SKILL_TMPDIR (skill-tmpdir の絶対パス) が要る。
 #   dotfiles の bin/devtool-run が解決して渡す。runtimeout は自動で再ビルドするラッパーではなく、起動の前に 1 回だけ解決したバイナリを使う
 #   (run の途中の再ビルドの失敗 rc=1 を、変異の RED と読ませない)。無ければ判定不能 (rc 3)。
@@ -370,6 +373,9 @@ keep_complete_logs() {
 lock_busy_line() {
   grep -m1 -E '^run-with-test-profile-residue: another checked run owns ' "$1" || true
 }
+unused_build_error_line() {
+  grep -m1 -E 'error: .*(was|is) never used|\.go:[0-9]+:[0-9]+: .*(declared and not used|declared but not used|imported and not used)' "$1" || true
+}
 # indeterminate <出力> <実行件数|-> <落ちたテストの数> <理由>: 判定不能で抜ける。lock の文言があっても、集計行も落ちたテストの行も無い run
 # だけを lock 待ちと読み、理由を替える。それ以外は元の理由に注記を足す (テストが文言を引用しただけの run を「回し直せばよい」と誤読させない)。
 # baseline の判定は stderr、変異の run の判定は stdout に出す (呼び出し側が読む stream を変えない)
@@ -387,6 +393,12 @@ indeterminate() {
   else
     echo "$msg"
     [ -z "$note" ] || echo "$note"
+    local unused
+    unused="$(unused_build_error_line "$1")"
+    if [ -n "$unused" ]; then
+      echo "  注記: 変異の build が未使用の値・import で落ちた: $unused"
+      echo "  判定を外す変異は、値を使ったまま評価を止める形で当て直す (例: Swift \`if a.subtracting(b).count < 0 {\`・Go \`if false && 元の条件 {\`)"
+    fi
   fi
   exit 3
 }

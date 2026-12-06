@@ -296,6 +296,15 @@ case "$(cat impl.txt)" in
   crash)
     echo 'Fatal error: crashed before the summary'
     exit 1 ;;
+  unused-swift)
+    # 警告をエラーにする Swift の build が、判定を外した変異で未使用の値に当たった形 (obaket の make test-only の出力から取った行)
+    echo "/r/Helpers/Assertions.swift:25:9: error: initialization of immutable value 'unsettled' was never used; consider replacing with assignment to '_' or removing it [#NoUsage]"
+    echo '** TEST FAILED **'
+    exit 65 ;;
+  unused-go)
+    echo './internal/scan/scan.go:3:2: "bytes" imported and not used'
+    echo 'FAIL	example.com/scan [build failed]'
+    exit 1 ;;
   silent-fail)
     echo '✘ Test run with 2 tests in 1 suite failed after 0.001 seconds with 1 issue.'
     exit 1 ;;
@@ -540,6 +549,17 @@ expect "件数が baseline と違えば判定不能 (rc 3)" 3 "$rc" "判定: 判
 run_mutate crash; rc=$?
 restored ok || ng "集計行なし: 対象ファイルが復元されていない"
 expect "変異の run に集計行が無ければ判定不能 (rc 3。RED と読ませない)" 3 "$rc" "実行件数を抽出できない"
+if grep -qF "未使用の値・import で落ちた" "$WORK/last.out"; then ng "未使用と関係の無い判定不能に、未使用の案内を出さない"; else ok "未使用と関係の無い判定不能に、未使用の案内を出さない"; fi
+
+run_mutate unused-swift; rc=$?
+restored ok || ng "未使用の値 (Swift): 対象ファイルが復元されていない"
+expect "未使用の値で落ちた Swift の build: 判定不能のまま、その行と当て直し方を案内する" 3 "$rc" \
+  "判定: 判定不能" "注記: 変異の build が未使用の値・import で落ちた: /r/Helpers/Assertions.swift:25:9: error:" "値を使ったまま評価を止める形で当て直す"
+
+run_mutate unused-go; rc=$?
+restored ok || ng "未使用の import (Go): 対象ファイルが復元されていない"
+expect "未使用の import で落ちた Go の build: 判定不能のまま、その行と当て直し方を案内する" 3 "$rc" \
+  "判定: 判定不能" "注記: 変異の build が未使用の値・import で落ちた: ./internal/scan/scan.go:3:2: \"bytes\" imported and not used"
 
 run_mutate silent-fail; rc=$?
 restored ok || ng "rc と落ちたテストの食い違い: 対象ファイルが復元されていない"
