@@ -84,7 +84,9 @@ type options struct {
 	status  bool
 	ifHeavy bool
 	kind    runKind // --kind の値 (空なら classifyKind で決める)
-	argv    []string
+	// namedLock は -l で列を名指ししたか (名指しの列には .serial-run-self-serialized の宣言を当てない。selfserial.go)
+	namedLock bool
+	argv      []string
 	// checkout はビルドする checkout (kind.go の settleRun が runWithQueue の頭で決める。決められなければ空)
 	checkout string
 }
@@ -133,6 +135,7 @@ func run(args []string, stderr io.Writer) int {
 	if opt.ifHeavy && !isHeavy(opt.argv) {
 		return execDirect(opt.argv, stderr)
 	}
+	opt.namedLock = opt.lock != ""
 	if opt.lock == "" {
 		cwd, _ := os.Getwd()
 		lock, lerr := lockFor(cwd)
@@ -213,6 +216,11 @@ func runWithQueue(q queue, opt options, stderr io.Writer) int {
 			return rcTool
 		}
 		return execDirect(opt.argv, stderr)
+	}
+	if !opt.namedLock {
+		if dir, ok := selfSerialized(cwd, opt.argv, stderr); ok {
+			return runSelfSerialized(q, dir, cwd, opt.argv, stderr)
+		}
 	}
 	return runQueued(q, opt, loadTunables(), stderr)
 }

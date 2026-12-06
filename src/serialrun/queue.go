@@ -504,7 +504,7 @@ type historyEntry struct {
 	waited  time.Duration
 	ran     time.Duration // 走らなかったら負
 	rc      int           // 分からなければ負 (unqueued: 順番を待たずに exec したので結果を見ない)
-	outcome string        // ran / timeout / signal / error / unqueued
+	outcome string        // ran / timeout / signal / error / unqueued / self (selfserial.go の宣言で列に入らなかった。rc は見ない)
 	cwd     string
 	cmd     string // displayCmd を通したもの (改行・タブ・制御文字を含まない)
 	// session は札を出した Claude Code の session の id (ticketInfo.Session。Claude の外から打てば空で、列は "-")。

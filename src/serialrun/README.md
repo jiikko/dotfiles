@@ -17,7 +17,7 @@ serial-run -h                                                       # usage (rc=
 - 待ちの上限は既定 1 時間 (`--max-wait 0` で上限なし)。超えたら子を起こさずに 125
 - 待っている間は stderr に順番を出す (順番が変わったときと 30 秒ごと)。先頭 (自分を止めている札のうち最も前のもの) の持ち主の説明は、順番・先頭の札・その状態 (走っている / 孤児 / 開けない)・長く持っているかが変わった行にだけ付ける。先頭が長く持っていたら `🚨 長く持っている` と pid・状態・取れる手を出す
 - 状態の置き場: `~/.local/state/serial-run/<lock名>/` (`XDG_STATE_HOME` / テストは `SERIAL_RUN_STATE_DIR`)。`history.log` に 1 本 1 行 (番号・札を出した時刻・待ち・所要・rc・cwd・コマンド・結末・札を出した session の id。Claude の外から打った run は `-`)。`bin/session-timeline` が session の id で transcript と突き合わせる。
-  結末は `ran` / `timeout` (待ちの上限) / `signal` / `error` / `unqueued` (待ち列を使えず順番を待たずに走らせた。rc は見ないので `-`)。走らなかった run は所要が `ran=-`、札を出す前に抜けたら番号が `-`
+  結末は `ran` / `timeout` (待ちの上限) / `signal` / `error` / `unqueued` (待ち列を使えず順番を待たずに走らせた。rc は見ないので `-`) / `self` (下の「repo が自分で並べる make の target」の宣言で列に入らなかった。rc は `-`)。走らなかった run は所要が `ran=-`、札を出す前に抜けたら番号が `-`
 - `serial-run status` は置き場を作らない (使われていない lock 名なら「一度も使われていない」)。走っている札・孤児の子 (持ち主の serial-run だけが死んだ)・開けない札も 1 本に数える。
   見るだけで、死んだ札を消さず孤児の子も止めない (回収は待ち手)。札の一覧を読めなければ rc=125。
   🚨「長く持っている」は走り出してから 30 分で付ける (待っていた時間は数えない)。走らないまま札を出してから 30 分の先頭 (持ち主が止まった) にも付ける
@@ -84,6 +84,27 @@ serial-run -h                                                       # usage (rc=
 字面の見えないスクリプトの中・人の端末も並ぶ。共通部分は `bin/lib/serial_run_shim.sh`。
 並ばない条件・届かない経路・起動の遅れの実測は [docs/tools/serial-run.md](../../docs/tools/serial-run.md) の 1.5。
 shim は exec した後に rc 125 を道具の失敗と包んだコマンドの失敗に分けられないので、`SERIAL_RUN_FAIL_OPEN=1` を付けて呼び、`bin/serial-run` はビルドできないときに `--` の後を順番を待たずに起こす。
+
+## repo が自分で並べる make の target (`.serial-run-self-serialized`)
+
+make の target の中の重い部分を自分で列に並べている repo (obaket の `make lint`: 中の xcodebuild は PATH の shim が並べ、haiku の API の待ちや軽い gate は並べたくない) は、
+その target を丸ごと列に入れないよう宣言できる。hook が包んだ `serial-run -- make lint` も、宣言に当たれば札を出さずに子を exec する。
+
+- 置き場: repo の git の toplevel (worktree ならその worktree の toplevel) の `.serial-run-self-serialized`。1 行 1 件 `<toplevel からの dir (root は .)> <make の target>` (空白かタブで区切る)。
+  `#` から行末はコメント、空行は無視。2 語でない・dir が絶対パスか toplevel の外・target がオプションか `VAR=value` の行は stderr に警告して使わない (その行の target は列に並ぶ)
+  ```
+  # dir     target
+  macOS     lint
+  ```
+- 当たる条件 (全部): `-l` で列を名指ししていない・argv[0] の basename が `make` / `gmake` (`env make` などの包みの後ろは見ない)・`-C` / `-f` / `--directory` / `--file` / `--makefile` で別の dir・Makefile を指していない・
+  dry-run 等でない・cwd が宣言の dir と同じ dir ((dev, ino) で比べる)・target (オプション・その値・`VAR=value` を除いた語) が 1 個以上あって全部が、その dir の宣言にある。
+  一部の target だけが宣言済みなら丸ごと列に並ぶ
+- 当たると stderr に `serial-run: <dir> の make <target> は repo が自分で列に並べると宣言しているので、順番待ちに入れない (.serial-run-self-serialized)` を出し、history.log に結末 `self` で 1 行残す
+- 入れ子 (外側の serial-run の列の中から打った分) の扱いは変わらない (素通し・ビルドの札の中のテストは 125 で断る)。宣言は入れ子の判定の後に見る
+- 🚨 宣言で外した run は札を出さないので、edit-guard に守られない (走っている間に同じ木を Write / Edit しても止まらない) し、`serial-run status` にも出ない。
+  中の重い部分を自分で並べる (shim・`serial-run --if-heavy`・中で `serial-run --`) のは宣言した repo の責任で、serial-run は確かめない
+- hook の「順番待ちに入る」の知らせ (`additionalContext`) は、hook の入力の cwd か、コマンドの先頭の `cd <dir> &&` で dir を読み切れて宣言に当たるときだけ出さない。
+  差し込みが 2 か所以上・cd が他にもある・サブシェル・dir に展開 (`$`・`~`) を含む形では、宣言で外れる run にも知らせが出ることがある (`CDPATH` も見ない)
 
 ## make の入口に組み込む
 

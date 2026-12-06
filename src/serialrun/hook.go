@@ -65,7 +65,8 @@ func runHook(stdin io.Reader, stdout io.Writer) int {
 	}
 	// 前に誰かいるときだけ、待つことを LLM に先に知らせる (待っている間は Bash の出力が返らないので、固まったと読ませない)。
 	// additionalContext は updatedInput と一緒に LLM へ届く (Claude Code 2.1.308 で実測)
-	if note := queueNote(in.Cwd); note != "" {
+	// 宣言 (.serial-run-self-serialized) で列に入らない run に「順番待ちに入る」と言わない。読み切れないときは出す
+	if note := queueNote(in.Cwd); note != "" && !selfSerializedInHook(cmd, in.Cwd) {
 		hso["additionalContext"] = note
 	}
 	if err := json.NewEncoder(stdout).Encode(map[string]any{"hookSpecificOutput": hso}); err != nil {
@@ -167,7 +168,10 @@ var (
 	// 次の語もコマンドの位置のままにする予約語 (`if make test; then …` の make を見る)
 	keywords = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "do": true, "while": true, "until": true, "!": true, "{": true, "time": true}
 	// make の、次の引数を値として取るオプション
-	makeValueOpts = map[string]bool{"-C": true, "-f": true, "-I": true, "-o": true, "-W": true, "--directory": true, "--file": true}
+	makeValueOpts = map[string]bool{"-C": true, "-f": true, "-I": true, "-o": true, "-W": true, "--directory": true, "--file": true, "--makefile": true}
+	// そのうち、別の dir・Makefile を指すもの
+	makeElsewhereOpts = map[string]bool{"-C": true, "-f": true, "--directory": true, "--file": true, "--makefile": true}
+	digitsRe          = regexp.MustCompile(`^[0-9]+$`)
 	// make の、レシピを走らせない呼び方 (dry-run・問い合わせ・データベースの表示・usage)。待たせない
 	makeNoRunOpts = map[string]bool{"-n": true, "--dry-run": true, "--just-print": true, "--recon": true, "-q": true, "--question": true,
 		"-p": true, "--print-data-base": true, "-h": true, "--help": true, "-v": true, "--version": true, "-t": true, "--touch": true}
@@ -332,24 +336,62 @@ func isHeavy(words []string) bool {
 		}
 		return true
 	case "make", "gmake":
-		heavy := false
-		for i := 1; i < len(words); i++ {
-			a := words[i]
-			switch {
-			case makeValueOpts[a]:
-				i++
-			case makeNoRunOpts[a] || (shortClusterRe.MatchString(a) && shortClusterHasNoRun(a[1:])):
-				return false
-			case shortClusterRe.MatchString(a) && strings.ContainsRune(makeValueShort, rune(a[len(a)-1])):
-				i++ // 束の最後が値を取る文字 (`-kC dir`): 次の語はその値
-			case strings.HasPrefix(a, "-") || strings.Contains(a, "="):
-			case a == "test" || a == "lint" || strings.HasPrefix(a, "test-") || strings.HasPrefix(a, "lint-"):
-				heavy = true
+		ma := readMakeArgs(words[1:])
+		if ma.noRun {
+			return false
+		}
+		for _, a := range ma.targets {
+			if a == "test" || a == "lint" || strings.HasPrefix(a, "test-") || strings.HasPrefix(a, "lint-") {
+				return true
 			}
 		}
-		return heavy
 	}
 	return false
+}
+
+// makeArgs は make の引数 (コマンド名の後ろ) を読んだ結果
+type makeArgs struct {
+	targets   []string // オプション・その値・`VAR=value` を除いた語
+	noRun     bool     // レシピを走らせない呼び方 (dry-run・問い合わせ・usage)
+	elsewhere bool     // -C / -f で別の dir・Makefile を指す (selfserial.go の宣言は cwd の Makefile についてのもの)
+}
+
+func readMakeArgs(args []string) makeArgs {
+	var ma makeArgs
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case makeValueOpts[a]:
+			if makeElsewhereOpts[a] {
+				ma.elsewhere = true
+			}
+			i++
+		case makeNoRunOpts[a] || (shortClusterRe.MatchString(a) && shortClusterHasNoRun(a[1:])):
+			ma.noRun = true
+		case (a == "-j" || a == "-l") && i+1 < len(args) && digitsRe.MatchString(args[i+1]):
+			i++ // `-j 8` の数は値 (target ではない)
+		case strings.HasPrefix(a, "--directory=") || strings.HasPrefix(a, "--file=") || strings.HasPrefix(a, "--makefile="):
+			ma.elsewhere = true
+		case strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--"):
+			// 短いオプションの束 (`-kC dir` / `-Cdir` / `-f../x`): 左から読み、値を取る文字から後ろは値
+			for j, c := range a[1:] {
+				if !strings.ContainsRune(makeValueShort, c) {
+					continue
+				}
+				if c == 'C' || c == 'f' {
+					ma.elsewhere = true
+				}
+				if j+2 == len(a) {
+					i++ // 束の最後が値を取る文字: 次の語はその値
+				}
+				break
+			}
+		case strings.HasPrefix(a, "-") || strings.Contains(a, "="):
+		default:
+			ma.targets = append(ma.targets, a)
+		}
+	}
+	return ma
 }
 
 // shortClusterHasNoRun は make の短いオプションの束を左から読み、値を取る文字より前にレシピを走らせない文字があるか
@@ -430,6 +472,14 @@ type scanner struct {
 	closer       bool // 直前の語が複合コマンドを閉じた (`)` `}` `done` `fi`)
 	afterPipe    bool // 直前が | だった
 
+	// 差し込む単純コマンドの語と、その前の cd (selfSerializedInHook が、宣言で列に入らない run かを読むため)
+	pipeHeavyWords []string
+	heavyWords     [][]string // inserts と同じ順
+	nSimple        int        // 読み終えた単純コマンドの数
+	firstWords     []string   // 最初の単純コマンドの語
+	firstAndAnd    bool       // 最初の単純コマンドの直後が && だった
+	cdsBeforeHeavy int        // 最初の差し込みより前の cd / pushd / popd の数
+
 	// 背景に回す形の検出 (backgroundDenial)。frames は入れ子 (サブシェル・{ }・制御構文) ごとの段で、末尾が今の段
 	frames  []bgFrame
 	bgHeavy int  // 長い検証を含む単位を素の & で背景に回した数 (直後の disown で 1 つ減らす)
@@ -482,7 +532,18 @@ func (s *scanner) endSimple(pipe bool) {
 			s.manual = true
 		case s.pipeHeavy < 0 && isHeavy(s.words):
 			s.pipeHeavy = s.cmdAt
+			s.pipeHeavyWords = append([]string(nil), s.words...)
 		}
+		if len(s.inserts) == 0 && s.pipeHeavy < 0 {
+			switch s.words[0] {
+			case "cd", "pushd", "popd":
+				s.cdsBeforeHeavy++
+			}
+		}
+		if s.nSimple == 0 {
+			s.firstWords = append([]string(nil), s.words...)
+		}
+		s.nSimple++
 		if changesPath(s.words) {
 			s.pathChanged = true
 		}
@@ -491,6 +552,7 @@ func (s *scanner) endSimple(pipe bool) {
 	if !pipe {
 		if s.pipeHeavy >= 0 {
 			s.inserts = append(s.inserts, s.pipeHeavy)
+			s.heavyWords = append(s.heavyWords, s.pipeHeavyWords)
 		}
 		s.pipeHeavy = -1
 	}
@@ -559,7 +621,9 @@ func (s *scanner) scan() ([]int, bool) {
 			s.closer, s.afterPipe = false, false
 			s.i += 2
 		case c == '&' && s.i+1 < len(src) && src[s.i+1] == '&':
+			first := s.cmdAt >= 0 && s.nSimple == 0
 			s.endSimple(false) // `&&`
+			s.firstAndAnd = s.firstAndAnd || first
 			s.top().unit = false
 			s.closer, s.afterPipe = false, false
 			s.i += 2

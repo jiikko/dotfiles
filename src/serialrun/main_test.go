@@ -1978,6 +1978,16 @@ func gitTestEnv() []string {
 // startIn は dir を cwd にして、既定の範囲 (repo ごと) の serial-run を起こす
 func (f *fixture) startIn(dir string, extraEnv []string, args ...string) *exec.Cmd {
 	f.t.Helper()
+	cmd := f.commandIn(dir, extraEnv, args...)
+	if err := cmd.Start(); err != nil {
+		f.t.Fatal(err)
+	}
+	return cmd
+}
+
+// commandIn は startIn の起こす前の形 (Stderr などを付けてから Start する)
+func (f *fixture) commandIn(dir string, extraEnv []string, args ...string) *exec.Cmd {
+	f.t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
 	// 元の環境の範囲の指定 (テストの既定の machine) と git の repo の場所だけを外し、渡された extraEnv はそのまま足す
@@ -1989,9 +1999,6 @@ func (f *fixture) startIn(dir string, extraEnv []string, args ...string) *exec.C
 	}
 	cmd.Env = append(env, extraEnv...)
 	f.track(cmd)
-	if err := cmd.Start(); err != nil {
-		f.t.Fatal(err)
-	}
 	return cmd
 }
 
