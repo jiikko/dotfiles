@@ -1,5 +1,7 @@
 # 1170 (bug): treefiler の TestWalkResultsDropRemovedDirsOnLiveUpdate が make test の負荷で落ちる
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-06〜）
+
 起票日: 2026-12-06
 
 ## 概要
