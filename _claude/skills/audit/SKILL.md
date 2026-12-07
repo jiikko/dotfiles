@@ -110,6 +110,8 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 
 選択された監査タイプと実行モードに基づいて監査を実行します。
 
+**最初のタイプを回す前に、Step 5 の「起票の形」の親 issue の骨組みを起こして push する** (発見は親 issue と sub issue に分けて起票する)。
+
 **対象を読み始める前に、選ばれたタイプと同じタイプの完了した監査の issue を全部挙げて読む** (Step 1 のログは直近の実行しか見せない)。
 探し方: `ls issues/done | grep -iE '<タイプの語>|audit'` (epic を持つ repo では `issues/epic/*/done/` も) と、`issues/audit-log` の出力ファイルの列。
 対象について「残す」「消さない」「対応しない」と決めたものを控え、それに当たる候補は読み込む前に外す (forge で回すなら、控えた決定をプロンプトに添える)。
@@ -265,7 +267,35 @@ Explore エージェントに任せてよいのは、読む場所を探すとこ
 - **test-helpers**: 複数テストファイルで繰り返されているセットアップやユーティリティを特定し、共通ヘルパーへの抽出を提案する
 - **general**: 上記すべての観点を広く浅くカバーし、最も影響が大きい課題を優先して報告する
 
-## Step 5: commit と実行ログの記録
+## Step 5: 起票・commit・実行ログの記録
+
+### 起票の形: 親 issue 1 本と、課題ごとの sub issue
+
+監査で見つかった課題は、1 回の監査 (選んだタイプ全部) につき親 issue を 1 本、課題ごとに sub issue を 1 本ずつ起票する (ユーザー指示 2026-12-07)。
+forge でも直接実行でも、各タイプのプロンプトの「issuesディレクトリに書き出して」はこの形で起票することを指す (forge の体は read-only なので、起票するのは main)。
+
+- **親 issue** (`NNN-research-audit-<対象>-<日付>.md`) は監査の記録で、次を書く。課題が 0 件でも起票する (どこを攻めて見つからなかったかの記録になる)
+  - 選んだタイプ・実行方式とモード・run の id
+  - 母集合 (走査したファイルの一覧の置き場・本数・行数・絞った理由)
+  - タイプごとの件数 (high / medium / low / 除外。forge の要約の文ではなく、統合の結果から数え直した値)
+  - 読了の範囲 (未読・一部だけ読んだファイル。「候補なし」は網羅を意味しない)
+  - sub issue の一覧 (番号・タイプ・1 行の中身)
+  - 起票しない low・既存の issue へ回したもの・見解が割れた点・却下と除外 (同じ指摘を次の監査で出さないため)
+- **sub issue は、直すときに一緒に触る単位で 1 本にする**。同じ関数・同じ規則を指す発見はタイプが違っても 1 本にまとめ
+  (entry-parity と leaky-abstraction が同じ関数を指した、など)、関係の無い発見は 1 本に詰めない。
+  本文の冒頭に親へのリンク (`親: [NNN](<相対パス>)`) を置き、発見ごとに型・該当 (file:symbol)・発火条件・silent に壊れるか compile error で止まるか・修正の方向を書く。
+  main が実コードで確かめていない主張には「未確認」と書く
+- **sub issue にしないもの**: 触るついでに直せば足りる low は、親 issue の一覧にだけ書く。既存の open issue と同じ指摘は sub issue にせず、
+  その issue に書き戻して、親には回した先を書く
+- **置き場所**: 親と sub issue は issues/ の直下に並べ、親子の関係はリンクで表す (epic の状態ディレクトリは作らない)。
+  repo の規約で置き場所が決まる sub issue (macOS の中で閉じる issue を入れ子の issues/ に置く、など) はそちらに置き、リンクの相対パスを合わせる
+- **手順**:
+  - 親 issue の骨組み (タイトル・起票日・母集合) は最初のタイプを回す前に起こして push し、タイプが終わるごとに件数・却下・読了の範囲を足す
+    (同じセッションで次のタイプを回す前に却下理由を書く。`move-report-conclusions-to-issues.md`)
+  - sub issue は全タイプが終わってから分ける (タイプをまたいで同じ関数を指す発見を 1 本にまとめるため)。番号を全部取り、骨組み (タイトル・起票日・親へのリンク) を先に push してから本文を書く
+  - 本文は反証レビューに通してから commit する (注入される issue 運用規約の採番と反証レビューの節。sub issue が多いときは、まとめて 1 回のレビューに渡してよい)
+- **test-cleanup・test-helpers**: そのセッションで削除・共通化を済ませたものは今までどおり issue に結果を書く。確かめきれずに残した候補
+  (残るテストが落ちることを `mutate-verify` で確かめていない削除・取り込めるか確かめていない共通化) は sub issue に起こし、残した理由をユーザーへの報告に書く
 
 ### commit
 
@@ -280,11 +310,11 @@ Explore エージェントに任せてよいのは、読む場所を探すとこ
 YYYY-MM-DD HH:MM	<audit-type-id>	<mode>	<output-files>
 ```
 
-フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。例:
+フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。
+`<output-files>` は親 issue のパスで、括弧の中にそのタイプの発見が入った sub issue の番号を添える。例:
 ```
-2026-02-15 14:30	design	forge-Standard	issues/design-improvements.md
-2026-02-15 14:45	broken-code	direct	issues/broken-code-findings.md
-2026-02-15 15:00	general	forge-Minimum+	issues/general-issues.md
+2026-02-15 14:30	design	forge-Standard	issues/120-research-audit-browser-2026-02-15.md (121・122 へ)
+2026-02-15 14:45	broken-code	direct	issues/120-research-audit-browser-2026-02-15.md (0 件)
 ```
 
 🚨 **複数の監査タイプが選択された場合は、各タイプを順番に実行し**、それぞれログを記録してください。
@@ -322,5 +352,5 @@ audit-log 自体も commit に含めてください。
 
 - issues ディレクトリが存在しない場合は作成してください
 - **issue ファイルの命名規則・採番は、注入される issue 運用規約 (正本 `~/dotfiles/_claude/issue-rules.md`) と repo 固有の `issues/README.md` に従うこと**。作成前に両方を読み、ファイル名の形式（番号プレフィックス等）と次の issue 番号を確認してください
-- どちらも存在しない場合は `issues/<audit-type-id>-<簡潔な説明>.md` をフォールバックとしてください
-- 既存の issue ファイルと同じカテゴリの場合、既存ファイルへの追記も検討してください
+- どちらも存在しない場合は、親を `issues/audit-<日付>.md`、sub issue を `issues/<audit-type-id>-<簡潔な説明>.md` としてください
+- 親 issue と sub issue の分け方・既存の issue への書き戻しは Step 5 の「起票の形」に従ってください
