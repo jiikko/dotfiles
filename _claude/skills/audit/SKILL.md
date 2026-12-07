@@ -110,7 +110,7 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 
 選択された監査タイプと実行モードに基づいて監査を実行します。
 
-**最初のタイプを回す前に、Step 5 の「起票の形」の親 issue の骨組みを起こして push する** (発見は親 issue と sub issue に分けて起票する)。
+**最初のタイプを回す前に、Step 5 の「起票の形」の監査の記録の骨組みを起こして push する** (発見は課題ごとの sub issue に分け、記録と一緒に epic にまとめる)。
 
 **対象を読み始める前に、選ばれたタイプと同じタイプの完了した監査の issue を全部挙げて読む** (Step 1 のログは直近の実行しか見せない)。
 探し方: `ls issues/done | grep -iE '<タイプの語>|audit'` (epic を持つ repo では `issues/epic/*/done/` も) と、`issues/audit-log` の出力ファイルの列。
@@ -269,12 +269,13 @@ Explore エージェントに任せてよいのは、読む場所を探すとこ
 
 ## Step 5: 起票・commit・実行ログの記録
 
-### 起票の形: 親 issue 1 本と、課題ごとの sub issue
+### 起票の形: 監査の記録と、課題ごとの sub issue を epic にまとめる
 
-監査で見つかった課題は、1 回の監査 (選んだタイプ全部) につき親 issue を 1 本、課題ごとに sub issue を 1 本ずつ起票する (ユーザー指示 2026-12-07)。
+監査で見つかった課題は、課題ごとに sub issue を起票し、監査の記録と一緒に epic (`issues/epic/<親の番号>/`) にまとめる (ユーザー指示 2026-12-07)。
 forge でも直接実行でも、各タイプのプロンプトの「issuesディレクトリに書き出して」はこの形で起票することを指す (forge の体は read-only なので、起票するのは main)。
+epic の置き方 (固定 2 段・group 内の `next/` `done/` `pending/`・親 issue は数行) は、注入される issue 運用規約と repo の `issues/README.md` に従う。
 
-- **親 issue** (`NNN-research-audit-<対象>-<日付>.md`) は監査の記録で、次を書く。課題が 0 件でも起票する (どこを攻めて見つからなかったかの記録になる)
+- **監査の記録** (`NNN-research-audit-<対象>-<日付>.md`) は 1 回の監査 (選んだタイプ全部) につき 1 本で、次を書く。課題が 0 件でも起票する (どこを攻めて見つからなかったかの記録になる)
   - 選んだタイプ・実行方式とモード・run の id
   - 母集合 (走査したファイルの一覧の置き場・本数・行数・絞った理由)
   - タイプごとの件数 (high / medium / low / 除外。forge の要約の文ではなく、統合の結果から数え直した値)
@@ -285,14 +286,16 @@ forge でも直接実行でも、各タイプのプロンプトの「issuesデ�
   (entry-parity と leaky-abstraction が同じ関数を指した、など)、関係の無い発見は 1 本に詰めない。
   本文の冒頭に親へのリンク (`親: [NNN](<相対パス>)`) を置き、発見ごとに型・該当 (file:symbol)・発火条件・silent に壊れるか compile error で止まるか・修正の方向を書く。
   main が実コードで確かめていない主張には「未確認」と書く
-- **sub issue にしないもの**: 触るついでに直せば足りる low は、親 issue の一覧にだけ書く。既存の open issue と同じ指摘は sub issue にせず、
-  その issue に書き戻して、親には回した先を書く
-- **置き場所**: 親と sub issue は issues/ の直下に並べ、親子の関係はリンクで表す (epic の状態ディレクトリは作らない)。
-  repo の規約で置き場所が決まる sub issue (macOS の中で閉じる issue を入れ子の issues/ に置く、など) はそちらに置き、リンクの相対パスを合わせる
+- **sub issue にしないもの**: 触るついでに直せば足りる low は、記録の一覧にだけ書く。既存の open issue と同じ指摘は sub issue にせず、
+  その issue に書き戻して、記録には回した先を書く
+- **epic の親** (`issues/epic/<親の番号>/<親の番号>-epic-audit-<対象>-<日付>.md`) は数行にする: 何の監査の課題か・子の表 (記録と sub issue。番号・状態・1 行)・完了条件 (子がすべて done)。
+  記録と sub issue は同じ dir に置く。repo の規約で置き場所が決まる子 (macOS の中で閉じる issue を入れ子の issues/ に置く、など) はそちらに置き、親の表からリンクする
+  - sub issue が 0 件なら epic は作らない。記録は issues/ の直下に置いたまま done へ送ってよい
 - **手順**:
-  - 親 issue の骨組み (タイトル・起票日・母集合) は最初のタイプを回す前に起こして push し、タイプが終わるごとに件数・却下・読了の範囲を足す
+  - 記録の骨組み (タイトル・起票日・母集合) は最初のタイプを回す前に issues/ の直下に起こして push し、タイプが終わるごとに件数・却下・読了の範囲を足す
     (同じセッションで次のタイプを回す前に却下理由を書く。`move-report-conclusions-to-issues.md`)
-  - sub issue は全タイプが終わってから分ける (タイプをまたいで同じ関数を指す発見を 1 本にまとめるため)。番号を全部取り、骨組み (タイトル・起票日・親へのリンク) を先に push してから本文を書く
+  - sub issue は全タイプが終わってから分ける (タイプをまたいで同じ関数を指す発見を 1 本にまとめるため)。epic の親と sub issue の番号を全部取り、
+    epic の dir を作って記録を `git mv` で移し、骨組み (タイトル・起票日・親へのリンク) を先に push してから本文を書く。移した記録の相対リンクは張り直す
   - 本文は反証レビューに通してから commit する (注入される issue 運用規約の採番と反証レビューの節。sub issue が多いときは、まとめて 1 回のレビューに渡してよい)
 - **test-cleanup・test-helpers**: そのセッションで削除・共通化を済ませたものは今までどおり issue に結果を書く。確かめきれずに残した候補
   (残るテストが落ちることを `mutate-verify` で確かめていない削除・取り込めるか確かめていない共通化) は sub issue に起こし、残した理由をユーザーへの報告に書く
@@ -311,10 +314,10 @@ YYYY-MM-DD HH:MM	<audit-type-id>	<mode>	<output-files>
 ```
 
 フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。
-`<output-files>` は親 issue のパスで、括弧の中にそのタイプの発見が入った sub issue の番号を添える。例:
+`<output-files>` は監査の記録のパス (epic に移したなら移した先) で、括弧の中にそのタイプの発見が入った sub issue の番号を添える。例:
 ```
-2026-02-15 14:30	design	forge-Standard	issues/120-research-audit-browser-2026-02-15.md (121・122 へ)
-2026-02-15 14:45	broken-code	direct	issues/120-research-audit-browser-2026-02-15.md (0 件)
+2026-02-15 14:30	design	forge-Standard	issues/epic/123/120-research-audit-browser-2026-02-15.md (121・122 へ)
+2026-02-15 14:45	broken-code	direct	issues/epic/123/120-research-audit-browser-2026-02-15.md (0 件)
 ```
 
 🚨 **複数の監査タイプが選択された場合は、各タイプを順番に実行し**、それぞれログを記録してください。
@@ -352,5 +355,5 @@ audit-log 自体も commit に含めてください。
 
 - issues ディレクトリが存在しない場合は作成してください
 - **issue ファイルの命名規則・採番は、注入される issue 運用規約 (正本 `~/dotfiles/_claude/issue-rules.md`) と repo 固有の `issues/README.md` に従うこと**。作成前に両方を読み、ファイル名の形式（番号プレフィックス等）と次の issue 番号を確認してください
-- どちらも存在しない場合は、親を `issues/audit-<日付>.md`、sub issue を `issues/<audit-type-id>-<簡潔な説明>.md` としてください
-- 親 issue と sub issue の分け方・既存の issue への書き戻しは Step 5 の「起票の形」に従ってください
+- どちらも存在しない場合は、記録を `issues/audit-<日付>.md`、sub issue を `issues/<audit-type-id>-<簡潔な説明>.md` とし、epic にはまとめずリンクで結んでください
+- 監査の記録・sub issue・epic の分け方と、既存の issue への書き戻しは Step 5 の「起票の形」に従ってください
