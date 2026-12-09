@@ -585,7 +585,8 @@ func read(ctx context.Context, o options, d deps, stdout, stderr io.Writer) erro
 		}
 		switch {
 		case use != nil:
-			fmt.Fprintf(stderr, "slack-bbs: %s: claude へ発言 %d 件 (約 %d トークン) を送った ($%.4f)\n", p.Label(), c.sent, use.InputTokens, use.CostUSD)
+			fmt.Fprintf(stderr, "slack-bbs: %s: claude へ発言 %d 件 (約 %d トークン。うちキャッシュ書き %d・読み %d、出力 %d) を送った ($%.4f)\n",
+				p.Label(), c.sent, use.InputTokens, use.CacheWriteTokens, use.CacheReadTokens, use.OutputTokens, use.CostUSD)
 		case len(c.units) > 0:
 			fmt.Fprintf(stderr, "slack-bbs: %s: 新しい発言が無いので、%s の分類を使った (-no-cache で分類し直す)\n", p.Label(), p.ClassifiedAt.Format("01/02 15:04"))
 		}

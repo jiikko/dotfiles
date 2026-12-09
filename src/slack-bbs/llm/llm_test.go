@@ -51,6 +51,34 @@ func TestClassifierNamesModelAndPrompt(t *testing.T) {
 	}
 }
 
+// structured_output の無い出力 (モデルが断った等) のエラーは、claude が返した本文と subtype を見せる。
+func TestParseWithoutStructuredOutputShowsResult(t *testing.T) {
+	out := `{"type":"result","subtype":"success","is_error":false,"result":"この依頼には応じられません","usage":{"input_tokens":5,"output_tokens":7}}`
+	_, _, err := parse([]byte(out))
+	if err == nil {
+		t.Fatal("structured_output が無いのにエラーにならない")
+	}
+	for _, want := range []string{"この依頼には応じられません", `"success"`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("エラー %q に %q が無い", err, want)
+		}
+	}
+}
+
+// 使用量は課金の区分 (キャッシュ書き・読み) を分けて持ち、入力の合計にはその両方を含む。
+func TestParseSplitsUsageByBillingClass(t *testing.T) {
+	out := `{"type":"result","subtype":"success","is_error":false,"result":"","total_cost_usd":0.5,` +
+		`"usage":{"input_tokens":10,"cache_creation_input_tokens":200,"cache_read_input_tokens":3000,"output_tokens":40},"structured_output":{"topics":[]}}`
+	_, u, err := parse([]byte(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Usage{CostUSD: 0.5, InputTokens: 3210, CacheWriteTokens: 200, CacheReadTokens: 3000, OutputTokens: 40}
+	if u != want {
+		t.Errorf("Usage = %+v, want %+v", u, want)
+	}
+}
+
 // 応答の形のテーマの一覧は board.Themes と同じ (片方だけ足すと、知らないテーマとして捨てるか、選べないテーマができる)。
 func TestSchemaThemesMatchBoard(t *testing.T) {
 	var s struct {

@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -86,9 +85,11 @@ func Args(model string) []string {
 
 // Usage は 1 回の呼び出しの費用と量 (claude -p の json の出力から取る)。
 type Usage struct {
-	CostUSD      float64
-	InputTokens  int
-	OutputTokens int
+	CostUSD          float64
+	InputTokens      int // CacheWriteTokens と CacheReadTokens を含む合計
+	CacheWriteTokens int
+	CacheReadTokens  int
+	OutputTokens     int
 }
 
 type result struct {
@@ -124,15 +125,19 @@ func parse(out []byte) (board.Response, Usage, error) {
 		return board.Response{}, Usage{}, fmt.Errorf("claude の出力を JSON として読めない: %w", err)
 	}
 	u := Usage{
-		CostUSD:      res.TotalCostUSD,
-		InputTokens:  res.Usage.InputTokens + res.Usage.CacheCreationInputTokens + res.Usage.CacheReadInputTokens,
-		OutputTokens: res.Usage.OutputTokens,
+		CostUSD:          res.TotalCostUSD,
+		InputTokens:      res.Usage.InputTokens + res.Usage.CacheCreationInputTokens + res.Usage.CacheReadInputTokens,
+		CacheWriteTokens: res.Usage.CacheCreationInputTokens,
+		CacheReadTokens:  res.Usage.CacheReadInputTokens,
+		OutputTokens:     res.Usage.OutputTokens,
 	}
 	if res.IsError {
 		return board.Response{}, u, fmt.Errorf("claude が失敗を返した (%s): %s", res.Subtype, termsafe.ClipRunes(termsafe.PlainLine(res.Result), 400))
 	}
 	if len(res.StructuredOutput) == 0 || string(res.StructuredOutput) == "null" {
-		return board.Response{}, u, errors.New("claude の出力に structured_output が無い (--json-schema が効いていない)")
+		// 原因を --json-schema のせいと決めつけない: モデルが断った (refusal) ときも structured_output は無く、理由は result の本文にしか無い
+		return board.Response{}, u, fmt.Errorf("claude の出力に structured_output が無い (subtype %q。断られた・形を守れなかった等): %s",
+			res.Subtype, termsafe.ClipRunes(termsafe.PlainLine(res.Result), 400))
 	}
 	var resp board.Response
 	if err := json.Unmarshal(res.StructuredOutput, &resp); err != nil {
