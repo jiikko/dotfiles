@@ -150,7 +150,9 @@ AVFoundation 系の問題に当たったら、最低限以下を WebFetch で取
 
 ## 関連プロジェクト / リソース
 
-- VLCMultiVideoPlayer リポジトリ（旧配置 `~/src/my-products/apps/vlc-multi-video-player/` は 2026-07-03 時点でこのマシンに存在しない。参照する前に `mdfind -name AVFoundationVideoPlayer.swift` 等で所在を確認すること）
+- VLCMultiVideoPlayer リポジトリ。2026-12-09 時点では ~ の下に無い (旧配置 `~/src/my-products/apps/vlc-multi-video-player/` も 2026-07-03 から無い)。
+  参照する前に `find ~/src -name AVFoundationVideoPlayer.swift` で所在を確かめる。
+  mdfind は使わない。~ を Spotlight の索引から外しているので、在っても 0 件を返す
   - `VLCMultiVideoPlayer/VideoPlayer/AVFoundationVideoPlayer.swift` (= AVPlayer 実装本体)
   - `VLCMultiVideoPlayer/VideoPlayer/AVPlayerSeekDiagnostics.swift` (= 計測 log)
   - `issues/pending/332-bug-high-rate-playback-frame-stutter.md` (= rate ≥ 2.5x の stutter 問題)
