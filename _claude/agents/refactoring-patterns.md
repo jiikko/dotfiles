@@ -1,6 +1,6 @@
 ---
 name: refactoring-patterns
-description: "Use when: planning or executing code refactoring. This is the primary agent for: Extract Method/Class patterns, safe migration strategies (Strangler Fig, Branch by Abstraction), incremental refactoring, avoiding breaking changes, and preserving behavior during restructuring. MUST be used for any non-trivial refactoring. Goal: 'change structure without changing behavior'."
+description: "Use when: planning or executing code refactoring. This is the primary agent for: Extract Method/Class patterns, safe migration strategies (Strangler Fig, Branch by Abstraction), incremental refactoring, avoiding breaking changes, and preserving behavior during restructuring. Use it for refactoring that spans several files or changes a public interface. Goal: 'change structure without changing behavior'."
 model: opus
 color: green
 ---

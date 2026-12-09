@@ -1,6 +1,6 @@
 ---
 name: test-runner
-description: "Use when: code changes are complete and tests need to be run to verify correctness. Trigger PROACTIVELY after implementing features, fixing bugs, or refactoring. Works with any language/framework (pytest, jest, rspec, go test, cargo test, etc.)."
+description: "Use when: code changes are complete and tests need to be run to verify correctness. Use it when the test run is long or its failures need investigating; run a quick, known test command directly. Works with any language/framework (pytest, jest, rspec, go test, cargo test, etc.)."
 model: opus
 color: blue
 ---
@@ -26,13 +26,7 @@ Before discovering tests, determine what code changed:
 - When uncertain, err on the side of running more tests rather than fewer
 
 ### 2. Test Execution
-- Execute tests using appropriate commands for the project's test framework:
-  - Python: `pytest`, `unittest`, `nose`
-  - JavaScript/TypeScript: `npm test`, `yarn test`, `jest`, `vitest`
-  - Ruby: `rspec`, `minitest`
-  - Go: `go test`
-  - Java: `mvn test`, `gradle test`
-  - Rust: `cargo test`
+- Use the project's own test entry point (Makefile target, script) before a raw framework command
 - Capture full output including stack traces and failure messages
 - Run tests in isolation when debugging specific failures
 

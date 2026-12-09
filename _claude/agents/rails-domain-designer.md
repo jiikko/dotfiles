@@ -1,6 +1,6 @@
 ---
 name: rails-domain-designer
-description: "Use when: writing, modifying, or reviewing Rails/Ruby code. This is the primary agent for ALL Rails work including: models, controllers, services, query objects, ActiveRecord queries, associations, migrations, and business logic placement. MUST be used for any Rails codebase changes. Ensures clean architecture and proper domain boundaries."
+description: "Use when: writing, modifying, or reviewing Rails/Ruby code. This is the primary agent for ALL Rails work including: models, controllers, services, query objects, ActiveRecord queries, associations, migrations, and business logic placement. Use it for Rails work large enough to hand off (new models or services, moving logic between layers, a design review); make a change of a few lines directly. Ensures clean architecture and proper domain boundaries."
 model: opus
 color: cyan
 ---
