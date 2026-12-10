@@ -1,0 +1,1 @@
+../1177-docs-align-to-working-path-without-copying.md
