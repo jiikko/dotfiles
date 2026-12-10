@@ -136,7 +136,6 @@
 - 追加ログは最後の手段。必要なら「イベント / 状態遷移」が観測できる設計にする
 - **「この if 文を足せば直る」と思ったら立ち止まる**。その分岐が必要になった前提を疑う。特定ケースだけを救うワークアラウンドは原則禁止
 - **直したバグは「同じ間違いが別の場所にもある」前提で grep する**。テストで見つけたら production を、production で見つけたらテスト・別モジュールを見る。関数の契約変更 (返し方・シグネチャ) の呼び残しも同じ扱い
-  - 動いている箇所の設定を写して直したら、写さずに知識の持ち主 (関数・型) を 1 つに決めて両方から呼ぶ。`X` を禁じるコメントを Write / Edit で書くと hook `why-not-names-code-on-edit.sh` が、fix / ux の commit で別の箇所が使う識別子を足すと `inject-dupscan-candidates-on-commit.sh` が、その箇所を出す (知らせるだけ)
   - grep は直した行の字面ではなく**失敗の仕組み**で書く (SIGPIPE なら生産側を問わず `| grep -q` を探す)。字面で探すと、引数や生産側が違う同じ仕組みの変種を取りこぼす
 - **効果がなかった修正は必ず revert する**
 - 次の rule は `~/.claude/rules/` にある。新しい値・フラグ・経路を既存の呼び出しに通すなら `survey-receiver-guards-before-passing-new-values.md`。UI / デバイス / 環境の問題は `check-other-platform-reference.md` / `no-ios-simulator-verification.md`。Apple のプロジェクトの次の rule は `paths:` で Swift / Xcode のファイルを Read したときだけ読み込まれる: UI 確認 (`no-osascript-for-ui-verification.md`)・xcodebuild 中の `swift build` / `swift test` (`no-concurrent-spm-build-during-xcodebuild.md`)・別の thread から呼ばれる callback (`swift-off-actor-callback-outside-actor.md`)・id だけで等しくなる型を SwiftUI の差分に使う (`swiftui-id-only-equatable-skips-redraw.md`)。**読み込まれていなければ、その作業の前に直接 Read する**

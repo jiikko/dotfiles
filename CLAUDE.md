@@ -43,6 +43,7 @@
 - コメントに「以前は X だった」と書きたくなったら、X が今も選ばれうる書き方なら「X にしない。X だと〜が壊れる」に直し、そうでなければ消してコミットログへ回す
 - 外部の制約・実測値・却下した指摘の再提起条件は Why not に含める (`~/.claude/rules/pending-issue-rationale-in-code.md`)
 - コメントの経緯・出所の語は `make test-lint` の `test-comment-provenance` (`scripts/check_comment_provenance.sh`) が止める (語彙と検出しない形は script 冒頭)。書いた直後には PostToolUse の hook (`_claude/hooks/comment-provenance-on-edit.sh`) が、そのファイルだけを数えて知らせる。
+- 識別子を禁じるコメント (「`X` にしない」) を書いた直後には、PostToolUse の hook (`_claude/hooks/why-not-names-code-on-edit.sh`) が X をコードで使う他の箇所を知らせる。fix / ux の commit で、別の箇所が既に使う識別子を足したときは `inject-dupscan-candidates-on-commit.sh` が知らせる (`lib/copied_knowledge.py`)。どちらも止めない。検出しない形は各 lib の冒頭
   hook は Edit / Write にしか掛からない。Bash (`cat >>`・python) で書いたコメントは、commit の前に `scripts/check_comment_provenance.sh --list <path>` を自分で打つ (retro 1030)
 
 ## `_claude/` (Claude Code 設定の正本) を触るとき
