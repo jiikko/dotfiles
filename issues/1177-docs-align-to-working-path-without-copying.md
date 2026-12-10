@@ -17,7 +17,7 @@
 - 既にある規範は文のまま守られなかった。どれも「写して直す」瞬間を発動点にしていない
   - `~/.claude/CLAUDE.md` の「重複コード」は、変更の前にヘルパーへ抽出することを言う
   - 同じ CLAUDE.md の「直したバグは同じ間違いが別の場所にもある前提で grep」は、直した後の grep を言う
-- 機械の手当ては、同じ日に dotfiles の hook に入れた
+- 機械の手当ては、同じ日に dotfiles の hook として実装した (起票の時点では worktree の commit で、master に統合する前)
   - 禁止のコメントを書いた時点: `why-not-names-code-on-edit.sh`
   - fix / ux の commit の時点: `inject-dupscan-candidates-on-commit.sh` の `lib/copied_knowledge.py`
   - この issue の文は、その hook が知らせた後に「どう揃えるか」を決める規範になる
@@ -31,7 +31,7 @@
 ## 受け入れ条件
 
 - [ ] rule に 1 行、rationale に実例がある
-- [ ] 足した行が、hook の注入文 (`lib/copied_knowledge.py` の HEADER) と食い違わない
+- [ ] 足した行が、hook の注入文 (`lib/copied_knowledge.py` の HEADER) と食い違わない (確かめるのは hook を master へ統合した後)
 
 ## 進捗
 
