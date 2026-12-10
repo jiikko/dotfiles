@@ -524,3 +524,4 @@ dotfiles の `src/zundamon-kaisetsu/internal/script/script.go` の `CastOrder` �
 
 動画を作り終えたときや「改善点を挙げて」と言われたときは、[`improving.md`](improving.md) の観点 (生成コスト・台本の精度・見た目・保守) と
 測り方で振り返る。新しい観点が見つかったら、その文書を更新する。
+フィードバックを skill (この SKILL.md・improving.md・辞書や候補の一覧) に取り込むときは、動画を作った repo に固有の名詞を書かない (書き方は improving.md の「挙げ方」の 5)。
