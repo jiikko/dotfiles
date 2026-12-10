@@ -4,7 +4,7 @@
 🚨 止めない (additionalContext だけ)。どんな失敗も出力なしで終える (shell の側が rc を 0 にする)。
 
 なぜ: 不具合を直した箇所に「`X` にしない」と Why not を書いて終えると、同じ X を使う他の箇所は直らず、禁止は 1 か所のコメントにしか残らない
-(obaket 2026-12-10: Inspector の「省略中は `.textSelection(.enabled)` を付けないこと」を書いた日、ObaketKeyValueRow は同じ形のまま残った)。
+(2026-12-10、ある SwiftUI の app: 1 つの view に「省略中は `.textSelection(.enabled)` を付けないこと」を書いた日、共通の行の部品は同じ形のまま残った)。
 禁止を書いた瞬間が、同じ失敗を他で探し、持ち主に寄せて lint で止めるかを決める時点になる。
 
 検出しない形 (silent): Bash で書いたコメント・Write / Edit の入力に無い行・行頭が // # /* * でないコメント (行の途中のコメント・docstring)・

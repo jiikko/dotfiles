@@ -10,10 +10,10 @@
 
 ## 詳細
 
-- 起きたこと (obaket 2026-12-10)
+- 起きたこと (ある macOS アプリの private repo、2026-12-10)
   - 右ペインのサムネイルは正しい向きで、プレビューだけが横倒しになっていた
-  - 直し方: サムネイルの ImageIO の設定 (`kCGImageSourceCreateThumbnailWithTransform`) を、プレビューへ写した (obaket 2ca9f400a)
-  - 持ち主の target (ObaketContentDecoding) に寄せたのは、利用者に「ドメインとして抽出できているか」と聞かれてからだった (obaket d0f7e5043)
+  - 直し方: サムネイルの ImageIO の設定 (`kCGImageSourceCreateThumbnailWithTransform`) を、プレビューへ写した
+  - 画像を表示の向きで作る処理を 1 つの module に寄せたのは、利用者に「ドメインとして抽出できているか」と聞かれてからだった
 - 既にある規範は文のまま守られなかった。どれも「写して直す」瞬間を発動点にしていない
   - `~/.claude/CLAUDE.md` の「重複コード」は、変更の前にヘルパーへ抽出することを言う
   - 同じ CLAUDE.md の「直したバグは同じ間違いが別の場所にもある前提で grep」は、直した後の grep を言う
@@ -27,7 +27,7 @@
 - `check-other-platform-reference.md` の「修正方針の第 1 候補は動いている方の構造に揃える」の項に 1 文足す
   (常時読み込みの global 層の残りが 58 字だったので、子の項は立てず、同じ項の後ろに続けた)
   - 新しい rule は立てない。発動点が既存の項と同じなので、追記で足りる
-- 起源の実例 (上の obaket の 2 commit) は `_claude/rules-rationale/check-other-platform-reference.md` に書く
+- 起源の実例 (上の 2 つの修正。private repo の名前・型・commit は書かない) は `_claude/rules-rationale/check-other-platform-reference.md` に書く
 
 ## 受け入れ条件
 
@@ -36,5 +36,5 @@
 
 ## 進捗
 
-- 2026-12-10: 起票した。obaket d0f7e5043 の振り返りの提案 3 (提案 1・2 の hook は同じ日に実装)
-- 2026-12-10: 対応した。rule の項の後ろに「揃えるときは写さず、動いている側の処理を共有の関数・型にして両方から呼ぶ」を足し、rationale に「揃えるときは写さない」の節 (obaket 2ca9f400a / d0f7e5043 と hook 2 本) を足した。global 層は 109479 字 (上限 109500。make test-instruction-budget)。hook の HEADER (「持ち主を 1 つに決めて両方から呼び」) と同じことを言っていることを読んで確かめた
+- 2026-12-10: 起票した。上の修正の振り返りの提案 3 (提案 1・2 の hook は同じ日に実装)
+- 2026-12-10: 対応した。rule の項の後ろに「揃えるときは写さず、動いている側の処理を共有の関数・型にして両方から呼ぶ」を足し、rationale に「揃えるときは写さない」の節 (上の 2 つの修正と hook 2 本) を足した。global 層は 109479 字 (上限 109500。make test-instruction-budget)。hook の HEADER (「持ち主を 1 つに決めて両方から呼び」) と同じことを言っていることを読んで確かめた

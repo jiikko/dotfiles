@@ -16,12 +16,11 @@ glogx が `claude -p /usage` で取る Claude の利用枠が、サーバの 429
 変えることになり、ゲートは予備の経路に格下げになった。platform の違いではなく「同じ道具の別の入口」だったが、
 動いている側と比べれば最初の 5 分で分かった形は同じ。
 
-## 揃えるときは写さない (起源: obaket 2026-12-10, dotfiles issue 1177)
+## 揃えるときは写さない (起源: dotfiles issue 1177, 2026-12-10)
 
-右ペインのサムネイルは正しい向きで、プレビューだけが HEIC を横倒しに出していた。サムネイルの ImageIO の設定
-(`kCGImageSourceCreateThumbnailWithTransform`) をプレビューへ写して直した (obaket 2ca9f400a)。同じ知識が 2 か所目になり、
-3 か所目を足す人はまた忘れる。持ち主の target (ObaketContentDecoding の `ImageDecoding.displayOrientedImage`) に寄せて
-両方から呼ぶ形にしたのは、利用者に「ドメインとして抽出できているか」と聞かれてからだった (obaket d0f7e5043)。
+ある macOS アプリ (private repo) で、一覧のサムネイルは正しい向きで、プレビューだけが HEIC を横倒しに出していた。サムネイルの ImageIO の設定
+(`kCGImageSourceCreateThumbnailWithTransform`) をプレビューへ写して直した。同じ知識が 2 か所目になり、3 か所目を足す人はまた忘れる。
+画像を表示の向きで作る処理を 1 つの module に寄せて両方から呼ぶ形にしたのは、利用者に「ドメインとして抽出できているか」と聞かれてからだった。
 「動いている方に揃える」だけでは、写すことも揃えることに数えられる。
 
 機械の手当て (知らせるだけ): fix / ux の commit で別の箇所が既に使う外の識別子を足すと、`inject-dupscan-candidates-on-commit.sh`
