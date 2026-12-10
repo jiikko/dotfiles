@@ -19,7 +19,8 @@
   - 残量は `ratelimit` (`bin/ratelimit`。Claude と codex の 5h / weekly。`-source` / `-check` / `-json`) で読む
     (モデルを呼ばずに返る)。**本物の session を起こす計測や上位モデルのレビューを重ねる前に見る**
   - 🚨 **weekly 枠はユーザーが自分で把握しているので、判断材料にしない** (提案も控えもしない)。
-    `-check` と hook が見るのは 5h 枠だけで、表示 (`ratelimit` 素の実行) には weekly も出るが、それを理由に作業を止めない
+    `-check` と hook が見るのは 5h 枠だけで、表示 (`ratelimit` 素の実行) には weekly も出るが、それを理由に作業を止めない。
+    例外は codex の weekly を使い切った (100%) とき: codex は起こしても失敗するので、`ratelimit -source codex -check` が超過 (rc=1) として出す (ユーザー決定 2026-12-10)
   - **UserPromptSubmit (mod `ratelimit-warn`、または その fallback の hook `ratelimit-warn.sh`) が「Claude の 5h 枠が閾値を超えている」と注入したら、大きな作業に
     入る前にユーザーへ提案して判断を仰ぐ**: 控える / 縮小する (体数・周回・モデルを下げる) / リセット後に回す。
     大きな作業 = 複数のサブエージェント・workflow・forge / cross-review・本物の session を起こす計測・長い実装。

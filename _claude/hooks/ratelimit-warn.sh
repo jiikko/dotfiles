@@ -1,6 +1,6 @@
 #!/bin/bash
 # UserPromptSubmit: Claude の 5h 枠が閾値を超えていたら、1 行だけ注入する。
-# weekly は見ない (`ratelimit -check` が 5h だけを判定する。理由は src/ratelimit/main.go 冒頭)。
+# weekly は見ない (`ratelimit -check` は Claude の枠では 5h だけを判定する。理由は src/ratelimit/main.go 冒頭)。
 # 何を「大きな作業」とみなして控えるかは _claude/rules/subagent-model-tiering.md が持つ。
 #
 # - キャッシュだけを読む (-cached)。古ければ bin/ratelimit が裏で取り直し、この回は手元の値で答える

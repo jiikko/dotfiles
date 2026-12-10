@@ -89,6 +89,41 @@ func TestOverLimitThresholdsAndSkips(t *testing.T) {
 	}
 }
 
+func TestCheckReportsExhaustedCodexWeekly(t *testing.T) {
+	weekly := 7 * 24 * time.Hour
+	cases := []struct {
+		name    string
+		src     source
+		windows []usage.Window
+		wantRC  int
+		wantOut string
+	}{
+		{"codex の weekly を使い切ったら 5h に余裕があっても超過", srcCodex,
+			[]usage.Window{win("cx5h", 0, 5*time.Hour, time.Hour), win("cx7d", 100, weekly, time.Hour)}, rcOver, "codex cx7d 100%"},
+		{"codex の weekly が 99% なら超過にしない", srcCodex,
+			[]usage.Window{win("cx5h", 0, 5*time.Hour, time.Hour), win("cx7d", 99, weekly, time.Hour)}, rcOK, ""},
+		{"リセット済みの codex の weekly は使い切りに数えない", srcCodex,
+			[]usage.Window{win("cx5h", 0, 5*time.Hour, time.Hour), win("cx7d", 100, weekly, -time.Minute)}, rcOK, ""},
+		{"Claude の weekly は使い切っても超過にしない", srcClaude,
+			[]usage.Window{win("5h", 10, 5*time.Hour, time.Hour), win("7d", 100, weekly, time.Hour)}, rcOK, ""},
+		{"5h が読めなくても codex の weekly の使い切りは超過", srcCodex,
+			[]usage.Window{win("cx7d", 100, weekly, time.Hour)}, rcOver, "codex cx7d 100%"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, e, out, _ := newWorld(t)
+			seedCache(t, e, c.src, baseNow, c.windows...)
+			rc := run([]string{"-source", string(c.src), "-check"}, e)
+			if rc != c.wantRC {
+				t.Fatalf("rc = %d, want %d (out=%q)", rc, c.wantRC, out.String())
+			}
+			if c.wantOut == "" && out.Len() != 0 || !strings.Contains(out.String(), c.wantOut) {
+				t.Fatalf("out = %q, want %q", out.String(), c.wantOut)
+			}
+		})
+	}
+}
+
 func TestCheckIgnoresWeekly(t *testing.T) {
 	t.Run("weekly だけが超過しても rc=0", func(t *testing.T) {
 		_, e, out, _ := newWorld(t)

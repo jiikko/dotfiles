@@ -7,8 +7,10 @@
 //	ratelimit [-source claude|codex|all] [-json] [-check] [-cached] [-warn-5h N]
 //
 //	-source   見る出所 (既定 all)。hook は claude だけ、codex 系 skill は codex だけを見る
-//	-check    閾値を超えた 5h 枠だけを 1 行ずつ出す。rc: 0 = 超過なし / 1 = 超過あり / 3 = 判定不能。
-//	          weekly は判定しない (ユーザーが自分で把握している。見落とすのは 5h なので、そこだけを見張る)
+//	-check    閾値を超えた 5h 枠と、使い切った (100%) codex の weekly を 1 行ずつ出す。rc: 0 = 超過なし / 1 = 超過あり / 3 = 判定不能。
+//	          weekly は使い切りの他は判定しない (ユーザーが自分で把握している。見落とすのは 5h なので、そこだけを見張る)。
+//	          codex の weekly を使い切ると codex は起こしても失敗するので、判断ではなく動かない事実として出す。
+//	          Claude の weekly は使い切っても出さない
 //	-cached   取得で待たない。キャッシュが古ければ裏で更新を起こし、手元の値で答える (hook 用)
 //	-json     枠を JSON で出す
 //
@@ -123,7 +125,7 @@ func run(args []string, e env) int {
 	fs.SetOutput(e.stderr)
 	srcFlag := fs.String("source", "all", "claude | codex | all")
 	jsonOut := fs.Bool("json", false, "枠を JSON で出す")
-	check := fs.Bool("check", false, "閾値を超えた 5h 枠だけを出す (rc 0=なし 1=あり 3=判定不能)")
+	check := fs.Bool("check", false, "閾値を超えた 5h 枠と、使い切った codex の weekly を出す (rc 0=なし 1=あり 3=判定不能)")
 	cached := fs.Bool("cached", false, "取得で待たない (古ければ裏で更新)")
 	warn5h := fs.Int("warn-5h", 80, "5h 枠の警告閾値 (%)")
 	refresh := fs.Bool("refresh", false, "(内部用) 取得してキャッシュへ書くだけ")
@@ -348,12 +350,16 @@ func hasBin(name string) bool {
 	return false
 }
 
-// overLimit は閾値を超えた 5h 枠と、判定できた 5h 枠の数を返す。weekly・長さの分からない枠・
+// overLimit は閾値を超えた 5h 枠と使い切った codex の weekly、判定できた 5h 枠の数を返す。長さの分からない枠・
 // リセット済み (キャッシュ後に境界を跨いだ) の枠は判定しない。未消費 (Unused) の 5h 枠は
-// 「0% で超過なし」と判定済みに数える: weekly を見なくなったので、ここを外すと 5h を使っていない
+// 「0% で超過なし」と判定済みに数える: weekly を見ていないので、ここを外すと 5h を使っていない
 // 時間帯に判定できた枠が 0 になり、rc=3 (判定不能) へ落ちる。
 func overLimit(r sourceResult, now time.Time, warn5h int) (out []usage.Window, judged int) {
 	for _, w := range r.windows {
+		if exhaustedCodexWeekly(r.src, w, now) {
+			out = append(out, w)
+			continue
+		}
 		if w.Span() != 5*time.Hour {
 			continue
 		}
@@ -370,6 +376,12 @@ func overLimit(r sourceResult, now time.Time, warn5h int) (out []usage.Window, j
 		}
 	}
 	return out, judged
+}
+
+// exhaustedCodexWeekly は、まだリセットされていない codex の 5h より長い枠を使い切っているか。判定できた枠の数 (judged) には
+// 数えない: 使い切っていない weekly を「判定できた」に数えると、5h が読めないときの rc=3 を weekly の値が隠す。
+func exhaustedCodexWeekly(src source, w usage.Window, now time.Time) bool {
+	return src == srcCodex && !w.Unused && w.Span() > 5*time.Hour && w.ResetAt.After(now) && w.Percent >= 100
 }
 
 func printCheck(e env, results []sourceResult, warn5h int) int {

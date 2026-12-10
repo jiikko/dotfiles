@@ -24,6 +24,7 @@ obaket 1073 の作業で、`ratelimit -source codex -check` が rc=0 を返し�
   - merger への注記: merger の prompt には失敗した run が `label:rc=N` で渡り「この観点は未実施」と書かせる。上限による失敗だと書き添えるか
   - rc: fanout は一部失敗で 2、全滅で 1 を返す。`codex-run` は 1 本なので 0 か 1。どちらも変えない
 - `ratelimit` の判定 (`-check`) に weekly 系の枠は入れない。weekly を判断材料にしない方針 (`_claude/rules/subagent-model-tiering.md`) と衝突する
+  - → 1178 で、codex の weekly を使い切った (100%) ときだけ `-check` が超過として出すように改めた (ユーザー決定 2026-12-10。使い切った枠は判断材料でなく、codex が動かない事実)
 - テストは `tests/codex_fanout.bats` / `tests/codex_run.bats` に、上限の行を出して落ちる fake の codex を足す
 
 ## 受け入れ条件
