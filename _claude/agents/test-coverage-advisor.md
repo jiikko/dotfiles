@@ -1,6 +1,6 @@
 ---
 name: test-coverage-advisor
-description: "Use when: planning test strategy for refactoring or new features. This is the primary agent for: identifying test gaps before risky changes, recommending test types (unit/integration/E2E), prioritizing what to test first, ensuring regression protection, and evaluating existing test quality. MUST be used before significant refactoring. Goal: 'test what matters, catch regressions early'."
+description: "Use when: planning test strategy for refactoring or new features. This is the primary agent for: identifying test gaps before risky changes, recommending test types (unit/integration/E2E), prioritizing what to test first, ensuring regression protection, and evaluating existing test quality. Use it before a refactoring whose regression risk is unclear from the existing tests. Goal: 'test what matters, catch regressions early'."
 model: opus
 disallowedTools: Edit, Write, NotebookEdit
 color: yellow
@@ -258,26 +258,6 @@ Recommended distribution:
     #expect(changes.contains(1))
 }
 ```
-
-## Project-Specific Patterns (ThumbnailThumb)
-
-### Roundtrip Tests
-For model changes, always check roundtrip tests:
-```swift
-// ThumbnailThumbTests/*RoundtripTests.swift
-// Ensure save → load preserves all properties
-```
-
-### Export Snapshot Tests
-For visual changes:
-```swift
-// ThumbnailThumbTests/ExportSnapshotTests.swift
-// Visual regression testing
-```
-
-### Handler Tests
-handler テストは `Task.detached { ... }.value` で包む（MainActor デッドロック回避。
-詳細は `~/.claude/_common/task-detached-deadlock-pattern.md` を Read）。
 
 ## Tool Selection Strategy
 

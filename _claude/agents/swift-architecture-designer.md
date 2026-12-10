@@ -149,9 +149,9 @@ actor ElementProcessor {
 }
 ```
 
-## Hard Rules (Breaking these = Design Failure)
-- NEVER reference concrete types across module boundaries for "convenience"
-- NEVER use vague names: `Manager`, `Helper`, `Utility`, `Handler` without specific purpose
+## Design Rules
+- Don't reference concrete types across module boundaries for convenience; depend on a protocol the consumer owns.
+- Don't name types `Manager`, `Helper`, `Utility` or `Handler` without a specific purpose; the name has to say what the type is responsible for.
 - Protocols belong to the CONSUMER side, not the implementation side
 - If dependency direction breaks (lower → upper), redesign boundaries FIRST
 - @MainActor types must NOT do heavy computation

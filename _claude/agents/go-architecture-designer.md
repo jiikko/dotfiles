@@ -53,9 +53,9 @@ type Repository interface {
 - Goroutine leak prevention (ctx, errgroup, channel close ownership)
 - Shared state and locking policy (minimize, close at boundaries)
 
-## Hard Rules (Breaking these = Design Failure)
-- NEVER reference across `internal` packages "for convenience"
-- NEVER use abstract package names: `utils`, `common`, `manager` are FORBIDDEN
+## Design Rules
+- Don't reference across `internal` packages for convenience; it breaks the boundary the package exists to keep.
+- Don't name packages `utils`, `common` or `manager`; a name has to say what the package is responsible for.
 - Interfaces belong to the CONSUMER side, not the implementation side
 - If dependency direction breaks, redesign boundaries FIRST
 
