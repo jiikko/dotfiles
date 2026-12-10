@@ -16,7 +16,8 @@
 #     prompt-file  プロンプトのファイル。- で stdin から読む
 #                  **selector (--uncommitted / --base / --commit) は扱わない** — codex exec review は
 #                  selector と PROMPT を併用できず (codex-review スキル手順 1)、本スクリプトは
-#                  PROMPT 側だけを担当する。selector を使うレビューは codex-review スキルの直接起動
+#                  PROMPT 側だけを担当する。selector を使うなら codex を直接起動する (codex-review スキルは
+#                  深掘りのプロンプトを必ず渡すので selector を使わない)
 #     -J           JSONL events + meta.json を保存し、未完了の rc=0 を失敗扱いにする
 #     -S FILE      ro の構造化応答に --output-schema FILE を使う (review は不可)
 #     -C dir       このディレクトリへ cd してから起動する (worktree / 別 checkout のレビュー用)
