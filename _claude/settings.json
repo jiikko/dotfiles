@@ -78,6 +78,11 @@
             "type": "command"
           },
           {
+            "command": "~/dotfiles/_claude/hooks/why-not-names-code-on-edit.sh",
+            "timeout": 10,
+            "type": "command"
+          },
+          {
             "command": "~/dotfiles/_claude/hooks/ja-textlint-on-edit.sh",
             "timeout": 15,
             "type": "command"

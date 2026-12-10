@@ -240,6 +240,49 @@ long="git commit -m \"$(python3 -c "print(chr(0x1F60A) * 6000, end='')")\""
 run_hook "$R11" "$long"
 expect_silent "字数は上限の内でもバイトで超えるコマンドは見ない"
 
+# 20. fix / ux の commit で、別の箇所が既に使う識別子 (repo に宣言の無い外の API・設定のキー) を足すと、その箇所を出す (lib/copied_knowledge.py)
+COPIED="fix / ux の commit で足した行が"
+copied_repo() { # 外の識別子 imageTransformOption を使うファイルを持つ repo
+  local r; r=$(new_repo)
+  commit_file "$r" src/p/thumb.go $'package p\n\nfunc thumb() { use(imageTransformOption) }\n'
+  printf '%s\n' "$r"
+}
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nfunc preview() { use(imageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "fix(preview): 向きを当てる" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "fix の commit で写した識別子の他の箇所を出す" "imageTransformOption: src/p/thumb.go:3"
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nfunc preview() { use(imageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "ux: 選べるようにする" ) >/dev/null
+run_hook "$R" "git commit -m ux"
+expect_has "ux の commit も見る" "imageTransformOption: src/p/thumb.go:3"
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nfunc preview() { use(imageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "feat: プレビュー" ) >/dev/null
+run_hook "$R" "git commit -m feat"
+expect_lacks "feat の commit は見ない" "$COPIED"
+# 同じファイルの別の行が既に使っている形も写し (足した行そのものは出さない)
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nfunc thumb() { use(imageTransformOption) }\nfunc full() { use(imageTransformOption) }\n' > src/p/thumb.go && git add src/p/thumb.go && git commit -q -m "fix: 全体も" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "同じファイルの別の行の使用を出す" "imageTransformOption: src/p/thumb.go:3"
+expect_lacks "足した行そのものは出さない" "thumb.go:4"
+# 削除の行にもある識別子は置き換えただけなので出さない (別の箇所 thumb.go が同じ識別子を使っていても)
+R=$(copied_repo)
+commit_file "$R" src/p/preview.go $'package p\n\nfunc preview() { use(imageTransformOption) }\n'
+( cd "$R" && printf 'package p\n\nfunc preview() { use(imageTransformOption, 2) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "fix: 引数" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_lacks "削除の行にもある識別子は出さない" "$COPIED"
+# repo に宣言のある識別子 (自前のもの) は出さない
+R=$(copied_repo)
+commit_file "$R" src/p/opt.go $'package p\n\nconst imageTransformOption = 1\n'
+( cd "$R" && printf 'package p\n\nfunc preview() { use(imageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "fix: x" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_lacks "repo に宣言のある識別子は出さない" "$COPIED"
+# テストのファイルで足した行は見ない
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nfunc TestX() { use(imageTransformOption) }\n' > src/p/preview_test.go && git add src/p/preview_test.go && git commit -q -m "fix: test" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_lacks "テストのファイルで足した行は見ない" "$COPIED"
+
 echo "---"
 echo "ok=$ok fail=$fail"
 [ "$fail" -eq 0 ]

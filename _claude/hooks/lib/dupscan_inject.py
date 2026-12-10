@@ -20,6 +20,11 @@ try:
     import session_marks
 except Exception:
     session_marks = None
+# fix / ux の commit で写した設定の組を引く判定 (commit の入口だけが使う)。読めなければ dupscan の候補だけを出す
+try:
+    import copied_knowledge
+except Exception:
+    copied_knowledge = None
 
 BUDGET = 6.0
 
@@ -392,7 +397,7 @@ def commit_main(d, dirs):
         if r and r not in roots:
             roots.append(r)
     marks = None
-    commit_parts, type_parts, logged_all = [], [], []
+    commit_parts, type_parts, logged_all, copied_parts = [], [], [], []
     for root in roots:
         if left() <= 0.5:
             break
@@ -439,6 +444,11 @@ def commit_main(d, dirs):
             commit_parts += out
             type_parts += type_out
             logged_all += logged
+        if copied_knowledge and parent and left() > 1.0:
+            try:
+                copied_parts += copied_knowledge.find(git_out, root, sha, parent, rows, left)
+            except Exception:
+                pass
     if marks:
         write_log(marks, logged_all, "commit")
     parts = []
@@ -446,6 +456,8 @@ def commit_main(d, dirs):
         parts.append("dupscan: いま commit した関数に名前が近い既存の定義がある。push の前に、再利用・既存の拡張で足りたかを見る (別の役割なら無視してよい。署名の近さは `dupscan index -returns 型` / `search` で引く):\n" + "\n".join(commit_parts))
     if type_parts:
         parts.append("いま commit した型と同じ名前の型が repo にある " + TYPES_NOTE + ":\n" + "\n".join(type_parts))
+    if copied_parts:
+        parts.append(copied_knowledge.HEADER + "\n" + "\n".join(copied_parts))
     emit(d.get("hook_event_name") or "PostToolUse", parts)
 
 

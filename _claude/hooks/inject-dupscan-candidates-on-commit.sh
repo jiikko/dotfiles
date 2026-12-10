@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse / PostToolUseFailure(Bash) フック: いま作った commit で足した関数・型に、名前の近い既存の定義を dupscan index で引いて注入する。
+# 件名が fix / ux の commit では、足した行の外の識別子 (設定のキー・API) を既に使う別の箇所も注入する (判定と検出しない形は lib/copied_knowledge.py の冒頭)。
+# dupscan が無い環境ではどちらも出さない (下の command -v)。
 #
 # なぜ: 書く直前に候補を出す inject-dupscan-candidates-on-new-func.sh は Write / Edit にしか掛からない。Bash (python / sed / heredoc) で
 # 足した関数は見ないので、同じ役割の関数をもう 1 つ書いても何も出ない (vlc-multi-video-player の issue `unify-typed-path-reading` がこの形)。
