@@ -1,7 +1,5 @@
 # 1178 (bug): ratelimit -source codex -check が、使い切った codex の週の枠を見ずに rc=0 を返す
 
-> 🚨 **担当中: Mac (obaket の session)**（2026-12-10〜）
-
 起票日: 2026-12-10
 
 ## 概要
