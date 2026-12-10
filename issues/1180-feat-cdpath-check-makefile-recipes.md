@@ -4,4 +4,35 @@
 
 ## 概要
 
-`bin/check-cdpath-capture` は shell script だけを見て、Makefile の recipe と make の shell 関数を対象外にしている。本文は追って書く。
+`bin/check-cdpath-capture` は shell script だけを見る。Makefile の recipe の `$$(cd <行き先> && …)` は、冒頭の「検出しないと決めた形」に「shell script ではないので見ない」として載っている。make の `$(shell cd <行き先> && …)` は名指しされていないが、Makefile を探さないので同じく見ない。
+ところが make が起こす sh も CDPATH を受け継ぐので、shell script と同じ形で壊れる。今は利用側の repo の rule の文だけで守っている。
+
+## 詳細
+
+- 起きたこと (2026-12-10、ある macOS アプリの private repo): golden ファイルを作り直す Makefile の target が、今ある golden の一覧を `$$(cd <相対パス> && find . …)` で取っていた。
+  CDPATH のある環境では cd が行き先を stdout に出し、その行が一覧に混ざって、golden が揃っていても「欠けた」と止めた。同じ recipe には、上書きできる make 変数で行き先を渡す `$$(cd "$$var" && pwd -P)` もあった (相対の値を渡すと値が 2 行になる)
+- 測ったこと (macOS の `/bin/sh` と、`SHELL := /bin/bash` の recipe):
+  - `$$(cd sub && pwd)` は CDPATH の側の `sub` へ移り、パスを 2 回出す
+  - `$$(CDPATH= cd sub && pwd)` は手元の `sub` を返す
+  - `$(shell cd sub && pwd)` も CDPATH の側へ移り、2 つのパスを空白でつないだ値になる
+  - 行き先が `..`・`./`・`../sub`・絶対パスなら CDPATH を引かない
+- 利用側の repo の rule には、「Makefile の recipe と `$(shell cd …)` も `CDPATH= cd` にする」を文で足した。機械では止まらない
+
+## 対応方針
+
+- 対象に Makefile (`GNUmakefile`・`makefile`・`Makefile`・`*.mk`) を足す。見るのは recipe の行の `$$(cd` と、どの行でもの `$(shell cd`。recipe の行はタブで始まる行のほか、ルール行の `;` の後にも書ける。`.RECIPEPREFIX` で別の字に変えた Makefile は、検出しない形に入れるか見分けるかを設計で決める
+- dotfiles の lint の経路 (`scripts/check_cdpath_before_cd_capture.sh`) は一覧を作って `CHECK_CDPATH_FILES` で渡し、検査の探索を飛ばす。検査の対象を増やすだけでは dotfiles の lint に Makefile が載らないので、呼び出し元の一覧にも足し、入力ごとの下限 (今は入力ごとに数えている) に Makefile の分を足す。テストもその経路を通す
+- 合格の形: `CDPATH= cd` / `CDPATH='' cd`、行き先が `/`・`.`・`..` で始まる (CDPATH を引かない)。変数の行き先 (`"$$var"`) は落とす (中身が相対になりうる)。行内の `cdpath: allow` は shell script と同じに扱う
+- 冒頭の「検出しないと決めた形」から Makefile の行を外し、新しく検出しない形 (バックスラッシュの継続行で `$$(` の後に改行する・`define` の中・`include` 先の変数の展開) を書く。継続行は make が 1 つの recipe として sh に渡す有効な形なので、外すなら理由も書く
+- `--min` の数に Makefile を入れるかは設計で決める (Makefile を持たない repo で、shell script の数の下限の意味を変えない)
+- 利用側の repo の rule の文は、この検査が入ったら「機械で止まる」に書き換える
+
+## 関連ファイル
+
+- `bin/check-cdpath-capture` / `tests/bin/test_check_cdpath_capture.sh` / `scripts/check_cdpath_before_cd_capture.sh` (dotfiles の中の呼び出し元)
+
+## 進捗
+
+- [ ] 設計 (Makefile の数え方・recipe の行の見分け方)
+- [ ] 実装とテスト (検出する形・合格の形・検出しない形を 1 件ずつ)
+- [ ] 実装をわざと壊して、足したテストが落ちることを確かめる
