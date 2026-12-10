@@ -251,6 +251,11 @@ R=$(copied_repo)
 ( cd "$R" && printf 'package p\n\nfunc preview() { use(kImageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "fix(preview): 向きを当てる" ) >/dev/null
 run_hook "$R" "git commit -m fix"
 expect_has "fix の commit で写した識別子の他の箇所を出す" "kImageTransformOption: src/p/thumb.go:3"
+# 辞書のキーとして写した定数 (後ろに : が付く) も拾う
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nvar opts = map[string]bool{kImageTransformOption: true}\n' > src/p/opts.go && git add src/p/opts.go && git commit -q -m "fix: 辞書" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "辞書のキーとして写した定数も拾う" "kImageTransformOption: src/p/thumb.go:3"
 R=$(copied_repo)
 ( cd "$R" && printf 'package p\n\nfunc preview() { use(kImageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "ux: 選べるようにする" ) >/dev/null
 run_hook "$R" "git commit -m ux"
