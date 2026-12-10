@@ -287,12 +287,24 @@ R=$(copied_repo)
 ( cd "$R" && printf 'package p\n\nfunc TestX() { use(kImageTransformOption) }\n' > src/p/preview_test.go && git add src/p/preview_test.go && git commit -q -m "fix: test" ) >/dev/null
 run_hook "$R" "git commit -m fix"
 expect_lacks "テストのファイルで足した行は見ない" "$COPIED"
-# 自前の名前は外の知識と読まない: 小文字で始まる裸の名前 (引数・局所の変数)・Go の struct の field と method
+# 自前の名前は外の知識と読まない: 関数の引数 (Go・Swift)・Go の struct の field と method
 R=$(new_repo)
 commit_file "$R" src/p/thumb.go $'package p\n\nfunc thumb(deltaSecondsValue int) { use(deltaSecondsValue) }\n'
 ( cd "$R" && printf 'package p\n\nfunc preview(deltaSecondsValue int) { use(deltaSecondsValue) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "fix: 引数" ) >/dev/null
 run_hook "$R" "git commit -m fix"
-expect_lacks "小文字で始まる裸の名前は外の知識と読まない" "$COPIED"
+expect_lacks "Go の関数の引数は宣言として外す" "$COPIED"
+R=$(new_repo)
+commit_file "$R" Sources/A/Thumb.swift $'func thumb(bySeconds deltaSecondsValue: Double) { use(deltaSecondsValue) }\n'
+( cd "$R" && printf 'func preview(deltaSecondsValue: Double) { use(deltaSecondsValue) }\n' > Sources/A/Preview.swift && git add Sources/A/Preview.swift && git commit -q -m "fix: 引数" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_lacks "Swift の関数の引数 (ラベルつきも) は宣言として外す" "$COPIED"
+# Swift の複数行の辞書の行頭のキー (`kSecAttrX as String: true`) と、小文字で始まる外の定数は写しとして拾う
+R=$(new_repo)
+commit_file "$R" Sources/A/Keychain.swift $'func a() {\n    let q: [String: Any] = [\n        kSecAttrSynchronizable as String: true,\n    ]\n    if s == errSecDuplicateItem { }\n}\n'
+( cd "$R" && printf 'func b() {\n    let q: [String: Any] = [\n        kSecAttrSynchronizable as String: true,\n    ]\n    if s == errSecDuplicateItem { }\n}\n' > Sources/A/Store.swift && git add Sources/A/Store.swift && git commit -q -m "fix: keychain" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "Swift の複数行の辞書の行頭のキーを宣言と読まない" "kSecAttrSynchronizable: Sources/A/Keychain.swift:3"
+expect_has "小文字で始まる外の定数も拾う" "errSecDuplicateItem: Sources/A/Keychain.swift:5"
 R=$(new_repo)
 commit_file "$R" src/p/usage.go $'package p\n\ntype Usage struct {\n\tOutputTokenCount int\n}\n\nfunc (u Usage) TotalTokenCount() int { return u.OutputTokenCount }\nfunc a(u Usage) int { return u.OutputTokenCount + u.TotalTokenCount() }\n'
 ( cd "$R" && printf 'package p\n\nfunc b(u Usage) int { return u.OutputTokenCount + u.TotalTokenCount() }\n' > src/p/b.go && git add src/p/b.go && git commit -q -m "fix: 数え直す" ) >/dev/null

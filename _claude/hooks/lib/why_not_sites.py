@@ -9,7 +9,8 @@
 
 検出しない形 (silent): Bash で書いたコメント・Write / Edit の入力に無い行・行頭が // # /* * でないコメント (行の途中のコメント・docstring)・
   禁止の形 (JP_AFTER / EN_BEFORE) の外の言い方 (backtick から離れた禁止・「〜するのはやめる」など)・backtick で囲まない識別子・
-  空白や { を含む backtick (コードの断片)・名前に大文字と _ が無く 10 字に満たない識別子 (`sleep` `make` のような一般の語)・
+  空白や { を含む backtick (コードの断片)・名前に大文字と _ が無く 10 字に満たない識別子 (`sleep` `make` のような一般の語。点の付いた名前は点ごとで数える)・
+  「存在しない」「依存しない」などの、禁止でない「〜しない」(JP_AFTER の除外の一覧の外は誤って拾う)・
   git の管理の外のファイル・git grep が読まないファイル (untracked)・テストのファイルの箇所・書いたファイルの中の他の箇所・
   他の箇所が 0 件の識別子・同じ session で一度出した (repo, 識別子)。
 脅威モデル: 止めたいのは「禁止を書いた時点で、同じ失敗を他の箇所で一度も探さない」こと。知らせるだけなので、取りこぼしは今までどおり
@@ -28,11 +29,12 @@ CODE_EXTS = {".swift", ".go", ".sh", ".bash", ".zsh", ".py", ".rb", ".ts", ".tsx
 COMMENT = re.compile(r"^\s*(?://+|#+|/\*+|\*+)\s?(.*)$")
 # 禁止は backtick の直後で節が終わる形だけを数える (「`X` にしない。」「`X` を付けてはいけない」)。後ろに名詞が続く連体の形
 # (「`X` へ渡さない window」) と、間に別の述語が入る形 (「`X` が変わっても再読み込みしない」) は説明の文なので数えない
-JP_AFTER = re.compile(r"^\s*(?:を|に|は|で|へ|と|も)?\s*[^\s。、`]{0,6}?"
-                      r"(?:しない|使わない|呼ばない|付けない|渡さない|書かない|入れない|足さない|置かない|戻さない|頼らない|"
+JP_AFTER = re.compile(r"^[ \t]*(?:を|に|は|で|へ|と|も)?[ \t]*(?:[^\s。、`]{0,6}?|[A-Za-z0-9_.]{1,16}[ \t]*に)"
+                      r"(?<!存在|依存|一致|対応|変化|成立|該当|関係)(?:しない|使わない|呼ばない|付けない|渡さない|書かない|入れない|足さない|置かない|戻さない|頼らない|"
                       r"使うな|呼ぶな|付けるな|書くな|てはいけない|てはならない|禁止|避ける)"
-                      r"(?:こと|でください|べき)?(?=$|[。、:：!！)）]|\s*[(（])")
-EN_BEFORE = re.compile(r"\b(?:never|do not|don't|must not|should not|avoid)\s+(?:[\w-]+\s+){0,2}$", re.I)
+                      r"(?:こと|でください|べき)?(?=$|\n|[。、,，;；:：!！)）—–]|[ \t]*[(（]|[ \t]+[-—])")
+EN_BEFORE = re.compile(r"\b(?:never|do not|don't|must not|should not|avoid)\s+(?:[\w-]+\s+){0,4}$", re.I)
+WINDOW = 120  # 禁止の形を探す、backtick の前後の字数 (長いコメントで文の全体を backtick ごとに走査すると 2 乗になる)
 SENTENCE = re.compile(r"(?<=。)|(?<=\. )")
 TICK = re.compile(r"`([^`\n]+)`")
 TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
@@ -40,12 +42,23 @@ TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
 
 def tick_name(tick):
     """backtick の中の主な識別子。`(` より前の最後の `.` 区切りの名前 (`self.textSelection(.enabled)` → textSelection)。
+    最後の名前が一般の語なら点ごと (`DispatchQueue.main.async`)。先頭の `@` `$` は外す。
     空白や `{` を含むのはコードの断片で、どれが主な名前か決められないので None。"""
     if re.search(r"[\s{}]", tick):
         return None
-    parts = [p for p in tick.split("(", 1)[0].split(".") if p]
-    m = TOKEN.fullmatch(parts[-1]) if parts else None
-    return m.group(0) if m else None
+    head = tick.split("(", 1)[0].lstrip("@$").strip(".")
+    parts = [p for p in head.split(".") if p]
+    if not parts or not all(TOKEN.fullmatch(p) or p.isidentifier() for p in parts):
+        return None
+    last = parts[-1]
+    if TOKEN.fullmatch(last) and notable(last):
+        return last
+    return head if len(parts) > 1 and notable(head) else None
+
+
+def notable(name):
+    """一般の語 (`sleep` `make`) でない名前: 大文字か _ を含むか、10 字以上。"""
+    return bool(re.search(r"[A-Z_]", name)) or len(name) >= 10
 TEST_PATH = re.compile(r"(^|/)[^/]*Tests?/|_test\.go$|Tests?\.swift$|(^|/)tests?/|_test\.py$|(^|/)test_[^/]*$")
 MAX_NAMES = 3
 MAX_SITES = 5
@@ -78,12 +91,14 @@ def forbidden_names(new_text, old_text):
     for block in comment_blocks(new_text):
         if all(whole in old for whole, _ in block):
             continue
-        for sentence in SENTENCE.split(" ".join(body.strip() for _, body in block)):
+        # 行は改行のままつなぐ: 行末で終わる禁止 (「`X` を使わない\n// 使うと…」) を、行の途中の連体の形 (「`X` へ渡さない window」) と分ける
+        for sentence in SENTENCE.split("\n".join(body.strip() for _, body in block)):
             for m in TICK.finditer(sentence):
-                if not (JP_AFTER.match(sentence[m.end():]) or EN_BEFORE.search(sentence[:m.start()])):
+                after, before = sentence[m.end():m.end() + WINDOW], sentence[max(0, m.start() - WINDOW):m.start()]
+                if not (JP_AFTER.match(after) or EN_BEFORE.search(before.replace("\n", " "))):
                     continue
                 n = tick_name(m.group(1))
-                if n and (re.search(r"[A-Z_]", n) or len(n) >= 10) and n not in names:
+                if n and n not in names:
                     names.append(n)
     return names
 

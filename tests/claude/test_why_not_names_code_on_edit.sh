@@ -67,9 +67,9 @@ if [ "$(jq -r '.hookSpecificOutput.hookEventName' <<< "$out" 2>/dev/null)" = Pos
 run "$(edit_input "$F" "    let a = 1" "$NEW")" same
 expect_silent "同じ session の同じ識別子は繰り返さない"
 
-# 3. 禁止の語の無い文の識別子は見ない (同じブロックの別の文に禁止があっても)
+# 3. 禁止の形の無い文の識別子は見ない (同じブロックの別の文に禁止があっても)
 run "$(edit_input "$F" "    let a = 1" $'    // 表示は `.textSelection(.enabled)` で選べる。ここは付け替えしない。\n    let a = 1')"
-expect_silent "禁止の語を含む文の外の識別子は見ない"
+expect_silent "禁止の形の外の識別子は見ない"
 
 # 4. 既に在ったコメント (old_string にもある行だけのブロック) は見ない
 OLD=$'    /// `.textSelection(.enabled)` を付けないこと。\n    let a = 1'
@@ -81,8 +81,8 @@ run "$(edit_input "$F" "    let a = 1" $'    // `decodeLegacyImage` を呼ばな
 expect_silent "テストのファイルの出現は出さない"
 
 # 6. 一般の短い語 (大文字・_ が無く 10 字未満) は見ない
-printf 'func run() { sleep(1) }\n' > "$R/Sources/B/Sleep.swift"; ( cd "$R" && git add -A && git commit -q -m sleep ) >/dev/null
-run "$(edit_input "$F" "    let a = 1" $'    // `sleep` で待たない。\n    let a = 1')"
+printf 'func run() { tick(1) }\n' > "$R/Sources/B/Tick.swift"; ( cd "$R" && git add -A && git commit -q -m tick ) >/dev/null
+run "$(edit_input "$F" "    let a = 1" $'    // `tick` で待たない。\n    let a = 1')"
 expect_silent "一般の短い語は見ない"
 
 # 6b. 説明の文は禁止と読まない: 後ろに名詞が続く連体の形・間に別の述語が入る形
@@ -96,6 +96,26 @@ expect_silent "空白や { を含むコードの断片は飛ばす"
 # 6d. 英語は backtick の直前の never / do not で数える
 run "$(edit_input "$F" "    let a = 1" $'    // Never apply `textSelection` to truncated text.\n    let a = 1')"
 expect_has "英語の never の後ろの識別子を拾う" "\`textSelection\`"
+
+# 6e. 禁止の言い方の幅: 行末で折り返す形・読点の代わりの , と — ・英字の値を挟む形・点の付いた名前・@ の付いた名前・間の語が多い英語
+printf '@MainActor final class M {\n    func go() { DispatchQueue.main.async {}; _ = [kSecAttrSynchronizable: true] }\n}\n' > "$R/Sources/B/Misc.swift"
+( cd "$R" && git add -A && git commit -q -m misc ) >/dev/null
+run "$(edit_input "$F" "    let a = 1" $'    // `textSelection` を使わない\n    // 使うと重なる\n    let a = 1')"
+expect_has "行末で終わる禁止を拾う" "\`textSelection\`"
+run "$(edit_input "$F" "    let a = 1" $'    // `textSelection` を使わない, 重なるので\n    let a = 1')"
+expect_has "読点の代わりの , で切れる禁止を拾う" "\`textSelection\`"
+run "$(edit_input "$F" "    let a = 1" $'    // `kSecAttrSynchronizable` を true にしない。\n    let a = 1')"
+expect_has "英字の値を挟む禁止を拾う" "\`kSecAttrSynchronizable\`"
+run "$(edit_input "$F" "    let a = 1" $'    // `DispatchQueue.main.async` を使わない。\n    let a = 1')"
+expect_has "最後の名前が一般の語なら点ごとで引く" "\`DispatchQueue.main.async\`"
+run "$(edit_input "$F" "    let a = 1" $'    // ここに `@MainActor` を付けない。\n    let a = 1')"
+expect_has "先頭の @ を外して引く" "\`MainActor\`"
+run "$(edit_input "$F" "    let a = 1" $'    // Do not key collections by `textSelection` here.\n    let a = 1')"
+expect_has "英語の do not と識別子の間に 4 語まで挟める" "\`textSelection\`"
+run "$(edit_input "$F" "    let a = 1" $'    // `textSelection` は存在しない。`kSecAttrSynchronizable` に依存しない。\n    let a = 1')"
+expect_silent "存在しない・依存しないは禁止と読まない"
+run "$(edit_input "$F" "    let a = 1" "$(printf '    // %s\n' $(for i in $(seq 1 3000); do printf 'x`textSelection`y'; done))"$'\n    let a = 1')"
+expect_silent "句点の無い長いコメントでも時間の上限の中で終わる"
 
 # 7. Write は HEAD の中身と比べる: 新しい禁止のコメントは出し、在ったものだけなら出さない
 CONTENT=$'struct Header {\n    // `textSelection` を付けない。重なる。\n    let a = 1\n}\n'
