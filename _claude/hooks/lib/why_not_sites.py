@@ -8,8 +8,10 @@
 禁止を書いた瞬間が、同じ失敗を他で探し、持ち主に寄せて lint で止めるかを決める時点になる。
 
 検出しない形 (silent): Bash で書いたコメント・Write / Edit の入力に無い行・行頭が // # /* * でないコメント (行の途中のコメント・docstring)・
-  禁止の語 (PROHIBIT) を含む文の外の識別子・backtick で囲まない識別子・名前に大文字と _ が無く 10 字に満たない識別子 (`sleep` `make` のような一般の語)・
-  git の管理の外のファイル・git grep が読まないファイル (untracked)・テストのファイルの箇所・他の箇所が 0 件の識別子・同じ session で一度出した (repo, 識別子)。
+  禁止の形 (JP_AFTER / EN_BEFORE) の外の言い方 (backtick から離れた禁止・「〜するのはやめる」など)・backtick で囲まない識別子・
+  空白や { を含む backtick (コードの断片)・名前に大文字と _ が無く 10 字に満たない識別子 (`sleep` `make` のような一般の語)・
+  git の管理の外のファイル・git grep が読まないファイル (untracked)・テストのファイルの箇所・書いたファイルの中の他の箇所・
+  他の箇所が 0 件の識別子・同じ session で一度出した (repo, 識別子)。
 脅威モデル: 止めたいのは「禁止を書いた時点で、同じ失敗を他の箇所で一度も探さない」こと。知らせるだけなので、取りこぼしは今までどおり
   (commit の後の copied_knowledge とレビューが残る)、誤りは読んで無視すれば済む。
 """
@@ -24,10 +26,26 @@ except Exception:
 
 CODE_EXTS = {".swift", ".go", ".sh", ".bash", ".zsh", ".py", ".rb", ".ts", ".tsx", ".js", ".kt", ".rs", ".c", ".h", ".m", ".mm"}
 COMMENT = re.compile(r"^\s*(?://+|#+|/\*+|\*+)\s?(.*)$")
-PROHIBIT = re.compile(r"(?:し|使わ|呼ば|付け|渡さ|書か|入れ|足さ|置か|戻さ|頼ら)ない|\b(?:do not|don't|never|avoid)\b", re.I)
+# 禁止は backtick の直後で節が終わる形だけを数える (「`X` にしない。」「`X` を付けてはいけない」)。後ろに名詞が続く連体の形
+# (「`X` へ渡さない window」) と、間に別の述語が入る形 (「`X` が変わっても再読み込みしない」) は説明の文なので数えない
+JP_AFTER = re.compile(r"^\s*(?:を|に|は|で|へ|と|も)?\s*[^\s。、`]{0,6}?"
+                      r"(?:しない|使わない|呼ばない|付けない|渡さない|書かない|入れない|足さない|置かない|戻さない|頼らない|"
+                      r"使うな|呼ぶな|付けるな|書くな|てはいけない|てはならない|禁止|避ける)"
+                      r"(?:こと|でください|べき)?(?=$|[。、:：!！)）]|\s*[(（])")
+EN_BEFORE = re.compile(r"\b(?:never|do not|don't|must not|should not|avoid)\s+(?:[\w-]+\s+){0,2}$", re.I)
 SENTENCE = re.compile(r"(?<=。)|(?<=\. )")
 TICK = re.compile(r"`([^`\n]+)`")
 TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
+
+
+def tick_name(tick):
+    """backtick の中の主な識別子。`(` より前の最後の `.` 区切りの名前 (`self.textSelection(.enabled)` → textSelection)。
+    空白や `{` を含むのはコードの断片で、どれが主な名前か決められないので None。"""
+    if re.search(r"[\s{}]", tick):
+        return None
+    parts = [p for p in tick.split("(", 1)[0].split(".") if p]
+    m = TOKEN.fullmatch(parts[-1]) if parts else None
+    return m.group(0) if m else None
 TEST_PATH = re.compile(r"(^|/)[^/]*Tests?/|_test\.go$|Tests?\.swift$|(^|/)tests?/|_test\.py$|(^|/)test_[^/]*$")
 MAX_NAMES = 3
 MAX_SITES = 5
@@ -54,21 +72,18 @@ def comment_blocks(text):
 
 
 def forbidden_names(new_text, old_text):
-    """new_text で新しく書いたコメントの文のうち、禁止の語を含む文が backtick で囲む識別子 (出現順・重複なし)。"""
+    """new_text で新しく書いたコメントのうち、禁止の形 (JP_AFTER / EN_BEFORE) で backtick が囲む識別子 (出現順・重複なし)。"""
     old = {l.strip() for l in old_text.split("\n")}
     names = []
     for block in comment_blocks(new_text):
         if all(whole in old for whole, _ in block):
             continue
         for sentence in SENTENCE.split(" ".join(body.strip() for _, body in block)):
-            if not PROHIBIT.search(sentence):
-                continue
-            for tick in TICK.findall(sentence):
-                m = TOKEN.search(tick)
-                if not m:
+            for m in TICK.finditer(sentence):
+                if not (JP_AFTER.match(sentence[m.end():]) or EN_BEFORE.search(sentence[:m.start()])):
                     continue
-                n = m.group(0)
-                if (re.search(r"[A-Z_]", n) or len(n) >= 10) and n not in names:
+                n = tick_name(m.group(1))
+                if n and (re.search(r"[A-Z_]", n) or len(n) >= 10) and n not in names:
                     names.append(n)
     return names
 

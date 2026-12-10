@@ -85,6 +85,18 @@ printf 'func run() { sleep(1) }\n' > "$R/Sources/B/Sleep.swift"; ( cd "$R" && gi
 run "$(edit_input "$F" "    let a = 1" $'    // `sleep` で待たない。\n    let a = 1')"
 expect_silent "一般の短い語は見ない"
 
+# 6b. 説明の文は禁止と読まない: 後ろに名詞が続く連体の形・間に別の述語が入る形
+run "$(edit_input "$F" "    let a = 1" $'    // `textSelection` へ渡さない window は閉じる。`textSelection` が変わっても再読み込みしない。\n    let a = 1')"
+expect_silent "連体の形と、間に別の述語が入る形は禁止と読まない"
+# 6c. backtick の中の主な名前は `(` の前の最後の名前 (self. や型の名前を取らない)。コードの断片は飛ばす
+run "$(edit_input "$F" "    let a = 1" $'    // `self.textSelection(.enabled)` を付けてはいけない。\n    let a = 1')"
+expect_has "self. の後ろの名前と「てはいけない」の言い方を拾う" "\`textSelection\`"
+run "$(edit_input "$F" "    let a = 1" $'    // `ScrollView { Text(t).textSelection(.enabled) }` にしない。\n    let a = 1')"
+expect_silent "空白や { を含むコードの断片は飛ばす"
+# 6d. 英語は backtick の直前の never / do not で数える
+run "$(edit_input "$F" "    let a = 1" $'    // Never apply `textSelection` to truncated text.\n    let a = 1')"
+expect_has "英語の never の後ろの識別子を拾う" "\`textSelection\`"
+
 # 7. Write は HEAD の中身と比べる: 新しい禁止のコメントは出し、在ったものだけなら出さない
 CONTENT=$'struct Header {\n    // `textSelection` を付けない。重なる。\n    let a = 1\n}\n'
 printf '%s' "$CONTENT" > "$F"

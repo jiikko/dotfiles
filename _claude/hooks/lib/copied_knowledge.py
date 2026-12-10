@@ -8,9 +8,12 @@ dupscan_inject.commit_main が、今の commit と判定した (root, sha, paren
 fix / ux の commit に限るのは、写して直す形がそこで起きるから (feat で同じ API を使い始めるのは普通の使い方で、出すと雑音になる)。
 
 検出しない形 (silent): Go / Swift 以外のファイル・テストのファイル (dir 名が Test / Tests、名前が _test.go / Tests.swift)・
-  12 字より短い識別子・同じ commit の削除の行にもある識別子 (置き換えただけ)・repo に宣言がある識別子 (自前の関数・型・変数。宣言の形は DECL)・
+  12 字より短い識別子・小文字で始まる裸の名前 (前に `.` も `k` + 大文字も無いもの。外の関数をそう呼ぶ言語の写しは見ない)・
+  同じ commit の削除の行にもある識別子 (置き換えただけ)・repo に宣言がある識別子 (自前の関数・型・変数。宣言の形は decl_pattern)・
   別の箇所が MAX_FILES を超えるファイルにある識別子 (広く使う API。写しではなく普通の使い方)・commit の件名が fix / ux で始まらない commit・
   最初の commit・行の単位で外す近似を外れる文字列とコメント (複数行の文字列・行の途中で閉じる /* */)。
+分かっていて受ける雑音: 写しではなく、たまたま同じ framework の API (SwiftUI の view・modifier) を使い始めた fix も出す
+  (2026-12-10 の実測で obaket の fix / ux の 30 commit 中 9 件で出て、写しは 2 件。名前だけでは写しと普通の使用を分けられない)。
 脅威モデル: 止めたいのは「写して直したことを、push の前に一度も知らせない」こと。知らせるだけなので、取りこぼしは今までどおり
   (レビューと定期の監査が残る)、誤りは読んで無視すれば済む。
 """
@@ -28,9 +31,25 @@ MAX_SITES = 3
 
 
 def decl_pattern(name):
-    """name を宣言する行の形 (Swift / Go)。宣言のある名前は自前のもので、外の知識の写しではない。"""
+    """name を宣言する行の形 (Swift / Go)。宣言のある名前は自前のもので、外の知識の写しではない。
+    Go の method (`func (r T) name`)・struct の field と const / var の block の中の名前 (行頭の `name 型` / `name =`) も宣言に数える。"""
     n = re.escape(name)
-    return re.compile(r"\b(?:func|class|struct|actor|enum|protocol|typealias|let|var|case|type|const)\s+" + n + r"\b|\b" + n + r"\s*:=")
+    return re.compile(r"\b(?:func|class|struct|actor|enum|protocol|typealias|let|var|case|type|const)\s+" + n + r"\b|\b" + n + r"\s*:="
+                      r"|\bfunc\s*\([^)]*\)\s*" + n + r"\b|^\s*" + n + r"(?:\s+[\*\[\]A-Za-z_]|\s*=[^=])")
+
+
+# 足した行から拾う識別子: 外の知識らしい形だけ (前に `.` が付くメンバー・大文字で始まる名前・`k` + 大文字の定数)。
+# 小文字で始まる裸の名前 (引数・局所の変数) と、後ろに `:` が付く引数のラベルは自前のものなので拾わない
+CANDIDATE = re.compile(r"(\.)?\b([A-Za-z_][A-Za-z0-9_]{11,})\b(?!\s*:(?!:))")
+
+
+def candidates(code):
+    out = set()
+    for m in CANDIDATE.finditer(code):
+        dot, name = m.group(1), m.group(2)
+        if dot or name[0].isupper() or re.match(r"k[A-Z]", name):
+            out.add(name)
+    return out
 
 
 def code_of(line):
@@ -77,7 +96,7 @@ def find(git_out, root, sha, parent, rows, left):
         plus, minus = diff_lines(git_out, root, parent, sha, rel, old_rel)
         removed = set(IDENT.findall("\n".join(code_of(t) for t in minus)))
         for ln, text in plus.items():
-            for name in set(IDENT.findall(code_of(text))) - removed:
+            for name in candidates(code_of(text)) - removed:
                 added.setdefault(name, {}).setdefault(rel, set()).add(ln)
     if not added or left() <= 1.0:
         return []

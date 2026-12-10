@@ -428,6 +428,12 @@ def commit_main(d, dirs):
                 i += 2
             else:
                 break
+        # dupscan の照合より先に回す: dupscan index は大きな repo で 1 回 10 秒を越え、予算を使い切る (後ろに置くと、新しい関数を含む commit で出ない)
+        if copied_knowledge and parent and left() > 1.0:
+            try:
+                copied_parts += copied_knowledge.find(git_out, root, sha, parent, rows, left)
+            except Exception:
+                pass
         for rel, old_rel in rows:
             ext = os.path.splitext(rel)[1]
             if ext not in (".go", ".swift") or left() <= 0.5:
@@ -444,11 +450,6 @@ def commit_main(d, dirs):
             commit_parts += out
             type_parts += type_out
             logged_all += logged
-        if copied_knowledge and parent and left() > 1.0:
-            try:
-                copied_parts += copied_knowledge.find(git_out, root, sha, parent, rows, left)
-            except Exception:
-                pass
     if marks:
         write_log(marks, logged_all, "commit")
     parts = []
