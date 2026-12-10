@@ -114,7 +114,9 @@ run "$(edit_input "$F" "    let a = 1" $'    // Do not key collections by `textS
 expect_has "英語の do not と識別子の間に 4 語まで挟める" "\`textSelection\`"
 run "$(edit_input "$F" "    let a = 1" $'    // `textSelection` は存在しない。`kSecAttrSynchronizable` に依存しない。\n    let a = 1')"
 expect_silent "存在しない・依存しないは禁止と読まない"
-run "$(edit_input "$F" "    let a = 1" "$(printf '    // %s\n' $(for i in $(seq 1 3000); do printf 'x`textSelection`y'; done))"$'\n    let a = 1')"
+long=''; n=0
+while [ "$n" -lt 3000 ]; do long+="x\`textSelection\`y"; n=$((n + 1)); done
+run "$(edit_input "$F" "    let a = 1" "    // $long"$'\n    let a = 1')"
 expect_silent "句点の無い長いコメントでも時間の上限の中で終わる"
 
 # 7. Write は HEAD の中身と比べる: 新しい禁止のコメントは出し、在ったものだけなら出さない
