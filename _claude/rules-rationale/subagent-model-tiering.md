@@ -77,3 +77,9 @@
 ## 上位モデルに投げる根拠 (2026-09-24 の計測。当時の sonnet / opus の別名で測った値)
 
 同じ変更に sonnet 2 本は 2 件、opus 2 本は 13 件 + 8 件。「この検査は退行を観測できるか」の反実仮想は opus にしか出なかった。
+
+## 使い切った codex の weekly だけは `-check` が超過にする (ユーザー決定 2026-12-10)
+
+weekly を判断材料にしない決定の例外。使い切った (100%) codex の weekly は判断材料ではなく、codex を起こしても失敗する事実なので、
+`ratelimit -source codex -check` が rc=1 として出す。Claude の weekly は使い切っても出さない。起源は dotfiles issue 1178
+(cx7d 100% で `-check` が rc=0 を返し、codex 系 skill が起こしてから失敗に気づいていた)。
