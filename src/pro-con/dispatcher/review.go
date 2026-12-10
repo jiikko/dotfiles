@@ -77,7 +77,7 @@ func (r Review) pgRule(id string) string {
 		return b.String()
 	}
 	fmt.Fprintf(&b, "  - codex は実体の絶対パス `%s` で呼ぶ (PATH の素の名前・シェルの関数を使わない)。時間がかかっても `pro-con card run` には頼まず自分で走らせる\n", r.Codex)
-	fmt.Fprintf(&b, "  - 回す前に `ratelimit -source codex -check` を見る。rc≠0 (1 = 枠が尽きかけ / 3 = 判定できない) のときと、codex が rc≠0 で終わった (認証切れ・枠切れ等) ときは、%s\n", fallback)
+	fmt.Fprintf(&b, "  - 回す前に `ratelimit -source codex -check` を見る。rc≠0 (1 = 5h 枠が閾値を超えた・weekly を使い切った / 3 = 判定できない) のときと、codex が rc≠0 で終わった (認証切れ・枠切れ等) ときは、%s\n", fallback)
 	fmt.Fprintf(&b, "  - codex で回したら、その出力 (`-o` のファイル) を `pro-con card attach %s <ファイル> --note \"codex の敵対的レビュー\"` で添付する (証拠)\n", id)
 	return b.String()
 }

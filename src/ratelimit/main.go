@@ -378,7 +378,8 @@ func overLimit(r sourceResult, now time.Time, warn5h int) (out []usage.Window, j
 	return out, judged
 }
 
-// exhaustedCodexWeekly は、まだリセットされていない codex の 5h より長い枠を使い切っているか。判定できた枠の数 (judged) には
+// exhaustedCodexWeekly は、まだリセットされていない codex の 5h より長い枠 (weekly) を使い切っているか。7d に限らない: codex の枠はどれを使い切っても
+// codex は動かない。Percent は取得時に丸めた値なので、99.5% も使い切りに数える (残り 0.5% では run が持たない)。判定できた枠の数 (judged) には
 // 数えない: 使い切っていない weekly を「判定できた」に数えると、5h が読めないときの rc=3 を weekly の値が隠す。
 func exhaustedCodexWeekly(src source, w usage.Window, now time.Time) bool {
 	return src == srcCodex && !w.Unused && w.Span() > 5*time.Hour && w.ResetAt.After(now) && w.Percent >= 100
