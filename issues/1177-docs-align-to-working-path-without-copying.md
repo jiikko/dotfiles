@@ -26,15 +26,17 @@
 
 ## 対応方針
 
-- `check-other-platform-reference.md` の「修正方針の第 1 候補は動いている方の構造に揃える」の項に、子の項として 1 行足す
+- `check-other-platform-reference.md` の「修正方針の第 1 候補は動いている方の構造に揃える」の項に 1 文足す
+  (常時読み込みの global 層の残りが 58 字だったので、子の項は立てず、同じ項の後ろに続けた)
   - 新しい rule は立てない。発動点が既存の項と同じなので、追記で足りる
 - 起源の実例 (上の obaket の 2 commit) は `_claude/rules-rationale/check-other-platform-reference.md` に書く
 
 ## 受け入れ条件
 
-- [ ] rule に 1 行、rationale に実例がある
-- [ ] 足した行が、hook の注入文 (`lib/copied_knowledge.py` の HEADER) と食い違わない (確かめるのは hook を master へ統合した後)
+- [x] rule に 1 行、rationale に実例がある
+- [x] 足した行が、hook の注入文 (`lib/copied_knowledge.py` の HEADER) と食い違わない (確かめるのは hook を master へ統合した後)
 
 ## 進捗
 
 - 2026-12-10: 起票した。obaket d0f7e5043 の振り返りの提案 3 (提案 1・2 の hook は同じ日に実装)
+- 2026-12-10: 対応した。rule の項の後ろに「揃えるときは写さず、動いている側の処理を共有の関数・型にして両方から呼ぶ」を足し、rationale に「揃えるときは写さない」の節 (obaket 2ca9f400a / d0f7e5043 と hook 2 本) を足した。global 層は 109479 字 (上限 109500。make test-instruction-budget)。hook の HEADER (「持ち主を 1 つに決めて両方から呼び」) と同じことを言っていることを読んで確かめた
