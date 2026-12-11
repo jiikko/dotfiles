@@ -36,3 +36,4 @@ issue 1178 では、rule に足した例外の一文 (約 110 字) で上限を�
 
 - 2026-12-10: 起票した。反証レビュー (sonnet) で、rule の字数 (縮める前の 5540 → 5429)・関連の done issue・定数の扱い・関門の本体を直した。
   却下: 「40473 字は手元で再現できない」→ 同じ日の `make test-instruction-budget` が gh で他の repo を読んで出した値で、レビュアーの環境で gh が使えなかっただけ
+- 2026-12-11: issue 1181 の skill `domain-review-on-session` を、予算の都合で `_claude/CLAUDE.md` のキーワード表に載せず `tests/claude/test_skill_trigger_table.sh` の `EXEMPT_SKILLS` に入れた。空きができたら表に 1 行足して EXEMPT から外す
