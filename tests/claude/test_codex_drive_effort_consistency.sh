@@ -21,7 +21,7 @@
 #   3. skill の *.md に現れる全ての `-m gpt-*` / effort が、基準の組か切り替え先であること (散文の上振れ先の記述を含む)
 #   4. SKILL.md のモデル表に、基準の組と切り替え先の組がその書き方 (`モデル` + `effort`) で載っていること
 #   5. codex-drive の外で codex を起動する文書 (EXTERNAL_MDS) の `-m gpt-*` を持つ行のうち、`codex exec` を含む行 (起動例) は同じ行に基準の組を、
-#      含まない行 (散文) は基準の組か切り替え先の組を持つこと
+#      含まない行 (散文) は基準の組か切り替え先の組を持つこと。散文の組は codex-run の引数の形 (`-m <model> -e <effort>`) でもよい
 #
 # 値そのものの pin は tests/codex_fanout.bats (merger) と tests/codex_run.bats (ro / review の 1 本) が持つ。
 # こちらは相対的な一致だけを見るので、両方が揃って初めて「どこか 1 箇所を変えたら赤」になる。
@@ -206,10 +206,14 @@ for f in "${EXTERNAL_MDS[@]}"; do
   while IFS= read -r line; do
     n_file=$((n_file + 1))
     ok=0
-    allowed="$w_model:$w_effort"
-    case "$line" in *"codex exec"*) ;; *) allowed="$allowed $SWITCH_PAIRS" ;; esac
+    allowed="$w_model:$w_effort" runner=0
+    case "$line" in *"codex exec"*) ;; *) allowed="$allowed $SWITCH_PAIRS" runner=1 ;; esac
     for pair in $allowed; do
-      case "$line" in *"-m ${pair%%:*} "*"model_reasoning_effort=\"${pair##*:}\""*) ok=1 ;; esac
+      m=${pair%%:*} e=${pair##*:}
+      case "$line" in *"-m $m "*"model_reasoning_effort=\"$e\""*) ok=1 ;; esac
+      # codex-run の引数の形 (`-m <model> -e <effort>`)。codex exec は -e を受けないので、codex exec の行では組に数えない
+      [ "$runner" -eq 1 ] || continue
+      case "$line" in *"-m $m -e $e" | *"-m $m -e $e"[!a-z0-9-]*) ok=1 ;; esac
     done
     [ "$ok" -eq 1 ] || { echo "FAIL: ${f#"$ROOT_DIR"/} の -m gpt-* の行が基準の組 ($w_model / $w_effort) でない (codex exec を含まない行だけ切り替え先も可): ${line:0:120}" >&2; fail=1; }
   done < <(grep -- '-m gpt-' "$f" || true)

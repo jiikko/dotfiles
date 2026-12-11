@@ -27,4 +27,7 @@
 
 ## 進捗
 
-- [ ] 直す
+- [x] 検査が codex-run の引数の形 (`-m <model> -e <effort>`) も組として読むようにした (codex exec を含まない行だけ)。
+  文書を `-c model_reasoning_effort=` の形に揃える案は採らなかった: codex-review は codex-run を通して codex を起こし、codex-run が受けるのは `-e` なので、
+  文書を変えると codex-run の使い方と食い違う (`bin/codex-run` の usage「切り替え先の sol-high は -m と -e を両方渡す」)。`-e` の形は文書の中でこの 1 行だけだった
+- 変異で red を確かめたもの: 切り替え先の effort を崩す (`-e low`) / 基準のモデルに切り替え先の effort (`-m gpt-6-luna -e high`) / effort の後に字を足す (`-e highx`) / codex exec の行に `-e` の形を書く
