@@ -1,4 +1,4 @@
-"""Stop hook の本体: このセッションの commit を 1 回だけ止めて、skill refresh-on-session (md だけの commit も) と、実装の commit なら skill rule-harvest を促す。
+"""Stop hook の本体: このセッションの commit を 1 回だけ止めて、skill refresh-on-session (md だけの commit も) と、実装の commit なら skill domain-review-on-session と skill rule-harvest を促す。
 
 なぜ: 実装に埋め込んだ決定 (状態の網羅の仕組み・待ちの契約・ユーザー決定) は、次にその領域を変える人が知らないとデグレする。
 コンパイラ・lint・テストが止めない部分は rule に書かないと残らないが、作業を終えた時点では書く動機が無い
@@ -8,6 +8,10 @@
 md だけの commit も見直す。ただし rule-harvest は促さない: rule を足す commit で rule-harvest を止め直さないため)。
 別の Stop hook に分けない: 同じ commit の判定を 2 本持つことになり、2 本が同じ Stop で止めたときの順も決められない
 (複数の block の reason がどう届くかは未実測)。順は見直しが先 (見直しで直した後の差分から rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
+実装の commit では、見直しと rule-harvest の間に skill domain-review-on-session (判定を持ち主に置いたか・写していないか) も促す (2026-12-11 ユーザー要望。issue 1181)。
+この段は報告だけでコードを書き換えない (続きの turn で書き換えると、見直しの段の未 commit の修正と混ざり、統合済みの worktree・テストを回せない repo・無人の session で
+コードの commit を作る)。rule-harvest より前に置くのは、写しが生まれた経路を rule の候補の材料にするため。
+CLAUDE_DOMAIN_REVIEW=off でこの段だけを外す。手順の番号は有効な段だけで振る (段が 1 つなら番号を付けない)。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
@@ -137,30 +141,47 @@ def summaries(rep, fulls):
     return result
 
 
+def turned_off(*names):
+    return any(os.environ.get(v, "").lower() in ("off", "0", "false") for v in names)
+
+
 def listed(rows):
-    out = rows[:MAX_LISTED]
+    """rows: (ref, 行) の組。ref は「repo:短い sha」か、repo を特定できなかった短い sha"""
+    out = [text for _, text in rows[:MAX_LISTED]]
     if len(rows) > MAX_LISTED:
-        out.append("- ほか %d 件" % (len(rows) - MAX_LISTED))
+        # 打ち切った commit にも印を書くので二度と並ばない。後の段が対象を拾えるよう、repo と短い sha だけは全部出す。
+        # 表示の行から sha を取り直さない: repo を特定できない sha は桁数が決まらず、repo の名前も sha の形をとりうる
+        rest = [ref for ref, _ in rows[MAX_LISTED:]]
+        out.append("- ほか %d 件: %s" % (len(rest), " ".join(rest)))
     return "\n".join(out)
 
 
-def block_reason(lines, docs, refresh):
-    """lines: 実装を変えた commit の行 (見直し + rule-harvest)。docs: md だけの commit の行 (見直しだけ)"""
-    parts = ["このセッションで commit がある (Stop hook commit-followup-check)。"]
+def block_reason(lines, docs, refresh, domain):
+    """lines: 実装を変えた commit (見直し + 振り返り + rule-harvest)。docs: md だけの commit (見直しだけ)。どちらも listed の (ref, 行) の組"""
+    steps = []
     if refresh:
-        parts.append(
-            ("1. 先に " if lines else "")
-            + "skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
+        steps.append(
+            "skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
             "(直すものが無ければ「見直しの指摘なし」と 1 行述べる)。"
         )
-    if lines:
-        parts.append(
-            ("2. 次に " if refresh else "")
-            + "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
-            "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
-            "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える。\n"
-            "実装・仕組みを変えた commit:\n" + listed(lines) + "\n"
+    if lines and domain:
+        steps.append(
+            "skill domain-review-on-session で、下の実装の commit が新しく書いた判定・規則が知識の持ち主に置かれているか・既にある実装を写していないかを確かめて報告する"
+            "(この段ではコードを書き換えない。候補があれば寄せるかをユーザーに聞き、答えを待たずに次の段へ進む。判定の無い差分なら「判定の無い差分」と理由を 1 行述べる)。"
         )
+    if lines:
+        steps.append(
+            "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
+            "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
+            "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える。"
+        )
+    parts = ["このセッションで commit がある (Stop hook commit-followup-check)。"]
+    if len(steps) > 1:
+        parts.append("次の順に回す:\n" + "\n".join("%d. %s" % (i, s) for i, s in enumerate(steps, 1)))
+    else:
+        parts.extend(steps)
+    if lines:
+        parts.append("\n実装・仕組みを変えた commit:\n" + listed(lines) + "\n")
     if docs:
         parts.append("\nmd だけの commit (見直しだけ。rule-harvest は実装の commit だけ):\n" + listed(docs) + "\n")
     parts.append(
@@ -171,7 +192,7 @@ def block_reason(lines, docs, refresh):
 
 
 def main():
-    if any(os.environ.get(v, "").lower() in ("off", "0", "false") for v in ("CLAUDE_COMMIT_FOLLOWUP", "CLAUDE_RULE_HARVEST")):
+    if turned_off("CLAUDE_COMMIT_FOLLOWUP", "CLAUDE_RULE_HARVEST"):
         return 0
     try:
         data = json.load(sys.stdin)
@@ -225,19 +246,21 @@ def main():
             done.add(full)  # 出力の短い sha と reflog の完全な sha は同じ commit を指しうる
             marks.append(full)
             subject, kind = info.get(full, ("", IMPL))
-            row = "- %s %s %s" % (os.path.basename(top), full[:9], subject)
+            name = os.path.basename(top)
+            row = ("%s:%s" % (name, full[:9]), "- %s %s %s" % (name, full[:9], subject))
             if kind == IMPL:
                 lines.append(row)
             elif kind == DOC:
                 docs.append(row)
     for sha in unresolved:
         marks.append(sha)
-        lines.append("- %s (repo を特定できなかった。中身は git show で確かめる)" % sha[:9])
-    refresh = os.environ.get("CLAUDE_REFRESH_ON_SESSION", "").lower() not in ("off", "0", "false")
+        lines.append((sha[:9], "- %s (repo を特定できなかった。中身は git show で確かめる)" % sha[:9]))
+    refresh = not turned_off("CLAUDE_REFRESH_ON_SESSION")
+    domain = not turned_off("CLAUDE_DOMAIN_REVIEW")
     if not refresh:
         docs = []
     if (lines or docs) and data.get("stop_hook_active") is not True:
-        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh)}, ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh, domain)}, ensure_ascii=False))
         sys.stdout.flush()
     for m in dict.fromkeys(marks):
         session_marks.put(marks_path, session, KIND, m)

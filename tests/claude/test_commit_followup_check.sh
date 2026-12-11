@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _claude/hooks/commit-followup-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill rule-harvest を促す) の unit テスト。
+# _claude/hooks/commit-followup-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill domain-review-on-session と skill rule-harvest を促す) の unit テスト。
 #
 # なぜ: この hook は止める条件を誤ると、黙る (見直し・rule に落とす機会が消える) か、見直しや rule を足す commit のたびに止め直す (ループ) かになる。
 # 数える commit (実装を変えた・見直しだけの md) と数えない commit (issue の置き場 (root と入れ子 1 段の issues/・issue/) と root の tmp/ の下の md・submodule の参照だけ・失敗した commit・commit でないコマンド)、
@@ -16,7 +16,7 @@ if ! command -v jq >/dev/null 2>&1; then echo "SKIP: jq が無い環境"; exit 7
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/commit-followup.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 export XDG_CACHE_HOME="$WORK/cache"
-unset CLAUDE_RULE_HARVEST CLAUDE_COMMIT_FOLLOWUP
+unset CLAUDE_RULE_HARVEST CLAUDE_COMMIT_FOLLOWUP CLAUDE_REFRESH_ON_SESSION CLAUDE_DOMAIN_REVIEW
 repo="$WORK/repo"; other="$WORK/other"
 mkdir -p "$repo/src" "$repo/issues" "$repo/docs" "$other"
 git -C "$repo" init -q . && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -70,17 +70,28 @@ check() { local desc="$1" want="$2" got="$3"
   grep -Eq -- "$want" <<<"$got" && return 0
   echo "NG: $desc — /$want/ が無い:"; printf '%s\n' "${got:-(無出力)}"; fails=$((fails+1)); }
 line() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:-false}"; }
+# block の文の段: 番号の付いた段は「1. skill x」、番号の無い 1 段は「(skill x)」で、出た順に並べる
+steps() { grep -oE '^[0-9]+\. skill [a-z-]+|skill (refresh-on-session|domain-review-on-session|rule-harvest) ?(を|で|の手順)' <<<"$1" \
+  | sed -E 's/^([0-9]+)\. skill ([a-z-]+)/\1:\2/; s/^skill ([a-z-]+).*/-:\1/' | awk '!seen[$0]++' | tr '\n' ' '; }
 
 # 1. 実装を変えた commit → 止め、repo・sha・subject と skill を挙げる
 t1=$(line "git commit -m x -- src/a.go" "[master $impl] feat: 実装を変える
  1 file changed" | transcript t1)
 got=$(reason s1 "$t1")
 check "実装を変えた commit で止める" "repo ${impl}[0-9a-f]* feat: 実装を変える" "$got"
-check "skill rule-harvest へ案内する" "skill rule-harvest" "$got"
-check "rule-harvest の前に skill refresh-on-session を案内する" "refresh-on-session.*skill rule-harvest" "$got"
+check "実装の commit: 見直し → 振り返り → rule-harvest の順に番号を振る" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$got")"
+check "振り返りの段はコードを書き換えないと言う" "domain-review-on-session.*この段ではコードを書き換えない" "$got"
 got=$(CLAUDE_REFRESH_ON_SESSION=off reason s19 "$t1")
-check "CLAUDE_REFRESH_ON_SESSION=off でも rule-harvest は案内する" "skill rule-harvest" "$got"
-check "CLAUDE_REFRESH_ON_SESSION=off で見直しの段を外す" "^__ABSENT__$" "$(grep -q refresh-on-session <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
+check "CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外し、番号を振り直す" "^1:domain-review-on-session 2:rule-harvest $" "$(steps "$got")"
+got=$(CLAUDE_DOMAIN_REVIEW=off reason s27 "$t1")
+check "CLAUDE_DOMAIN_REVIEW=off で振り返りの段だけを外す" "^1:refresh-on-session 2:rule-harvest $" "$(steps "$got")"
+got=$(CLAUDE_DOMAIN_REVIEW=off CLAUDE_REFRESH_ON_SESSION=off reason s28 "$t1")
+check "段が rule-harvest だけなら番号を付けない" "^-:rule-harvest $" "$(steps "$got")"
+check "段が 1 つでも commit を挙げる" "$impl" "$got"
+for v in 0 false OFF; do
+  check "CLAUDE_DOMAIN_REVIEW=$v でも振り返りの段を外す" "^1:refresh-on-session 2:rule-harvest $" "$(steps "$(CLAUDE_DOMAIN_REVIEW=$v reason "s29$v" "$t1")")"
+done
+check "振り返りの段は答えを待たずに次の段へ進むと言う" "domain-review-on-session.*答えを待たずに次の段へ進む" "$(reason s29all "$t1")"
 # 2. 同じ sha では 1 セッション 1 回 / 別のセッションでは止める
 check "同じ sha は再び止めない" "" "$(reason s1 "$t1")"
 marks_lines() { grep -c "^s1	" "$XDG_CACHE_HOME/claude-rule-harvest.marks" || true; }
@@ -115,8 +126,7 @@ got=$(reason s20 "$t4a")
 check "md だけの commit で見直しを促す" "refresh-on-session" "$got"
 check "md だけの commit を見直しの対象に挙げる" "md だけの commit .*見直しだけ" "$got"
 check "md だけの commit を挙げる" "$mdonly" "$got"
-check "md だけの commit では rule-harvest を促さない" "^__ABSENT__$" "$(grep -q 'skill rule-harvest' <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
-check "md だけのときは手順の番号を付けない" "^__ABSENT__$" "$(grep -q '1\. 先に' <<<"$got" && echo __PRESENT__ || echo __ABSENT__)"
+check "md だけの commit では見直しだけを促し、番号を付けない (振り返りと rule-harvest は実装の commit だけ)" "^-:refresh-on-session $" "$(steps "$got")"
 check "CLAUDE_REFRESH_ON_SESSION=off なら md だけの commit で黙る" "" "$(CLAUDE_REFRESH_ON_SESSION=off reason s21 "$t4a")"
 # 見直しの続き (stop_hook_active) で作った md だけの commit は、次の普通の turn でも止めない (見直しが自分の commit で止め直さない)
 check "md だけの commit: stop_hook_active で黙る" "" "$(reason s24 "$t4a" ',"stop_hook_active":true')"
@@ -172,6 +182,22 @@ check "transcript が無ければ黙る" "" "$(reason s11 "$WORK/none.jsonl")"
 printf '{"type":"user","message":{"role":"user","content":"x"}}\n' >"$WORK/empty.jsonl"
 check "assistant の行が無ければ黙る" "" "$(reason s12 "$WORK/empty.jsonl")"
 check "assistant の行が無いと warn を残す" "commit-followup-check: transcript に assistant の行が無い" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null || true)"
+
+# 8b. block の文が名指す skill は全部実在する (改名・削除しても、存在しない skill を促し続けない)
+named=$(grep -oE 'skill [a-z][a-z-]+' "$ROOT_DIR/_claude/hooks/lib/commit_followup_check.py" | sed 's/^skill //' | sort -u)
+check "block の文から skill の名前を拾える (0 件なら検査が空振り)" "^3$" "$(grep -c . <<<"$named")"
+for n in $named; do check "block の文が名指す skill $n が実在する" "^ok$" "$([ -f "$ROOT_DIR/_claude/skills/$n/SKILL.md" ] && echo ok || echo missing)"; done
+
+# 8c. 一覧が打ち切られても、並ばなかった commit の短い sha は全部出す (打ち切った commit にも印を書くので、二度と並ばない)
+many=""; for i in $(seq 1 12); do echo "m$i" >>"$repo/src/m.go"; many="$many $(commit "feat: 多数 $i")"; done
+tm=$(for h in $many; do line "git commit -m x" "[master $h] feat: 多数"; done | transcript tm)
+got=$(reason s30 "$tm")
+for h in $many; do check "12 件のうち $h が block の文に出る" "$h" "$got"; done
+check "打ち切りの行に件数が出る" "ほか 2 件: " "$got"
+# repo を特定できない短い sha (7 桁) が打ち切りの側に入っても止め、repo の付いた参照と並べて出す
+tm2=$( (for h in $many; do line "git commit -m x" "[master $h] feat: 多数"; done; line "git commit -m x" "[master abc1234] feat: どこか"; line "git commit -m x" "[master fedcba9] feat: どこか") | transcript tm2)
+got=$(reason s31 "$tm2")
+check "打ち切りの側の repo を特定できない 7 桁の sha も出す" "ほか 4 件: .*repo:[0-9a-f]{9} .*abc1234 fedcba9" "$got"
 
 # 9. 入力が JSON でない → 黙る (Stop を止めない)
 check "JSON でない入力で黙る" "" "$(printf 'not json' | "$HOOK" 2>/dev/null || echo __ERROR__)"

@@ -258,3 +258,5 @@ git grep -n -i -w -e '<旧名・揺れの候補>'                  # repo 全体
 - `~/.claude/skills/claude-md-refresh/SKILL.md` — **境界**: あちらはディレクトリの文書を、差分と関係なく実体と一括で照合する。
   こちらは差分が古くした文書だけを見る
 - `~/.claude/skills/issue-writeback/SKILL.md` — issue 本文への書き戻しはあちら。こちらは issues/ を扱わない
+- `~/.claude/skills/domain-review-on-session/SKILL.md` — **境界**: 差分で新しく書いた判定が持ち主に置かれているか・既にある実装の写しかはあちら。
+  こちらの 3-3 は、差分で変えた契約に対になる箇所が付いてきているかだけを見る。Stop hook の block では、こちらの次に回る
