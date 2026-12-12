@@ -53,3 +53,14 @@
 - 本物の make (3.81) を CDPATH つきで起こす oracle のテストを置き、検出する形が実際に 2 行・空白つなぎの値を出し、合格の形が手元の dir を返すことを確かめた
 - dotfiles 全体で 551 ファイル (うち Makefile 32) に該当なし
 - 変異 6 本 (Makefile の名前の判定 / `$(shell` の検出 / `.` で始まる名前の合格 / `define` の除外 / 2 つ目の置換 / lint の経路の配線) は、どれも想定したテストが落ちた
+- 反証レビュー (opus、読み取りのみ、2026-12-12) — P2 1・P3 6:
+  - 直した: P2 define の本文を丸ごと飛ばしていた (root の Makefile の recipe の主な書き方が `$(call)` で展開する define。本文も判定にかける) /
+    P3 継続行 (`\`) を行ごとに読み、`$$(` の後の改行を見落とし、継続するコメントの次の行を赤にしていた (繋いでから判定する) /
+    P3 wrapper が追跡しているファイルしか取らず、add の前の Makefile を手元で見ない (`--others --exclude-standard` を足した) /
+    P3 Makefile の除外の説明に、shell の除外 (バッククォート・cd の前のコマンド・前置代入) と `!=` が当てはまることを書いた / P3 `$$( cd` のテストを足した。
+    define と継続行は、直した判定をわざと外すとテストが落ちることを確かめた (上の `define` の除外の確かめは、除外をやめたので向きが逆になった)
+  - 記録だけ: 行き先の判定の偽陽性 (`$(CURDIR)/x`・`$(dir $(abspath …))` は make が絶対パスに展開する・`~/x`・`${shell cd ..}`・make の行末コメント) は `cdpath: allow` で通す。
+    `$$(cd '..'foo)` の素通りは作為的な形なので受け入れる
+  - 決めていない: Makefile とみなす名前の集合を bin (`is_make`) と wrapper (`make_globs`) が別々に持つ。1 か所に寄せるかをユーザーに聞いている
+  - 未確認: check-cdpath-capture を呼ぶ他の repo (my-products の各 repo の `make lint`) で、Makefile と `*.mk` が新しく対象になる。
+    慣用句の `$(shell cd $(dir $(lastword $(MAKEFILE_LIST))) && pwd)` は赤になる。配る前に各 repo で 1 回回すか、赤になったら直す
