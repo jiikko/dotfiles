@@ -10,7 +10,7 @@
 # 判定 (合格の形・脅威モデル・検出しないと決めた形・偽陽性) の正本は bin/check-cdpath-capture。ここは dotfiles の対象を探して一覧を渡すだけ
 # (bin/check-cdpath-capture は git の知っているファイルを全部見るので、vendor/ の他人のコードまで拾う。dotfiles では対象を lint の発見規約に揃える)。
 #
-# 対象: discover_shell_scripts.sh の結果 + tests/ の *.sh・*.bats・*.zsh・拡張子の無いもの + githooks/ + git が追跡している Makefile。
+# 対象: discover_shell_scripts.sh の結果 + tests/ の *.sh・*.bats・*.zsh・拡張子の無いもの + githooks/ + Makefile (名前で取る)。
 #   zsh も含める (zsh の cd も cdpath で解決すると解決先を出す)。Makefile は make の子の sh が CDPATH を受け継ぐので含める
 #   (git が追跡しているものと、ignore されていない未追跡のもの。add の前の新しい Makefile も手元で見る)。
 # テスト用の差し替え口: CHECK_CDPATH_FILES (改行区切りの対象の一覧。発見を飛ばす) /
