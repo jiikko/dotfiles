@@ -55,5 +55,28 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 - 要確認を直した: `git -C <work>/exp` が本体の checkout に当たる経路 → toplevel を確かめてから add / `git worktree prune` が repo 全体に効く →
   使わず、捨てる commit を作ってから `worktree remove` / submodule の参照 → `--ignore-submodules` / chain の重複起動 → 走っていれば起こさない /
   複数の commit・任意の範囲 → repo ごとに「最も古い commit の親..最も新しい commit」を worktree で読む / codex が無いマシン → hook が PATH を見る・skill は疎通確認を 1 本
-- 要確認のまま: `~/.claude/settings.local.json` の env が hook に届くか (このセッションは設定より前に起動したので測れない)。land の後に headless の新しい session で確かめる
+- 要確認だった「settings.local.json の env が hook に届くか」は、2 本目のレビューの指摘 1 で、届かない経路 (値を足す前に起動した session) が確定した。下の節で直した
 - 変異 (mutate-verify。どれも rc=0 で狙った検査が落ちた): `on-request` の判定を外す / `shutil.which` の検査を外す / `strip()` を外す / 知らない値を許可の側に倒す
+
+## 反証レビュー 2 本目 (opus。skill の外との整合) の結果
+
+指摘 7 件・要確認 8 件。直したのは指摘 7 件と要確認 4 件 (b・c・d・f)、記録だけが 3 件 (a・e・g)、却下 1 件 (h)
+(wip(codex-allowed): codex が許可されているかの判定を 1 つのコマンドに寄せ、2 本目のレビューの指摘を直す)。
+
+- 指摘 1 (P1): 値を足す前に起動した session は `CLAUDE_CODEX` を持たず、空 = 許可と読んで、このマシンの on-request の決定を破る
+  → 判定を `bin/codex-allowed` 1 つに寄せ、環境変数が無ければ `settings.local.json` の env を読む。hook と CLAUDE.md はこのコマンドを呼ぶ。
+  このセッション (設定より前に起動) で `codex-allowed -v` が「不許可: CLAUDE_CODEX='on-request' (~/.claude/settings.local.json)」を返すことを確かめた。
+  設定ファイルを読む経路を外す変異で、テストが落ちることを mutate-verify で確認 (rc=0)
+- 指摘 2: `bin/land` が作業の worktree を消すと `git -C <repo> worktree remove` が落ち、登録が残る → `<repo>` を本体の checkout に固定し、外せたときだけ `<work>` を消す
+- 指摘 3・4: R6 が sandbox の制約 (キャッシュへの書き込みの拒否・依存の準備・一時ファイルの置き場・kill の作法・残ったプロセス) を引き継いでいない → 足した。
+  テストが sandbox で走らない repo では、変異を Claude 側の `mutate-verify` で当てる
+- 指摘 5: cross-review の 4b と 4c が同じ `<work>` を使うと衝突する → 別の `<work>` を作る
+- 指摘 6: rule-harvest の codex-run に上限・置き場・疎通確認が無く、枠の超過で聞かずにサブエージェントへ戻す → 揃えた
+- 指摘 7: codex-drive の表に R6 の例外が無い → 足した
+- 要確認 b (`approvals_reviewer = "auto_review"` で sandbox の外に出る可能性) → R6 に `-c approval_policy="never"` を付けた / c (R6 の枠切れを文言で探す) → log の最後の行で見る /
+  d (tmp/ を ignore しない repo で、レビューの置き場を exp に写す) → pathspec で外した / f (diff の外部ドライバ) → `--no-ext-diff --no-textconv`
+- 記録だけ (未実測): a `run_in_background` の Bash が 15 分で止まるという記述 (codex-drive の parallel-launch.md・codex-fanout の冒頭) と、
+  R1〜R6 の 2400 秒の上限の組。R1〜R5 は 12-10 からこの形で回っている。止まる場面が出たら detach の形に直す /
+  e codex が exp の中に入れ子の repo を作ると `worktree remove` が止まる (登録が残る。手順 6 は外せなければ `<work>` を消さずに報告する) /
+  g luna が「自作の検査・ゲートの敵対的レビューは上位モデル」に入るか (issue 1163 で未実測)
+- 却下: h「memory の索引の行が古い」→ 索引 (`MEMORY.md` の 6 行目) は 12-13 の内容に直っていた。レビューが読んだ時点の写しが古かったとみられる
