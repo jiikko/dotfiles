@@ -20,6 +20,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -200,23 +201,36 @@ func limitWindow(l reportLimit, label string, mins int64) (Window, error) {
 	return w, nil
 }
 
-// windowsFromLimits は usage_report の枠を Window にする。known が偽なら、構造は判定の枠 (scope の無い session・weekly_all) を持たない
-// (呼び出し側は文を読む)。known が真なら文は読まない: 文は同じ値から作られるので、構造に無い枠・読めない枠は文からも取れない。
-//   - 5h (session) が読めない・2 つあるときは err。-check は 5h だけで判定するので、5h の欠けた snapshot を成功にしない
-//   - 7d (weekly_all) が読めない・2 つあるときは、その枠を落として残りを返す。pro-con の usageOf は欠けた枠を Missing として画面に出し、
+// limitsRead は windowsFromLimits の結果。
+type limitsRead struct {
+	ws     []Window // 判定の枠 (5h・7d) を先に、モデル別の枠をその後に並べる
+	main   int      // ws のうち判定の枠の数
+	known  bool     // 構造が判定の枠 (scope の無い session・weekly_all) を 1 つでも持つ
+	reread []string // 形 (型・鍵) が読めなかった判定の枠のラベル。文で読み直す
+}
+
+// windowsFromLimits は usage_report の枠を Window にする。known が偽なら、呼び出し側は文を読む。
+// known が真なら、値の欠け (使用率が無い・負・時刻が読めない・使用率があるのにリセット時刻が無い) は文で補わない:
+// 文は同じ値から作られるので、値の欠けた枠は文にも出ない。形が読めない枠だけは文に値が出るので、reread に載せて呼び出し側が文で読み直す。
+//   - 5h (session) の値が欠ける・2 つあるときは err。-check は 5h だけで判定するので、在るのに読めない 5h を成功にしない
+//     (構造に 5h が無いときは、5h の無い snapshot を返す。-check は判定不能になる)
+//   - 7d (weekly_all) の値が欠ける・2 つあるときは、その枠を落として残りを返す。pro-con の usageOf は欠けた枠を Missing として画面に出し、
 //     読める側で絞る (誤りにすると、5h まで失って 30 分後から絞らずに起動する)
 //
 // 要素は 1 つずつ decode する (判定に使わない枠の形が変わっただけで、構造全体を捨てさせない)。scope の付いた session・weekly_all は
 // 判定の枠に数えない。モデル別の週の枠 (weekly_scoped) は、読めない行・名前の無い行 (scope は model の代わりに surface を持ちうる)・
 // 同じラベルの 2 行目を捨てる。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
-func windowsFromLimits(limits []json.RawMessage) (ws []Window, known bool, err error) {
+func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
+	var r limitsRead
+	var ws []Window
 	week := windowMinsFor("Current week")
 	type slot struct {
-		w   Window
-		n   int
-		err error
+		w      Window
+		n      int
+		err    error
+		shapes bool // 形が読めなかった (値の欠けではない)
 	}
-	required := map[string]*slot{}
+	judged := map[string]*slot{}
 	scoped := map[string]bool{}
 	for _, raw := range limits {
 		var head struct {
@@ -252,35 +266,50 @@ func windowsFromLimits(limits []json.RawMessage) (ws []Window, known bool, err e
 		default:
 			continue
 		}
-		known = true
-		sl := required[label]
+		r.known = true
+		sl := judged[label]
 		if sl == nil {
 			sl = &slot{}
-			required[label] = sl
+			judged[label] = sl
 		}
 		sl.n++
 		var l reportLimit
 		if e := json.Unmarshal(raw, &l); e != nil {
-			sl.err = fmt.Errorf("%s の形が読めない: %w", head.Kind, e)
+			sl.err, sl.shapes = fmt.Errorf("%s の形が読めない: %w", head.Kind, e), true
 			continue
 		}
 		sl.w, sl.err = limitWindow(l, label, mins)
 	}
-	if sl := required["5h"]; sl != nil {
+	if sl := judged["5h"]; sl != nil && !(sl.n == 1 && sl.shapes) {
 		if sl.n > 1 {
-			return nil, true, errors.New("session の枠が 2 つある")
+			return limitsRead{}, errors.New("session の枠が 2 つある")
 		}
 		if sl.err != nil {
-			return nil, true, sl.err
+			return limitsRead{}, sl.err
 		}
 	}
-	var main []Window
 	for _, label := range []string{"5h", "7d"} {
-		if sl := required[label]; sl != nil && sl.n == 1 && sl.err == nil {
-			main = append(main, sl.w)
+		switch sl := judged[label]; {
+		case sl == nil:
+		case sl.n == 1 && sl.err == nil:
+			r.ws = append(r.ws, sl.w)
+			r.main++
+		case sl.n == 1 && sl.shapes:
+			r.reread = append(r.reread, label)
 		}
 	}
-	return append(main, ws...), known, nil
+	r.ws = append(r.ws, ws...)
+	return r, nil
+}
+
+// hasLabels は snap が labels の枠を全部持つか。
+func hasLabels(snap *Snapshot, labels []string) bool {
+	for _, l := range labels {
+		if _, ok := snap.Find(l); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
@@ -295,14 +324,24 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 		return nil, errors.New("/usage がエラーを返した")
 	}
 	// 構造の枠を主に読み、読めたら文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが変わる)
-	ws, known, err := windowsFromLimits(res.limits)
-	switch {
-	case err != nil:
+	lr, err := windowsFromLimits(res.limits)
+	if err != nil {
 		return nil, fmt.Errorf("/usage の利用枠を読めない: %w", err)
-	case known && len(ws) == 0:
-		return nil, errors.New("/usage の利用枠を読めない: 構造の枠がどれも読めない")
-	case known:
-		return &Snapshot{Windows: ws}, nil
+	}
+	if len(lr.reread) > 0 {
+		// 形の読めない判定の枠は文で読み直す。文が読めて、その枠を全部含むときだけ文の結果を採る
+		if snap, perr := Parse(res.Result, now); perr == nil && hasLabels(snap, lr.reread) {
+			return snap, nil
+		}
+		if slices.Contains(lr.reread, "5h") {
+			return nil, errors.New("/usage の利用枠を読めない: session の形が読めず、文からも読めない")
+		}
+	}
+	switch {
+	case lr.known && lr.main == 0:
+		return nil, errors.New("/usage の利用枠を読めない: 構造の判定の枠がどれも読めない")
+	case lr.known:
+		return &Snapshot{Windows: lr.ws}, nil
 	}
 	snap, err := Parse(res.Result, now)
 	switch {
@@ -435,9 +474,12 @@ var lineRe = regexp.MustCompile(
 // headRe は枠の行の頭 (元のラベル)。
 var headRe = regexp.MustCompile(`^(Current [^:]+):`)
 
+// pctRe は枠の行の使用率。
+var pctRe = regexp.MustCompile(`^Current [^:]+:\s*(\d+)%\s+used`)
+
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
-// 5h・7d の行 (`Current session`・`Current week (all models)`) が resets を持つのに読めなければエラーにする: 読める枠だけを返すと、
+// 5h・7d の行 (`Current session`・`Current week (all models)`) が resets を持つ・使用率が 0 より大きいのに読めなければエラーにする: 読める枠だけを返すと、
 // 5h が欠けた snapshot が成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
 // モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。resets の無い行 (消費が始まっていない枠) も読み飛ばす
 // (pro-con の usageOf はその枠を 0% として扱う)。
@@ -452,7 +494,9 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 		mustRead := false
 		if h := headRe.FindStringSubmatch(line); h != nil {
 			l := labelFor(strings.TrimSpace(h[1]))
-			mustRead = (l == "5h" || l == "7d") && strings.Contains(strings.ToLower(line), "resets")
+			used := pctRe.FindStringSubmatch(line)
+			mustRead = (l == "5h" || l == "7d") &&
+				(strings.Contains(strings.ToLower(line), "resets") || used != nil && strings.TrimLeft(used[1], "0") != "")
 		}
 		m := lineRe.FindStringSubmatch(line)
 		// 区切りの部分に resets があれば、日付の形に合わない resets を飛ばして後ろの別の resets を読んだ形なので採らない

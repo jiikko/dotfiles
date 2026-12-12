@@ -508,7 +508,7 @@ func streamOf(limits, result string) []byte {
 {"type":"result","result":` + jsonString(result) + `,"is_error":false}`)
 }
 
-// 5h (scope の無い session) が構造に在るのに読めない・2 つあるときは、文へ落とさず誤りにする
+// 5h (scope の無い session) の値が欠ける・2 つあるときは、文へ落とさず誤りにする
 // (-check は 5h だけで判定するので、5h の欠けた snapshot を成功にしない)。文はわざと読める形にしてある。
 func TestParseStreamFailsWhenSessionIsUnreadable(t *testing.T) {
 	for _, c := range []struct{ name, limits string }{
@@ -517,7 +517,6 @@ func TestParseStreamFailsWhenSessionIsUnreadable(t *testing.T) {
 		{"時刻が読めない", `{"kind":"session","percent":50,"resets_at":"tomorrow","scope":null},` + limAll},
 		{"使用率が無い", `{"kind":"session","percent":null,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + limAll},
 		{"使用率が負", `{"kind":"session","percent":-1,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + limAll},
-		{"使用率の型が違う", `{"kind":"session","percent":"50","resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + limAll},
 	} {
 		if snap, err := ParseStream(streamOf(c.limits, result2_1_346), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)); err == nil {
 			t.Errorf("%s: 成功した: %+v", c.name, snap.Windows)
@@ -531,7 +530,6 @@ func TestParseStreamDropsUnreadableWeeklyAll(t *testing.T) {
 		{"使用率が無い", `{"kind":"weekly_all","percent":null,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}`},
 		{"2 つある", limAll + "," + limAll},
 		{"使用率があるのにリセット時刻が無い", `{"kind":"weekly_all","percent":40,"resets_at":null,"scope":null}`},
-		{"使用率の型が違う", `{"kind":"weekly_all","percent":"99","resets_at":"2026-12-17T23:00:00+00:00","scope":null}`},
 	} {
 		snap, err := ParseStream(streamOf(limSess+","+c.limits, result2_1_346), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
 		if err != nil {
@@ -570,7 +568,8 @@ func TestParseStreamUsesLimitsWhenOneMainLimitIsMissing(t *testing.T) {
 		t.Errorf("5h = %+v, %v (Unused を期待)", w, ok)
 	}
 	// 構造の判定の枠がどれも読めなければ、空の snapshot を成功にしない
-	bad := `{"kind":"weekly_all","percent":null,"resets_at":null,"scope":null}`
+	bad := `{"kind":"weekly_all","percent":null,"resets_at":null,"scope":null},` +
+		`{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":{"model":{"display_name":"Fable"}}}`
 	if snap, err := ParseStream(streamOf(bad, result2_1_346), now); err == nil {
 		t.Errorf("読める枠が無いのに成功した: %+v", snap.Windows)
 	}
@@ -729,9 +728,37 @@ func TestParseRequiresOnlyMainRowsToBeReadable(t *testing.T) {
 	for _, row := range []string{
 		"Current session: <1% used · resets Dec 12 at 9:30am (Asia/Tokyo)",
 		"Current session: 6.5% used · resets Dec 12 at 9:30am (Asia/Tokyo)",
+		"Current session: 88% used · renews Dec 12 at 9:30am (Asia/Tokyo)",
 	} {
 		if snap, err := Parse(row+"\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)", now); err == nil {
 			t.Errorf("%q: 5h の行が読めないのに成功した: %+v", row, snap.Windows)
 		}
+	}
+}
+
+// 判定の枠の形 (型) が読めないときは、文に値が出るので文で読み直す。文がその枠を持たなければ、5h は誤り・7d は落とす。
+func TestParseStreamRereadsMisshapedLimitFromResult(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	sessStr := `{"kind":"session","percent":"50","resets_at":"2026-12-12T13:40:00+00:00","scope":null}`
+	snap, err := ParseStream(streamOf(sessStr+","+limAll, result2_1_346), now)
+	if err != nil {
+		t.Fatalf("session の型違い: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || w.Percent != 88 {
+		t.Errorf("5h = %+v, %v (文の 88%% を期待)", w, ok)
+	}
+	if snap, err := ParseStream(streamOf(sessStr+","+limAll, "Current week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"), now); err == nil {
+		t.Errorf("文に 5h が無いのに成功した: %+v", snap.Windows)
+	}
+	allStr := `{"kind":"weekly_all","percent":"99","resets_at":"2026-12-17T23:00:00+00:00","scope":null}`
+	snap, err = ParseStream(streamOf(limSess+","+allStr, "読めない文"), now)
+	if err != nil {
+		t.Fatalf("weekly_all の型違いで文も読めない: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || w.Percent != 50 {
+		t.Errorf("5h = %+v, %v (構造の 50%% を期待)", w, ok)
+	}
+	if w, ok := snap.Find("7d"); ok {
+		t.Errorf("読めない 7d を返した: %+v", w)
 	}
 }
