@@ -227,7 +227,7 @@ Bash ツールはシェル変数を呼び出し間で保持しないため、`$c
 
 `~/.claude/skills/codex-review/SKILL.md` を Read し、その手順に従って実装差分を line-level でレビューする（バグ・リグレッション・仕様逸脱・テスト不足）。
 
-- codex-review の通常モード（深掘りの検出 1 周 + 反証 1〜2 周）をそのまま使う。対象（未コミット / commit / base）に応じたコマンドの選び方も codex-review の手順 1 に従う
+- codex-review の通常モード（深掘りの検出 1 周 + 観点の違う反証 5 周）をそのまま使う。対象（未コミット / commit / base）に応じたコマンドの選び方も codex-review の手順 1 に従う
 - このパスは設計適合（Pass A）とは別観点なので、**コントラクトは渡さない**（2 観点の混線を防ぐ）。別途 line-level で重点的に見たい観点があるときだけ codex-review のプロンプト付き / `--strict` モードを使う
 - 出力の読み取り・空時の stdout / stderr fallback・一時ファイル削除は codex-review スキルの手順に従う
 
