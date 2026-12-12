@@ -832,3 +832,38 @@ func TestParseFailsOnDecimalRowWithoutResets(t *testing.T) {
 		t.Errorf("成功した: %+v", snap.Windows)
 	}
 }
+
+// 構造に session が無く (種類の名前が変わった)、文の 5h の行も読めなければ、5h の欠けた snapshot を成功にしない。
+func TestParseStreamFailsWhenSessionIsAbsentAndRowIsUnreadable(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	renamed := `{"kind":"five_hour","percent":50,"resets_at":"2026-12-12T13:40:00+00:00","scope":null}`
+	in := "Current session: 50% used · resets in 2 hours\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"
+	if snap, err := ParseStream(streamOf(renamed+","+limAll, in), now); err == nil {
+		t.Errorf("成功した: %+v", snap.Windows)
+	}
+}
+
+// 使用率が `<1%` の 5h の行は 0 より大きい: resets が無ければ読めない行にし、Unused として補わない。
+func TestLessThanOnePercentRowIsNotUnused(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	const week = "\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"
+	if snap, err := Parse("Current session: <1% used"+week, now); err == nil {
+		t.Errorf("Parse が成功した: %+v", snap.Windows)
+	}
+	sessStr := `{"kind":"session","percent":"0.4","resets_at":null,"scope":null}`
+	if snap, err := ParseStream(streamOf(sessStr+","+limAll, "Current session: <1% used"+week), now); err == nil {
+		t.Errorf("ParseStream が <1%% の 5h を Unused として補った: %+v", snap.Windows)
+	}
+}
+
+// 鍵の大文字小文字が違っても、値は読めるので形のずれにしない (構造の 50% を読む)。
+func TestParseStreamAcceptsKeyCaseDifference(t *testing.T) {
+	sess := `{"kind":"session","Percent":50,"Resets_At":"2026-12-12T13:40:00+00:00","scope":null}`
+	snap, err := ParseStream(streamOf(sess+","+limAll, result2_1_346), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || w.Percent != 50 {
+		t.Errorf("5h = %+v, %v (構造の 50%% を期待。文は 88%%)", w, ok)
+	}
+}

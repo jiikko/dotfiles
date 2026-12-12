@@ -278,14 +278,11 @@ func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
 			continue
 		}
 		// 鍵が無いのは値の null ではなく形のずれ (鍵の改名)。文には値が出うる
+		// encoding/json は鍵の大文字小文字を区別せずに decode するので、有無の照合も区別しない
 		var keys map[string]json.RawMessage
 		if json.Unmarshal(raw, &keys) == nil {
-			if _, ok := keys["percent"]; !ok {
-				sl.err, sl.shapes = fmt.Errorf("%s に percent の鍵が無い", head.Kind), true
-				continue
-			}
-			if _, ok := keys["resets_at"]; !ok {
-				sl.err, sl.shapes = fmt.Errorf("%s に resets_at の鍵が無い", head.Kind), true
+			if k := missingKey(keys, "percent", "resets_at"); k != "" {
+				sl.err, sl.shapes = fmt.Errorf("%s に %s の鍵が無い", head.Kind, k), true
 				continue
 			}
 		}
@@ -322,7 +319,7 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 	if res.IsError {
 		return nil, errors.New("/usage がエラーを返した")
 	}
-	// 構造の枠を主に読み、読めたら文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが変わる)
+	// 構造の枠を主に読む (文は表示のための書式で、CLI のバージョンで区切りが変わる)。文は構造に足りない判定の枠を補うときだけ読む
 	lr, err := windowsFromLimits(res.limits)
 	if err != nil {
 		return nil, fmt.Errorf("/usage の利用枠を読めない: %w", err)
@@ -345,9 +342,17 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 				ws = append(ws, w)
 				continue
 			}
-			if label == "5h" && slices.Contains(lr.reread, "5h") {
+			if label != "5h" {
+				continue
+			}
+			if slices.Contains(lr.reread, "5h") {
 				return nil, errors.New("/usage の利用枠を読めない: session の形が読めず、文からも読めない")
 			}
+			if line, ok := rows.unreadOf("5h"); ok {
+				return nil, fmt.Errorf("/usage の利用枠を読めない: 構造に session が無く、文の行も読めない: %q",
+					termsafe.ClipRunes(termsafe.PlainLine(line), 80))
+			}
+			// 構造にも文にも 5h が無い: 5h の無い snapshot を返す (-check は判定不能になる)。窓の始まっていない 5h をサーバが省くのかは未確認
 		}
 		if len(ws) == 0 {
 			return nil, errors.New("/usage の利用枠を読めない: 構造の判定の枠がどれも読めない")
@@ -488,6 +493,20 @@ var headRe = regexp.MustCompile(`^(Current [^:]+):`)
 // pctRe は枠の行の使用率。
 var pctRe = regexp.MustCompile(`^Current [^:]+:\s*(<?\d+(?:\.\d+)?)%\s+used`)
 
+// missingKey は want のうち keys に無い最初の鍵を返す (大文字小文字は区別しない)。全部あれば "" を返す。
+func missingKey(keys map[string]json.RawMessage, want ...string) string {
+next:
+	for _, w := range want {
+		for k := range keys {
+			if strings.EqualFold(k, w) {
+				continue next
+			}
+		}
+		return w
+	}
+	return ""
+}
+
 // positivePct は pctRe が取った使用率が 0 より大きいか (`<1` は 0 より大きい)。
 func positivePct(s string) bool {
 	if strings.HasPrefix(s, "<") {
@@ -523,6 +542,16 @@ type textRows struct {
 }
 
 type unreadRow struct{ label, line string }
+
+// unreadOf は label の読めない行を返す。
+func (r textRows) unreadOf(label string) (string, bool) {
+	for _, u := range r.unread {
+		if u.label == label {
+			return u.line, true
+		}
+	}
+	return "", false
+}
 
 // find は label の枠を返す。行が読めていればその値、使用率 0 で resets の無い行なら Unused の枠。
 func (r textRows) find(label string) (Window, bool) {
