@@ -177,55 +177,72 @@ type reportLimit struct {
 // scopedNameMax はモデル別の週の枠のラベルに入れるモデル名の上限 (字)。サーバの文字列で表の列幅を崩さない。
 const scopedNameMax = 24
 
-// windowsFromLimits は usage_report の枠を Window にする。ok が偽なら構造を使わない (呼び出し側は文の解析へ落ちる)。
-// ok にするのは session と weekly_all がちょうど 1 つずつ読めたときだけ: どちらかが欠けた snapshot を成功にすると、-check は
-// 判定不能になり、pro-con は「枠が無い」になる。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
-// 知っている種類が読めないとき (使用率が無い・範囲の外・時刻が読めない・使用率があるのにリセット時刻が無い) と、
-// 同じラベルが 2 つあるとき (Find がどちらを返すかが並び順で決まる) は ok を偽にする。
-func windowsFromLimits(limits []reportLimit) (ws []Window, ok bool) {
+// limitWindow は 1 枠を Window にする。読めない (使用率が無い・負・時刻が読めない・使用率があるのにリセット時刻が無い) ときは誤り。
+// 使用率が 100 を超えたら 100 として読む (上限に達した時点で枠を捨てると、-check が超過を返すべき時に判定不能になる)。
+func limitWindow(l reportLimit, label string, mins int64) (Window, error) {
+	if l.Percent == nil || *l.Percent < 0 {
+		return Window{}, fmt.Errorf("%s の使用率を読めない", l.Kind)
+	}
+	w := Window{Label: label, Percent: int(math.Floor(min(*l.Percent, 100))), WindowMins: mins}
+	switch {
+	case l.ResetsAt != nil:
+		t, err := time.Parse(time.RFC3339Nano, *l.ResetsAt)
+		if err != nil {
+			return Window{}, fmt.Errorf("%s のリセット時刻を読めない: %q", l.Kind, termsafe.ClipRunes(termsafe.PlainLine(*l.ResetsAt), 40))
+		}
+		w.ResetAt = t.Local()
+	case w.Percent == 0:
+		w.Unused = true // 窓が最初の消費で開く前 (Window.Unused の doc)
+	default:
+		// Unused にすると -check が超過を「未使用」と読み、文へ落とすと resets の無い行として 5h が欠ける。推測で埋めない
+		return Window{}, fmt.Errorf("%s は使用率 %d%% なのにリセット時刻が無い", l.Kind, w.Percent)
+	}
+	return w, nil
+}
+
+// windowsFromLimits は usage_report の枠を Window にする。
+//   - session と weekly_all (判定に使う必須の枠) がちょうど 1 つずつ読めたら use が真
+//   - 必須の枠が在るのに読めない・2 つあるときは err (文へ落とさない。文は同じ値から作られるので、同じ枠が欠けた snapshot を成功にする)
+//   - 必須の枠が欠けるときは use が偽で、required に構造に在った必須のラベルを返す (呼び出し側は文へ落ち、そのラベルが揃うことを求める)
+//
+// モデル別の週の枠 (weekly_scoped) は判定に使わないので、読めない行・名前の無い行・同じラベルの 2 行目は捨てる
+// (scope は model の代わりに surface を持ちうる)。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
+func windowsFromLimits(limits []reportLimit) (ws []Window, use bool, required []string, err error) {
 	week := windowMinsFor("Current week")
 	seen := map[string]bool{}
 	for _, l := range limits {
-		var label string
-		var mins int64
 		switch l.Kind {
-		case "session":
-			label, mins = "5h", windowMinsFor("Current session")
-		case "weekly_all":
-			label, mins = "7d", week
+		case "session", "weekly_all":
+			label, mins := "5h", windowMinsFor("Current session")
+			if l.Kind == "weekly_all" {
+				label, mins = "7d", week
+			}
+			if seen[label] {
+				return nil, false, nil, fmt.Errorf("%s の枠が 2 つある", l.Kind)
+			}
+			seen[label] = true
+			required = append(required, label)
+			w, err := limitWindow(l, label, mins)
+			if err != nil {
+				return nil, false, nil, err
+			}
+			ws = append(ws, w)
 		case "weekly_scoped":
 			if l.Scope == nil || l.Scope.Model == nil {
-				return nil, false
+				continue
 			}
 			name := termsafe.ClipRunes(termsafe.PlainLine(l.Scope.Model.DisplayName), scopedNameMax)
-			if name == "" {
-				return nil, false
+			label := "7d(" + name + ")"
+			if name == "" || seen[label] {
+				continue
 			}
-			label, mins = "7d("+name+")", week
-		default:
-			continue
-		}
-		if l.Percent == nil || *l.Percent < 0 || *l.Percent > 100 || seen[label] {
-			return nil, false
-		}
-		seen[label] = true
-		w := Window{Label: label, Percent: int(math.Floor(*l.Percent)), WindowMins: mins}
-		switch {
-		case l.ResetsAt != nil:
-			t, err := time.Parse(time.RFC3339Nano, *l.ResetsAt)
-			if err != nil {
-				return nil, false
+			if w, err := limitWindow(l, label, week); err == nil {
+				seen[label] = true
+				ws = append(ws, w)
 			}
-			w.ResetAt = t.Local()
-		case w.Percent == 0:
-			w.Unused = true // 窓が最初の消費で開く前 (Window.Unused の doc)
-		default:
-			// 使用率があるのにリセット時刻が無い: Unused にすると -check が超過を「未使用」と読む。推測せず文へ落とす
-			return nil, false
 		}
-		ws = append(ws, w)
 	}
-	return ws, seen["5h"] && seen["7d"]
+	return ws, seen["5h"] && seen["7d"], required, nil
 }
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
@@ -240,12 +257,22 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 		return nil, errors.New("/usage がエラーを返した")
 	}
 	// 構造の枠を主に読み、読めたら文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが変わる)
-	if ws, ok := windowsFromLimits(res.limits); ok {
+	ws, use, required, err := windowsFromLimits(res.limits)
+	if err != nil {
+		return nil, fmt.Errorf("/usage の利用枠を読めない: %w", err)
+	}
+	if use {
 		return &Snapshot{Windows: ws}, nil
 	}
 	snap, err := Parse(res.Result, now)
 	switch {
 	case err == nil:
+		// 構造に在った必須の枠は、文からも読めていなければ欠けた snapshot になる
+		for _, l := range required {
+			if _, ok := snap.Find(l); !ok {
+				return nil, fmt.Errorf("/usage の利用枠を読めない: %s の枠が構造にあるのに文から読めない", l)
+			}
+		}
 		return snap, nil
 	case res.noLimits:
 		return nil, errNoLimits
@@ -370,9 +397,12 @@ func parseVersion(out string) string {
 var lineRe = regexp.MustCompile(
 	`^(Current [^:]+):\s*(\d+)%\s+used\s+.\s+(.*?\s+.\s+)?resets\s+([A-Z][a-z]{2}\s+\d{1,2})\s+at\s+(\d{1,2}(?::\d{2})?\s*(?i:[ap]m))`)
 
+// usedRe は使用率を持つ枠の行の頭。
+var usedRe = regexp.MustCompile(`^Current [^:]+:\s*\d+%\s+used`)
+
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
-// resets を持つ `Current` の行が 1 つでも読めなければエラーにする: 読める枠だけを返すと、5h が欠けた snapshot が
+// 使用率と resets を持つ `Current` の行が 1 つでも読めなければエラーにする: 読める枠だけを返すと、5h が欠けた snapshot が
 // 成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
 // resets の無い `Current` の行 (消費が始まっていない枠) は読み飛ばす (pro-con の usageOf はその枠を 0% として扱う)。
 func Parse(result string, now time.Time) (*Snapshot, error) {
@@ -383,11 +413,12 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 		if !strings.HasPrefix(line, "Current ") {
 			continue
 		}
-		hasResets := strings.Contains(strings.ToLower(line), "resets")
+		// 読めない行に数えるのは、使用率を持つ枠の行だけ (超過枠の "$0.00 of $50 · resets …" のような行は別の書式で、5h・7d ではない)
+		mustRead := usedRe.MatchString(line) && strings.Contains(strings.ToLower(line), "resets")
 		m := lineRe.FindStringSubmatch(line)
 		// 区切りの部分に resets があれば、日付の形に合わない resets を飛ばして後ろの別の resets を読んだ形なので採らない
 		if m == nil || strings.Contains(strings.ToLower(m[3]), "resets") {
-			if hasResets {
+			if mustRead {
 				unread = append(unread, line)
 			}
 			continue
