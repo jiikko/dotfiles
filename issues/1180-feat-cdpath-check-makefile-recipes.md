@@ -1,5 +1,7 @@
 # 1180 (feat): check-cdpath-capture が Makefile の recipe の cd の取り込みも見る
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-12〜）
+
 起票日: 2026-12-10
 
 ## 概要
