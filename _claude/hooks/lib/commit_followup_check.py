@@ -14,9 +14,8 @@ md だけの commit も見直す。ただし rule-harvest は促さない: rule 
 CLAUDE_DOMAIN_REVIEW=off でこの段だけを外す。手順の番号は有効な段だけで振る (段が 1 つなら番号を付けない)。
 実装の commit では、最初の段で skill codex-review を背景で起こす (2026-12-13 ユーザー要望。issue 1184: codex の枠が余っているので luna を使う機会を増やす)。
 最初に置くのは、検出と 5 周の反証で長くかかる run を先に走らせ、その間に後の段を進めるため。後の段が同じ tree を編集するので、読ませるのは対象の commit で切った
-読み取り用の worktree (skill の手順 2)。段を出すのは、環境変数 CLAUDE_CODEX が未設定か on で、PATH に codex があるときだけ
-(codex をユーザーの指示があるときだけ使うマシンは ~/.claude/settings.local.json の env に on-request を置く。マシンごとの設定なので dotfiles の settings.json には書かない)。
-知らない値は書き間違いとみなして warn を残し、codex を使わない側に倒す (この変数は枠を使わない側へ切り替えるためのものなので、書き間違いで枠を使う側に倒さない)。
+読み取り用の worktree (skill の手順 2)。段を出すのは bin/codex-allowed が許可と答えたときだけ (値の読み方と判定はそちらの冒頭。
+codex をユーザーの指示があるときだけ使うマシンは ~/.claude/settings.local.json の env に CLAUDE_CODEX=on-request を置く。マシンごとの設定なので dotfiles の settings.json には書かない)。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
@@ -44,7 +43,7 @@ git は repo ごとにまとめて呼ぶ (sha ごと・dir ごとに呼ぶと、
 import json
 import os
 import re
-import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -162,12 +161,19 @@ def listed(rows):
     return "\n".join(out)
 
 
+CODEX_ALLOWED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "bin", "codex-allowed")
+
+
 def codex_allowed():
-    """codex が許可されているマシンか。値の意味の正本は _claude/CLAUDE.md の「レビュー方針」"""
-    v = os.environ.get("CLAUDE_CODEX", "").strip().lower()
-    if v not in ("", "on", "on-request", "off", "0", "false"):
-        session_marks.warn("commit-followup-check: CLAUDE_CODEX の値を知らないので、codex を使わない側に倒す: %r" % v)
-    return v in ("", "on") and shutil.which("codex") is not None
+    """判定は bin/codex-allowed だけが持つ。呼べない・判定できないときは codex を使わない側に倒す"""
+    try:
+        r = subprocess.run([sys.executable, "-I", CODEX_ALLOWED], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError) as e:
+        session_marks.warn("commit-followup-check: codex-allowed を呼べないので、codex を使わない側に倒す: %r" % (e,))
+        return False
+    if r.stderr.strip():
+        session_marks.warn("commit-followup-check: " + r.stderr.strip())
+    return r.returncode == 0
 
 
 def block_reason(lines, docs, refresh, domain, codex):

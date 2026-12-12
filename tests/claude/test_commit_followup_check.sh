@@ -19,6 +19,8 @@ export XDG_CACHE_HOME="$WORK/cache"
 unset CLAUDE_RULE_HARVEST CLAUDE_COMMIT_FOLLOWUP CLAUDE_REFRESH_ON_SESSION CLAUDE_DOMAIN_REVIEW
 # codex-review の段は 1b で見る。ほかのケースは codex が許可されていないマシンの段の並びで見る
 export CLAUDE_CODEX=on-request
+# bin/codex-allowed は環境変数が無いと settings.local.json を読むので、手元のマシンの設定から切り離す
+export CLAUDE_CONFIG_DIR="$WORK/claude"
 repo="$WORK/repo"; other="$WORK/other"
 mkdir -p "$repo/src" "$repo/issues" "$repo/docs" "$other"
 git -C "$repo" init -q . && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -111,6 +113,14 @@ done
 got=$(CLAUDE_CODEX=on_request withcodex reason s31u "$t1")
 check "知らない値 (書き間違い) は codex を使わない側に倒す" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$got")"
 check "知らない値は warn を残す" "CLAUDE_CODEX の値を知らない.*on_request" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null || true)"
+mkdir -p "$CLAUDE_CONFIG_DIR"; printf '{"env":{"CLAUDE_CODEX":"on-request"}}\n' >"$CLAUDE_CONFIG_DIR/settings.local.json"
+check "環境変数が無くても、settings.local.json の env が on-request なら codex-review の段を出さない (設定より前に起動した session)" \
+  "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(unset CLAUDE_CODEX; withcodex reason s31s "$t1")")"
+check "環境変数があれば settings.local.json より先に読む" "^1:codex-review " "$(steps "$(CLAUDE_CODEX=on withcodex reason s31t "$t1")")"
+printf '{"env":' >"$CLAUDE_CONFIG_DIR/settings.local.json"
+check "settings.local.json が壊れていれば codex-review の段を出さない" \
+  "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(unset CLAUDE_CODEX; withcodex reason s31b "$t1")")"
+rm -f "$CLAUDE_CONFIG_DIR/settings.local.json"
 nocodex="$WORK/nocodex"; mkdir -p "$nocodex"; for t in python3 git jq dirname bash cat; do ln -sf "$(command -v "$t")" "$nocodex/$t"; done
 check "PATH に codex が無ければ codex-review の段を出さない" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" \
   "$(steps "$(unset CLAUDE_CODEX; PATH="$nocodex" reason s31n "$t1")")"

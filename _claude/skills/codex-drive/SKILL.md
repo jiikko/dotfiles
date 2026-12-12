@@ -313,7 +313,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 | **codex-drive** (本 skill) | **codex が設計壁打ち + 実装**、Claude が検閲/観測/反復と承認ゲート運営 | コード量が多い実装・移植・プロトコル実装。codex トークンを積極消費し、Claude トークンは digest 検閲 + ファイル参照で節約 |
 | codex-lead | codex が設計リード、**Claude が実装** | 設計は codex に任せつつ実装の主役は Claude にしたい時 |
 | forge | 専門家エージェント並行 + クロスレビュー | 高品質・多視点が要る実装/レビュー。バグ修正の自前試行が 1-2 回失敗した escalation 先 |
-| codex-review / cross-review | レビューのみ | コードは変えない |
+| codex-review / cross-review | レビューのみ | 対象のコードは変えない (codex-review の R6 だけは、使い捨ての worktree の中で再現テストを書かせる) |
 
 ## やること / やらないこと
 

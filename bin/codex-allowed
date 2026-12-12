@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""codex-allowed — このマシンで、ユーザーの指示が無くても codex を起こしてよいかを答える。
+
+使い方: codex-allowed [-v]
+  rc=0  許可されている (CLAUDE_CODEX が空か on で、PATH に codex がある)
+  rc=1  許可されていない (ほかの値 (on-request など)、または codex が無い)
+  -v    判定の理由を stdout に 1 行出す
+知らない値は書き間違いとみなし、stderr に warn を出して許可しない側に倒す
+(この変数は枠を使わない側へ切り替えるためのものなので、書き間違いで枠を使う側に倒さない)。
+
+値の読み方: 環境変数 CLAUDE_CODEX が定義されていればそれ (空でも)。定義されていなければ
+${CLAUDE_CONFIG_DIR:-~/.claude}/settings.local.json の env.CLAUDE_CODEX。
+settings の env は session の起動時にしか環境変数に入らないので、値を足す前に起動した session は
+環境変数を持たない。ファイルも読まないと、その session の hook と skill は空 (許可) と読む。
+
+読み手: Stop hook commit-followup-check (_claude/hooks/lib/commit_followup_check.py) と、
+_claude/CLAUDE.md「レビュー方針」の「codex が許可されている環境」を読む skill。判定はここだけに置く。
+"""
+import json
+import os
+import shutil
+import sys
+
+ALLOWED = ("", "on")
+DENIED = ("on-request", "off", "0", "false")
+
+
+def raw_value():
+    if "CLAUDE_CODEX" in os.environ:
+        return os.environ["CLAUDE_CODEX"], "環境変数"
+    conf = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    path = os.path.join(conf, "settings.local.json")
+    try:
+        with open(path) as f:
+            env = json.load(f).get("env") or {}
+    except FileNotFoundError:
+        return "", "未設定"
+    except (OSError, ValueError, AttributeError) as e:
+        print("codex-allowed: %s を読めないので、許可しない側に倒す: %s" % (path, e), file=sys.stderr)
+        return None, path
+    v = env.get("CLAUDE_CODEX", "") if isinstance(env, dict) else ""
+    return (v if isinstance(v, str) else str(v)), path
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    verbose = "-v" in argv[1:]
+    if any(a != "-v" for a in argv[1:]):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    raw, source = raw_value()
+    if raw is None:
+        reason, ok = "設定を読めない", False
+    else:
+        v = raw.strip().lower()
+        if v in ALLOWED:
+            ok = shutil.which("codex") is not None
+            reason = "CLAUDE_CODEX=%r (%s)%s" % (raw, source, "" if ok else "。PATH に codex が無い")
+        else:
+            ok = False
+            if v not in DENIED:
+                print("codex-allowed: CLAUDE_CODEX の値を知らないので、許可しない側に倒す: %r (%s)" % (raw, source), file=sys.stderr)
+            reason = "CLAUDE_CODEX=%r (%s)" % (raw, source)
+    if verbose:
+        print("%s: %s" % ("許可" if ok else "不許可", reason))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
