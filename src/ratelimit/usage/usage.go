@@ -203,26 +203,25 @@ func limitWindow(l reportLimit, label string, mins int64) (Window, error) {
 
 // limitsRead は windowsFromLimits の結果。
 type limitsRead struct {
-	ws     []Window // 判定の枠 (5h・7d) を先に、モデル別の枠をその後に並べる
-	main   int      // ws のうち判定の枠の数
-	known  bool     // 構造が判定の枠 (scope の無い session・weekly_all) を 1 つでも持つ
-	reread []string // 形 (型・鍵) が読めなかった判定の枠のラベル。文で読み直す
+	main   map[string]Window // 判定の枠 (5h・7d) のうち値が読めたもの
+	scoped []Window          // モデル別の週の枠
+	known  bool              // 構造が判定の枠 (scope の無い session・weekly_all) を 1 つでも持つ
+	seen   map[string]bool   // 構造に在った判定の枠のラベル (読めたかを問わない)
+	reread []string          // 形 (型・鍵) が読めなかった判定の枠のラベル。文で読み直す
 }
 
-// windowsFromLimits は usage_report の枠を Window にする。known が偽なら、呼び出し側は文を読む。
-// known が真なら、値の欠け (使用率が無い・負・時刻が読めない・使用率があるのにリセット時刻が無い) は文で補わない:
-// 文は同じ値から作られるので、値の欠けた枠は文にも出ない。形が読めない枠だけは文に値が出るので、reread に載せて呼び出し側が文で読み直す。
+// windowsFromLimits は usage_report の枠を読む。known が偽なら、呼び出し側は文を読む。
+// 値の欠け (使用率が null・負・時刻が読めない・使用率があるのにリセット時刻が null) は文で補わない:
+// 文は同じ値から作られるので、値の欠けた枠は文にも出ない。形が読めない (型が違う・鍵が無い) 枠だけは文に値が出うるので、reread に載せる。
 //   - 5h (session) の値が欠ける・2 つあるときは err。-check は 5h だけで判定するので、在るのに読めない 5h を成功にしない
-//     (構造に 5h が無いときは、5h の無い snapshot を返す。-check は判定不能になる)
-//   - 7d (weekly_all) の値が欠ける・2 つあるときは、その枠を落として残りを返す。pro-con の usageOf は欠けた枠を Missing として画面に出し、
+//   - 7d (weekly_all) の値が欠ける・2 つあるときは、その枠を落とす。pro-con の usageOf は欠けた枠を Missing として画面に出し、
 //     読める側で絞る (誤りにすると、5h まで失って 30 分後から絞らずに起動する)
 //
 // 要素は 1 つずつ decode する (判定に使わない枠の形が変わっただけで、構造全体を捨てさせない)。scope の付いた session・weekly_all は
 // 判定の枠に数えない。モデル別の週の枠 (weekly_scoped) は、読めない行・名前の無い行 (scope は model の代わりに surface を持ちうる)・
 // 同じラベルの 2 行目を捨てる。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
 func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
-	var r limitsRead
-	var ws []Window
+	r := limitsRead{main: map[string]Window{}, seen: map[string]bool{}}
 	week := windowMinsFor("Current week")
 	type slot struct {
 		w      Window
@@ -260,13 +259,13 @@ func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
 			}
 			if w, err := limitWindow(l, label, week); err == nil {
 				scoped[label] = true
-				ws = append(ws, w)
+				r.scoped = append(r.scoped, w)
 			}
 			continue
 		default:
 			continue
 		}
-		r.known = true
+		r.known, r.seen[label] = true, true
 		sl := judged[label]
 		if sl == nil {
 			sl = &slot{}
@@ -277,6 +276,18 @@ func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
 		if e := json.Unmarshal(raw, &l); e != nil {
 			sl.err, sl.shapes = fmt.Errorf("%s の形が読めない: %w", head.Kind, e), true
 			continue
+		}
+		// 鍵が無いのは値の null ではなく形のずれ (鍵の改名)。文には値が出うる
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(raw, &keys) == nil {
+			if _, ok := keys["percent"]; !ok {
+				sl.err, sl.shapes = fmt.Errorf("%s に percent の鍵が無い", head.Kind), true
+				continue
+			}
+			if _, ok := keys["resets_at"]; !ok {
+				sl.err, sl.shapes = fmt.Errorf("%s に resets_at の鍵が無い", head.Kind), true
+				continue
+			}
 		}
 		sl.w, sl.err = limitWindow(l, label, mins)
 	}
@@ -292,24 +303,12 @@ func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
 		switch sl := judged[label]; {
 		case sl == nil:
 		case sl.n == 1 && sl.err == nil:
-			r.ws = append(r.ws, sl.w)
-			r.main++
+			r.main[label] = sl.w
 		case sl.n == 1 && sl.shapes:
 			r.reread = append(r.reread, label)
 		}
 	}
-	r.ws = append(r.ws, ws...)
 	return r, nil
-}
-
-// hasLabels は snap が labels の枠を全部持つか。
-func hasLabels(snap *Snapshot, labels []string) bool {
-	for _, l := range labels {
-		if _, ok := snap.Find(l); !ok {
-			return false
-		}
-	}
-	return true
 }
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
@@ -328,20 +327,32 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("/usage の利用枠を読めない: %w", err)
 	}
-	if len(lr.reread) > 0 {
-		// 形の読めない判定の枠は文で読み直す。文が読めて、その枠を全部含むときだけ文の結果を採る
-		if snap, perr := Parse(res.Result, now); perr == nil && hasLabels(snap, lr.reread) {
-			return snap, nil
+	if lr.known {
+		// 構造を土台にし、構造に無い・形の読めない判定の枠だけを文の同じラベルの行で補う (構造から読めた値は文で置き換えない)。
+		// 補えなければ、形の読めない 5h は誤り、それ以外は欠けたまま返す
+		rows := parseRows(res.Result, now)
+		var ws []Window
+		for _, label := range []string{"5h", "7d"} {
+			if w, ok := lr.main[label]; ok {
+				ws = append(ws, w)
+				continue
+			}
+			// 構造に在って値が欠けた枠は補わない (文も同じ値から作られる。文の値を採ると欠けた値を推測で埋める)
+			if lr.seen[label] && !slices.Contains(lr.reread, label) {
+				continue
+			}
+			if w, ok := rows.find(label); ok {
+				ws = append(ws, w)
+				continue
+			}
+			if label == "5h" && slices.Contains(lr.reread, "5h") {
+				return nil, errors.New("/usage の利用枠を読めない: session の形が読めず、文からも読めない")
+			}
 		}
-		if slices.Contains(lr.reread, "5h") {
-			return nil, errors.New("/usage の利用枠を読めない: session の形が読めず、文からも読めない")
+		if len(ws) == 0 {
+			return nil, errors.New("/usage の利用枠を読めない: 構造の判定の枠がどれも読めない")
 		}
-	}
-	switch {
-	case lr.known && lr.main == 0:
-		return nil, errors.New("/usage の利用枠を読めない: 構造の判定の枠がどれも読めない")
-	case lr.known:
-		return &Snapshot{Windows: lr.ws}, nil
+		return &Snapshot{Windows: append(ws, lr.scoped...)}, nil
 	}
 	snap, err := Parse(res.Result, now)
 	switch {
@@ -475,7 +486,16 @@ var lineRe = regexp.MustCompile(
 var headRe = regexp.MustCompile(`^(Current [^:]+):`)
 
 // pctRe は枠の行の使用率。
-var pctRe = regexp.MustCompile(`^Current [^:]+:\s*(\d+)%\s+used`)
+var pctRe = regexp.MustCompile(`^Current [^:]+:\s*(<?\d+(?:\.\d+)?)%\s+used`)
+
+// positivePct は pctRe が取った使用率が 0 より大きいか (`<1` は 0 より大きい)。
+func positivePct(s string) bool {
+	if strings.HasPrefix(s, "<") {
+		return true
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return err == nil && f > 0
+}
 
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
@@ -484,58 +504,88 @@ var pctRe = regexp.MustCompile(`^Current [^:]+:\s*(\d+)%\s+used`)
 // モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。resets の無い行 (消費が始まっていない枠) も読み飛ばす
 // (pro-con の usageOf はその枠を 0% として扱う)。
 func Parse(result string, now time.Time) (*Snapshot, error) {
-	snap := &Snapshot{}
-	var unread []string
+	rows := parseRows(result, now)
+	if len(rows.unread) > 0 {
+		return nil, fmt.Errorf("/usage 出力の利用枠の行を読めない (%d 行): %q", len(rows.unread),
+			termsafe.ClipRunes(termsafe.PlainLine(rows.unread[0].line), 80))
+	}
+	if len(rows.ws) == 0 {
+		return nil, errors.New("/usage 出力から利用枠を検出できず")
+	}
+	return &Snapshot{Windows: rows.ws}, nil
+}
+
+// textRows は result の文の枠の行を 1 行ずつ読んだ結果。
+type textRows struct {
+	ws     []Window
+	unused map[string]string // 使用率 0 で resets の無い 5h・7d の行 (消費が始まっていない枠) のラベル → 元のラベル
+	unread []unreadRow       // 5h・7d の行のうち、resets を持つ・使用率が 0 より大きいのに読めないもの
+}
+
+type unreadRow struct{ label, line string }
+
+// find は label の枠を返す。行が読めていればその値、使用率 0 で resets の無い行なら Unused の枠。
+func (r textRows) find(label string) (Window, bool) {
+	for _, w := range r.ws {
+		if w.Label == label {
+			return w, true
+		}
+	}
+	if raw, ok := r.unused[label]; ok {
+		return Window{Label: label, Unused: true, WindowMins: windowMinsFor(raw)}, true
+	}
+	return Window{}, false
+}
+
+func parseRows(result string, now time.Time) textRows {
+	rows := textRows{unused: map[string]string{}}
 	for line := range strings.Lines(result) {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "Current ") {
 			continue
 		}
-		mustRead := false
+		label, mustRead := "", false
 		if h := headRe.FindStringSubmatch(line); h != nil {
-			l := labelFor(strings.TrimSpace(h[1]))
+			label = labelFor(strings.TrimSpace(h[1]))
+			hasResets := strings.Contains(strings.ToLower(line), "resets")
 			used := pctRe.FindStringSubmatch(line)
-			mustRead = (l == "5h" || l == "7d") &&
-				(strings.Contains(strings.ToLower(line), "resets") || used != nil && strings.TrimLeft(used[1], "0") != "")
+			judged := label == "5h" || label == "7d"
+			mustRead = judged && (hasResets || used != nil && positivePct(used[1]))
+			if judged && !hasResets && used != nil && !positivePct(used[1]) {
+				rows.unused[label] = strings.TrimSpace(h[1])
+				continue
+			}
 		}
 		m := lineRe.FindStringSubmatch(line)
 		// 区切りの部分に resets があれば、日付の形に合わない resets を飛ばして後ろの別の resets を読んだ形なので採らない
-		if m == nil || strings.Contains(strings.ToLower(m[3]), "resets") {
+		ok := m != nil && !strings.Contains(strings.ToLower(m[3]), "resets")
+		var pct int
+		var reset time.Time
+		if ok {
+			var err error
+			pct, err = strconv.Atoi(m[2])
+			ok = err == nil
+		}
+		if ok {
+			var err error
+			reset, err = parseResetTime(m[4], m[5], now)
+			ok = err == nil
+		}
+		if !ok {
 			if mustRead {
-				unread = append(unread, line)
+				rows.unread = append(rows.unread, unreadRow{label, line})
 			}
 			continue
 		}
 		raw := strings.TrimSpace(m[1])
-		pct, err := strconv.Atoi(m[2])
-		if err != nil {
-			if mustRead {
-				unread = append(unread, line)
-			}
-			continue
-		}
-		reset, err := parseResetTime(m[4], m[5], now)
-		if err != nil {
-			if mustRead {
-				unread = append(unread, line)
-			}
-			continue
-		}
-		snap.Windows = append(snap.Windows, Window{
+		rows.ws = append(rows.ws, Window{
 			Label:      labelFor(raw),
 			Percent:    pct,
 			ResetAt:    reset,
 			WindowMins: windowMinsFor(raw),
 		})
 	}
-	if len(unread) > 0 {
-		return nil, fmt.Errorf("/usage 出力の利用枠の行を読めない (%d 行): %q", len(unread),
-			termsafe.ClipRunes(termsafe.PlainLine(unread[0]), 80))
-	}
-	if len(snap.Windows) == 0 {
-		return nil, errors.New("/usage 出力から利用枠を検出できず")
-	}
-	return snap, nil
+	return rows
 }
 
 // labelFor は `/usage` の元ラベルを短い表示ラベルへ写像する。
