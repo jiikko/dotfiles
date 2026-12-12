@@ -518,9 +518,9 @@ func positivePct(s string) bool {
 
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
-// 5h・7d の行 (`Current session`・`Current week (all models)`) が resets を持つ・使用率が 0 より大きいのに読めなければエラーにする: 読める枠だけを返すと、
+// 5h・7d の行 (`Current session`・`Current week (all models)`) が読めなければエラーにする: 読める枠だけを返すと、
 // 5h が欠けた snapshot が成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
-// モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。resets の無い行 (消費が始まっていない枠) も読み飛ばす
+// モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。使用率 0 で resets の無い 5h・7d の行 (消費が始まっていない枠) も読み飛ばす
 // (pro-con の usageOf はその枠を 0% として扱う)。
 func Parse(result string, now time.Time) (*Snapshot, error) {
 	rows := parseRows(result, now)
@@ -538,7 +538,7 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 type textRows struct {
 	ws     []Window
 	unused map[string]string // 使用率 0 で resets の無い 5h・7d の行 (消費が始まっていない枠) のラベル → 元のラベル
-	unread []unreadRow       // 5h・7d の行のうち、resets を持つ・使用率が 0 より大きいのに読めないもの
+	unread []unreadRow       // 5h・7d の行のうち、消費が始まっていない形でもなく読めないもの
 }
 
 type unreadRow struct{ label, line string }
@@ -579,8 +579,10 @@ func parseRows(result string, now time.Time) textRows {
 			hasResets := strings.Contains(strings.ToLower(line), "resets")
 			used := pctRe.FindStringSubmatch(line)
 			judged := label == "5h" || label == "7d"
-			mustRead = judged && (hasResets || used != nil && positivePct(used[1]))
-			if judged && !hasResets && used != nil && !positivePct(used[1]) {
+			// 5h・7d の行は、消費が始まっていない形 (使用率 0 で resets が無い) のほかは読めなければ誤りにする
+			unusedRow := !hasResets && used != nil && !positivePct(used[1])
+			mustRead = judged && !unusedRow
+			if judged && unusedRow {
 				rows.unused[label] = strings.TrimSpace(h[1])
 				continue
 			}

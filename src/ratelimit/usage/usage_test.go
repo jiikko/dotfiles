@@ -837,9 +837,31 @@ func TestParseFailsOnDecimalRowWithoutResets(t *testing.T) {
 func TestParseStreamFailsWhenSessionIsAbsentAndRowIsUnreadable(t *testing.T) {
 	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
 	renamed := `{"kind":"five_hour","percent":50,"resets_at":"2026-12-12T13:40:00+00:00","scope":null}`
-	in := "Current session: 50% used · resets in 2 hours\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"
-	if snap, err := ParseStream(streamOf(renamed+","+limAll, in), now); err == nil {
-		t.Errorf("成功した: %+v", snap.Windows)
+	for _, row := range []string{
+		"Current session: 50% used · resets in 2 hours",
+		"Current session: 6% consumed · 2h of 5h",
+	} {
+		snap, err := ParseStream(streamOf(renamed+","+limAll, row+"\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"), now)
+		if err == nil {
+			t.Errorf("%q: 成功した: %+v", row, snap.Windows)
+		} else if !strings.Contains(err.Error(), "構造に session が無く") {
+			t.Errorf("%q: 別の経路の誤り: %v", row, err)
+		}
+	}
+}
+
+// 構造にも文にも 5h が無ければ、5h の無い snapshot を返す (誤りにすると pro-con が 7d まで失う)。
+func TestParseStreamReturnsWithoutSessionWhenNowhere(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	snap, err := ParseStream(streamOf(limAll, "Current week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"), now)
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("5h"); ok {
+		t.Errorf("5h = %+v (無いことを期待)", w)
+	}
+	if w, ok := snap.Find("7d"); !ok || w.Percent != 99 {
+		t.Errorf("7d = %+v, %v (構造の 99%% を期待)", w, ok)
 	}
 }
 
