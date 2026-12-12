@@ -37,7 +37,17 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 - [x] このマシンの `~/.claude/settings.local.json` に `CLAUDE_CODEX=on-request` (repo の外。他の鍵は変えていないことを jq で比べた)
 - [x] codex-review の 5 段の反証・rule-harvest・CLAUDE.md の判定 (wip(codex-review): 反証を観点の違う 5 周にし、rule-harvest と整合チェックも luna に回す)
 - [x] 進め方に h ドメインの抽出・i 巨大化・j 性能・k 写しのメソッドを足し、R3〜R6 に割り当てた (2026-12-13 ユーザー要望。wip(codex-review): 反証レビューの指摘を直し、設計・性能・写しのメソッドの観点を足す)
-- [ ] skill-eval・整合チェック 3 回・反証レビュー (このマシンでは codex を指示なしで使わないので opus のサブエージェント)
+- [x] skill-eval・整合チェック 3 回・反証レビュー (このマシンでは codex を指示なしで使わないので opus のサブエージェント)。
+  観点を変えた 3 本 (skill の中の整合 / skill の外との整合 / 使う人の目で頭から辿る) と、直した差分への 4 本目を直列で回した (下の節)。
+  `bin/skill-eval codex-review rule-harvest codex-lead codex-drive` は 4 つとも PASS (score=1。cross-review は eval のケースが無い)。worktree の `make test` は rc=0
+- [x] land の後、本体の checkout で `codex-allowed -v` が「不許可: CLAUDE_CODEX='on-request' (~/.claude/settings.local.json)」を返す
+  (このセッションは設定より前に起動したので環境変数を持たないが、ファイルから読んで不許可になる。2026-12-13)
+
+## 残すもの (未実測)
+
+- codex が許可されているマシンで、hook から codex-review の 6 周を通しで回したことはまだ無い (このマシンは on-request)。初めて回すときに次を見る:
+  R6 の workspace-write が `/tmp` の下の `<tmp>` に書けるか / R6 の 2400 秒と `run_in_background` の Bash の上限 (2 本目の要確認 a) /
+  luna の指摘の質が opus の 4 本と比べてどうか (issue 1163)
 
 ## 反証レビュー 1 本目 (opus。skill の中の整合・R6 のコマンド列・hook の判定) の結果
 
