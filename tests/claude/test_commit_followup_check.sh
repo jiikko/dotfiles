@@ -17,6 +17,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/commit-followup.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 export XDG_CACHE_HOME="$WORK/cache"
 unset CLAUDE_RULE_HARVEST CLAUDE_COMMIT_FOLLOWUP CLAUDE_REFRESH_ON_SESSION CLAUDE_DOMAIN_REVIEW
+# codex-review の段は 1b で見る。ほかのケースは codex を起こさないマシンの段の並びで見る
+export CLAUDE_CODEX=on-request
 repo="$WORK/repo"; other="$WORK/other"
 mkdir -p "$repo/src" "$repo/issues" "$repo/docs" "$other"
 git -C "$repo" init -q . && git -C "$repo" config user.email t@t && git -C "$repo" config user.name t
@@ -92,6 +94,13 @@ for v in 0 false OFF; do
   check "CLAUDE_DOMAIN_REVIEW=$v でも振り返りの段を外す" "^1:refresh-on-session 2:rule-harvest $" "$(steps "$(CLAUDE_DOMAIN_REVIEW=$v reason "s29$v" "$t1")")"
 done
 check "振り返りの段は答えを待たずに次の段へ進むと言う" "domain-review-on-session.*答えを待たずに次の段へ進む" "$(reason s29all "$t1")"
+# 1b. codex を指示なしで起こしてよいマシンでは、実装の commit の最初の段で codex-review を背景で起こす
+got=$(unset CLAUDE_CODEX; reason s30 "$t1")
+check "CLAUDE_CODEX が無ければ codex-review を最初の段に置く" "^1:codex-review 2:refresh-on-session 3:domain-review-on-session 4:rule-harvest $" "$(steps "$got")"
+check "codex-review の段は背景で起こし、待たずに次へ進むと言う" "codex-review.*run_in_background.*結果を待たずに次の段へ進み" "$got"
+for v in on-request off ON-REQUEST; do
+  check "CLAUDE_CODEX=$v では codex-review の段を出さない" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(CLAUDE_CODEX=$v reason "s31$v" "$t1")")"
+done
 # 2. 同じ sha では 1 セッション 1 回 / 別のセッションでは止める
 check "同じ sha は再び止めない" "" "$(reason s1 "$t1")"
 marks_lines() { grep -c "^s1	" "$XDG_CACHE_HOME/claude-rule-harvest.marks" || true; }
@@ -127,6 +136,7 @@ check "md だけの commit で見直しを促す" "refresh-on-session" "$got"
 check "md だけの commit を見直しの対象に挙げる" "md だけの commit .*見直しだけ" "$got"
 check "md だけの commit を挙げる" "$mdonly" "$got"
 check "md だけの commit では見直しだけを促し、番号を付けない (振り返りと rule-harvest は実装の commit だけ)" "^-:refresh-on-session $" "$(steps "$got")"
+check "CLAUDE_CODEX が無くても、md だけの commit では codex-review の段を出さない" "^-:refresh-on-session $" "$(steps "$(unset CLAUDE_CODEX; reason s32 "$t4a")")"
 check "CLAUDE_REFRESH_ON_SESSION=off なら md だけの commit で黙る" "" "$(CLAUDE_REFRESH_ON_SESSION=off reason s21 "$t4a")"
 # 見直しの続き (stop_hook_active) で作った md だけの commit は、次の普通の turn でも止めない (見直しが自分の commit で止め直さない)
 check "md だけの commit: stop_hook_active で黙る" "" "$(reason s24 "$t4a" ',"stop_hook_active":true')"
@@ -185,7 +195,7 @@ check "assistant の行が無いと warn を残す" "commit-followup-check: tran
 
 # 8b. block の文が名指す skill は全部実在する (改名・削除しても、存在しない skill を促し続けない)
 named=$(grep -oE 'skill [a-z][a-z-]+' "$ROOT_DIR/_claude/hooks/lib/commit_followup_check.py" | sed 's/^skill //' | sort -u)
-check "block の文から skill の名前を拾える (0 件なら検査が空振り)" "^3$" "$(grep -c . <<<"$named")"
+check "block の文から skill の名前を拾える (0 件なら検査が空振り)" "^4$" "$(grep -c . <<<"$named")"
 for n in $named; do check "block の文が名指す skill $n が実在する" "^ok$" "$([ -f "$ROOT_DIR/_claude/skills/$n/SKILL.md" ] && echo ok || echo missing)"; done
 
 # 8c. 一覧が打ち切られても、並ばなかった commit の短い sha は全部出す (打ち切った commit にも印を書くので、二度と並ばない)

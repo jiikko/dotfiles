@@ -12,6 +12,9 @@ md だけの commit も見直す。ただし rule-harvest は促さない: rule 
 この段は報告だけでコードを書き換えない (続きの turn で書き換えると、見直しの段の未 commit の修正と混ざり、統合済みの worktree・テストを回せない repo・無人の session で
 コードの commit を作る)。rule-harvest より前に置くのは、写しが生まれた経路を rule の候補の材料にするため。
 CLAUDE_DOMAIN_REVIEW=off でこの段だけを外す。手順の番号は有効な段だけで振る (段が 1 つなら番号を付けない)。
+実装の commit では、最初の段で skill codex-review を背景で起こす (2026-12-13 ユーザー要望。issue 1184: codex の枠が余っているので luna を使う機会を増やす)。
+最初に置くのは、検出と 5 周の反証で長くかかる run を先に走らせ、その間に後の段を進めるため。codex をユーザーの指示があるときだけ使うマシンは
+環境変数 CLAUDE_CODEX=on-request (~/.claude/settings.local.json の env。マシンごとの設定で、dotfiles の settings.json には書かない) で、この段を外す。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
@@ -156,9 +159,19 @@ def listed(rows):
     return "\n".join(out)
 
 
-def block_reason(lines, docs, refresh, domain):
-    """lines: 実装を変えた commit (見直し + 振り返り + rule-harvest)。docs: md だけの commit (見直しだけ)。どちらも listed の (ref, 行) の組"""
+def codex_on_its_own():
+    """ユーザーの指示が無くても codex を起こしてよいマシンか (CLAUDE_CODEX が on-request でも off でもない)"""
+    return os.environ.get("CLAUDE_CODEX", "").lower() not in ("on-request", "off", "0", "false")
+
+
+def block_reason(lines, docs, refresh, domain, codex):
+    """lines: 実装を変えた commit (codex-review + 見直し + 振り返り + rule-harvest)。docs: md だけの commit (見直しだけ)。どちらも listed の (ref, 行) の組"""
     steps = []
+    if lines and codex:
+        steps.append(
+            "skill codex-review を、下の実装の commit を対象に Bash の run_in_background で起こす (枠の確かめ・検出と反証の周の進め方は skill の手順)。"
+            "結果を待たずに次の段へ進み、結果が届いたら指摘を裏取りして報告する。"
+        )
     if refresh:
         steps.append(
             "skill refresh-on-session を session で回し、このセッションの差分の用語の揺れ・古いコメント・追従し損ねた実装を直す"
@@ -260,7 +273,7 @@ def main():
     if not refresh:
         docs = []
     if (lines or docs) and data.get("stop_hook_active") is not True:
-        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh, domain)}, ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh, domain, codex_on_its_own())}, ensure_ascii=False))
         sys.stdout.flush()
     for m in dict.fromkeys(marks):
         session_marks.put(marks_path, session, KIND, m)
