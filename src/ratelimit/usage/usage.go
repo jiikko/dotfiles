@@ -159,7 +159,7 @@ type streamResult struct {
 	Result   string
 	IsError  bool
 	noLimits bool
-	limits   []reportLimit // usage_report.rate_limits.limits (無い・空なら nil)
+	limits   []json.RawMessage // usage_report.rate_limits.limits の要素 (無い・空なら nil)
 }
 
 // reportLimit は usage_report.rate_limits.limits の 1 枠 (2.1.346 で実測した形)。
@@ -194,55 +194,93 @@ func limitWindow(l reportLimit, label string, mins int64) (Window, error) {
 	case w.Percent == 0:
 		w.Unused = true // 窓が最初の消費で開く前 (Window.Unused の doc)
 	default:
-		// Unused にすると -check が超過を「未使用」と読み、文へ落とすと resets の無い行として 5h が欠ける。推測で埋めない
+		// Unused にすると -check が超過を「未使用」と読む。推測で埋めない
 		return Window{}, fmt.Errorf("%s は使用率 %d%% なのにリセット時刻が無い", l.Kind, w.Percent)
 	}
 	return w, nil
 }
 
-// windowsFromLimits は usage_report の枠を Window にする。
-//   - session と weekly_all (判定に使う必須の枠) がちょうど 1 つずつ読めたら use が真
-//   - 必須の枠が在るのに読めない・2 つあるときは err (文へ落とさない。文は同じ値から作られるので、同じ枠が欠けた snapshot を成功にする)
-//   - 必須の枠が欠けるときは use が偽で、required に構造に在った必須のラベルを返す (呼び出し側は文へ落ち、そのラベルが揃うことを求める)
+// windowsFromLimits は usage_report の枠を Window にする。known が偽なら、構造は判定の枠 (scope の無い session・weekly_all) を持たない
+// (呼び出し側は文を読む)。known が真なら文は読まない: 文は同じ値から作られるので、構造に無い枠・読めない枠は文からも取れない。
+//   - 5h (session) が読めない・2 つあるときは err。-check は 5h だけで判定するので、5h の欠けた snapshot を成功にしない
+//   - 7d (weekly_all) が読めない・2 つあるときは、その枠を落として残りを返す。pro-con の usageOf は欠けた枠を Missing として画面に出し、
+//     読める側で絞る (誤りにすると、5h まで失って 30 分後から絞らずに起動する)
 //
-// モデル別の週の枠 (weekly_scoped) は判定に使わないので、読めない行・名前の無い行・同じラベルの 2 行目は捨てる
-// (scope は model の代わりに surface を持ちうる)。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
-func windowsFromLimits(limits []reportLimit) (ws []Window, use bool, required []string, err error) {
+// 要素は 1 つずつ decode する (判定に使わない枠の形が変わっただけで、構造全体を捨てさせない)。scope の付いた session・weekly_all は
+// 判定の枠に数えない。モデル別の週の枠 (weekly_scoped) は、読めない行・名前の無い行 (scope は model の代わりに surface を持ちうる)・
+// 同じラベルの 2 行目を捨てる。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
+func windowsFromLimits(limits []json.RawMessage) (ws []Window, known bool, err error) {
 	week := windowMinsFor("Current week")
-	seen := map[string]bool{}
-	for _, l := range limits {
-		switch l.Kind {
-		case "session", "weekly_all":
-			label, mins := "5h", windowMinsFor("Current session")
-			if l.Kind == "weekly_all" {
-				label, mins = "7d", week
-			}
-			if seen[label] {
-				return nil, false, nil, fmt.Errorf("%s の枠が 2 つある", l.Kind)
-			}
-			seen[label] = true
-			required = append(required, label)
-			w, err := limitWindow(l, label, mins)
-			if err != nil {
-				return nil, false, nil, err
-			}
-			ws = append(ws, w)
-		case "weekly_scoped":
-			if l.Scope == nil || l.Scope.Model == nil {
+	type slot struct {
+		w   Window
+		n   int
+		err error
+	}
+	required := map[string]*slot{}
+	scoped := map[string]bool{}
+	for _, raw := range limits {
+		var head struct {
+			Kind  string          `json:"kind"`
+			Scope json.RawMessage `json:"scope"`
+		}
+		if json.Unmarshal(raw, &head) != nil {
+			continue
+		}
+		unscoped := len(head.Scope) == 0 || string(head.Scope) == "null"
+		var label string
+		var mins int64
+		switch {
+		case head.Kind == "session" && unscoped:
+			label, mins = "5h", windowMinsFor("Current session")
+		case head.Kind == "weekly_all" && unscoped:
+			label, mins = "7d", week
+		case head.Kind == "weekly_scoped":
+			var l reportLimit
+			if json.Unmarshal(raw, &l) != nil || l.Scope == nil || l.Scope.Model == nil {
 				continue
 			}
 			name := termsafe.ClipRunes(termsafe.PlainLine(l.Scope.Model.DisplayName), scopedNameMax)
 			label := "7d(" + name + ")"
-			if name == "" || seen[label] {
+			if name == "" || scoped[label] {
 				continue
 			}
 			if w, err := limitWindow(l, label, week); err == nil {
-				seen[label] = true
+				scoped[label] = true
 				ws = append(ws, w)
 			}
+			continue
+		default:
+			continue
+		}
+		known = true
+		sl := required[label]
+		if sl == nil {
+			sl = &slot{}
+			required[label] = sl
+		}
+		sl.n++
+		var l reportLimit
+		if e := json.Unmarshal(raw, &l); e != nil {
+			sl.err = fmt.Errorf("%s の形が読めない: %w", head.Kind, e)
+			continue
+		}
+		sl.w, sl.err = limitWindow(l, label, mins)
+	}
+	if sl := required["5h"]; sl != nil {
+		if sl.n > 1 {
+			return nil, true, errors.New("session の枠が 2 つある")
+		}
+		if sl.err != nil {
+			return nil, true, sl.err
 		}
 	}
-	return ws, seen["5h"] && seen["7d"], required, nil
+	var main []Window
+	for _, label := range []string{"5h", "7d"} {
+		if sl := required[label]; sl != nil && sl.n == 1 && sl.err == nil {
+			main = append(main, sl.w)
+		}
+	}
+	return append(main, ws...), known, nil
 }
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
@@ -257,22 +295,18 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 		return nil, errors.New("/usage がエラーを返した")
 	}
 	// 構造の枠を主に読み、読めたら文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが変わる)
-	ws, use, required, err := windowsFromLimits(res.limits)
-	if err != nil {
+	ws, known, err := windowsFromLimits(res.limits)
+	switch {
+	case err != nil:
 		return nil, fmt.Errorf("/usage の利用枠を読めない: %w", err)
-	}
-	if use {
+	case known && len(ws) == 0:
+		return nil, errors.New("/usage の利用枠を読めない: 構造の枠がどれも読めない")
+	case known:
 		return &Snapshot{Windows: ws}, nil
 	}
 	snap, err := Parse(res.Result, now)
 	switch {
 	case err == nil:
-		// 構造に在った必須の枠は、文からも読めていなければ欠けた snapshot になる
-		for _, l := range required {
-			if _, ok := snap.Find(l); !ok {
-				return nil, fmt.Errorf("/usage の利用枠を読めない: %s の枠が構造にあるのに文から読めない", l)
-			}
-		}
 		return snap, nil
 	case res.noLimits:
 		return nil, errNoLimits
@@ -303,10 +337,11 @@ func parseStream(out []byte) (streamResult, error) {
 				res.noLimits = true
 			case len(rl) > 0:
 				var v struct {
-					Limits []reportLimit `json:"limits"`
+					Limits []json.RawMessage `json:"limits"`
 				}
-				// 形が想定と違えば構造を使わず文の解析に任せる (文の側が読めなければそこで誤りになる)
-				if json.Unmarshal(rl, &v) == nil {
+				// 形が想定と違えば構造を使わず文の解析に任せる (文の側が読めなければそこで誤りになる)。
+				// 後の行の空の limits で、前の行で読んだ枠を消さない
+				if json.Unmarshal(rl, &v) == nil && len(v.Limits) > 0 {
 					res.limits = v.Limits
 				}
 			}
@@ -397,14 +432,15 @@ func parseVersion(out string) string {
 var lineRe = regexp.MustCompile(
 	`^(Current [^:]+):\s*(\d+)%\s+used\s+.\s+(.*?\s+.\s+)?resets\s+([A-Z][a-z]{2}\s+\d{1,2})\s+at\s+(\d{1,2}(?::\d{2})?\s*(?i:[ap]m))`)
 
-// usedRe は使用率を持つ枠の行の頭。
-var usedRe = regexp.MustCompile(`^Current [^:]+:\s*\d+%\s+used`)
+// headRe は枠の行の頭 (元のラベル)。
+var headRe = regexp.MustCompile(`^(Current [^:]+):`)
 
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
-// 使用率と resets を持つ `Current` の行が 1 つでも読めなければエラーにする: 読める枠だけを返すと、5h が欠けた snapshot が
-// 成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
-// resets の無い `Current` の行 (消費が始まっていない枠) は読み飛ばす (pro-con の usageOf はその枠を 0% として扱う)。
+// 5h・7d の行 (`Current session`・`Current week (all models)`) が resets を持つのに読めなければエラーにする: 読める枠だけを返すと、
+// 5h が欠けた snapshot が成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
+// モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。resets の無い行 (消費が始まっていない枠) も読み飛ばす
+// (pro-con の usageOf はその枠を 0% として扱う)。
 func Parse(result string, now time.Time) (*Snapshot, error) {
 	snap := &Snapshot{}
 	var unread []string
@@ -413,8 +449,11 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 		if !strings.HasPrefix(line, "Current ") {
 			continue
 		}
-		// 読めない行に数えるのは、使用率を持つ枠の行だけ (超過枠の "$0.00 of $50 · resets …" のような行は別の書式で、5h・7d ではない)
-		mustRead := usedRe.MatchString(line) && strings.Contains(strings.ToLower(line), "resets")
+		mustRead := false
+		if h := headRe.FindStringSubmatch(line); h != nil {
+			l := labelFor(strings.TrimSpace(h[1]))
+			mustRead = (l == "5h" || l == "7d") && strings.Contains(strings.ToLower(line), "resets")
+		}
 		m := lineRe.FindStringSubmatch(line)
 		// 区切りの部分に resets があれば、日付の形に合わない resets を飛ばして後ろの別の resets を読んだ形なので採らない
 		if m == nil || strings.Contains(strings.ToLower(m[3]), "resets") {
@@ -426,12 +465,16 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 		raw := strings.TrimSpace(m[1])
 		pct, err := strconv.Atoi(m[2])
 		if err != nil {
-			unread = append(unread, line)
+			if mustRead {
+				unread = append(unread, line)
+			}
 			continue
 		}
 		reset, err := parseResetTime(m[4], m[5], now)
 		if err != nil {
-			unread = append(unread, line)
+			if mustRead {
+				unread = append(unread, line)
+			}
 			continue
 		}
 		snap.Windows = append(snap.Windows, Window{

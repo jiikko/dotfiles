@@ -489,24 +489,6 @@ func TestParseStreamLimitWithoutResetIsUnused(t *testing.T) {
 	}
 }
 
-// 構造に session が無ければ、構造の読めた枠だけを返さず文の解析へ落ちる (知らない種類は数えない)。
-func TestParseStreamFallsBackToResultWhenSessionIsMissing(t *testing.T) {
-	out := `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` +
-		`{"kind":"weekly_all","percent":99,"resets_at":"2026-12-17T23:00:00+00:00","scope":null},` +
-		`{"kind":"monthly","percent":1,"resets_at":"2026-12-31T00:00:00+00:00","scope":null}]}}}
-` + `{"type":"result","result":` + jsonString(result2_1_346) + `,"is_error":false}`
-	snap, err := ParseStream([]byte(out), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
-	if err != nil {
-		t.Fatalf("ParseStream: %v", err)
-	}
-	if w, ok := snap.Find("7d"); !ok || w.Percent != 23 {
-		t.Errorf("7d = %+v, %v (文の 23%% を期待)", w, ok)
-	}
-	if _, ok := snap.Find("5h"); !ok {
-		t.Errorf("5h が無い: %+v", snap.Windows)
-	}
-}
-
 func jsonString(s string) string {
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -526,15 +508,16 @@ func streamOf(limits, result string) []byte {
 {"type":"result","result":` + jsonString(result) + `,"is_error":false}`)
 }
 
-// 必須の枠 (session / weekly_all) が構造に在るのに読めないときは、文へ落とさず誤りにする
-// (文は同じ値から作られるので、落とすと同じ枠が欠けた snapshot が成功になる)。
-func TestParseStreamFailsWhenRequiredLimitIsUnreadable(t *testing.T) {
+// 5h (scope の無い session) が構造に在るのに読めない・2 つあるときは、文へ落とさず誤りにする
+// (-check は 5h だけで判定するので、5h の欠けた snapshot を成功にしない)。文はわざと読める形にしてある。
+func TestParseStreamFailsWhenSessionIsUnreadable(t *testing.T) {
 	for _, c := range []struct{ name, limits string }{
 		{"使用率があるのにリセット時刻が無い", `{"kind":"session","percent":90,"resets_at":null,"scope":null},` + limAll},
-		{"同じ種類が 2 つ", limSess + "," + limSess + "," + limAll},
+		{"2 つある", limSess + "," + limSess + "," + limAll},
 		{"時刻が読めない", `{"kind":"session","percent":50,"resets_at":"tomorrow","scope":null},` + limAll},
-		{"使用率が無い", `{"kind":"weekly_all","percent":null,"resets_at":"2026-12-17T23:00:00+00:00","scope":null},` + limSess},
+		{"使用率が無い", `{"kind":"session","percent":null,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + limAll},
 		{"使用率が負", `{"kind":"session","percent":-1,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + limAll},
+		{"使用率の型が違う", `{"kind":"session","percent":"50","resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + limAll},
 	} {
 		if snap, err := ParseStream(streamOf(c.limits, result2_1_346), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)); err == nil {
 			t.Errorf("%s: 成功した: %+v", c.name, snap.Windows)
@@ -542,20 +525,98 @@ func TestParseStreamFailsWhenRequiredLimitIsUnreadable(t *testing.T) {
 	}
 }
 
-// 構造に必須の枠が欠けるときは文へ落ちる。構造に在った必須の枠が文から読めなければ誤りにする。
-func TestParseStreamFallsBackToResultOnlyWhenItHasTheLimits(t *testing.T) {
+// 7d (scope の無い weekly_all) が読めないときは 7d を落として 5h を返す (pro-con は 7d を Missing として見せ、5h で絞る)。
+func TestParseStreamDropsUnreadableWeeklyAll(t *testing.T) {
+	for _, c := range []struct{ name, limits string }{
+		{"使用率が無い", `{"kind":"weekly_all","percent":null,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}`},
+		{"2 つある", limAll + "," + limAll},
+		{"使用率があるのにリセット時刻が無い", `{"kind":"weekly_all","percent":40,"resets_at":null,"scope":null}`},
+		{"使用率の型が違う", `{"kind":"weekly_all","percent":"99","resets_at":"2026-12-17T23:00:00+00:00","scope":null}`},
+	} {
+		snap, err := ParseStream(streamOf(limSess+","+c.limits, result2_1_346), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if w, ok := snap.Find("5h"); !ok || w.Percent != 50 {
+			t.Errorf("%s: 5h = %+v, %v (構造の 50%% を期待)", c.name, w, ok)
+		}
+		if w, ok := snap.Find("7d"); ok {
+			t.Errorf("%s: 読めない 7d を返した (文の 23%% を読んだなら文へ落ちている): %+v", c.name, w)
+		}
+	}
+}
+
+// 構造に判定の枠が 1 つでも在れば構造を使い、文は読まない (文は同じ値から作られるので、構造に無い枠は文にも無い)。
+func TestParseStreamUsesLimitsWhenOneMainLimitIsMissing(t *testing.T) {
 	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
-	snap, err := ParseStream(streamOf(limSess, result2_1_346), now)
+	snap, err := ParseStream(streamOf(limAll, result2_1_346), now)
 	if err != nil {
-		t.Fatalf("weekly_all の無い構造: %v", err)
+		t.Fatalf("session の無い構造: %v", err)
+	}
+	if w, ok := snap.Find("7d"); !ok || w.Percent != 99 {
+		t.Errorf("7d = %+v, %v (構造の 99%% を期待)", w, ok)
+	}
+	if w, ok := snap.Find("5h"); ok {
+		t.Errorf("構造に無い 5h を文から読んだ: %+v", w)
+	}
+	// 週の枠を持たないプラン: 構造の session (0%・時刻なし) を Unused として読む。文の session の行は resets を持たない
+	unused := `{"kind":"session","percent":0,"resets_at":null,"scope":null}`
+	snap, err = ParseStream(streamOf(unused, "Current session: 0% used"), now)
+	if err != nil {
+		t.Fatalf("session だけの構造: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || !w.Unused {
+		t.Errorf("5h = %+v, %v (Unused を期待)", w, ok)
+	}
+	// 構造の判定の枠がどれも読めなければ、空の snapshot を成功にしない
+	bad := `{"kind":"weekly_all","percent":null,"resets_at":null,"scope":null}`
+	if snap, err := ParseStream(streamOf(bad, result2_1_346), now); err == nil {
+		t.Errorf("読める枠が無いのに成功した: %+v", snap.Windows)
+	}
+}
+
+// 構造に判定の枠が無い (知らない種類・scope 付き・形の読めない要素だけ) ときは文を読む。
+func TestParseStreamFallsBackToResultWithoutMainLimits(t *testing.T) {
+	limits := `{"kind":"monthly","percent":1,"resets_at":"2026-12-31T00:00:00+00:00","scope":null},` +
+		`{"kind":"session","percent":80,"resets_at":"2026-12-12T13:40:00+00:00","scope":{"model":{"display_name":"Opus"}}},` +
+		`"壊れた要素"`
+	snap, err := ParseStream(streamOf(limits, result2_1_346), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
 	}
 	if w, ok := snap.Find("7d"); !ok || w.Percent != 23 {
 		t.Errorf("7d = %+v, %v (文の 23%% を期待)", w, ok)
 	}
-	// 構造に session があるのに、文の session の行は resets を持たない (読み飛ばされる) → 5h が欠けるので誤り
-	noReset := "Current session: 90% used\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"
-	if snap, err := ParseStream(streamOf(limSess, noReset), now); err == nil {
-		t.Errorf("構造の session が文から読めないのに成功した: %+v", snap.Windows)
+	if _, ok := snap.Find("5h"); !ok {
+		t.Errorf("5h が無い: %+v", snap.Windows)
+	}
+}
+
+// scope の付いた session は 5h に数えない (scope の無い session の 50% を読む)。
+func TestParseStreamIgnoresScopedSession(t *testing.T) {
+	scoped := `{"kind":"session","percent":80,"resets_at":"2026-12-12T13:40:00+00:00","scope":{"model":{"display_name":"Opus"}}}`
+	snap, err := ParseStream(streamOf(scoped+","+limSess+","+limAll, "読めない文"), time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || w.Percent != 50 {
+		t.Errorf("5h = %+v, %v (scope の無い session の 50%% を期待)", w, ok)
+	}
+}
+
+// 後の行の usage_report に limits が無くても、前の行で読んだ枠を使う。
+func TestParseStreamKeepsLimitsFromEarlierReport(t *testing.T) {
+	out := string(streamOf(limSess+","+limAll, "読めない文"))
+	out = `{"type":"assistant","usage_report":{"rate_limits":{"limits":[]}}}` + "\n" + out
+	i := strings.Index(out, "\n{\"type\":\"result\"")
+	out = out[:i] + "\n" + `{"type":"assistant","usage_report":{"rate_limits":{}}}` + out[i:]
+	snap, err := ParseStream([]byte(out), time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || w.Percent != 50 {
+		t.Errorf("5h = %+v, %v", w, ok)
 	}
 }
 
@@ -566,6 +627,7 @@ func TestParseStreamDropsUnreadableScopedLimit(t *testing.T) {
 		{"model が null (surface 別)", `{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":{"model":null,"surface":"web"}}`},
 		{"名前が空", `{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":{"model":{"display_name":""}}}`},
 		{"使用率があるのにリセット時刻が無い", `{"kind":"weekly_scoped","percent":5,"resets_at":null,"scope":{"model":{"display_name":"Fable"}}}`},
+		{"model の型が違う", `{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":{"model":"Fable"}}`},
 	} {
 		snap, err := ParseStream(streamOf(limSess+","+limAll+","+c.scoped, "読めない文"), time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
 		if err != nil {
@@ -650,6 +712,26 @@ func TestParseFailsOnUnreadableRowShapes(t *testing.T) {
 	} {
 		if snap, err := Parse(c.row+week, now); err == nil {
 			t.Errorf("%s: 成功した: %+v", c.name, snap.Windows)
+		}
+	}
+}
+
+// 文の経路で、モデル別の枠の行は読めなくても誤りにせず読み飛ばし、5h・7d の行は使用率の書式が違えば誤りにする。
+func TestParseRequiresOnlyMainRowsToBeReadable(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	snap, err := Parse(result2_1_346+"\nCurrent week (Opus): 3% used · resets Dec 16, 6pm", now)
+	if err != nil {
+		t.Fatalf("モデル別の行が読めないだけで誤りにした: %v", err)
+	}
+	if _, ok := snap.Find("5h"); !ok {
+		t.Errorf("5h が無い: %+v", snap.Windows)
+	}
+	for _, row := range []string{
+		"Current session: <1% used · resets Dec 12 at 9:30am (Asia/Tokyo)",
+		"Current session: 6.5% used · resets Dec 12 at 9:30am (Asia/Tokyo)",
+	} {
+		if snap, err := Parse(row+"\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)", now); err == nil {
+			t.Errorf("%q: 5h の行が読めないのに成功した: %+v", row, snap.Windows)
 		}
 	}
 }
