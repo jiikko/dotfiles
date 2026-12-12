@@ -79,6 +79,9 @@ check_make() {
 make_red()   { check_make "$@"; if [ "$RC" -ne 0 ] && grep -qF "${3:-Makefile}:" <<< "$OUT"; then ok "Makefile: $1 は落とす"; else bad "Makefile: $1 を落とさない (rc=$RC): $OUT"; fi; }
 make_green() { check_make "$@"; if [ "$RC" -eq 0 ] && grep -qF 'うち Makefile 1' <<< "$OUT"; then ok "Makefile: $1 は通す"; else bad "Makefile: $1 を通さない (rc=$RC): $OUT"; fi; }
 make_red   'recipe の $$(cd'          $'all:\n\t@x="$$(cd sub && pwd)"'
+make_red   '$$( の後の空白'           $'all:\n\t@x="$$( cd sub && pwd)"'
+make_red   'define の中 ($(call) で recipe になる)' $'define T\n\t@x="$$(cd sub && pwd)"\nendef'
+make_red   '継続行で cd が次の行'     $'all:\n\t@x="$$( \\\n\t  cd sub && pwd)"'
 make_red   'ルール行の ; の後'        $'all: ; @x="$$(cd sub && pwd)"'
 make_red   '$(shell cd'               'X := $(shell cd sub && pwd)'
 make_red   '${shell cd'               'X := ${shell cd sub && pwd}'
@@ -92,7 +95,7 @@ make_green 'CDPATH= の置換'           $'all:\n\t@x="$$(CDPATH= cd sub && pwd)
 make_green "CDPATH='' の \$(shell"    "X := \$(shell CDPATH='' cd sub && pwd)"
 make_green '行き先が / . ..'          $'all:\n\t@a="$$(cd /abs && pwd)" b="$$(cd ./x && pwd)" c="$$(cd .. && pwd)" d="$$(cd "../x" && pwd)" e="$$(cd . && pwd)"'
 make_green 'コメント行'               $'# x := $(shell cd sub && pwd)'
-make_green 'define の中'              $'define T\n\t@x="$$(cd sub && pwd)"\nendef'
+make_green '継続するコメントの次の行' $'# note \\\n\t@x="$$(cd sub && pwd)"'
 make_green 'allow の印'               $'all:\n\t@x="$$(cd sub && pwd)" # cdpath: allow 理由'
 make_green '置換の外の cd'            $'all:\n\tcd sub && make'
 

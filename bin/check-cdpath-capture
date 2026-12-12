@@ -29,8 +29,8 @@
 # Makefile の合格の形: make の子の sh も CDPATH を受け継ぐので、`$$(cd …)` と `$(shell cd …)` を同じ理由で落とす。
 #   recipe は行ごとに別の sh なので、ファイルの先頭の unset は効かない。置換ごとに `$$(CDPATH= cd …)` / `$(shell CDPATH= cd …)` にする。
 #   行き先が `/` か、最初の要素が `.` / `..` (`./x`・`../x`。POSIX の cd はこのとき CDPATH を引かない) なら通す。
-#   recipe の行を見分けず、コメント行と define の中を除く全部の行を見る (タブの行・ルール行の `;` の後・recipe に展開される
-#   変数の値・.RECIPEPREFIX を変えた recipe を、見分け方の誤りで取りこぼさないため)
+#   recipe の行を見分けず、コメント行を除く全部の行を見る。行末の `\` で終わる行は次の行と繋いでから見る (タブの行・ルール行の `;` の後・recipe に展開される
+#   変数の値・`$(call)` で recipe に展開される define の本文・.RECIPEPREFIX を変えた recipe を、見分け方の誤りで取りこぼさないため)
 # 意図的な例外は行内に `cdpath: allow` を書く (理由も添える)。
 # 🚨 検出しないと決めた形:
 #   - 置換の外の cd (`cd "$d" || exit 1`)。出力を取り込まないので壊れない (端末に 1 行出るだけ)
@@ -41,7 +41,7 @@
 #     `$(CDPATH=. cd …)` のような非空の前置代入 (2026-10-07 時点で対象に 0 件)
 #   - unset のスコープ・順序: サブシェルや if の中の unset もファイル全体の免除に数える / unset の後で CDPATH を設定し直す形
 #   - zsh の小文字の `cdpath` だけを外す形 (`unset CDPATH` を書けば通る)
-#   - Makefile: 継続行 (`\`) で `$$(` / `$(shell` の後に改行してから cd を書く形 (行ごとに読む) / define の中 /
+#   - Makefile: 上の shell の除外 (バッククォート・cd の前に別のコマンドや前置代入を置く形) は Makefile にも当てはまる / `X != cd …` (GNU make 4 の代入) /
 #     include 先・変数の展開で組み立てた置換 / `unexport CDPATH` や recipe の同じ行の `unset CDPATH;` も免除に数えない
 #     (置換ごとの形に揃える。ファイル単位の免除は `$$(` と `$(shell` で効き方が違い、取り違えると通してしまう)
 #   - 1 行目が BOM で始まる shebang、shebang も拡張子も無い source 用のファイル (.envrc など)
@@ -111,15 +111,20 @@ is_make() {  # $1=ファイル
 # Makefile の行 (stdin) から、置換の開き ($$( / $(shell / ${shell) の直後の cd で、行き先が CDPATH を引かない形でないものを出す
 make_hits() {
   awk '
-    /^[[:space:]]*#/ { next }
-    /^[[:space:]]*define([[:space:]]|$)/ { indef = 1; next }
-    indef { if ($0 ~ /^[[:space:]]*endef([[:space:]]|$)/) indef = 0; next }
-    index($0, "cdpath: allow") { next }
+    # 行末の `\` で終わる行は次の行と繋いでから見る (make は 1 本の recipe として sh に渡し、コメントも次の行まで続く)
     {
-      rest = $0
+      if (buf == "") start = FNR
+      if ($0 ~ /\\$/) { buf = buf substr($0, 1, length($0) - 1) " "; next }
+      line = buf $0
+      buf = ""
+    }
+    line ~ /^[[:space:]]*#/ { next }
+    index(line, "cdpath: allow") { next }
+    {
+      rest = line
       while (match(rest, /\$(\$\(|[({]shell[[:space:]]+)[[:space:]]*cd[[:space:]]+/)) {
         rest = substr(rest, RSTART + RLENGTH)
-        if (rest !~ /^["\047]?(\/|\.\.?([\/"\047[:space:];)&|]|$))/) { print FNR ": " $0; next }
+        if (rest !~ /^["\047]?(\/|\.\.?([\/"\047[:space:];)&|]|$))/) { print start ": " line; next }
       }
     }
   '

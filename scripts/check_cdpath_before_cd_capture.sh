@@ -11,7 +11,8 @@
 # (bin/check-cdpath-capture は git の知っているファイルを全部見るので、vendor/ の他人のコードまで拾う。dotfiles では対象を lint の発見規約に揃える)。
 #
 # 対象: discover_shell_scripts.sh の結果 + tests/ の *.sh・*.bats・*.zsh・拡張子の無いもの + githooks/ + git が追跡している Makefile。
-#   zsh も含める (zsh の cd も cdpath で解決すると解決先を出す)。Makefile は make の子の sh が CDPATH を受け継ぐので含める。
+#   zsh も含める (zsh の cd も cdpath で解決すると解決先を出す)。Makefile は make の子の sh が CDPATH を受け継ぐので含める
+#   (git が追跡しているものと、ignore されていない未追跡のもの。add の前の新しい Makefile も手元で見る)。
 # テスト用の差し替え口: CHECK_CDPATH_FILES (改行区切りの対象の一覧。発見を飛ばす) /
 #   _DISCOVER (発見のコマンド) / _TESTS_DIR / _HOOKS_DIR / _MIN_FILES (入力ごとの下限) / _MIN_MAKEFILES (Makefile の下限)
 set -uo pipefail
@@ -45,8 +46,8 @@ else
   [ -d "$hooks_dir" ] || { printf '✗ %s が無い。検査できないので緑にしない\n' "$hooks_dir"; exit 1; }
   h_out="$(find "$hooks_dir" -type f)" || { printf '✗ %s の列挙に失敗した。検査できないので緑にしない\n' "$hooks_dir"; exit 1; }
   need "$hooks_dir" "$h_out" 1
-  # Makefile は git が追跡しているものを名前で取る (`*/Makefile` の * は / も跨ぐ)
-  m_out="$(git ls-files -- "${make_globs[@]}")" || { printf '✗ Makefile の列挙に失敗した。検査できないので緑にしない\n'; exit 1; }
+  # Makefile は名前で取る (`*/Makefile` の * は / も跨ぐ)
+  m_out="$(git ls-files --cached --others --exclude-standard -- "${make_globs[@]}")" || { printf '✗ Makefile の列挙に失敗した。検査できないので緑にしない\n'; exit 1; }
   need Makefile "$m_out" "$make_min"
   files_raw="$(printf '%s\n%s\n%s\n%s\n' "$d_out" "$t_out" "$h_out" "$m_out" | sort -u)" \
     || { printf '✗ 対象の一覧を作れない (sort が失敗した)。検査できないので緑にしない\n'; exit 1; }
