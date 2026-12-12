@@ -31,7 +31,7 @@ set -uo pipefail
 unset CDPATH
 
 LIMIT=150000
-OTHER_REPO_RESERVE=40500
+OTHER_REPO_RESERVE=42000
 root="${INSTRUCTION_BUDGET_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 
 # rc=0: frontmatter に paths: がある (条件ロード)
