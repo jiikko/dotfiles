@@ -25,7 +25,9 @@ issue 1178 では、rule に足した例外の一文 (約 110 字) で上限を�
 
 ## 受け入れ条件
 
-- [ ] global 層が上限より十分下になる。他の repo の層と定数の差にも余裕がある (目標の値は着手時に決めて、ここに書く)
+- [x] global 層が上限より十分下になる。他の repo の層と定数の差にも余裕がある (目標の値は着手時に決めて、ここに書く)
+  - 目標 (2026-12-12 に決めた): global 層は上限まで rule 1 本ぶんの 3000 字以上、他の repo の層は定数まで 1000 字前後
+  - 結果: global 層 109499 → 104736 字 (上限 108000、残り 3264 字)。他の repo の層の最大は obaket (macOS) の 40993 字で、定数を 40500 → 42000 にした (残り 1007 字)
 - [ ] 移した規範が落ちていないことを、claude-md-compact の関門 (本体は `_claude/skills/claude-md-compact/fidelity.py`、契約の固定は `tests/claude/test_claude_md_compact_fidelity.sh`) で確かめた
 - [ ] `make test-lint` が緑
 
@@ -39,3 +41,12 @@ issue 1178 では、rule に足した例外の一文 (約 110 字) で上限を�
 - 2026-12-10: 起票した。反証レビュー (sonnet) で、rule の字数 (縮める前の 5540 → 5429)・関連の done issue・定数の扱い・関門の本体を直した。
   却下: 「40473 字は手元で再現できない」→ 同じ日の `make test-instruction-budget` が gh で他の repo を読んで出した値で、レビュアーの環境で gh が使えなかっただけ
 - 2026-12-11: issue 1181 の skill `domain-review-on-session` を、予算の都合で `_claude/CLAUDE.md` のキーワード表に載せず `tests/claude/test_skill_trigger_table.sh` の `EXEMPT_SKILLS` に入れた。空きができたら表に 1 行足して EXEMPT から外す
+- 2026-12-12: 縮めて定数を決めた (rules: 発動したときだけ要る詳細を checklist へ移し、他の repo の層の定数を 42000 にする)。
+  - 移したもの (どれも `_claude/rules-checklists/` の同名のファイルへ。本文には発動点と「checklist の同じ見出しの節を Read する」の 1 行と目次を残した):
+    `verify-execution-not-just-exit-code.md` の「非同期・background の完了も「成果物」で判定する」の手順の細目と、「「有無で結果が変わらない観測」を証拠に数えない」の箇条 /
+    `survey-receiver-guards-before-passing-new-values.md` の「状態 × 読み手」の表の場面ごとの軸 (checklist の「状態 × 読み手の表の軸」) /
+    `mutation-verify-new-tests.md` の手順 1.5 以降の補足 (checklist の「手順の補足」。この rule は変異を当てる前に checklist を Read する義務を既に持つ)
+  - 見出しは rename していない (src/serialrun/background.go・codex-drive・audit が見出しを名前で引く)
+  - 定数: 40500 のままでは obaket の 40993 字で赤のまま。global を縮めた分で定数を 1500 字上げ、他の repo の rule が少し増えても赤くならない余裕を取った
+  - 関門 (`fidelity.py --base 30bcc8665`): 消えた部品 0 件 / 読む候補 1 件 (触っていない節の行で、括弧の実例つきで同じ行が残る)
+  - 空きで、issue 1181 の skill `domain-review-on-session` をキーワード表に載せ、`EXEMPT_SKILLS` から外した (表は 37 件で検査が通る)
