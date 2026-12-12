@@ -17,7 +17,7 @@
 # OTHER_REPO_RESERVE は、global 層に repo 層を足すセッションのうち最も重いものの repo 層 (repo の指示ファイルの字数)。
 #   CI からは他の repo を読めないので定数で持つ。
 #   測り方: scripts/measure_repo_instruction_layers.py (gh api で umbrella と各 submodule の CLAUDE.md・.claude/rules を数える。clone は要らない)。
-#   2026-12-12: 最大は obaket の macOS/ で起動したセッションの 40,993。定数はこれに余裕 1,000 字前後を足した値 (issue 1179)。
+#   2026-12-12: 最大は obaket の macOS/ で起動したセッションの 40,993。定数はこれに余裕 1,000 字前後を足した値。
 #   手元の実行 (CI でなく gh が認証済み) では、上の道具で測った最大がこの定数を超えたら落とす。超えたら、重い repo を縮めるか定数を上げる。
 #   定数を下げるのも測り直したときだけ。INSTRUCTION_BUDGET_REPOS=off で手元でも測らない (テスト用)。
 #
