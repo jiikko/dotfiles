@@ -22,9 +22,7 @@ CLAUDE_MD="$ROOT_DIR/_claude/CLAUDE.md"
 SKILLS_DIR="$ROOT_DIR/_claude/skills"
 
 # テーブルに載せない意図的な例外 (スキル名を空白区切りで列挙)
-# domain-review-on-session: 行を足すと常時読み込みの global 層が上限を超える (常時読み込みの予算の issue に記録した)。
-#   Stop hook commit-followup-check が名指しで促し、発火語は SKILL.md の description に持つので、表が無くても届く。予算に空きができたら表へ移して外す
-EXEMPT_SKILLS="domain-review-on-session"
+EXEMPT_SKILLS=""
 
 fail=0
 

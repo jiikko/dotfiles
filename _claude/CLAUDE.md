@@ -200,6 +200,7 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | claude-assets-health, rule・skill の矛盾・古い記述, 最新モデルへの追従 | `claude-assets-health` |
 | refresh-on-session, 差分全体の見直し, 用語の揺れ, コメントの更新漏れ, 呼び出し元の追従漏れ | `refresh-on-session` (差分だけを見る。バグ探しは `/code-review`) |
 | rule-harvest, 決めたことを rule に, デグレしないための rule | `rule-harvest` (振り返りは retro) |
+| domain-review-on-session, ドメインとして抽出できているか, 実装をコピペしていないか | `domain-review-on-session` (書いた差分の規則の置き場と写し。差分の用語は refresh-on-session) |
 | クラッシュ, crash, .ips, DiagnosticReports, SIGSEGV, SIGABRT | `crash-log-analyzer` |
 | dupscan-dogfood, dupscan を使って開発, dupscan のフィードバック, dupscan を使い込む | `dupscan-dogfood` |
 | codex-review, Codexレビュー, コードレビュー依頼 | `codex-review` |
