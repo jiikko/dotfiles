@@ -126,3 +126,4 @@ rule `check-other-platform-reference.md` に「揃えるときは写さず、共
 ### 再開 (2026-12-12)
 - 報告の中身を採点する eval のケースを足した: `_claude/skill-evals/domain-review-on-session/reports-copy-from-hook/` (Store の上限の判定を View に写した差分を渡し、写しを報告して寄せる案を出すかを llm で採点する)。skill-eval の結果は下に書く
 - キーワード表: 1179 で global 層に空きができたので、`_claude/CLAUDE.md` の表に載せ、`EXEMPT_SKILLS` から外した (1179 の commit。上の 3 の「1179 で空きができたら表へ移す」はそこで済む)
+- skill-eval (2026-12-12、`bin/skill-eval domain-review-on-session`): PASS score=1 delta=1 cases=2/2 (発火のケースと報告の中身のケース。skill なしの比較では 0)。cost $0.42
