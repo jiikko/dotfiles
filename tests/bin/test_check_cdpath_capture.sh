@@ -93,5 +93,19 @@ for n in v1: v2: v3: v4:; do
   if [ "$RC" -eq 1 ] && grep -qF "$n" <<< "$OUT"; then ok "${n%:} を診断する"; else bad "${n%:} を診断しない (rc=$RC): $OUT"; fi
 done
 
+printf 'Test 9: Makefile の名前 (GNUmakefile・makefile・Makefile・*.mk) を見つけ、shell script の下限には数えない\n'
+MK="$WORK/mk"; git init -q "$MK"; git -C "$MK" config core.excludesFile /dev/null
+mkdir -p "$MK/sub"
+BADMK=$'all:\n\t@x="$$(cd sub && pwd)"'
+for n in GNUmakefile makefile sub/Makefile rules.mk; do printf '%s\n' "$BADMK" > "$MK/$n"; done
+printf '%s\n' "$BADMK" > "$MK/Makefile.bak"                           # 名前が違うので見ない
+RC=0; OUT="$("$SUT" "$MK" 2>&1)" || RC=$?
+if [ "$RC" -eq 1 ] && grep -qF '下限 1' <<< "$OUT"; then ok "Makefile だけの repo は shell script 0 件として落とす"; else bad "Makefile を shell script の下限に数えた (rc=$RC): $OUT"; fi
+RC=0; OUT="$("$SUT" --min 0 "$MK" 2>&1)" || RC=$?
+for n in GNUmakefile: makefile: sub/Makefile: rules.mk:; do
+  if [ "$RC" -eq 1 ] && grep -qF "$n" <<< "$OUT"; then ok "${n%:} を診断する"; else bad "${n%:} を診断しない (rc=$RC): $OUT"; fi
+done
+if ! grep -qF Makefile.bak <<< "$OUT"; then ok "Makefile.bak は見ない"; else bad "Makefile.bak を見た: $OUT"; fi
+
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails"; exit 1; }
 printf '=== check-cdpath-capture: すべて成功 ===\n'

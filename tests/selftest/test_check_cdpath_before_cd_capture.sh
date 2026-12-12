@@ -65,6 +65,37 @@ expect_green "コメントの中"       $'#!/bin/bash\n# ROOT="$(cd .. && pwd)" 
 expect_green "allow の印"         $'#!/bin/bash\nROOT="$(cd /abs && pwd)"  # cdpath: allow 絶対パスなので CDPATH を見ない'
 expect_green "置換の外の cd"      $'#!/bin/bash\ncd "$d" || exit 1'
 
+printf 'Test 2b: Makefile の $$(cd と $(shell cd\n'
+# Makefile だけでは shell script の数の下限 (1) を満たさないので、該当の無い shell script を一緒に渡す
+printf '#!/bin/bash\ntrue\n' > "$WORK/clean.sh"
+# $1=名前 $2=Makefile の中身 [$3=ファイル名]
+check_make() {
+  local d="$WORK/mk-$1" name="${3:-Makefile}"
+  mkdir -p "$d"
+  printf '%s\n' "$2" > "$d/$name"
+  RC=0
+  OUT="$(CHECK_CDPATH_FILES="$(printf '%s\n' "$d/$name" "$WORK/clean.sh")" "$CHECK" 2>&1)" || RC=$?
+}
+make_red()   { check_make "$@"; if [ "$RC" -ne 0 ] && grep -qF "${3:-Makefile}:" <<< "$OUT"; then ok "Makefile: $1 は落とす"; else bad "Makefile: $1 を落とさない (rc=$RC): $OUT"; fi; }
+make_green() { check_make "$@"; if [ "$RC" -eq 0 ] && grep -qF 'うち Makefile 1' <<< "$OUT"; then ok "Makefile: $1 は通す"; else bad "Makefile: $1 を通さない (rc=$RC): $OUT"; fi; }
+make_red   'recipe の $$(cd'          $'all:\n\t@x="$$(cd sub && pwd)"'
+make_red   'ルール行の ; の後'        $'all: ; @x="$$(cd sub && pwd)"'
+make_red   '$(shell cd'               'X := $(shell cd sub && pwd)'
+make_red   '${shell cd'               'X := ${shell cd sub && pwd}'
+make_red   '変数の行き先'             $'all:\n\t@x="$$(cd "$$dir" && pwd)"'
+make_red   '. で始まる名前 (.git)'    $'all:\n\t@x="$$(cd .git && pwd)"'
+make_red   'RECIPEPREFIX を変えた recipe' $'.RECIPEPREFIX = >\nall:\n> @x="$$(cd sub && pwd)"'
+make_red   '*.mk'                     $'all:\n\t@x="$$(cd sub && pwd)"' rules.mk
+make_red   '2 つ目の置換'             $'all:\n\t@x="$$(cd /abs && pwd)" y="$$(cd sub && pwd)"'
+make_red   'ファイルの先頭の unset は免除しない' $'unexport CDPATH\nall:\n\t@unset CDPATH; x="$$(cd sub && pwd)"'
+make_green 'CDPATH= の置換'           $'all:\n\t@x="$$(CDPATH= cd sub && pwd)"'
+make_green "CDPATH='' の \$(shell"    "X := \$(shell CDPATH='' cd sub && pwd)"
+make_green '行き先が / . ..'          $'all:\n\t@a="$$(cd /abs && pwd)" b="$$(cd ./x && pwd)" c="$$(cd .. && pwd)" d="$$(cd "../x" && pwd)" e="$$(cd . && pwd)"'
+make_green 'コメント行'               $'# x := $(shell cd sub && pwd)'
+make_green 'define の中'              $'define T\n\t@x="$$(cd sub && pwd)"\nendef'
+make_green 'allow の印'               $'all:\n\t@x="$$(cd sub && pwd)" # cdpath: allow 理由'
+make_green '置換の外の cd'            $'all:\n\tcd sub && make'
+
 printf 'Test 3: 発見が壊れたら緑にしない / 発見したファイルを全部見る\n'
 RC=0; OUT="$(CHECK_CDPATH_FILES="$(printf '%s\n' "$ROOT_DIR/Makefile" "$WORK/__missing__.sh")" "$CHECK" 2>&1)" || RC=$?
 if [ "$RC" -ne 0 ] && grep -qF '__missing__.sh' <<< "$OUT"; then ok "一覧にある不在のファイルは rc≠0"; else bad "不在のファイルを黙って飛ばした (rc=$RC): $OUT"; fi
@@ -85,6 +116,12 @@ RC=0; OUT="$(cd "$ROOT_DIR" && CHECK_CDPATH_DISCOVER=false "$CHECK" 2>&1)" || RC
 if [ "$RC" -ne 0 ] && grep -qF '緑にしない' <<< "$OUT"; then ok "発見の失敗は rc≠0"; else bad "発見の失敗を緑にした (rc=$RC): $OUT"; fi
 RC=0; OUT="$(cd "$ROOT_DIR" && CHECK_CDPATH_DISCOVER=true "$CHECK" 2>&1)" || RC=$?
 if [ "$RC" -ne 0 ] && grep -qF '下限' <<< "$OUT"; then ok "発見が 0 件なら rc≠0"; else bad "発見 0 件を緑にした (rc=$RC): $OUT"; fi
+# Makefile の入力: 本物の発見で repo の Makefile が検査に届く / 下限に満たなければ緑にしない
+RC=0; OUT="$("$CHECK" 2>&1)" || RC=$?
+n_mk="$(sed -n 's/.*うち Makefile \([0-9][0-9]*\)).*/\1/p' <<< "$OUT")"
+if [ "$RC" -eq 0 ] && [ "${n_mk:-0}" -ge 20 ]; then ok "repo の Makefile ${n_mk} 本を検査する"; else bad "repo の Makefile が検査に届かない (rc=$RC): $OUT"; fi
+RC=0; OUT="$(CHECK_CDPATH_MIN_MAKEFILES=100000 "$CHECK" 2>&1)" || RC=$?
+if [ "$RC" -ne 0 ] && grep -qF 'Makefile の対象が' <<< "$OUT"; then ok "Makefile が下限に満たなければ rc≠0"; else bad "Makefile の下限が効かない (rc=$RC): $OUT"; fi
 
 printf 'Test 4: 正解役 — 落とす形は CDPATH を export した bash で実際にパスが壊れ、通す形は壊れない\n'
 mkdir -p "$WORK/oracle/sub"
@@ -101,6 +138,24 @@ fi
 RC=0; OUT="$(CHECK_CDPATH_FILES="$WORK/oracle/red.sh" "$CHECK" 2>&1)" || RC=$?
 if [ "$RC" -ne 0 ]; then ok "検査は正解役の壊れる形を落とす"; else bad "検査が正解役の壊れる形を通した: $OUT"; fi
 RC=0; OUT="$(CHECK_CDPATH_FILES="$WORK/oracle/green.sh" "$CHECK" 2>&1)" || RC=$?
+if [ "$RC" -eq 0 ]; then ok "検査は正解役の壊れない形を通す"; else bad "検査が正解役の壊れない形を落とした: $OUT"; fi
+
+printf 'Test 5: 正解役 — Makefile で落とす形は CDPATH の下の本物の make で壊れ、通す形は壊れない\n'
+mkdir -p "$WORK/mkoracle/a/sub" "$WORK/mkoracle/b/sub"
+printf '%s\n' 'red:' $'\t@printf "[%s]\\n" "$$(cd sub && pwd)"' 'SH := $(shell cd sub && pwd)' 'shred:' $'\t@printf "[%s]\\n" "$(SH)"' > "$WORK/mkoracle/a/Makefile"
+printf '%s\n' 'green:' $'\t@printf "[%s]\\n" "$$(CDPATH= cd sub && pwd)" "$$(cd ./sub && pwd)"' > "$WORK/mkoracle/a/green.mk"
+want="[$(cd "$WORK/mkoracle/a/sub" && pwd)]"
+mk_red="$(cd "$WORK/mkoracle/a" && CDPATH="$WORK/mkoracle/b" make -s red)"
+mk_sh="$(cd "$WORK/mkoracle/a" && CDPATH="$WORK/mkoracle/b" make -s shred)"
+mk_green="$(cd "$WORK/mkoracle/a" && CDPATH="$WORK/mkoracle/b" make -s -f green.mk green)"
+if [ "$mk_red" != "$want" ] && [ "$mk_sh" != "$want" ] && [ "$mk_green" = "$want"$'\n'"$want" ]; then
+  ok "本物の make: \$\$(cd と \$(shell cd は CDPATH の側へ移り、CDPATH= と ./ は手元を返す"
+else
+  bad "正解役が想定と違う (\$\$(cd: [$mk_red] / \$(shell: [$mk_sh] / 通す形: [$mk_green] / 期待: [$want])"
+fi
+RC=0; OUT="$(CHECK_CDPATH_FILES="$(printf '%s\n' "$WORK/mkoracle/a/Makefile" "$WORK/clean.sh")" "$CHECK" 2>&1)" || RC=$?
+if [ "$RC" -ne 0 ] && [ "$(grep -c 'Makefile:' <<< "$OUT")" -eq 2 ]; then ok "検査は正解役の壊れる 2 行を落とす"; else bad "検査が正解役の壊れる形を通した: $OUT"; fi
+RC=0; OUT="$(CHECK_CDPATH_FILES="$(printf '%s\n' "$WORK/mkoracle/a/green.mk" "$WORK/clean.sh")" "$CHECK" 2>&1)" || RC=$?
 if [ "$RC" -eq 0 ]; then ok "検査は正解役の壊れない形を通す"; else bad "検査が正解役の壊れない形を落とした: $OUT"; fi
 
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails"; exit 1; }
