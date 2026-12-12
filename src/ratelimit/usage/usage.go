@@ -174,45 +174,58 @@ type reportLimit struct {
 	} `json:"scope"`
 }
 
-// rawLabel は枠の種類を result の文の元ラベル ("Current session" 等) へ写す。ラベルと窓幅は文の経路と同じ
-// labelFor / windowMinsFor で決める (Claude 枠のラベルの出典を 1 つに保つ)。知らない種類は空。
-func (l reportLimit) rawLabel() string {
-	switch l.Kind {
-	case "session":
-		return "Current session"
-	case "weekly_all":
-		return "Current week (all models)"
-	case "weekly_scoped":
-		if l.Scope != nil && l.Scope.Model != nil && l.Scope.Model.DisplayName != "" {
-			return "Current week (" + termsafe.PlainLine(l.Scope.Model.DisplayName) + ")"
-		}
-	}
-	return ""
-}
+// scopedNameMax はモデル別の週の枠のラベルに入れるモデル名の上限 (字)。サーバの文字列で表の列幅を崩さない。
+const scopedNameMax = 24
 
-// windowsFromLimits は usage_report の枠を Window にする。知らない種類・使用率の無い枠・読めない時刻の枠は返さず、
-// 返さなかった枠を skipped に数える (呼び出し側が文の解析へ落ちるかを決める)。
-func windowsFromLimits(limits []reportLimit) (ws []Window, skipped []string) {
+// windowsFromLimits は usage_report の枠を Window にする。ok が偽なら構造を使わない (呼び出し側は文の解析へ落ちる)。
+// ok にするのは session と weekly_all がちょうど 1 つずつ読めたときだけ: どちらかが欠けた snapshot を成功にすると、-check は
+// 判定不能になり、pro-con は「枠が無い」になる。知らない種類は無視する (サーバが種類を足しただけで取得を失敗させない)。
+// 知っている種類が読めないとき (使用率が無い・範囲の外・時刻が読めない・使用率があるのにリセット時刻が無い) と、
+// 同じラベルが 2 つあるとき (Find がどちらを返すかが並び順で決まる) は ok を偽にする。
+func windowsFromLimits(limits []reportLimit) (ws []Window, ok bool) {
+	week := windowMinsFor("Current week")
+	seen := map[string]bool{}
 	for _, l := range limits {
-		raw := l.rawLabel()
-		if raw == "" || l.Percent == nil {
-			skipped = append(skipped, l.Kind)
+		var label string
+		var mins int64
+		switch l.Kind {
+		case "session":
+			label, mins = "5h", windowMinsFor("Current session")
+		case "weekly_all":
+			label, mins = "7d", week
+		case "weekly_scoped":
+			if l.Scope == nil || l.Scope.Model == nil {
+				return nil, false
+			}
+			name := termsafe.ClipRunes(termsafe.PlainLine(l.Scope.Model.DisplayName), scopedNameMax)
+			if name == "" {
+				return nil, false
+			}
+			label, mins = "7d("+name+")", week
+		default:
 			continue
 		}
-		w := Window{Label: labelFor(raw), Percent: int(math.Floor(*l.Percent)), WindowMins: windowMinsFor(raw)}
-		if l.ResetsAt == nil {
-			w.Unused = true // 窓が最初の消費で開く前 (Window.Unused の doc)
-		} else {
+		if l.Percent == nil || *l.Percent < 0 || *l.Percent > 100 || seen[label] {
+			return nil, false
+		}
+		seen[label] = true
+		w := Window{Label: label, Percent: int(math.Floor(*l.Percent)), WindowMins: mins}
+		switch {
+		case l.ResetsAt != nil:
 			t, err := time.Parse(time.RFC3339Nano, *l.ResetsAt)
 			if err != nil {
-				skipped = append(skipped, l.Kind)
-				continue
+				return nil, false
 			}
 			w.ResetAt = t.Local()
+		case w.Percent == 0:
+			w.Unused = true // 窓が最初の消費で開く前 (Window.Unused の doc)
+		default:
+			// 使用率があるのにリセット時刻が無い: Unused にすると -check が超過を「未使用」と読む。推測せず文へ落とす
+			return nil, false
 		}
 		ws = append(ws, w)
 	}
-	return ws, skipped
+	return ws, seen["5h"] && seen["7d"]
 }
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
@@ -226,9 +239,8 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 	if res.IsError {
 		return nil, errors.New("/usage がエラーを返した")
 	}
-	// 構造の枠を主に読む。全部読めたときだけ使い、文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが
-	// 変わる)。読めない枠が 1 つでもあれば、欠けた snapshot を返さないよう文の解析へ落ちる
-	if ws, skipped := windowsFromLimits(res.limits); len(ws) > 0 && len(skipped) == 0 {
+	// 構造の枠を主に読み、読めたら文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが変わる)
+	if ws, ok := windowsFromLimits(res.limits); ok {
 		return &Snapshot{Windows: ws}, nil
 	}
 	snap, err := Parse(res.Result, now)
@@ -356,7 +368,7 @@ func parseVersion(out string) string {
 // 1 枠だけ黙って欠落しないよう case-insensitive にする (parseResetTime 側で小文字化して parse)。
 // used と resets の間には経過の区切り ("3h 5m of 5h ·" / "day 3 of 7 ·") が挟まることがある (2.1.346)。
 var lineRe = regexp.MustCompile(
-	`^(Current [^:]+):\s*(\d+)%\s+used\s+.\s+(?:.*?\s+.\s+)?resets\s+([A-Z][a-z]{2}\s+\d{1,2})\s+at\s+(\d{1,2}(?::\d{2})?\s*(?i:[ap]m))`)
+	`^(Current [^:]+):\s*(\d+)%\s+used\s+.\s+(.*?\s+.\s+)?resets\s+([A-Z][a-z]{2}\s+\d{1,2})\s+at\s+(\d{1,2}(?::\d{2})?\s*(?i:[ap]m))`)
 
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
@@ -371,9 +383,11 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 		if !strings.HasPrefix(line, "Current ") {
 			continue
 		}
+		hasResets := strings.Contains(strings.ToLower(line), "resets")
 		m := lineRe.FindStringSubmatch(line)
-		if m == nil {
-			if strings.Contains(line, "resets") {
+		// 区切りの部分に resets があれば、日付の形に合わない resets を飛ばして後ろの別の resets を読んだ形なので採らない
+		if m == nil || strings.Contains(strings.ToLower(m[3]), "resets") {
+			if hasResets {
 				unread = append(unread, line)
 			}
 			continue
@@ -384,7 +398,7 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 			unread = append(unread, line)
 			continue
 		}
-		reset, err := parseResetTime(m[3], m[4], now)
+		reset, err := parseResetTime(m[4], m[5], now)
 		if err != nil {
 			unread = append(unread, line)
 			continue

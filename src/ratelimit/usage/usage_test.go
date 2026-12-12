@@ -489,8 +489,8 @@ func TestParseStreamLimitWithoutResetIsUnused(t *testing.T) {
 	}
 }
 
-// 構造に読めない枠 (知らない種類) があれば、構造の読めた枠だけを返さず文の解析へ落ちる。
-func TestParseStreamFallsBackToResultWhenALimitIsUnknown(t *testing.T) {
+// 構造に session が無ければ、構造の読めた枠だけを返さず文の解析へ落ちる (知らない種類は数えない)。
+func TestParseStreamFallsBackToResultWhenSessionIsMissing(t *testing.T) {
 	out := `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` +
 		`{"kind":"weekly_all","percent":99,"resets_at":"2026-12-17T23:00:00+00:00","scope":null},` +
 		`{"kind":"monthly","percent":1,"resets_at":"2026-12-31T00:00:00+00:00","scope":null}]}}}
@@ -513,4 +513,70 @@ func jsonString(s string) string {
 		panic(err)
 	}
 	return string(b)
+}
+
+// 構造の枠が読めない形では、構造を使わず文 (7d が 23%) から読む。
+func TestParseStreamFallsBackToResultWhenLimitsAreUnusable(t *testing.T) {
+	const all = `{"kind":"weekly_all","percent":99,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}`
+	const sess = `{"kind":"session","percent":50,"resets_at":"2026-12-12T13:40:00+00:00","scope":null}`
+	for _, c := range []struct{ name, limits string }{
+		{"weekly_all が無い", sess},
+		{"使用率があるのにリセット時刻が無い", `{"kind":"session","percent":90,"resets_at":null,"scope":null},` + all},
+		{"同じ種類が 2 つ", sess + "," + sess + "," + all},
+		{"時刻が読めない", `{"kind":"session","percent":50,"resets_at":"tomorrow","scope":null},` + all},
+		{"使用率が無い", `{"kind":"session","percent":null,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + all},
+		{"使用率が範囲の外", `{"kind":"session","percent":120,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` + all},
+		{"モデル別の枠に名前が無い", sess + "," + all + `,{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":{"model":{"display_name":""}}}`},
+	} {
+		out := `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` + c.limits + `]}}}
+{"type":"result","result":` + jsonString(result2_1_346) + `,"is_error":false}`
+		snap, err := ParseStream([]byte(out), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
+		if err != nil {
+			t.Errorf("%s: ParseStream: %v", c.name, err)
+			continue
+		}
+		if w, ok := snap.Find("7d"); !ok || w.Percent != 23 {
+			t.Errorf("%s: 7d = %+v, %v (文の 23%% を期待。構造を使った)", c.name, w, ok)
+		}
+	}
+}
+
+// 知らない種類は無視し、session と weekly_all が読めれば構造を使う (サーバが種類を足しただけで文へ落とさない)。
+// モデル名に "all models" を含んでも、週の枠 (7d) と取り違えない。
+func TestParseStreamUsesLimitsDespiteUnknownKindAndOddModelName(t *testing.T) {
+	out := `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` +
+		`{"kind":"weekly_scoped","percent":7,"resets_at":"2026-12-17T23:00:00+00:00","scope":{"model":{"display_name":"Sonnet (all models)"}}},` +
+		`{"kind":"monthly_extra","percent":null,"resets_at":null,"scope":null},` +
+		`{"kind":"session","percent":6,"resets_at":"2026-12-12T13:40:00+00:00","scope":null},` +
+		`{"kind":"weekly_all","percent":22,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}]}}}
+{"type":"result","result":"Current month (extra usage): $0.00 of $50 · resets Jan 1 at 12am","is_error":false}`
+	snap, err := ParseStream([]byte(out), time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("7d"); !ok || w.Percent != 22 {
+		t.Errorf("7d = %+v, %v (weekly_all の 22%% を期待)", w, ok)
+	}
+	if w, ok := snap.Find("5h"); !ok || w.Percent != 6 {
+		t.Errorf("5h = %+v, %v", w, ok)
+	}
+	if w, ok := snap.Find("7d(Sonnet (all models))"); !ok || w.Percent != 7 {
+		t.Errorf("モデル別の枠 = %+v, %v (%+v)", w, ok, snap.Windows)
+	}
+}
+
+// 文の経路で、resets を持つのに読めない行の形を 1 つずつ誤りにする。
+func TestParseFailsOnUnreadableRowShapes(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	const week = "\nCurrent week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"
+	for _, c := range []struct{ name, row string }{
+		{"日付として読めない", "Current session: 88% used · resets Feb 30 at 9am (Asia/Tokyo)"},
+		{"大文字の Resets", "Current session: 88% used · Resets Dec 12 at 9:30am (Asia/Tokyo)"},
+		{"後ろの別の resets まで伸びる", "Current session: 88% used · resets in 2h 5m · weekly 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"},
+		{"使用率が数として読めない", "Current session: 99999999999999999999% used · resets Dec 12 at 9:30am (Asia/Tokyo)"},
+	} {
+		if snap, err := Parse(c.row+week, now); err == nil {
+			t.Errorf("%s: 成功した: %+v", c.name, snap.Windows)
+		}
+	}
 }
