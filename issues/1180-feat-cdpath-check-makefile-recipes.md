@@ -35,6 +35,21 @@
 
 ## 進捗
 
-- [ ] 設計 (Makefile の数え方・recipe の行の見分け方)
-- [ ] 実装とテスト (検出する形・合格の形・検出しない形を 1 件ずつ)
-- [ ] 実装をわざと壊して、足したテストが落ちることを確かめる
+- [x] 設計 (Makefile の数え方・recipe の行の見分け方)
+- [x] 実装とテスト (検出する形・合格の形・検出しない形を 1 件ずつ)
+- [x] 実装をわざと壊して、足したテストが落ちることを確かめる
+
+### 決めたこと (2026-12-12)
+
+- recipe の行を見分けない: Makefile の全部の行 (コメントの行と `define`〜`endef` を除く) で `$$(cd` と `$(shell cd` / `${shell cd` を探す。
+  タブ・ルール行の `;` の後・`.RECIPEPREFIX` を変えた recipe を、見分け方の誤りで取りこぼさないため。recipe の外に `$$(cd` を書く理由は無いので誤検出は起きにくい
+- 合格の形は shell script と同じ: `CDPATH= cd` / `CDPATH='' cd`、行き先が `/`・`.`・`..` で始まる。変数の行き先 (`"$$var"`) は落とす。行内の `cdpath: allow` は許す
+- `--min` は shell script の数だけに掛ける (Makefile を持たない repo で下限の意味を変えない)。Makefile の件数は最後の行に「うち Makefile N」と出す
+- dotfiles の lint の経路 (`scripts/check_cdpath_before_cd_capture.sh`) は Makefile の一覧も `CHECK_CDPATH_FILES` に入れ、Makefile の下限を別に持つ (`CHECK_CDPATH_MIN_MAKEFILES`。今は 20。dotfiles の Makefile は 32 本)
+- 検出しない形 (冒頭に書いた): バックスラッシュの継続行で `$$(` の後に改行する形・`define` の中・`include` 先や変数で組んだ置換・`unexport CDPATH` と同じ行の `unset CDPATH` による免除
+
+### 検証
+
+- 本物の make (3.81) を CDPATH つきで起こす oracle のテストを置き、検出する形が実際に 2 行・空白つなぎの値を出し、合格の形が手元の dir を返すことを確かめた
+- dotfiles 全体で 551 ファイル (うち Makefile 32) に該当なし
+- 変異 6 本 (Makefile の名前の判定 / `$(shell` の検出 / `.` で始まる名前の合格 / `define` の除外 / 2 つ目の置換 / lint の経路の配線) は、どれも想定したテストが落ちた
