@@ -489,14 +489,6 @@ func TestParseStreamLimitWithoutResetIsUnused(t *testing.T) {
 	}
 }
 
-func jsonString(s string) string {
-	b, err := json.Marshal(s)
-	if err != nil {
-		panic(err)
-	}
-	return string(b)
-}
-
 const (
 	limAll  = `{"kind":"weekly_all","percent":99,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}`
 	limSess = `{"kind":"session","percent":50,"resets_at":"2026-12-12T13:40:00+00:00","scope":null}`
@@ -504,8 +496,13 @@ const (
 
 // streamOf は limits (JSON の要素の列) と result の文から stream-json の出力を組む。
 func streamOf(limits, result string) []byte {
+	res, _ := json.Marshal(struct { // 文字列と bool だけの値は Marshal に失敗しない
+		Type    string `json:"type"`
+		Result  string `json:"result"`
+		IsError bool   `json:"is_error"`
+	}{"result", result, false})
 	return []byte(`{"type":"assistant","usage_report":{"rate_limits":{"limits":[` + limits + `]}}}
-{"type":"result","result":` + jsonString(result) + `,"is_error":false}`)
+` + string(res))
 }
 
 // 5h (scope の無い session) の値が欠ける・2 つあるときは、文へ落とさず誤りにする
