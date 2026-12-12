@@ -288,7 +288,7 @@ func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
 		}
 		sl.w, sl.err = limitWindow(l, label, mins)
 	}
-	if sl := judged["5h"]; sl != nil && !(sl.n == 1 && sl.shapes) {
+	if sl := judged["5h"]; sl != nil && (sl.n != 1 || !sl.shapes) {
 		if sl.n > 1 {
 			return limitsRead{}, errors.New("session の枠が 2 つある")
 		}
