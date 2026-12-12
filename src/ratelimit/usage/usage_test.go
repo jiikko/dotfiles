@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -379,4 +380,137 @@ func testPendingCardShape(t *testing.T, now time.Time, cx, cl Part, like []Windo
 			}
 		}
 	}
+}
+
+// 2.1.346 の result: session と週 (all models) の行は used と resets の間に経過の区切りを挟む。
+const result2_1_346 = `Current session: 88% used · 3h 5m of 5h · resets Dec 12 at 9:30am (Asia/Tokyo)
+Current week (all models): 23% used · day 3 of 7 · resets Dec 16 at 6pm (Asia/Tokyo)
+Current week (Fable): 0% used · resets Dec 16 at 6pm (Asia/Tokyo)`
+
+func TestParseReadsRowsWithProgressSeparator(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	snap, err := Parse(result2_1_346, now)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	for _, c := range []struct {
+		label string
+		pct   int
+		reset time.Time
+	}{
+		{"5h", 88, time.Date(2026, 12, 12, 9, 30, 0, 0, time.Local)},
+		{"7d", 23, time.Date(2026, 12, 16, 18, 0, 0, 0, time.Local)},
+		{"7d(Fable)", 0, time.Date(2026, 12, 16, 18, 0, 0, 0, time.Local)},
+	} {
+		w, ok := snap.Find(c.label)
+		if !ok {
+			t.Fatalf("%s の枠が無い: %+v", c.label, snap.Windows)
+		}
+		if w.Percent != c.pct || !w.ResetAt.Equal(c.reset) {
+			t.Errorf("%s = %d%% %v, want %d%% %v", c.label, w.Percent, w.ResetAt, c.pct, c.reset)
+		}
+	}
+}
+
+// resets を持つのに読めない行があれば、読めた枠だけの snapshot を成功にしない (5h が欠けたまま共有される)。
+func TestParseFailsWhenRowWithResetsIsUnreadable(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	in := "Current session: 88% used · resets in 2 hours\n" +
+		"Current week (Fable): 0% used · resets Dec 16 at 6pm (Asia/Tokyo)"
+	snap, err := Parse(in, now)
+	if err == nil {
+		t.Fatalf("読めない行があるのに成功した: %+v", snap.Windows)
+	}
+	if !strings.Contains(err.Error(), "Current session") {
+		t.Errorf("誤りに読めなかった行が無い: %v", err)
+	}
+}
+
+// resets の無い行 (消費が始まっていない枠) は誤りにせず読み飛ばす。
+func TestParseSkipsRowWithoutResets(t *testing.T) {
+	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
+	snap, err := Parse("Current session: 0% used\nCurrent week (all models): 23% used · day 3 of 7 · resets Dec 16 at 6pm (Asia/Tokyo)", now)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if _, ok := snap.Find("5h"); ok {
+		t.Errorf("resets の無い行を枠にした: %+v", snap.Windows)
+	}
+	if w, ok := snap.Find("7d"); !ok || w.Percent != 23 {
+		t.Errorf("7d = %+v, %v", w, ok)
+	}
+}
+
+// 2.1.346 で実測した stream-json の usage_report (値は観測のまま。result の文はわざと読めない形にし、構造から読んだことを見る)。
+const streamWithLimits = `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` +
+	`{"kind":"session","group":"session","percent":6,"resets_at":"2026-12-12T13:40:00.482831+00:00","scope":null},` +
+	`{"kind":"weekly_all","group":"weekly","percent":22,"resets_at":"2026-12-17T23:00:00.482852+00:00","scope":null},` +
+	`{"kind":"weekly_scoped","group":"weekly","percent":0,"resets_at":"2026-12-17T23:00:00+00:00","scope":{"model":{"display_name":"Fable"},"surface":null}}` +
+	`]}}}
+{"type":"result","result":"Current session: 6% used · resets someday","is_error":false}`
+
+func TestParseStreamReadsUsageReportLimits(t *testing.T) {
+	snap, err := ParseStream([]byte(streamWithLimits), time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	for _, c := range []struct {
+		label string
+		pct   int
+		reset time.Time
+		mins  int64
+	}{
+		{"5h", 6, time.Date(2026, 12, 12, 13, 40, 0, 482831000, time.UTC), 5 * 60},
+		{"7d", 22, time.Date(2026, 12, 17, 23, 0, 0, 482852000, time.UTC), 7 * 24 * 60},
+		{"7d(Fable)", 0, time.Date(2026, 12, 17, 23, 0, 0, 0, time.UTC), 7 * 24 * 60},
+	} {
+		w, ok := snap.Find(c.label)
+		if !ok {
+			t.Fatalf("%s の枠が無い: %+v", c.label, snap.Windows)
+		}
+		if w.Percent != c.pct || !w.ResetAt.Equal(c.reset) || w.WindowMins != c.mins || w.Unused {
+			t.Errorf("%s = %+v, want %d%% %v %d 分", c.label, w, c.pct, c.reset, c.mins)
+		}
+	}
+}
+
+// resets_at が null の枠は「枠はあるが消費が始まっていない」(Unused) として返し、欠けた枠にしない。
+func TestParseStreamLimitWithoutResetIsUnused(t *testing.T) {
+	out := `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` +
+		`{"kind":"session","percent":0,"resets_at":null,"scope":null},` +
+		`{"kind":"weekly_all","percent":22,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}]}}}
+{"type":"result","result":"","is_error":false}`
+	snap, err := ParseStream([]byte(out), time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("5h"); !ok || !w.Unused || !w.ResetAt.IsZero() {
+		t.Errorf("5h = %+v, %v (Unused でリセット時刻なしを期待)", w, ok)
+	}
+}
+
+// 構造に読めない枠 (知らない種類) があれば、構造の読めた枠だけを返さず文の解析へ落ちる。
+func TestParseStreamFallsBackToResultWhenALimitIsUnknown(t *testing.T) {
+	out := `{"type":"assistant","usage_report":{"rate_limits":{"limits":[` +
+		`{"kind":"weekly_all","percent":99,"resets_at":"2026-12-17T23:00:00+00:00","scope":null},` +
+		`{"kind":"monthly","percent":1,"resets_at":"2026-12-31T00:00:00+00:00","scope":null}]}}}
+` + `{"type":"result","result":` + jsonString(result2_1_346) + `,"is_error":false}`
+	snap, err := ParseStream([]byte(out), time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local))
+	if err != nil {
+		t.Fatalf("ParseStream: %v", err)
+	}
+	if w, ok := snap.Find("7d"); !ok || w.Percent != 23 {
+		t.Errorf("7d = %+v, %v (文の 23%% を期待)", w, ok)
+	}
+	if _, ok := snap.Find("5h"); !ok {
+		t.Errorf("5h が無い: %+v", snap.Windows)
+	}
+}
+
+func jsonString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
 }

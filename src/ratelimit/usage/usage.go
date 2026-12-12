@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -158,6 +159,60 @@ type streamResult struct {
 	Result   string
 	IsError  bool
 	noLimits bool
+	limits   []reportLimit // usage_report.rate_limits.limits (無い・空なら nil)
+}
+
+// reportLimit は usage_report.rate_limits.limits の 1 枠 (2.1.346 で実測した形)。
+type reportLimit struct {
+	Kind     string   `json:"kind"`      // "session" / "weekly_all" / "weekly_scoped"
+	Percent  *float64 `json:"percent"`   // 使用率
+	ResetsAt *string  `json:"resets_at"` // ISO 8601。null = 窓が開いていない
+	Scope    *struct {
+		Model *struct {
+			DisplayName string `json:"display_name"`
+		} `json:"model"`
+	} `json:"scope"`
+}
+
+// rawLabel は枠の種類を result の文の元ラベル ("Current session" 等) へ写す。ラベルと窓幅は文の経路と同じ
+// labelFor / windowMinsFor で決める (Claude 枠のラベルの出典を 1 つに保つ)。知らない種類は空。
+func (l reportLimit) rawLabel() string {
+	switch l.Kind {
+	case "session":
+		return "Current session"
+	case "weekly_all":
+		return "Current week (all models)"
+	case "weekly_scoped":
+		if l.Scope != nil && l.Scope.Model != nil && l.Scope.Model.DisplayName != "" {
+			return "Current week (" + termsafe.PlainLine(l.Scope.Model.DisplayName) + ")"
+		}
+	}
+	return ""
+}
+
+// windowsFromLimits は usage_report の枠を Window にする。知らない種類・使用率の無い枠・読めない時刻の枠は返さず、
+// 返さなかった枠を skipped に数える (呼び出し側が文の解析へ落ちるかを決める)。
+func windowsFromLimits(limits []reportLimit) (ws []Window, skipped []string) {
+	for _, l := range limits {
+		raw := l.rawLabel()
+		if raw == "" || l.Percent == nil {
+			skipped = append(skipped, l.Kind)
+			continue
+		}
+		w := Window{Label: labelFor(raw), Percent: int(math.Floor(*l.Percent)), WindowMins: windowMinsFor(raw)}
+		if l.ResetsAt == nil {
+			w.Unused = true // 窓が最初の消費で開く前 (Window.Unused の doc)
+		} else {
+			t, err := time.Parse(time.RFC3339Nano, *l.ResetsAt)
+			if err != nil {
+				skipped = append(skipped, l.Kind)
+				continue
+			}
+			w.ResetAt = t.Local()
+		}
+		ws = append(ws, w)
+	}
+	return ws, skipped
 }
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
@@ -170,6 +225,11 @@ func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 	}
 	if res.IsError {
 		return nil, errors.New("/usage がエラーを返した")
+	}
+	// 構造の枠を主に読む。全部読めたときだけ使い、文とは照合しない (文は表示のための書式で、CLI のバージョンで区切りが
+	// 変わる)。読めない枠が 1 つでもあれば、欠けた snapshot を返さないよう文の解析へ落ちる
+	if ws, skipped := windowsFromLimits(res.limits); len(ws) > 0 && len(skipped) == 0 {
+		return &Snapshot{Windows: ws}, nil
 	}
 	snap, err := Parse(res.Result, now)
 	switch {
@@ -198,8 +258,19 @@ func parseStream(out []byte) (streamResult, error) {
 		if err := json.Unmarshal([]byte(line), &r); err != nil {
 			return streamResult{}, fmt.Errorf("/usage 出力の JSON パース失敗: %w", err)
 		}
-		if r.UsageReport != nil && string(r.UsageReport.RateLimits) == "null" {
-			res.noLimits = true
+		if r.UsageReport != nil {
+			switch rl := r.UsageReport.RateLimits; {
+			case string(rl) == "null":
+				res.noLimits = true
+			case len(rl) > 0:
+				var v struct {
+					Limits []reportLimit `json:"limits"`
+				}
+				// 形が想定と違えば構造を使わず文の解析に任せる (文の側が読めなければそこで誤りになる)
+				if json.Unmarshal(rl, &v) == nil {
+					res.limits = v.Limits
+				}
+			}
 		}
 		if r.Result != nil && (r.Type == "" || r.Type == "result") {
 			res.Result, res.IsError, found = *r.Result, r.IsError, true
@@ -283,25 +354,39 @@ func parseVersion(out string) string {
 // 中点は環境により U+00B7 (·) のことがあるため \s+.\s+ で 1 文字だけ許容する。
 // 時刻は "3:10am" (分あり) と "8am" (正時・分なし) の両形式があり、am/pm は大文字表記でも
 // 1 枠だけ黙って欠落しないよう case-insensitive にする (parseResetTime 側で小文字化して parse)。
+// used と resets の間には経過の区切り ("3h 5m of 5h ·" / "day 3 of 7 ·") が挟まることがある (2.1.346)。
 var lineRe = regexp.MustCompile(
-	`(Current [^:]+):\s*(\d+)%\s+used\s+.\s+resets\s+([A-Z][a-z]{2}\s+\d{1,2})\s+at\s+(\d{1,2}(?::\d{2})?\s*(?i:[ap]m))`)
+	`^(Current [^:]+):\s*(\d+)%\s+used\s+.\s+(?:.*?\s+.\s+)?resets\s+([A-Z][a-z]{2}\s+\d{1,2})\s+at\s+(\d{1,2}(?::\d{2})?\s*(?i:[ap]m))`)
 
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
+// resets を持つ `Current` の行が 1 つでも読めなければエラーにする: 読める枠だけを返すと、5h が欠けた snapshot が
+// 成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
+// resets の無い `Current` の行 (消費が始まっていない枠) は読み飛ばす (pro-con の usageOf はその枠を 0% として扱う)。
 func Parse(result string, now time.Time) (*Snapshot, error) {
-	matches := lineRe.FindAllStringSubmatch(result, -1)
-	if len(matches) == 0 {
-		return nil, errors.New("/usage 出力から利用枠を検出できず")
-	}
 	snap := &Snapshot{}
-	for _, m := range matches {
+	var unread []string
+	for line := range strings.Lines(result) {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "Current ") {
+			continue
+		}
+		m := lineRe.FindStringSubmatch(line)
+		if m == nil {
+			if strings.Contains(line, "resets") {
+				unread = append(unread, line)
+			}
+			continue
+		}
 		raw := strings.TrimSpace(m[1])
 		pct, err := strconv.Atoi(m[2])
 		if err != nil {
+			unread = append(unread, line)
 			continue
 		}
 		reset, err := parseResetTime(m[3], m[4], now)
 		if err != nil {
+			unread = append(unread, line)
 			continue
 		}
 		snap.Windows = append(snap.Windows, Window{
@@ -311,8 +396,12 @@ func Parse(result string, now time.Time) (*Snapshot, error) {
 			WindowMins: windowMinsFor(raw),
 		})
 	}
+	if len(unread) > 0 {
+		return nil, fmt.Errorf("/usage 出力の利用枠の行を読めない (%d 行): %q", len(unread),
+			termsafe.ClipRunes(termsafe.PlainLine(unread[0]), 80))
+	}
 	if len(snap.Windows) == 0 {
-		return nil, errors.New("/usage 出力の利用枠をパースできず")
+		return nil, errors.New("/usage 出力から利用枠を検出できず")
 	}
 	return snap, nil
 }
