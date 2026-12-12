@@ -15,7 +15,7 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 
 ## 設計
 
-- **codex が許可されている環境の定義を 1 か所にする**: `CLAUDE_CODEX` が空か `on` のマシン (知らない値は使わない側に倒す)。指示があるときだけ使うマシンは
+- **codex が許可されている環境の定義を 1 か所にする**: `bin/codex-allowed` が rc=0 を返すマシン (`CLAUDE_CODEX` が空か `on` で codex が入っている。環境変数が無ければ settings.local.json を読む。知らない値は使わない側に倒す)。指示があるときだけ使うマシンは
   `~/.claude/settings.local.json` の env に置く (マシンごとの設定。dotfiles の settings.json には書かない)。正本は `_claude/CLAUDE.md`「レビュー方針」
 - **Stop hook commit-followup-check**: 実装の commit なら、最初の段で codex-review を背景で起こす (`_claude/hooks/lib/commit_followup_check.py` の `codex_allowed`)。
   最初に置くのは、6 周の長い run を先に走らせ、その間に見直し・振り返り・rule-harvest を進めるため。md だけの commit では起こさない
@@ -80,3 +80,21 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
   e codex が exp の中に入れ子の repo を作ると `worktree remove` が止まる (登録が残る。手順 6 は外せなければ `<work>` を消さずに報告する) /
   g luna が「自作の検査・ゲートの敵対的レビューは上位モデル」に入るか (issue 1163 で未実測)
 - 却下: h「memory の索引の行が古い」→ 索引 (`MEMORY.md` の 6 行目) は 12-13 の内容に直っていた。レビューが読んだ時点の写しが古かったとみられる
+
+## 反証レビュー 3 本目 (opus。使う人の目で 3 つの場面 (hook から・範囲の敵対的・未コミット変更) を頭から辿る) の結果
+
+指摘 6 件・要確認 6 件。指摘 6 件と要確認 5 件 (a・b・c・d・f) を直し、e は黙って通る形だけを直した。却下はなし
+(wip(codex-review): 3 本目のレビューの指摘を直す)。
+
+- 指摘 1・2: `<repo>` を本体に固定した結果、`HEAD` や未コミット変更の基点が本体の HEAD に解決され、worktree で作業したときに別の差分・別の木を読む /
+  未コミット変更のとき `<repo>` と `<対象の tree>` を控える段が無い → 手順 2 で、モードによらず `<対象の tree>`・`<repo>`・対象の tree で解決した sha の 3 つを控える
+- 指摘 3: commit が対象でも R6 が未コミット変更を写す行を走らせる → 未コミット変更のときだけのブロックに分け、apply が失敗したら R6 を飛ばす
+- 指摘 4: キャッシュの置き場 `<work>/exp.cache` が worktree の外で $TMPDIR の外 → `<work>/exp.tmp` の下へ。`GOFLAGS=-mod=mod` と依存の取得も書いた
+  (workspace-write が $TMPDIR に書けるかは、codex のバージョンで未実測)
+- 指摘 5: rule-harvest の判定が `CLAUDE_CODEX` を指したまま (codex-allowed を迂回する) → `codex-allowed` を指す
+- 指摘 6: R6 の枠切れの読み方が無い → `codex-fanout` の `usage_limit_line` と同じ規則 (rc≠124・最後の `ERROR:` の塊が全部上限の行) を書いた
+- 要確認 a (worktree が統合された後の対象の tree) → hook の文と手順 2 に「無ければ本体の checkout」/ b (repo ごとの起こし方・指摘を直した commit での連鎖) →
+  repo ごとに 1 本ずつ直列、指摘を直しただけの commit では起こさない / c (無人の session で枠・疎通確認が通らない) → 段を飛ばして理由を報告 /
+  d (gap の run の起こし方) → R1 と同じ起こし方を書いた / f (依存の準備) → Go のコマンドを書いた
+- e (toplevel の比較が合わないと黙って通る) → 合わないときに echo を出し、R6 を飛ばすか `<work>` を残したと報告する形にした。
+  このマシンでは `~/dotfiles` は symlink ではないので起きない (レビューが `readlink -f` で確かめた)

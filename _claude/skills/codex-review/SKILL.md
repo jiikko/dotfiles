@@ -55,13 +55,20 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 ```
 
 - 出力は毎回ユニークなパスにする。`tmp/` 直下に置かない (直下に散ると掃除できない。dotfiles issue 774)
-- **commit / 基点付き差分が対象なら、対象の最も新しい commit (`{base}..{target}` なら `{target}`) で読み取り用の worktree を切り、R1〜R5 にはそこを読ませる** (`codex-run -C <work>/src`)。
-  6 周は長く、その間に同じ tree を編集する (Stop hook から起こしたときは、続く段が編集する) と、編集の途中の状態を読んだ指摘が返る。
-  worktree を足す・外す `<repo>` は、対象の tree ではなく本体の checkout にする (6 周の間に、作業した worktree が統合されて消えることがある)。
-  bare の repo など `--git-common-dir` の親が checkout でないときは、`git worktree list` の 1 行目を使う
-  未コミット変更が対象なら切れないので、走っている間はその tree を編集しない
+- **モードによらず、`<対象の tree>`・`<repo>`・`<対象の最も新しい commit>` の 3 つを控える** (以降はリテラルで使う):
+  - `<対象の tree>`: レビューする変更がある checkout の toplevel (`git rev-parse --show-toplevel`)。worktree で作業したならその worktree。commit が対象で、その worktree が統合されて無ければ本体の checkout
+  - `<repo>`: worktree を足す・外す本体の checkout。対象の tree ではなく本体にする (6 周の間に、作業した worktree が統合されて消えることがある)。
+    bare の repo など `--git-common-dir` の親が checkout でないときは、`git worktree list` の 1 行目を使う
+  - `<対象の最も新しい commit>`: 対象の tree で解決した sha。`HEAD` や branch 名のまま渡さない (`<repo>` で解決すると本体の HEAD になる)。未コミット変更なら対象の tree の HEAD
   ```bash
-  repo="$(git -C <対象の tree> rev-parse --path-format=absolute --git-common-dir)"; repo="${repo%/.git}"; echo "$repo"   # <repo>: 本体の checkout。控えて以降はリテラルで使う
+  git -C <対象の tree> rev-parse --show-toplevel
+  repo="$(git -C <対象の tree> rev-parse --path-format=absolute --git-common-dir)"; repo="${repo%/.git}"; echo "$repo"
+  git -C <対象の tree> rev-parse <commit・{target}・未コミット変更なら HEAD>
+  ```
+- **commit / 基点付き差分が対象なら、`<対象の最も新しい commit>` で読み取り用の worktree を切り、R1〜R5 にはそこを読ませる** (`codex-run -C <work>/src`)。
+  6 周は長く、その間に同じ tree を編集する (Stop hook から起こしたときは、続く段が編集する) と、編集の途中の状態を読んだ指摘が返る。
+  未コミット変更が対象なら切れないので、R1〜R5 は `-C <対象の tree>` で起こし、走っている間はその tree を編集しない
+  ```bash
   git -C <repo> worktree add --detach <work>/src <対象の最も新しい commit>
   ```
 - 長い run の前に、`subagent-model-tiering.md` の checklist の「codex の疎通確認」の 1 本を打つ (通らなければ周を起こさない)
@@ -202,19 +209,30 @@ codex-run -C <work>/src -o <work>/r<N> -l review -t 2400 ro <work>/prompt.r<N>.m
 **実験の周 (R6)**: 書き込みが要るので `codex-run` (read-only と review だけを扱う) を使わず、使い捨ての worktree で codex を直接起こす。
 
 ```bash
-# 対象の最も新しい commit (未コミット変更なら HEAD) から worktree を切る。<repo> は手順 2 で控えた本体の checkout
+# <repo>・<対象の tree>・<対象の最も新しい commit> は手順 2 で控えた値
 git -C <repo> worktree add --detach <work>/exp <対象の最も新しい commit>
-# 未コミット変更が対象なら写す。submodule の参照の差は写さない。差分が未追跡のファイルだけなら patch は空なので apply を飛ばす
+```
+
+未コミット変更が対象のときだけ、次で変更を写す (commit が対象なら飛ばす。対象の tree の編集の途中の状態を exp に入れない)。
+apply が rc≠0 なら R6 を飛ばし、報告に「実験の周は回していない (変更を写せない)」と書く (写せないまま走らせると、変更の無い木で実験する)。
+
+```bash
+# submodule の参照の差は写さない。差分が未追跡のファイルだけなら patch は空なので apply を飛ばす
 git -C <対象の tree> diff HEAD --binary --ignore-submodules --no-ext-diff --no-textconv > <work>/uncommitted.patch
-[ -s <work>/uncommitted.patch ] && git -C <work>/exp apply <work>/uncommitted.patch
+if [ -s <work>/uncommitted.patch ]; then git -C <work>/exp apply <work>/uncommitted.patch; echo "apply rc=$?"; fi
 # 未追跡のファイル。<work> が対象の tree の中にあり、tmp/ を ignore しない repo でも写さないよう、レビューの置き場を外す
 (cd <対象の tree> && git ls-files -z --others --exclude-standard -- ':!:tmp/codex-review' | cpio -pdm0 <work>/exp)
-# codex が書く前の木を控える (exp.patch を codex が書いたものだけにするため)。git -C <work>/exp が別の repo (本体の checkout) に当たっていないかを先に見る
-[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp write-tree > <work>/exp.base
-mkdir <work>/r6 <work>/exp.tmp <work>/exp.cache
-# sandbox は worktree の外のキャッシュへの書き込みを拒むので、置き場を中へ向ける (codex-drive の parallel-launch.md の sandbox の節と同じ扱い)。
-# 依存の取得・プリビルド・lock / resolved のファイルを正本に揃えるのは、起動の前にここで済ませる (sandbox の中はネットワークが無い)
-TMPDIR=<work>/exp.tmp GOCACHE=<work>/exp.cache/go GOTMPDIR=<work>/exp.tmp XDG_CACHE_HOME=<work>/exp.cache \
+```
+
+```bash
+# codex が書く前の木を控える (exp.patch を codex が書いたものだけにするため)。git -C <work>/exp が別の repo (本体の checkout) に当たっていないかを先に見る。
+# 当たっていたら (echo が出たら) R6 を飛ばして報告に書く
+[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp write-tree > <work>/exp.base || echo "exp の toplevel が合わない"
+mkdir <work>/r6 <work>/exp.tmp
+# sandbox は worktree と $TMPDIR の外への書き込みを拒むので、キャッシュの置き場を $TMPDIR の下へ向ける (exp の中に置くと exp.patch に混ざる。
+# codex-drive の parallel-launch.md の sandbox の節と同じ扱い)。依存の取得・プリビルド・lock / resolved のファイルを正本に揃えるのは、
+# 起動の前にここで済ませる (sandbox の中はネットワークが無い。Go は exp で GOFLAGS=-mod=mod go mod download を先に打つ)
+TMPDIR=<work>/exp.tmp GOCACHE=<work>/exp.tmp/go GOTMPDIR=<work>/exp.tmp GOFLAGS=-mod=mod XDG_CACHE_HOME=<work>/exp.tmp/cache \
   runtimeout 2400 codex exec -s workspace-write -c approval_policy="never" -C <work>/exp -m gpt-6-luna -c model_reasoning_effort="max" \
   --ephemeral -o <work>/r6/review.out.md "$(cat <work>/prompt.r6.md)" </dev/null > <work>/r6/review.log 2>&1; echo "rc=$?" > <work>/r6/rc
 # 走り終えたら、codex が書いたものだけを証拠として残す (手順 6 で worktree ごと外す)
@@ -245,16 +263,16 @@ R6 のプロンプト: 手順 3 の頭書き (敵対的モードならテンプ�
 ```
 
 - R6 で worktree を切れない (bare の repo・権限) ・`runtimeout` が無いときは、R6 を飛ばし、報告に「実験の周は回していない」と理由を書く
-- R6 が書くのは使い捨ての worktree と `<work>/exp.tmp`・`<work>/exp.cache` の中だけ。対象の tree には触らない。workspace-write の sandbox は `/tmp` などにも書けるので、書ける場所を限るのはプロンプトの指示で、sandbox ではない
+- R6 が書くのは使い捨ての worktree と `<work>/exp.tmp` の中だけ。対象の tree には触らない。workspace-write の sandbox は `/tmp` などにも書けるので、書ける場所を限るのはプロンプトの指示で、sandbox ではない
 - Go・Swift などでテストが sandbox で走らない repo では、変異の項は「実行できなかった」で返ってくる。それが分かったら、次からは変異を Claude 側 (`mutate-verify`) で当てる
 - R6 が終わったら、`ps -Ao pid,ppid,etime,command` で `<work>/exp` を含むプロセスが残っていないかを見る (`runtimeout` が子孫を止めるのは時間切れのときだけ)。残っていれば、その pid だけを止める
 
 ### 5. 結果の読み取りと報告
 
-1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は rc が 0 でなく、`review.log` の最後に codex が出したエラーの行が枠切れのもの。プロンプトや台帳も同じ文言を含みうるので、log の中を文言で探さない) なら枠切れとして、それ以降の周を起こさず、その周までの台帳で報告する
+1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は `codex-fanout` の `usage_limit_line` と同じ規則で読む: rc が 124 でなく、`review.log` の最後の `ERROR:` の行の塊が全部 `hit your usage limit` を含む。プロンプトや台帳・実験の出力も同じ文言を含みうるので、log の途中の一致では読まない) なら枠切れとして、それ以降の周を起こさず、その周までの台帳で報告する
 2. `<work>/r<N>/review.out.md` を読む。空なら `<work>/r<N>/review.log` からレビュー本文を拾う (`codex exec review` は `-o` に最終メッセージを書かず stdout にだけ出すことがある)
 3. 枠切れ以外で、どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、blind リトライはせず、log の末尾を添えて失敗をユーザーに報告する。R1 なら終える。R2〜R5 なら、その周を飛ばして次の周へ進む (台帳はそのまま渡す)。R6 なら、R5 までの結果に「実験の周が失敗した」と添えて報告する
-4. **R1〜R5 の「見た範囲」の表を合わせ、手順 3 の `{差分の確認}` で自分が出した変更ファイルの一覧と突き合わせる**。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを対象に R1 のプロンプトでもう 1 本回し (プロンプトは `<work>/prompt.gap.md`、出力は `-o <work>/gap`)、結果を台帳に合わせる (この run は反証の周を通らないので、そこから出た項目は「要確認」で載せる。見ていない範囲を「指摘なし」と報告しない)
+4. **R1〜R5 の「見た範囲」の表を合わせ、手順 3 の `{差分の確認}` で自分が出した変更ファイルの一覧と突き合わせる**。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを対象に R1 のプロンプトでもう 1 本回し (プロンプトは `<work>/prompt.gap.md`。起こし方は R1 と同じで、出力だけ `-o <work>/gap` にする: `codex-run -o <work>/gap -l review -t 2400 [-C …] <mode> <work>/prompt.gap.md`)、結果を台帳に合わせる (この run は反証の周を通らないので、そこから出た項目は「要確認」で載せる。見ていない範囲を「指摘なし」と報告しない)
 5. 台帳を最終の結果にする。項目の状態は最後に判定した周のものを使う。ただし「確定 (実験)」は読んだだけの判定より優先し、「再現せず (実験)」は状態を変えずに根拠として添える (却下は、到達不能や契約との不一致をコードで示せたときだけ。下の「指摘の採否」の 2)。却下した項目は却下の根拠と一緒に別に並べる (消さない)。周ごとの件数 (指摘・新規・確定・却下) と、R6 の変異で落ちなかったテストの一覧も添える。指摘を次に分けて報告する:
    - **すぐ直すべきもの** (P1 と、裏の取れた P2)
    - **後回しでよいもの** (P3)
@@ -274,7 +292,7 @@ git -C <repo> worktree remove <work>/src
 [ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A \
   && git -C <work>/exp -c core.hooksPath=/dev/null commit -q --allow-empty -m 'codex-review R6 の実験 (捨てる)' && git -C <repo> worktree remove <work>/exp
 # worktree を外せたときだけ消す (外せないまま消すと、登録だけが残る)。外せなかったら、その旨と git の出力を報告する
-[ ! -e <work>/src ] && [ ! -e <work>/exp ] && rm -rf -- <work>
+[ ! -e <work>/src ] && [ ! -e <work>/exp ] && rm -rf -- <work> || echo "<work> を残した (worktree を外せていない)"
 ```
 
 - `git worktree prune` は repo の全部の worktree の登録に効くので使わない (他の session の、実体が一時的に無い worktree の登録も消す)

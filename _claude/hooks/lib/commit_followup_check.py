@@ -181,10 +181,13 @@ def block_reason(lines, docs, refresh, domain, codex):
     steps = []
     if lines and codex:
         steps.append(
-            "skill codex-review を、下の実装の commit を対象に起こす (repo ごとに、最も古い commit の親から最も新しい commit まで。"
-            "続く段が同じ tree を編集するので、skill の手順 2 の読み取り用の worktree を切って読ませる)。各周は背景で起こし、結果を待たずに次の段へ進む。"
+            "skill codex-review を、下の実装の commit を対象に起こす (repo ごとに 1 本ずつ直列に、その repo の最も古い commit の親から最も新しい commit まで。"
+            "続く段が同じ tree を編集するので、skill の手順 2 の読み取り用の worktree を切って読ませる。commit を作った worktree が統合されて無ければ、本体の checkout を対象の tree にする)。"
+            "各周は背景で起こし、結果を待たずに次の段へ進む。"
             "周の完了の通知のたびに skill の手順 4〜5 で台帳を合わせて次の周を起こし、R6 まで終えてから指摘を裏取りして報告する。"
             "このセッションで codex-review が既に走っていれば新しく起こさず、それが終わった後に、まだ見ていない commit を対象に起こす。"
+            "codex-review の指摘を直しただけの commit では起こさない (直した差分は、その報告の中で確かめる)。"
+            "codex の枠 (skill の冒頭) か疎通確認が通らなければ、ユーザーの答えを待たずにこの段を飛ばし、飛ばした理由を報告に書いて次の段へ進む。"
         )
     if refresh:
         steps.append(
