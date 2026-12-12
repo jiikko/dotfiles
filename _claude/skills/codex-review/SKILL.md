@@ -7,6 +7,7 @@ description: codex (gpt-6-luna) にコード変更をレビューさせ、指摘
 # Codex Review
 
 > **起動したら最初に codex の枠を見る** (`ratelimit -source codex -check`。rc=1 のときの扱いは `subagent-model-tiering.md` の「枠の残量」)。
+> Stop hook commit-followup-check の段から起こしたときは、枠 (rc=1) か疎通確認が通らなければユーザーに聞かずに起こすのをやめ、その旨を報告に書く (hook の文と同じ。聞くと無人の session が止まる)。
 
 コード変更に対する Codex のレビューを取得する。**同じ観点の run を並べず、1 本を深くし、前の周を次の周に反証させる**: luna は安いので、トークンと時間を使って読む範囲と当てる観点を広げ、深掘りの検出 1 周の後に観点の違う反証を 5 周回して、プロダクトの不具合の指摘を増やし、確度を上げる (ユーザー決定 2026-12-10・2026-12-13。同じ差分に同じ探し方の run を並べる案は採らなかった)。そのため、どのモードでも codex の組み込みのレビュー (プロンプトを渡せない selector だけの `codex exec review`) は使わず、下の深掘りのプロンプトを必ず渡す。
 
@@ -56,9 +57,9 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 
 - 出力は毎回ユニークなパスにする。`tmp/` 直下に置かない (直下に散ると掃除できない。dotfiles issue 774)
 - **モードによらず、`<対象の tree>`・`<repo>`・`<対象の最も新しい commit>` の 3 つを控える** (以降はリテラルで使う):
-  - `<対象の tree>`: レビューする変更がある checkout の toplevel (`git rev-parse --show-toplevel`)。worktree で作業したならその worktree。commit が対象で、その worktree が統合されて無ければ本体の checkout
+  - `<対象の tree>`: レビューする変更がある checkout の toplevel (`git rev-parse --show-toplevel`)。worktree で作業したならその worktree。commit が対象で、その worktree が統合されて既に消えていれば本体の checkout
   - `<repo>`: worktree を足す・外す本体の checkout。対象の tree ではなく本体にする (6 周の間に、作業した worktree が統合されて消えることがある)。
-    bare の repo など `--git-common-dir` の親が checkout でないときは、`git worktree list` の 1 行目を使う
+    bare の repo・submodule (common-dir が `.git/modules/<名前>`) など `--git-common-dir` の親が checkout でないときは、`git -C <対象の tree> worktree list` の 1 行目を使う
   - `<対象の最も新しい commit>`: 対象の tree で解決した sha。`HEAD` や branch 名のまま渡さない (`<repo>` で解決すると本体の HEAD になる)。未コミット変更なら対象の tree の HEAD
   ```bash
   git -C <対象の tree> rev-parse --show-toplevel
@@ -225,14 +226,19 @@ if [ -s <work>/uncommitted.patch ]; then git -C <work>/exp apply <work>/uncommit
 ```
 
 ```bash
+# 実験の一時 dir。repo の外の短いパスにする (<work> の下は UNIX ソケットのパスの上限 104 字を超え、repo の中なので
+# 「repo の外」を前提にするテストも赤くなる)。sandbox は /tmp に書ける。<tmp> として控え、手順 6 で消す
+mktemp -d /tmp/cr6.XXXXXX
+# 依存の取得・プリビルド・lock / resolved のファイルを正本に揃えるのは、ここで済ませる (sandbox の中はネットワークが無い。
+# exp.base より前に済ませ、取得が書いたファイル (go.sum など) を exp.patch に入れない)。Go なら:
+(cd <work>/exp && GOFLAGS=-mod=mod GOCACHE=<tmp>/go GOTMPDIR=<tmp> go mod download)
 # codex が書く前の木を控える (exp.patch を codex が書いたものだけにするため)。git -C <work>/exp が別の repo (本体の checkout) に当たっていないかを先に見る。
 # 当たっていたら (echo が出たら) R6 を飛ばして報告に書く
 [ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp write-tree > <work>/exp.base || echo "exp の toplevel が合わない"
-mkdir <work>/r6 <work>/exp.tmp
-# sandbox は worktree と $TMPDIR の外への書き込みを拒むので、キャッシュの置き場を $TMPDIR の下へ向ける (exp の中に置くと exp.patch に混ざる。
-# codex-drive の parallel-launch.md の sandbox の節と同じ扱い)。依存の取得・プリビルド・lock / resolved のファイルを正本に揃えるのは、
-# 起動の前にここで済ませる (sandbox の中はネットワークが無い。Go は exp で GOFLAGS=-mod=mod go mod download を先に打つ)
-TMPDIR=<work>/exp.tmp GOCACHE=<work>/exp.tmp/go GOTMPDIR=<work>/exp.tmp GOFLAGS=-mod=mod XDG_CACHE_HOME=<work>/exp.tmp/cache \
+mkdir <work>/r6
+# sandbox は worktree と $TMPDIR の外への書き込みを拒むので、キャッシュの置き場を <tmp> の下へ向ける (exp の中に置くと exp.patch に混ざる。
+# codex-drive の parallel-launch.md の sandbox の節と同じ扱い)
+TMPDIR=<tmp> GOCACHE=<tmp>/go GOTMPDIR=<tmp> GOFLAGS=-mod=mod XDG_CACHE_HOME=<tmp>/cache \
   runtimeout 2400 codex exec -s workspace-write -c approval_policy="never" -C <work>/exp -m gpt-6-luna -c model_reasoning_effort="max" \
   --ephemeral -o <work>/r6/review.out.md "$(cat <work>/prompt.r6.md)" </dev/null > <work>/r6/review.log 2>&1; echo "rc=$?" > <work>/r6/rc
 # 走り終えたら、codex が書いたものだけを証拠として残す (手順 6 で worktree ごと外す)
@@ -263,7 +269,7 @@ R6 のプロンプト: 手順 3 の頭書き (敵対的モードならテンプ�
 ```
 
 - R6 で worktree を切れない (bare の repo・権限) ・`runtimeout` が無いときは、R6 を飛ばし、報告に「実験の周は回していない」と理由を書く
-- R6 が書くのは使い捨ての worktree と `<work>/exp.tmp` の中だけ。対象の tree には触らない。workspace-write の sandbox は `/tmp` などにも書けるので、書ける場所を限るのはプロンプトの指示で、sandbox ではない
+- R6 が書くのは使い捨ての worktree と `<tmp>` の中だけ。対象の tree には触らない。workspace-write の sandbox は `/tmp` などにも書けるので、書ける場所を限るのはプロンプトの指示で、sandbox ではない
 - Go・Swift などでテストが sandbox で走らない repo では、変異の項は「実行できなかった」で返ってくる。それが分かったら、次からは変異を Claude 側 (`mutate-verify`) で当てる
 - R6 が終わったら、`ps -Ao pid,ppid,etime,command` で `<work>/exp` を含むプロセスが残っていないかを見る (`runtimeout` が子孫を止めるのは時間切れのときだけ)。残っていれば、その pid だけを止める
 
@@ -292,7 +298,9 @@ git -C <repo> worktree remove <work>/src
 [ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A \
   && git -C <work>/exp -c core.hooksPath=/dev/null commit -q --allow-empty -m 'codex-review R6 の実験 (捨てる)' && git -C <repo> worktree remove <work>/exp
 # worktree を外せたときだけ消す (外せないまま消すと、登録だけが残る)。外せなかったら、その旨と git の出力を報告する
-[ ! -e <work>/src ] && [ ! -e <work>/exp ] && rm -rf -- <work> || echo "<work> を残した (worktree を外せていない)"
+if [ -e <work>/src ] || [ -e <work>/exp ]; then echo "<work> を残した (worktree を外せていない)"; else rm -rf -- <work>; fi
+# R6 の一時 dir (手順 4 で控えた <tmp>。mktemp が作ったパスそのものだけを消す)
+rm -rf -- <tmp>
 ```
 
 - `git worktree prune` は repo の全部の worktree の登録に効くので使わない (他の session の、実体が一時的に無い worktree の登録も消す)

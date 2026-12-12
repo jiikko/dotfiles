@@ -120,6 +120,9 @@ check "環境変数があれば settings.local.json より先に読む" "^1:code
 printf '{"env":' >"$CLAUDE_CONFIG_DIR/settings.local.json"
 check "settings.local.json が壊れていれば codex-review の段を出さない" \
   "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(unset CLAUDE_CODEX; withcodex reason s31b "$t1")")"
+printf '{"env":[]}\n' >"$CLAUDE_CONFIG_DIR/settings.local.json"
+check "settings.local.json の env が object でなければ codex-review の段を出さない" \
+  "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(unset CLAUDE_CODEX; withcodex reason s31e "$t1")")"
 rm -f "$CLAUDE_CONFIG_DIR/settings.local.json"
 nocodex="$WORK/nocodex"; mkdir -p "$nocodex"; for t in python3 git jq dirname bash cat; do ln -sf "$(command -v "$t")" "$nocodex/$t"; done
 check "PATH に codex が無ければ codex-review の段を出さない" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" \

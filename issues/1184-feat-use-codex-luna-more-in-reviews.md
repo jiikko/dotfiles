@@ -20,7 +20,7 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 - **Stop hook commit-followup-check**: 実装の commit なら、最初の段で codex-review を背景で起こす (`_claude/hooks/lib/commit_followup_check.py` の `codex_allowed`)。
   最初に置くのは、6 周の長い run を先に走らせ、その間に見直し・振り返り・rule-harvest を進めるため。md だけの commit では起こさない
 - **R6 (実験の周)**: codex-run は read-only と review だけを扱うので、使い捨ての worktree (`<work>/exp`) で `codex exec -s workspace-write` を直接起こす。
-  書いたものは `exp.patch` に残し、手順 6 で worktree ごと消して `git worktree prune` する
+  書いたものは `exp.patch` に残し、手順 6 で捨てる commit を作ってから worktree を外す (`git worktree prune` は repo 全体に効くので使わない)
 - **台帳**: 周ごとの結果を `ledger.md` に合わせ、次の周に貼る (前の周の本文だけを貼ると、それより前の周の却下の根拠が落ちる)
 - **ほかに luna を当てた所**: rule-harvest の 5 観点の反証レビュー (観点ごとに `codex-run ro`)、skill を改修した後の 3 回の整合チェック (観点ごとに `codex-run ro`)
 
@@ -98,3 +98,19 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
   d (gap の run の起こし方) → R1 と同じ起こし方を書いた / f (依存の準備) → Go のコマンドを書いた
 - e (toplevel の比較が合わないと黙って通る) → 合わないときに echo を出し、R6 を飛ばすか `<work>` を残したと報告する形にした。
   このマシンでは `~/dotfiles` は symlink ではないので起きない (レビューが `readlink -f` で確かめた)
+
+## 反証レビュー 4 本目 (opus。直した差分 (2 本目・3 本目の直し) にもう 1 周) の結果
+
+指摘 4 件・要確認 7 件。指摘 4 件と要確認 6 件 (a・b・c・d・f・g) を直した。e は記録だけ (wip(codex-review): 直した差分への最後のレビューの指摘を直す)。
+
+- 指摘 1・2 (P1): 3 本目で R6 の `TMPDIR` を `<work>/exp.tmp` にした結果、パスが 108 字になり、UNIX ソケットの上限 (macOS の sun_path は 104 字) を超えた。
+  tmux の socket や `net.Listen("unix")` を使うテストが環境のせいで落ち、「確定 (実験)」の誤検出になる。さらにその dir は repo の中にあり、「repo の外」を前提にするテスト
+  (`tests/bin/test_skill_tmpdir.sh` など) も赤くなる → `mktemp -d /tmp/cr6.XXXXXX` を `<tmp>` として控え、TMPDIR・キャッシュをその下へ置き、手順 6 で消す
+- 指摘 3: 枠か疎通確認が通らないとき、hook の文は「飛ばす」、skill の冒頭は「聞く」 → skill の冒頭に「hook から来たときは聞かずに起こすのをやめて報告」を足した
+- 指摘 4: 「統合されて無ければ」が逆の意味にも読める → 「統合されて既に消えていれば」
+- 要確認 a: 依存の取得 (`go mod download`) が exp.base の後にあり、go.sum の変更が exp.patch に混ざりうる → exp.base の前へ移した /
+  b: `env` が object でない設定 (`[]` など) を、許可として読んでいた → 警告して不許可。テスト s31e を足し、検査を外す変異で落ちることを確認 (mutate-verify rc=0) /
+  c: `--help` に rc=2 が無い → 足した / d: 手順 6 の echo が rm の失敗も「外せていない」と言う → if で分けた /
+  f: 設計の節が `git worktree prune` のまま → 直した / g: submodule では common-dir の親が checkout でない → 手順 2 に名指しした
+- 記録だけ: e「指摘を直しただけの commit では codex-review を起こさない」と `adversarial-review-own-safeguards.md` §7 (直した差分にもう 1 周)。
+  codex-review を起こさないだけで、§7 のレビューは妨げない (この issue でも 4 本目を opus で回した)

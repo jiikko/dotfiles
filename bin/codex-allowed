@@ -3,7 +3,8 @@
 
 使い方: codex-allowed [-v]
   rc=0  許可されている (CLAUDE_CODEX が空か on で、PATH に codex がある)
-  rc=1  許可されていない (ほかの値 (on-request など)、または codex が無い)
+  rc=1  許可されていない (ほかの値 (on-request など)、または codex が無い、または設定を読めない)
+  rc=2  使い方の誤り (知らない引数)
   -v    判定の理由を stdout に 1 行出す
 知らない値は書き間違いとみなし、stderr に warn を出して許可しない側に倒す
 (この変数は枠を使わない側へ切り替えるためのものなので、書き間違いで枠を使う側に倒さない)。
@@ -32,13 +33,16 @@ def raw_value():
     path = os.path.join(conf, "settings.local.json")
     try:
         with open(path) as f:
-            env = json.load(f).get("env") or {}
+            env = json.load(f).get("env", {})
     except FileNotFoundError:
         return "", "未設定"
     except (OSError, ValueError, AttributeError) as e:
         print("codex-allowed: %s を読めないので、許可しない側に倒す: %s" % (path, e), file=sys.stderr)
         return None, path
-    v = env.get("CLAUDE_CODEX", "") if isinstance(env, dict) else ""
+    if not isinstance(env, dict):
+        print("codex-allowed: %s の env が object でないので、許可しない側に倒す" % path, file=sys.stderr)
+        return None, path
+    v = env.get("CLAUDE_CODEX", "")
     return (v if isinstance(v, str) else str(v)), path
 
 
