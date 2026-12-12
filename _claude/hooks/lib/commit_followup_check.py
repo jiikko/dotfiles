@@ -1,4 +1,4 @@
-"""Stop hook の本体: このセッションの commit を 1 回だけ止めて、skill refresh-on-session (md だけの commit も) と、実装の commit なら skill domain-review-on-session と skill rule-harvest を促す。
+"""Stop hook の本体: このセッションの commit を 1 回だけ止めて、skill refresh-on-session (md だけの commit も) と、実装の commit なら skill codex-review (codex が許可されているマシンだけ)・skill domain-review-on-session・skill rule-harvest を促す。
 
 なぜ: 実装に埋め込んだ決定 (状態の網羅の仕組み・待ちの契約・ユーザー決定) は、次にその領域を変える人が知らないとデグレする。
 コンパイラ・lint・テストが止めない部分は rule に書かないと残らないが、作業を終えた時点では書く動機が無い
@@ -13,8 +13,10 @@ md だけの commit も見直す。ただし rule-harvest は促さない: rule 
 コードの commit を作る)。rule-harvest より前に置くのは、写しが生まれた経路を rule の候補の材料にするため。
 CLAUDE_DOMAIN_REVIEW=off でこの段だけを外す。手順の番号は有効な段だけで振る (段が 1 つなら番号を付けない)。
 実装の commit では、最初の段で skill codex-review を背景で起こす (2026-12-13 ユーザー要望。issue 1184: codex の枠が余っているので luna を使う機会を増やす)。
-最初に置くのは、検出と 5 周の反証で長くかかる run を先に走らせ、その間に後の段を進めるため。codex をユーザーの指示があるときだけ使うマシンは
-環境変数 CLAUDE_CODEX=on-request (~/.claude/settings.local.json の env。マシンごとの設定で、dotfiles の settings.json には書かない) で、この段を外す。
+最初に置くのは、検出と 5 周の反証で長くかかる run を先に走らせ、その間に後の段を進めるため。後の段が同じ tree を編集するので、読ませるのは対象の commit で切った
+読み取り用の worktree (skill の手順 2)。段を出すのは、環境変数 CLAUDE_CODEX が未設定か on で、PATH に codex があるときだけ
+(codex をユーザーの指示があるときだけ使うマシンは ~/.claude/settings.local.json の env に on-request を置く。マシンごとの設定なので dotfiles の settings.json には書かない)。
+知らない値は書き間違いとみなして warn を残し、codex を使わない側に倒す (この変数は枠を使わない側へ切り替えるためのものなので、書き間違いで枠を使う側に倒さない)。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
 結果に出た `[branch sha]` の行と、そのコマンドの dir の HEAD の reflog のうち、コマンドを打った時刻から結果が返った時刻までの `commit` の行
@@ -42,6 +44,7 @@ git は repo ごとにまとめて呼ぶ (sha ごと・dir ごとに呼ぶと、
 import json
 import os
 import re
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -159,9 +162,12 @@ def listed(rows):
     return "\n".join(out)
 
 
-def codex_on_its_own():
-    """ユーザーの指示が無くても codex を起こしてよいマシンか (CLAUDE_CODEX が on-request でも off でもない)"""
-    return os.environ.get("CLAUDE_CODEX", "").lower() not in ("on-request", "off", "0", "false")
+def codex_allowed():
+    """codex が許可されているマシンか。値の意味の正本は _claude/CLAUDE.md の「レビュー方針」"""
+    v = os.environ.get("CLAUDE_CODEX", "").strip().lower()
+    if v not in ("", "on", "on-request", "off", "0", "false"):
+        session_marks.warn("commit-followup-check: CLAUDE_CODEX の値を知らないので、codex を使わない側に倒す: %r" % v)
+    return v in ("", "on") and shutil.which("codex") is not None
 
 
 def block_reason(lines, docs, refresh, domain, codex):
@@ -169,8 +175,10 @@ def block_reason(lines, docs, refresh, domain, codex):
     steps = []
     if lines and codex:
         steps.append(
-            "skill codex-review を、下の実装の commit を対象に Bash の run_in_background で起こす (枠の確かめ・検出と反証の周の進め方は skill の手順)。"
-            "結果を待たずに次の段へ進み、結果が届いたら指摘を裏取りして報告する。"
+            "skill codex-review を、下の実装の commit を対象に起こす (repo ごとに、最も古い commit の親から最も新しい commit まで。"
+            "続く段が同じ tree を編集するので、skill の手順 2 の読み取り用の worktree を切って読ませる)。各周は背景で起こし、結果を待たずに次の段へ進む。"
+            "周の完了の通知のたびに skill の手順 4〜5 で台帳を合わせて次の周を起こし、R6 まで終えてから指摘を裏取りして報告する。"
+            "このセッションで codex-review が既に走っていれば新しく起こさず、それが終わった後に、まだ見ていない commit を対象に起こす。"
         )
     if refresh:
         steps.append(
@@ -273,7 +281,7 @@ def main():
     if not refresh:
         docs = []
     if (lines or docs) and data.get("stop_hook_active") is not True:
-        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh, domain, codex_on_its_own())}, ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh, domain, codex_allowed())}, ensure_ascii=False))
         sys.stdout.flush()
     for m in dict.fromkeys(marks):
         session_marks.put(marks_path, session, KIND, m)

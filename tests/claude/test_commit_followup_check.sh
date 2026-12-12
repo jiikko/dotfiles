@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# _claude/hooks/commit-followup-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill domain-review-on-session と skill rule-harvest を促す) の unit テスト。
+# _claude/hooks/commit-followup-check.sh (Stop で、commit があれば skill refresh-on-session と、実装の commit なら skill codex-review (codex が許可されているマシンだけ)・skill domain-review-on-session・skill rule-harvest を促す) の unit テスト。
 #
 # なぜ: この hook は止める条件を誤ると、黙る (見直し・rule に落とす機会が消える) か、見直しや rule を足す commit のたびに止め直す (ループ) かになる。
 # 数える commit (実装を変えた・見直しだけの md) と数えない commit (issue の置き場 (root と入れ子 1 段の issues/・issue/) と root の tmp/ の下の md・submodule の参照だけ・失敗した commit・commit でないコマンド)、
@@ -17,7 +17,7 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/commit-followup.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 export XDG_CACHE_HOME="$WORK/cache"
 unset CLAUDE_RULE_HARVEST CLAUDE_COMMIT_FOLLOWUP CLAUDE_REFRESH_ON_SESSION CLAUDE_DOMAIN_REVIEW
-# codex-review の段は 1b で見る。ほかのケースは codex を起こさないマシンの段の並びで見る
+# codex-review の段は 1b で見る。ほかのケースは codex が許可されていないマシンの段の並びで見る
 export CLAUDE_CODEX=on-request
 repo="$WORK/repo"; other="$WORK/other"
 mkdir -p "$repo/src" "$repo/issues" "$repo/docs" "$other"
@@ -73,7 +73,7 @@ check() { local desc="$1" want="$2" got="$3"
   echo "NG: $desc — /$want/ が無い:"; printf '%s\n' "${got:-(無出力)}"; fails=$((fails+1)); }
 line() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:-false}"; }
 # block の文の段: 番号の付いた段は「1. skill x」、番号の無い 1 段は「(skill x)」で、出た順に並べる
-steps() { grep -oE '^[0-9]+\. skill [a-z-]+|skill (refresh-on-session|domain-review-on-session|rule-harvest) ?(を|で|の手順)' <<<"$1" \
+steps() { grep -oE '^[0-9]+\. skill [a-z-]+|skill (codex-review|refresh-on-session|domain-review-on-session|rule-harvest) ?(を|で|の手順)' <<<"$1" \
   | sed -E 's/^([0-9]+)\. skill ([a-z-]+)/\1:\2/; s/^skill ([a-z-]+).*/-:\1/' | awk '!seen[$0]++' | tr '\n' ' '; }
 
 # 1. 実装を変えた commit → 止め、repo・sha・subject と skill を挙げる
@@ -94,13 +94,26 @@ for v in 0 false OFF; do
   check "CLAUDE_DOMAIN_REVIEW=$v でも振り返りの段を外す" "^1:refresh-on-session 2:rule-harvest $" "$(steps "$(CLAUDE_DOMAIN_REVIEW=$v reason "s29$v" "$t1")")"
 done
 check "振り返りの段は答えを待たずに次の段へ進むと言う" "domain-review-on-session.*答えを待たずに次の段へ進む" "$(reason s29all "$t1")"
-# 1b. codex を指示なしで起こしてよいマシンでは、実装の commit の最初の段で codex-review を背景で起こす
-got=$(unset CLAUDE_CODEX; reason s30 "$t1")
+# 1b. codex が許可されているマシン (CLAUDE_CODEX が未設定か on で、PATH に codex がある) では、実装の commit の最初の段で codex-review を起こす
+fakebin="$WORK/fakebin"; mkdir -p "$fakebin"; printf '#!/bin/sh\nexit 0\n' >"$fakebin/codex"; chmod +x "$fakebin/codex"
+withcodex() { PATH="$fakebin:$PATH" "$@"; }
+got=$(unset CLAUDE_CODEX; withcodex reason s30 "$t1")
 check "CLAUDE_CODEX が無ければ codex-review を最初の段に置く" "^1:codex-review 2:refresh-on-session 3:domain-review-on-session 4:rule-harvest $" "$(steps "$got")"
-check "codex-review の段は背景で起こし、待たずに次へ進むと言う" "codex-review.*run_in_background.*結果を待たずに次の段へ進み" "$got"
-for v in on-request off ON-REQUEST; do
-  check "CLAUDE_CODEX=$v では codex-review の段を出さない" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(CLAUDE_CODEX=$v reason "s31$v" "$t1")")"
+check "codex-review の段は読み取り用の worktree で読ませ、待たずに次へ進み、R6 まで終えてから報告すると言う" "codex-review.*読み取り用の worktree.*結果を待たずに次の段へ進む.*R6 まで終えてから" "$got"
+for v in on ' ON ' ''; do
+  check "CLAUDE_CODEX='$v' なら codex-review を出す" "^1:codex-review " "$(steps "$(CLAUDE_CODEX="$v" withcodex reason "s30x$v" "$t1")")"
 done
+check "見直しと振り返りを外しても codex-review と rule-harvest を残す" "^1:codex-review 2:rule-harvest $" \
+  "$(steps "$(unset CLAUDE_CODEX; CLAUDE_REFRESH_ON_SESSION=off CLAUDE_DOMAIN_REVIEW=off withcodex reason s30y "$t1")")"
+for v in on-request off ON-REQUEST ' on-request ' 0 false; do
+  check "CLAUDE_CODEX='$v' では codex-review の段を出さない" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$(CLAUDE_CODEX="$v" withcodex reason "s31$v" "$t1")")"
+done
+got=$(CLAUDE_CODEX=on_request withcodex reason s31u "$t1")
+check "知らない値 (書き間違い) は codex を使わない側に倒す" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" "$(steps "$got")"
+check "知らない値は warn を残す" "CLAUDE_CODEX の値を知らない.*on_request" "$(cat "$XDG_CACHE_HOME/claude-hook-marks.log" 2>/dev/null || true)"
+nocodex="$WORK/nocodex"; mkdir -p "$nocodex"; for t in python3 git jq dirname bash cat; do ln -sf "$(command -v "$t")" "$nocodex/$t"; done
+check "PATH に codex が無ければ codex-review の段を出さない" "^1:refresh-on-session 2:domain-review-on-session 3:rule-harvest $" \
+  "$(steps "$(unset CLAUDE_CODEX; PATH="$nocodex" reason s31n "$t1")")"
 # 2. 同じ sha では 1 セッション 1 回 / 別のセッションでは止める
 check "同じ sha は再び止めない" "" "$(reason s1 "$t1")"
 marks_lines() { grep -c "^s1	" "$XDG_CACHE_HOME/claude-rule-harvest.marks" || true; }

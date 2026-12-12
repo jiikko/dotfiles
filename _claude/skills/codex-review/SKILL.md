@@ -37,7 +37,7 @@ description: codex (gpt-6-luna) にコード変更をレビューさせ、指摘
 - **`--strict`**: 厳しめレビューモード
 - **`--adversarial`**: 敵対的レビューモード（「壊れている」前提で反証しにいく。「敵対的に」「壊しにいって」「red team で」等の自然文でも同じ扱い）。`--strict` と併記されたら `--adversarial` が優先（上位互換）
 - **基点付き差分**: `{base}..HEAD` または `{base}..{current_head_sha}` 形式。`{base}` は commit SHA でもブランチ名でもよい
-- **任意の差分範囲**: `{base}..{target}` で `{target} != HEAD` の場合、作業ツリーで呼び出し元やテストを読むと HEAD の中身を読むことになり、差分の終点とずれる。終点を `HEAD` に合わせて実行するかをユーザーに確認する
+- **任意の差分範囲**: `{base}..{target}` で `{target} != HEAD` の場合、作業ツリーで呼び出し元やテストを読むと HEAD の中身を読むことになり、差分の終点とずれる。手順 2 の読み取り用の worktree を `{target}` で切って読ませる (終点とずれないので、ユーザーへの確認は要らない)。プロンプトの `{差分の確認}` は `{base}..{target}` で書く
 - **commit ID**: 7〜40文字の hex 文字列（`[0-9a-f]{7,40}`）が単独であれば、その commit を対象にする
 - **カスタム指示**: 上記以外のテキスト（プロンプトの「重点観点」に入れる）
 - **何も指定しないとき**: 未コミット変更を通常モードでレビューする。master 直作業の運用では、必要に応じて `origin/master..HEAD` のように基点を明示する
@@ -55,6 +55,13 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 ```
 
 - 出力は毎回ユニークなパスにする。`tmp/` 直下に置かない (直下に散ると掃除できない。dotfiles issue 774)
+- **commit / 基点付き差分が対象なら、対象の最も新しい commit (`{base}..{target}` なら `{target}`) で読み取り用の worktree を切り、R1〜R5 にはそこを読ませる** (`codex-run -C <work>/src`)。
+  6 周は長く、その間に同じ tree を編集する (Stop hook から起こしたときは、続く段が編集する) と、編集の途中の状態を読んだ指摘が返る。
+  未コミット変更が対象なら切れないので、走っている間はその tree を編集しない
+  ```bash
+  git -C <repo> worktree add --detach <work>/src <対象の最も新しい commit>   # <repo> は対象の repo の絶対パス
+  ```
+- 長い run の前に、`subagent-model-tiering.md` の checklist の「codex の疎通確認」の 1 本を打つ (通らなければ周を起こさない)
 
 ### 3. プロンプトの組み立て
 
@@ -94,6 +101,13 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
    e. 外との境界: 外部コマンド・ファイル・ネットワーク・環境変数・設定・OS やバージョンの差
    f. 仕様からのずれ: 2 で読んだ仕様・commit message の主張と実装の食い違い
    g. テスト: その変更が壊れたとき今のテストは落ちるか (常に真の assert・実物とずれた fake・対象を通らないテスト)
+   h. ドメインの抽出: 差分で書いた判定・規則が、その知識を持つ型・module に置かれているか。同じ操作の入口の片方にだけ入れていないか。
+      判定の中身は ~/.claude/skills/audit/SKILL.md の duplication・encapsulation・entry-parity の節を読んで使う
+   i. 巨大化: 差分が 1 つの型・ファイルに、変更理由の違う責務を足していないか。行数では判定せず、分けたときに責務が分かれるか・探すコストが下がるか・読む範囲が閉じるかで判定する
+   j. 性能: ループの中の I/O・外部の呼び出し・計算量の悪化・毎回の作り直し。「何回 × いくら」の見積もりを付ける (見積もれないものは要確認)
+   k. 写しのメソッド: 差分で新しく足した関数・メソッド・helper ごとに、同じことをする既存の実装が無いか。名前ではなく、本体に出る中身
+      (定数・呼んでいる関数・エラーの文言) で rg する。Swift / Go の repo で dupscan (`dupscan index -name` / `dupscan gate`) が動けば使い、動かなければ使えなかったと書く。
+      見つけたら、既存の実装の file:line と、置き換えたときに挙動が変わるか (引数・エラー・例外の扱いの差) を書く
 4. 読み取りのコマンド (git show / git diff / git log / rg / cat / ls) は自由に使ってよい。テストやビルドの実行が sandbox で拒否されたら、静的に追って続け、実行できなかったものを書く
 5. 一覧を書き終えたら、指摘が 0 件のファイル・関数をもう一度見直す
 ```
@@ -111,7 +125,7 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 - 指摘の件数を絞らない。確度で 2 つに分ける:
   - 指摘: 発火条件をコードで示せるもの。file:line / 発火条件 (入力・状態・順序) / 何が壊れるか / 最小の構造的修正案。重要度順 (P1: データ破壊・クラッシュ・誤った結果 / P2: 特定の条件での誤動作・回帰 / P3: テストの不足・将来壊れやすい形)
   - 要確認: 疑わしいが確定できないもの。何を確かめれば確定するかを添える
-- 見た目・命名・好みの指摘は書かない (プロダクトの不具合に関わるものだけ)
+- 見た目・命名・好みの指摘は書かない。設計 (h・i・k) と性能 (j) の指摘は、どの規則がどこに写っているか・どの型にどの責務が足されたか・何回 × いくらかを file:line で示せるものだけ書く (P2 か P3)
 - 最後に「見た範囲」の表: 変更したファイルごとに「指摘 N 件 / 要確認 N 件 / 候補なし (何を確かめたかを 1 行) / 未読 (理由)」
 - 要約・称賛は書かない
 ```
@@ -145,12 +159,12 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 | 周 | 観点 | この周がやること |
 |---|---|---|
 | R2 | 指摘の精度 | 台帳の「指摘」「要確認」(敵対的モードなら「未確認リスク」も) を 1 件ずつコードで確かめ、確定・却下・要確認に分ける |
-| R3 | 見落とし | 台帳で「候補なし」の範囲と手薄な観点 (進め方の a〜g) を、呼び出し元・テスト・異常系の側から読み直す |
-| R4 | 回帰と仕様 | 呼び出し元が前提にしていた契約・消した処理が副次的に守っていたもの・commit message / issue / コメントの主張と実装の食い違い・本物とずれた fake |
-| R5 | 状態・順序・環境 | 並行・再入・中断と再開・再起動・時間切れ・初期化の順・外部コマンドや OS・バージョン・環境変数の差 |
-| R6 | 実験 | 使い捨ての worktree で再現テストを書いて走らせ、確定・要確認の項目を実行の結果で決める。実装をわざと壊して、既存のテストが落ちるかも見る |
+| R3 | 見落とし | 台帳で「候補なし」の範囲と手薄な観点 (進め方の a〜k) を、呼び出し元・テスト・異常系の側から読み直す |
+| R4 | 回帰・仕様・設計 | 呼び出し元が前提にしていた契約・消した処理が副次的に守っていたもの・commit message / issue / コメントの主張と実装の食い違い・本物とずれた fake。進め方の h (ドメインの抽出)・i (巨大化)・k (写しのメソッド) を重点的に攻める |
+| R5 | 状態・順序・環境・性能 | 並行・再入・中断と再開・再起動・時間切れ・初期化の順・外部コマンドや OS・バージョン・環境変数の差。進め方の j (性能) |
+| R6 | 実験 | 使い捨ての worktree で再現テストを書いて走らせ、却下以外の項目を実行の結果で確かめる。実装をわざと壊して、既存のテストが落ちるかも見る。性能の項目は前後で小さな計測を走らせる |
 
-**台帳**: 各周の後に、その周の結果を `<work>/ledger.md` に合わせる (項目ごとに 1 行: ID・file:line・見出し・重要度・状態 (指摘 / 要確認 / 確定 / 却下)・根拠・どの周で変わったか。「見た範囲」の表も周ごとに足す)。次の周のプロンプトには台帳を貼る (前の周の本文だけを貼ると、それより前の周の却下の根拠が落ちる)。
+**台帳**: 各周の後に、その周の結果を `<work>/ledger.md` に合わせる (項目ごとに 1 行: ID・file:line・見出し・重要度・状態 (指摘 / 要確認 / 未確認リスク / 確定 / 却下。R6 の後は 確定 (実験) / 再現せず (実験) も)・根拠・どの周で変わったか。「見た範囲」の表も周ごとに足す)。次の周のプロンプトには台帳を貼る (前の周の本文だけを貼ると、それより前の周の却下の根拠が落ちる)。
 
 深掘りの run は 10 分を超えることがあるので、**各周を Bash ツールの `run_in_background: true` で起動し、完了の通知を待つ** (前面で回すと Bash の上限で切れる)。R1〜R5 は `codex-run` が `command codex`・`</dev/null`・`--ephemeral -o`・モデルと effort (gpt-6-luna + max)・stdout と rc の保存を引き受ける。
 
@@ -159,8 +173,8 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 # 未コミット変更
 codex-run -o <work>/r<N> -l review -t 2400 review <work>/prompt.r<N>.md
 # commit / 基点付き差分
-codex-run -o <work>/r<N> -l review -t 2400 ro <work>/prompt.r<N>.md
-# 別の tree (worktree) を対象にするときは -C <dir> を足す (codex exec review は -C を受け付けないので、codex-run の -C (cd) を使う)
+codex-run -C <work>/src -o <work>/r<N> -l review -t 2400 ro <work>/prompt.r<N>.md   # -C は手順 2 の読み取り用の worktree
+# codex exec review は -C を受け付けないので、別の tree を読ませるときは codex-run の -C (cd) を使う
 ```
 
 - `-t 2400` は 1 本の上限 (秒)。時間切れ (runs.tsv の rc=124) なら、同じ対象をファイルの組に分けて回し直す (同じ run をそのまま再試行しない)
@@ -185,45 +199,53 @@ codex-run -o <work>/r<N> -l review -t 2400 ro <work>/prompt.r<N>.md
 **実験の周 (R6)**: 書き込みが要るので `codex-run` (read-only と review だけを扱う) を使わず、使い捨ての worktree で codex を直接起こす。
 
 ```bash
-# 対象の commit (基点付き差分なら HEAD) から worktree を切る。<repo> は対象の repo の絶対パス
-git -C <repo> worktree add --detach <work>/exp <対象の commit>
-# 未コミット変更が対象なら、変更を写す (未追跡のファイルは git ls-files --others --exclude-standard の一覧を cp で写す)
-git -C <repo> diff HEAD --binary > <work>/uncommitted.patch && git -C <work>/exp apply <work>/uncommitted.patch
-mkdir <work>/r6   # runtimeout は実体を直接 exec するので、zsh の codex 関数を避ける `command` は要らない (付けると builtin を探して失敗する)
+# 対象の最も新しい commit (未コミット変更なら HEAD) から worktree を切る。<repo> は対象の repo の絶対パス
+git -C <repo> worktree add --detach <work>/exp <対象の最も新しい commit>
+# 未コミット変更が対象なら写す。submodule の参照の差は写さない。差分が未追跡のファイルだけなら patch は空なので apply を飛ばす
+git -C <repo> diff HEAD --binary --ignore-submodules > <work>/uncommitted.patch
+[ -s <work>/uncommitted.patch ] && git -C <work>/exp apply <work>/uncommitted.patch
+(cd <repo> && git ls-files -z --others --exclude-standard | cpio -pdm0 <work>/exp)
+# codex が書く前の木を控える (exp.patch を codex が書いたものだけにするため)。git -C <work>/exp が別の repo (本体の checkout) に当たっていないかを先に見る
+[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp write-tree > <work>/exp.base
+mkdir <work>/r6
 runtimeout 2400 codex exec -s workspace-write -C <work>/exp -m gpt-6-luna -c model_reasoning_effort="max" \
   --ephemeral -o <work>/r6/review.out.md "$(cat <work>/prompt.r6.md)" </dev/null > <work>/r6/review.log 2>&1; echo "rc=$?" > <work>/r6/rc
-# 走り終えたら、codex が書いたものを証拠として残す (手順 6 で worktree ごと消す)
-git -C <work>/exp add -A && git -C <work>/exp diff --cached > <work>/r6/exp.patch
+# 走り終えたら、codex が書いたものだけを証拠として残す (手順 6 で worktree ごと外す)
+[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp diff --cached "$(cat <work>/exp.base)" > <work>/r6/exp.patch
 ```
 
-R6 のプロンプト: 手順 3 の頭書き・カスタム指示を置き、その後に次を続ける。
+R6 のプロンプト: 手順 3 の頭書き (敵対的モードならテンプレートの冒頭の段落)・カスタム指示を置き、その後に次を続ける。
 
 ```
 ## これまでの台帳
 <ledger.md をそのまま貼る>
 
 ## この周の観点: 実験
-台帳の「確定」「要確認」の項目を、実際に動かして決める。この worktree は使い捨てで、中のファイルは自由に書き換えてよい。git の操作 (commit / checkout / stash) はしない。worktree の外には書かない。
-1. 項目ごとに、発火条件を再現するテスト (か最小のスクリプト) を書いて走らせる。落ちれば「確定 (実験)」、条件どおりに組んでも落ちなければ「却下 (実験)」、組めなければ何が足りないかを書いて「要確認」のまま
-2. 変更した関数ごとに、実装をわざと壊す変異 (条件の反転・guard の削除・境界の ±1) を 1 つずつ当てて既存のテストを走らせ、落ちなかった変異を「テストの不足」として新規の指摘にする。変異は試すたびに元へ戻す
-3. sandbox で実行できなかったコマンドは、コマンドと拒否の文言を書く (実行できなかったものを「却下」にしない)
+台帳の「却下」以外の項目を、実際に動かして確かめる。この worktree は使い捨てで、中のファイルは自由に書き換えてよい。git の操作 (commit / checkout / stash) はしない。worktree の外には書かない。
+1. 項目ごとに、発火条件を再現するテスト (か最小のスクリプト) を書いて走らせる。落ちれば「確定 (実験)」。条件どおりに組んでも落ちなければ「再現せず (実験)」と、試した入力の本数と中身を書く
+   (却下にはしない。1 つの入力で壊せなかったことは、誤検出の証拠にならない)。組めなければ何が足りないかを書いて元の状態のまま
+2. 変更した関数ごとに、まず変異なしで既存のテストを走らせ、緑で走ることを確かめる。走らない・赤なら、変異の項は全部「実行できなかった」にする
+   (環境のせいの赤を、変異を検出したと数えない)。緑なら、実装をわざと壊す変異 (条件の反転・guard の削除・境界の ±1) を 1 つずつ当てて同じテストを走らせ、
+   落ちた assert の名前を書く。落ちなかった変異は「テストの不足」として新規の指摘にする。変異は試すたびに元へ戻す
+3. 性能の項目は、変更の前後を同じ入力で計測する小さなスクリプトを走らせ、回数と時間を書く (測れなければ要確認のまま)
+4. sandbox で実行できなかったコマンドは、コマンドと拒否の文言を書く
 
 ## 出力
-- 台帳の項目ごとに: ID / 確定 (実験)・却下 (実験)・要確認 / 走らせたコマンドと結果の要点 (rc と落ちた assert)
+- 台帳の項目ごとに: ID / 確定 (実験)・再現せず (実験。試した入力 N 本)・元の状態のまま / 走らせたコマンドと結果の要点 (rc と落ちた assert)
 - 新規の指摘: 手順 3 の「指摘」の形に、再現のコマンドを添える
-- 当てた変異の一覧: 関数 / 変異 / 落ちたテスト (落ちなければ「なし」)
+- 当てた変異の一覧: 関数 / 変異前に緑で走ったか / 変異 / 落ちた assert (落ちなければ「なし」)
 ```
 
 - R6 で worktree を切れない (bare の repo・権限) ・`runtimeout` が無いときは、R6 を飛ばし、報告に「実験の周は回していない」と理由を書く
-- R6 が書くのは使い捨ての worktree の中だけで、対象の tree には触らない。報告の前に対象の tree の `git status` が R1 の前と同じかを見る
+- R6 が書くのは使い捨ての worktree の中だけで、対象の tree には触らない (`-C <work>/exp` と workspace-write の sandbox で、書ける場所をその worktree に限る)
 
 ### 5. 結果の読み取りと報告
 
-1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は log の枠切れの文言) なら枠切れとして、その周までの結果で報告する
+1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は log の枠切れの文言) なら枠切れとして、それ以降の周を起こさず、その周までの台帳で報告する
 2. `<work>/r<N>/review.out.md` を読む。空なら `<work>/r<N>/review.log` からレビュー本文を拾う (`codex exec review` は `-o` に最終メッセージを書かず stdout にだけ出すことがある)
-3. どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、blind リトライはせず、log の末尾を添えて失敗をユーザーに報告する。R1 なら終える。R2〜R5 なら、その周を飛ばして次の周へ進む (台帳はそのまま渡す)。R6 なら、R5 までの結果に「実験の周が失敗した」と添えて報告する
-4. **R1〜R5 の「見た範囲」の表を合わせ、手順 3 の `{差分の確認}` で自分が出した変更ファイルの一覧と突き合わせる**。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを対象に 1 周目のプロンプトでもう 1 本回し (プロンプトは `<work>/prompt.gap.md`、出力は `-o <work>/gap`)、結果を合わせる (見ていない範囲を「指摘なし」と報告しない)
-5. 台帳を最終の結果にする。項目の状態は最後に判定した周のものを使い (実験の結果は読んだだけの判定より優先する)、却下した項目は却下の根拠と一緒に別に並べる (消さない)。周ごとの件数 (指摘・新規・確定・却下) と、R6 の変異で落ちなかったテストの一覧も添える。指摘を次に分けて報告する:
+3. 枠切れ以外で、どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、blind リトライはせず、log の末尾を添えて失敗をユーザーに報告する。R1 なら終える。R2〜R5 なら、その周を飛ばして次の周へ進む (台帳はそのまま渡す)。R6 なら、R5 までの結果に「実験の周が失敗した」と添えて報告する
+4. **R1〜R5 の「見た範囲」の表を合わせ、手順 3 の `{差分の確認}` で自分が出した変更ファイルの一覧と突き合わせる**。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを対象に R1 のプロンプトでもう 1 本回し (プロンプトは `<work>/prompt.gap.md`、出力は `-o <work>/gap`)、結果を台帳に合わせる (この run は反証の周を通らないので、そこから出た項目は「要確認」で載せる。見ていない範囲を「指摘なし」と報告しない)
+5. 台帳を最終の結果にする。項目の状態は最後に判定した周のものを使う。ただし「確定 (実験)」は読んだだけの判定より優先し、「再現せず (実験)」は状態を変えずに根拠として添える (却下は、到達不能や契約との不一致をコードで示せたときだけ。下の「指摘の採否」の 2)。却下した項目は却下の根拠と一緒に別に並べる (消さない)。周ごとの件数 (指摘・新規・確定・却下) と、R6 の変異で落ちなかったテストの一覧も添える。指摘を次に分けて報告する:
    - **すぐ直すべきもの** (P1 と、裏の取れた P2)
    - **後回しでよいもの** (P3)
    - **要確認** (codex が確定できなかったもの。何を確かめれば確定するか)
@@ -236,9 +258,15 @@ R6 のプロンプト: 手順 3 の頭書き・カスタム指示を置き、そ
 レビュー本文を読み終わってユーザーに報告した **直後に**、今回の `<work>` を消す。`tmp/` をレビュー結果のアーカイブ置き場にしない。
 
 ```bash
+# 読み取り用の worktree (手順 2 で切ったときだけ。変更していないので外せる)
+git -C <repo> worktree remove <work>/src
+# 実験用の worktree (R6 を回したときだけ)。中の変更を捨てる commit を作ってから外す (どこからも参照されない commit で、git の gc が消す)
+[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A \
+  && git -C <work>/exp -c core.hooksPath=/dev/null commit -q --allow-empty -m 'codex-review R6 の実験 (捨てる)' && git -C <repo> worktree remove <work>/exp
 rm -rf -- <work>
-git -C <repo> worktree prune   # R6 の worktree を切ったときだけ。<work>/exp を消した後の管理の記録を片付ける
 ```
+
+- `git worktree prune` は repo の全部の worktree の登録に効くので使わない (他の session の、実体が一時的に無い worktree の登録も消す)
 
 - **削除はグロブ禁止・手順 2 で控えた完全一致パスのみ**。`"$d"/*` / `./tmp/codex-*` のような **glob を `rm` に渡さない**（`$d` は同じ session のサブエージェントと共有され、並行する他のレビューのファイルを巻き込んで消す事故になる）。`$stamp` は `date +%Y%m%d-%H%M%S.$$` で PID 込みなので、消すのはその 1 つだけ
 - **固定名のマーカーファイル（例: `./tmp/.last_review_path`）にパスを退避しない**（並行セッションが同名で上書きし合い、誤ったパスを消す）
@@ -286,7 +314,7 @@ Codex はリポジトリ内のコンテキストをある程度拾えるが、�
 
 ## ルール
 
-実行時の共通制約の正本（`codex-lead` スキルもここの `command codex` / `</dev/null` / `--full-auto` 制約を参照する。下記注記を整理・更新するときは codex-lead 側のルールも併せて見直す）。引数パース（selector とプロンプトの併用不可、`{base}..{target}` の扱い）は「手順 1」、`-o` が空だった場合の fallback は「手順 5」、出力ファイルの削除は「手順 6」が正本。この skill の手順は `bin/codex-run` を通すので下の作法を codex-run が引き受けるが、codex を直接呼ぶ skill (codex-lead の設計リードなど) はこの作法を手で守る。
+実行時の共通制約の正本（`codex-lead` スキルもここの `command codex` / `</dev/null` / `--full-auto` 制約を参照する。下記注記を整理・更新するときは codex-lead 側のルールも併せて見直す）。引数パース（selector とプロンプトの併用不可、`{base}..{target}` の扱い）は「手順 1」、`-o` が空だった場合の fallback は「手順 5」、出力ファイルの削除は「手順 6」が正本。この skill の手順は R6 を除いて `bin/codex-run` を通すので下の作法を codex-run が引き受けるが、codex を直接呼ぶ skill (codex-lead の設計リードなど) はこの作法を手で守る。
 
 - `command codex` を使うこと（`codex` 直接呼び出しは zsh 関数オーバーライドでエラーになる場合がある）
 - **全ての `command codex exec` 呼び出しに `</dev/null` を必ず付ける**。Claude Code の Bash ツールの stdin は非TTYのパイプ（書き込み側が開いたまま EOF が来ない）なので、prompt を引数で渡しても codex が「Reading additional input from stdin...」で stdin の EOF を待ち続け、コマンドがタイムアウトまでハングする。`</dev/null` で stdin を即 EOF にすると解消する（[openai/codex#20919](https://github.com/openai/codex/issues/20919)）。`codex exec review` (selector の有無を問わない)・`codex exec -s read-only` のどちらでも必要。codex 側が stdin チェックにタイムアウトを実装する等で修正されたら本対処は不要になる
@@ -295,7 +323,8 @@ Codex はリポジトリ内のコンテキストをある程度拾えるが、�
 - **モデルと effort は `-m gpt-6-luna -c model_reasoning_effort="max"` で明示する**。省略すると `~/.codex/config.toml` の値 (対話 TUI 側の都合で変わる) を拾い、実行ごとにモデルが変わる。🚨 **effort も省かない** — モデルだけ指定すると effort は config.toml の値になる (対話の都合で変わるので、組を固定するのはここ)。codex-drive のモデル表の luna-max と同じ組に揃える (ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、effort は 2026-10-03 から high だった)。luna の effort は max より下げない。切り替え先は sol-high (`gpt-6.2-sol` + `high`) だけで、使う条件は codex-drive のモデル表の条件 2・3。luna-max と sol-high の指摘の質の比較は未実測 (issue 1163)。特定ベンチマークの優劣や API の価格を個別レビューの精度・5h 枠に一般化しない
 - レビュー結果はそのままユーザーに見せる（要約しすぎない）
 - `/tmp` は使わず、出力ファイルは必ず `skill-tmpdir codex-review` の dir に置く
-- `codex exec review` と `codex exec -s read-only` はレビュー用途として使い、コードを変更しない
+- `codex exec review` と `codex exec -s read-only` はレビュー用途として使い、コードを変更しない。**例外は R6 だけ**: 使い捨ての worktree (`<work>/exp`) の中に限って `-s workspace-write` で書かせる。
+  R6 は `runtimeout` から codex を起こすので `command` を付けない (`runtimeout` は実体を exec し、zsh の関数を通らない)
 - **worktree など別 tree をレビューさせるときは `cd` する。`codex exec review` は `-C` を受け付けない**
   (`codex exec -s read-only` は取れるので取り違えやすい)。selector を使わない (プロンプト指定の) 実行なら
   `bin/codex-run` がこの差分と出力・rc の保存をまとめて引き受ける

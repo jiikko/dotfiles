@@ -15,9 +15,9 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 
 ## 設計
 
-- **codex を使ってよい環境の判定を 1 か所にする**: 環境変数 `CLAUDE_CODEX` が `on-request` / `off` でないマシン。指示があるときだけ使うマシンは
+- **codex が許可されている環境の定義を 1 か所にする**: `CLAUDE_CODEX` が空か `on` のマシン (知らない値は使わない側に倒す)。指示があるときだけ使うマシンは
   `~/.claude/settings.local.json` の env に置く (マシンごとの設定。dotfiles の settings.json には書かない)。正本は `_claude/CLAUDE.md`「レビュー方針」
-- **Stop hook commit-followup-check**: 実装の commit なら、最初の段で codex-review を背景で起こす (`_claude/hooks/lib/commit_followup_check.py` の `codex_on_its_own`)。
+- **Stop hook commit-followup-check**: 実装の commit なら、最初の段で codex-review を背景で起こす (`_claude/hooks/lib/commit_followup_check.py` の `codex_allowed`)。
   最初に置くのは、6 周の長い run を先に走らせ、その間に見直し・振り返り・rule-harvest を進めるため。md だけの commit では起こさない
 - **R6 (実験の周)**: codex-run は read-only と review だけを扱うので、使い捨ての worktree (`<work>/exp`) で `codex exec -s workspace-write` を直接起こす。
   書いたものは `exp.patch` に残し、手順 6 で worktree ごと消して `git worktree prune` する
