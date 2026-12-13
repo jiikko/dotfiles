@@ -56,7 +56,7 @@ Claude がやるのは:
    **`mode` は `ro` | `review` の 2 値** (それぞれ `codex exec -s read-only` / `codex exec review`)。
    下の例はコマンド形で書いてあるので、manifest には略号の方を書くこと。
    末尾の `timeout_s` は任意で、**その行だけ** timeout を上書きする (省略時は `CODEX_FANOUT_TIMEOUT`)。
-   敵対レビュー系 lens は反証の構築に時間がかかり既定値で時間切れ (rc=124) になりやすい (dotfiles issue 150) ので
+   反証を組み立てる lens は時間がかかり既定値で時間切れ (rc=124) になりやすい (dotfiles issue 150) ので
    `2400` を付ける
 3. **manifest・prompt 部品・merger prompt (`-m`)・outdir はすべて cwd 依存**なので、各 Bash 呼び出しで
    値を再計算するか、前回出力のリテラル絶対パスを使う。prompt part のパスにはカンマを入れない
