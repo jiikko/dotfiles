@@ -1,4 +1,4 @@
-# codex-drive: 1. スコープ確定 / 2. 実装 / 2p. 競作
+# codex-drive: 1. スコープ確定 / 2. 実装
 
 > `SKILL.md` (本体) から [1] に入る前に Read する。役割分担・大原則・モデル表・出力の置き場 (`<D>`) は本体にある。節番号 (`[3.8]` など) は本体のワークフローの図と同じ。
 
@@ -13,9 +13,9 @@
   (実測: obaket 651 — M2a 後に気づき characterization + 変異検証の代替で確定させた)。
 - **(sandbox を外せない環境向け)** そのうち **codex 内で完結する検証を、codex が自分の sandbox で回せるか確認する**。
   既定の `-s danger-full-access` (下の節) では素のコマンドがそのまま回るので、この確認は要らない。
-  **着手前に確かめるのは本流だけでよい**。`[2p]` の worktree と `[3.8]` の mutation worktree は
+  **着手前に確かめるのは本流だけでよい**。`[3.8]` の mutation worktree は
   cwd・cache path・依存取得先・fixture 位置が変わるので、**そのフェーズを実際に使うときに、
-  そのフェーズの開始時点で**確認する (競作しないマイルストーンのために worktree を先に作らない)。
+  そのフェーズの開始時点で**確認する (使わないマイルストーンのために worktree を先に作らない)。
 - **実行できた場合も、確定したコマンドを `[2]` のプロンプトに必ず貼る**。「失敗したときだけ書く」にすると
   codex が素の `swift test` に戻って再び未検証コードを返す。codex が「実行できない」と報告したら
   受け流さず、着手前の課題として扱う。
@@ -138,7 +138,7 @@ EOF
 #### 同じ実装担当への継続
 
 - 実装 run は `--ephemeral` を外して `--json` を付け、`thread.started.thread_id` をその run の checkpoint に保存する。
-  独立レビュー・競作の各候補・テスト強化は引き続き別セッションにする。
+  独立レビュー・テスト強化は引き続き別セッションにする。
 - 同じ実装への修正は **明示 ID** で `codex exec resume <SESSION_ID> '<修正指示>' --json -o <新しい出力パス>` を使う。
   `--last` は並行セッションを誤って選ぶので使わない。resume も `</dev/null`、モデル・effort・一意なログ・timeout を付ける。
   resume の実行ディレクトリは元の worktree にし、記録した sandbox 設定を明示して再指定する。
@@ -197,100 +197,5 @@ EOF
   なお capacity で codex が使えない状態が続くなら、独立視点の agent で代替してよい
   (2026-08-25 の実績: 敵対 round と `[7]` 検収を agent で代替し、どちらも実害を検出した)。
 - コマンド実行ツールの timeout は 900000ms。
-
-### 2p. 実装の競作（N-of-M・方針が割れるマイルストーンのみ）
-
-**同じマイルストーンを独立 2 本に実装させ、Claude が比較して勝者を採用する**。1 本しか走らせないと「その 1 案が
-最良か」を比較対象なしに判断することになる (レビューは「書かれたコードの粗探し」しかできず、「別の書き方なら
-そもそもこの問題が存在しない」には届かない)。競作は codex トークンを倍払って**比較対象**を買う手段。
-
-**適用条件 (満たすなら既定で競作する。満たさないなら通常の `[2]` 1 本)**:
-
-- 実装方針が割れる、**または割れる可能性がある** (データ構造・分割の粒度・同期/非同期・エラー伝播の設計に
-  選択肢がありうる)。「確実に割れる」まで待たない — 割れるか不明なら競作して確かめる (2 本が同じものを
-  書いたら「自由度が低かった」ことの証拠で、無駄撃ちではない。D1 の収束判定と同じ扱い)
-- 受け入れ条件が**機械判定できる** (build/test/CLI 出力)。判定が主観なら勝者を選べないので競作の意味がない
-- 機械的移植・rename・spec が実装を完全に決めるマイルストーンでは**やらない** (2 本が同じものを書くだけと事前に分かる)
-
-**起点は `HEAD`**。開始時点の未コミット変更が今回の実装の前提になっているなら、**競作を使わない**
-(または前提を先に commit してから競作する)。両候補は前提を見ずに実装するので、勝者を戻す段で初めて衝突する。
-
-**必ず別の git worktree で走らせる**。同一 working tree に 2 本の書き込み run を当てると互いの編集を
-上書きし合う。codex には `-C <worktree>` で作業根を渡す。
-その repo に worktree を作るコマンドがあれば (例: my-products の `bin/wt create`。毎回新しい path + repo 直下の `.wt-setup` による
-下準備)、detached で足りる用途 (実装 1 本・変異検証) ではそれを使う。下の例は branch を付ける競作用の手組み。
-
-```bash
-# --- 準備 (Bash 呼び出し 1)。パスは repo root からの絶対パスで確定し、出力された値を控える ---
-root="$(git rev-parse --show-toplevel)"; stamp="$(date +%Y%m%d-%H%M%S).$$"
-git worktree add -b "codex-drive/$stamp-a" "$root/../wt-$stamp-a" HEAD
-git worktree add -b "codex-drive/$stamp-b" "$root/../wt-$stamp-b" HEAD
-echo "A=$root/../wt-$stamp-a"; echo "B=$root/../wt-$stamp-b"   # ← この 2 行を控える
-```
-
-**`$stamp` は次の Bash 呼び出しに残らない**。控えた絶対パスを**リテラルで**書くこと (「並列起動の作法」)。
-`../wt-*` を cwd 基準で書くと、cwd が repo のサブディレクトリのとき **repo 内部に worktree ができて**
-本流の untracked を汚す。上記のように repo root 基準の絶対パスにする。
-
-```bash
-# --- 案a (Bash 呼び出し 2・run_in_background)。案b も同形で別呼び出し・別 worktree ---
-wt="/<控えた A の絶対パス>"; out="<D>/<literal-stamp>.implA.md"; log="$out.log"
-command codex exec -s danger-full-access -C "$wt" -m gpt-6-luna \
-  -c model_reasoning_effort="max" --ephemeral -o "$out" </dev/null \
-  "<[2] と同じプロンプト>" > "$log" 2>&1; tail -40 "$log"
-```
-
-- **2 本には同じプロンプト (同じゴール・同じ受け入れ条件) を渡す**。案出し (`[D1]`) と違い、ここで軸を分けると
-  「違う仕様のものが 2 つ」になり比較できない。振れ幅は codex 側の非決定性に任せる。
-- **勝者の選び方 (Claude が判定する)**: ① 受け入れ条件を機械判定で満たすか (満たさない方は即脱落) →
-  ② 承認済み設計のコントラクト (不変条件 / 失敗モード吸収 / 責務分担) に忠実か → ③ diff が小さく既存構造に
-  馴染むか → ④ テストが循環していないか。**「codex のサマリがよく書けている方」で選ばない** (overclaim は既知の弱点)。
-- **敗者剖検は codex にやらせる (検閲の前処理)**: 勝者と敗者の diff を渡し、「**敗者にだけある良い判断**
-  (見落としていた異常系・簡潔な書き方・追加テスト・片方だけが踏んだ落とし穴) を列挙して、勝者へ移植する
-  最小 patch 案を出せ」と read-only (luna・max) で 1 本回す。Claude は剖検結果を検閲して移植を判断する
-  (2 本の diff 全文を並べて読む作業を digest 化する — 競作の主目的である「比較で見える落とし穴」を
-  取りこぼさずに検閲単価を下げる)。移植の実施は `[2]` (codex) か trivial なら Claude 直接。
-- **勝者を本流に持ち込む (patch 経由・codex には commit させない)**: 勝者 worktree には commit が無く、
-  新規ファイルは untracked なので、`merge` / `cherry-pick` / 素の `git diff` はどれも取りこぼす。
-  **`git add -A` で untracked を index に載せてから `--cached --binary` で patch 化し、本流に `apply` する**。
-  適用前に必ず `--check` を通し、落ちたら**強制適用しない**。原因を `git apply --check -v` で切り分けて分岐する:
-  - **適用位置のズレだけ** (本流が別の場所で進んだ) → `git apply -3` (3way) を試す。競合が残ったら手動で解消する
-  - **本流の差分と同じ箇所が重なっている** → その本流側の差分が**自分の作業由来なら**手動で統合する。
-    **見覚えのない差分 (並行セッションの可能性) なら触らず、状況をユーザーに報告して指示を仰ぐ** (commit-with-pathspec)
-  - **どちらでも解けない** → 競作を中止し、勝者の設計メモだけを引き継いで通常の `[2]` (単発・本流の作業ツリー) で
-    実装し直す。worktree は下記の手順で必ず片付ける
-
-```bash
-wt="/<控えた勝者の絶対パス>"; patch="<D>/<literal-stamp>.winner.patch"
-git -C "$wt" add -A
-git -C "$wt" diff --cached --binary > "$patch"
-git apply --check "$patch" && git apply "$patch"   # --check が落ちたら適用しない
-```
-
-- **worktree とブランチは勝敗が決まった時点で必ず消す**。両 worktree は dirty なので通常の `remove` は拒否される。
-  **patch の適用と内容確認が済んでから**、捨てる操作を明示 (`reset --hard` + `clean -fd`) してから `git worktree remove` で消す。
-  `--force` は使わない (未移送の成果物ごと気づかないうちに消すので、PreToolUse の hook `deny-force-worktree-remove.sh` が止める)。
-  **`-b` で作ったブランチは別途 `git branch -D` する** (`worktree remove` はブランチを消さない)。放置しない (CLAUDE.md「並行作業者がいるときの worktree 退避」)。
-
-```bash
-main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')   # 本体 (一覧の先頭。submodule・--separate-git-dir でも本体を指す)
-for wt in "/<A の絶対パス>" "/<B の絶対パス>"; do
-  # 本体や登録されていない dir を指したら reset が本体の未コミットの変更を消すので、本体以外の worktree だと確かめてから捨てる。
-  # 実パスで比べる (git の一覧は実パスで出る。macOS の /var → /private/var のような symlink で文字列が食い違う)
-  wt=$(cd "$wt" 2>/dev/null && /bin/pwd -P) || { echo "✗ worktree の dir が無い" >&2; continue; }
-  if [ "$wt" != "$main" ] && git worktree list --porcelain | grep -qxF "worktree $wt"; then
-    git -C "$wt" reset -q --hard && git -C "$wt" clean -fdq && git worktree remove "$wt"
-  else
-    echo "✗ $wt は本体以外の worktree ではないので消さない" >&2
-  fi
-done
-git branch -D "codex-drive/<literal-stamp>-a" "codex-drive/<literal-stamp>-b"
-git worktree list   # 消えたことを確認する
-```
-
-- 本流に載せたら `[3]` に入る。以降の検証・レビュー・commit は通常フローと同じで、commit は Claude が
-  **自分が触ったパスを pathspec で明示して**行う (commit-with-pathspec)。競作したことは commit message に一言残す。
-- 3 本以上に増やしてよいのは、方針が 3 つ以上に割れていて Claude が全部を精読できるときだけ。
-  **律速は Claude の比較検閲**なので、読み切れない本数を走らせると質は下がる。
 
 > 次の Phase ([3] 検証) に入る前に `phases-3-review.md` を Read する。

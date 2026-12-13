@@ -1,8 +1,8 @@
 # codex-drive: 並列起動の作法
 
-> `SKILL.md` (本体) から [S] / [D1] / [D1.5] / [2p] / D3 で codex を並べて起動する前に Read する。役割分担・大原則・モデル表・出力の置き場 (`<D>`) は本体にある。節番号 (`[3.8]` など) は本体のワークフローの図と同じ。
+> `SKILL.md` (本体) から [S] / [D1] / [D1.5] / D3 で codex を並べて起動する前に Read する。役割分担・大原則・モデル表・出力の置き場 (`<D>`) は本体にある。節番号 (`[3.8]` など) は本体のワークフローの図と同じ。
 
-## 並列起動の作法（`[S]` / `[D1]` / `[D1.5]` / `[2p]` / D3 共通）
+## 並列起動の作法（`[S]` / `[D1]` / `[D1.5]` / D3 共通）
 
 本 skill の並列フェーズはすべてこの作法に従う。各フェーズで再定義しない。
 
@@ -85,7 +85,7 @@ Claude がやるのは:
   `cd <worktree の絶対パス> && codex-fanout …` として起動し、prompt に書く対象のファイルも絶対パスにする (`tmp/…` や `git show HEAD` の
   相対の指定は、起動した場所の木を指す。obaket retro 1112: 共有 checkout から起動し、codex が自分で worktree を探したので結果は使えたが、
   探し当てる保証は無い)。1 本だけなら `codex-run -C` で足りる
-- driver は read-only / review 専用。**workspace-write の並列 (`[2p]`) は対象外** (worktree 分離が必要。[2p] の手順に従う)
+- driver は read-only / review 専用。書き込みの run は並べない (codex-drive は実装を本流の作業ツリーで 1 本ずつ回す)
 - `-J` で JSONL を保存し、`<label>.meta.json` の完了状態・thread ID・usage・command_execution を確認する。
   機械集約が必要なら `-S <schema.json>` を ro run に付ける (全行に同じ schema を使える manifest のみ)。
   詳細は codex-review「自動化向けの出力」。merger は指摘 ID の対応を保持し、元 run の未確認状態を格上げしない。
@@ -104,7 +104,6 @@ Claude がやるのは:
   最初の呼び出しでパスを確定したら、**以降の呼び出しにはリテラルの絶対パスを書く** (値を会話に控えてから使う)。
   driver に渡すパス (manifest / prompt 部品 / merger prompt / outdir) の扱いは
   **上の「既定: driver」の手順 3 が正本**。ここでは繰り返さない。
-  この罠は [2p] の worktree 準備 (driver 対象外) でも踏むので、driver 有無に関わらず覚えておく。
 - **起動前にレビュー対象の commit/base を SHA に解決して固定する**。`git log --grep` は
   候補を探すためだけに使い、複数一致を勝手に選ばない。実行中に rebase・編集が入ったら、
   対象が変わったレビューを現行コードの合格根拠にせず、旧 SHA の指摘として扱って差分を再確認する。
