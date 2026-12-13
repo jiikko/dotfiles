@@ -12,6 +12,7 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
   2026-12-10 の「反証 1〜2 周・3 周で打ち切り」を置き換えた。「同じ観点の run を並べない」は保つ
 - このマシン (koji の開発機) では、codex はユーザーの指示があるときだけ使う (2026-12-02 の全面禁止を緩めた)
 - luna の使用回数を増やして出力の品質を上げられる所があれば、ほかにも当てる
+- codex-drive: 実装の競作 [2p] を外し、[D3] を luna の 3 周 + 集約、[3.6] を常に敵対的・直した後は収束まで (上がらなければユーザーへ) にした (同じ日の追加の決定。経緯は issue 369)
 
 ## 設計
 
@@ -87,7 +88,8 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 - 要確認 b (`approvals_reviewer = "auto_review"` で sandbox の外に出る可能性) → R6 に `-c approval_policy="never"` を付けた / c (R6 の枠切れを文言で探す) → log の最後の行で見る /
   d (tmp/ を ignore しない repo で、レビューの置き場を exp に写す) → pathspec で外した / f (diff の外部ドライバ) → `--no-ext-diff --no-textconv`
 - 記録だけ (未実測): a `run_in_background` の Bash が 15 分で止まるという記述 (codex-drive の parallel-launch.md・codex-fanout の冒頭) と、
-  R1〜R6 の 2400 秒の上限の組。R1〜R5 は 12-10 からこの形で回っている。止まる場面が出たら detach の形に直す /
+  R1〜R6 の 2400 秒の上限の組。R1〜R5 は 12-10 からこの形で回っている。止まる場面が出たら detach の形に直す
+  (2026-12-13 から codex-drive の [D3] の周も同じ起こし方になった) /
   e codex が exp の中に入れ子の repo を作ると `worktree remove` が止まる (登録が残る。手順 6 は外せなければ `<work>` を消さずに報告する) /
   g luna が「自作の検査・ゲートの敵対的レビューは上位モデル」に入るか (issue 1163 で未実測)
 - 却下: h「memory の索引の行が古い」→ 索引 (`MEMORY.md` の 6 行目) は 12-13 の内容に直っていた。レビューが読んだ時点の写しが古かったとみられる

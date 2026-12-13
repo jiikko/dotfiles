@@ -1,6 +1,6 @@
 ---
 name: codex-drive
-version: 4.8.0
+version: 4.9.0
 description: Codex が設計・実装を担い、Claude が要件確定・成果物の検証・反復・commit/push を管理する。「codex に書かせて」「codex メインで実装」「codex-drive」で発火。大きめの機能・移植・プロトコル実装向け。余剰トークンを厚く使う運用も選べる。
 ---
 
