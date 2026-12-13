@@ -112,6 +112,8 @@ script_dir="$(readlink -f "$0")" && [ -n "$script_dir" ] || die "自分の実体
 script_dir="$(dirname "$script_dir")"
 # shellcheck source=bin/lib/uint.sh
 . "$script_dir/lib/uint.sh" || die "$script_dir/lib/uint.sh を読めない"
+# shellcheck source=bin/lib/codex_usage_limit.sh
+. "$script_dir/lib/codex_usage_limit.sh" || die "$script_dir/lib/codex_usage_limit.sh を読めない"
 
 # timeout の検証 (env と manifest 行で共用)。全角数字と桁あふれは、どちらも watchdog を無音で無効化する (罠の中身は bin/lib/uint.sh)。
 # 上限 9 桁 (≈31 年)
@@ -304,20 +306,13 @@ ledger_row() { # <label> <rc> <out> <log> [cause]
 # 読むのは「log の最後の ERROR の塊」と、-J の events の error / turn.failed の文 (codex-events error-text) だけ。上限かは最後の文で決める。
 # 時間切れ (rc=124。runtimeout が止めた) は原因が分かっているので、どちらも読まない。
 
-# last_error_block <label>: log の最後に連なる "ERROR: " の行を出す (無ければ何も出さない)。
-# その後に "tokens used" と数値の 2 行が付くことがある (2026-09-16 / 10-07 の実ログ)。
+# last_error_block <label>: log の最後に連なる "ERROR: " の行 (規則は bin/lib/codex_usage_limit.sh)。
 # -J の run は codex-events が本文を追記する前の長さ (<label>.stderr_bytes。run_captured が控える) で切り、codex が終わるまでに出した部分だけを見る
+stderr_bytes() {
+  [ ! -f "$outdir/$1.stderr_bytes" ] || cat "$outdir/$1.stderr_bytes"
+}
 last_error_block() {
-  local log="$outdir/$1.log" bytes=""
-  [ -f "$log" ] || return 0
-  [ ! -f "$outdir/$1.stderr_bytes" ] || bytes="$(cat "$outdir/$1.stderr_bytes")"
-  if [ -n "$bytes" ]; then head -c "$bytes" "$log"; else cat "$log"; fi | tail -n 64 | awk '{ l[++n] = $0 }
-    END {
-      last = n
-      if (last > 1 && l[last] ~ /^[0-9,]+$/ && l[last - 1] == "tokens used") last -= 2
-      for (i = last; i > 0 && l[i] ~ /^ERROR: /; i--) ;
-      for (j = i + 1; j <= last; j++) print l[j]
-    }'
+  codex_last_error_block "$outdir/$1.log" "$(stderr_bytes "$1")"
 }
 
 # events_error_text <label>: -J の run の events の原因の文を起きた順に 1 行ずつ (meta.json が無い run では何も出さない)。
@@ -327,21 +322,15 @@ events_error_text() {
   "$CODEX_EVENTS" error-text "$outdir/$1.meta.json"
 }
 
-# usage_limit_line <label> <rc>: 失敗した run が codex の利用上限で落ちたなら、上限の行を出して rc=0。
-# 実測の形 (2026-09-16 / 10-07 の実ログ 2 本): log の最後が codex 自身の "ERROR: You’ve hit your usage limit. ... try again at <時刻>." の行の連続。
-# アポストロフィは U+2019 と ASCII の両方を見たので、記号を含まない部分で照合する。log の最後の ERROR の塊が全部上限の行のときだけ上限と読む。
+# usage_limit_line <label> <rc>: 失敗した run が codex の利用上限で落ちたなら、上限の行を出して rc=0 (log の規則は bin/lib/codex_usage_limit.sh)。
 # -J の run は上限の行が events にだけ出ることがあるので、events の原因の文も見る
 usage_limit_line() {
-  local label="$1" rc="$2" block line=""
+  local label="$1" rc="$2" line
   [ "$rc" != 124 ] || return 1
-  block="$(last_error_block "$label")"
-  if [ -n "$block" ] && ! printf '%s\n' "$block" | grep -v -q 'hit your usage limit'; then
-    line="$(printf '%s\n' "$block" | tail -n 1)"
-  fi
-  if [ -z "$line" ]; then
+  line="$(codex_usage_limit_in_log "$outdir/$label.log" "$rc" "$(stderr_bytes "$label")")" ||
     line="$(events_error_text "$label" | tail -n 1 | grep -F 'hit your usage limit')"
-  fi
-  [ -n "$line" ] && printf '%s\n' "$line"
+  [ -n "$line" ] && printf '%s
+' "$line"
 }
 
 # failure_hint <label> <rc>: 分類しなかった失敗の原因の候補を 1 行出す (クレジット切れなど)。
