@@ -22,6 +22,7 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
 - **R6 (実験の周)**: codex-run は read-only と review だけを扱うので、使い捨ての worktree (`<work>/exp`) で `codex exec -s workspace-write` を直接起こす。
   書いたものは `exp.patch` に残し、手順 6 で捨てる commit を作ってから worktree を外す (`git worktree prune` は repo 全体に効くので使わない)
 - **台帳**: 周ごとの結果を `ledger.md` に合わせ、次の周に貼る (前の周の本文だけを貼ると、それより前の周の却下の根拠が落ちる)
+  - → 2026-12-13 に変更: Claude (opus) が 6 周ぶんの本文を読む量を減らすため、Claude は周の出力を合わせない。各周は前の周までの出力をパスで読み、R6 の後の集約の run が台帳を作り、Claude は台帳と ID の欠けの機械の照合だけを見る (commit「台帳の書き写しをやめ、各周が前の周の出力を読み、集約の run が台帳を作る形にする」。codex-review の手順 4〜5、`templates/round-output.md`・`templates/ledger-merge.md`)
 - **ほかに luna を当てた所**: rule-harvest の 5 観点の反証レビュー (観点ごとに `codex-run ro`)、skill を改修した後の 3 回の整合チェック (観点ごとに `codex-run ro`)
 
 ## 関連ファイル

@@ -120,7 +120,7 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
    k. 写しのメソッド: 差分で新しく足した関数・メソッド・helper ごとに、同じことをする既存の実装が無いか。名前ではなく、本体に出る中身
       (定数・呼んでいる関数・エラーの文言) で rg する。Swift / Go の repo で dupscan (`dupscan index -name` / `dupscan gate`) が動けば使い、動かなければ使えなかったと書く。
       見つけたら、既存の実装の file:line と、置き換えたときに挙動が変わるか (引数・エラー・例外の扱いの差) を書く
-4. 読み取りのコマンド (git show / git diff / git log / rg / cat / ls) は自由に使ってよい。テストやビルドの実行が sandbox で拒否されたら、静的に追って続け、実行できなかったものを書く
+4. 読み取りのコマンド (git show / git diff / git log / rg / cat / ls) は自由に使ってよい。ビルド・テスト・`ps` は実行しない (この周は対象の tree で走るので、ビルドの lock を握ると、同じ tree の Claude のビルドを止める)。実行で確かめたいものは、何を走らせれば確定するかを書く (実験の周が走らせる)
 5. 一覧を書き終えたら、指摘が 0 件のファイル・関数をもう一度見直す
 ```
 
@@ -177,14 +177,14 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 | R6 | 実験 | 使い捨ての worktree で再現テストを書いて走らせ、却下以外の項目を実行の結果で確かめる。実装をわざと壊して、既存のテストが落ちるかも見る。性能の項目は前後で小さな計測を走らせる |
 
 **台帳**: 周の出力を Claude が読んで合わせることはしない (6 周ぶんの本文が Claude の文脈に入る)。代わりに次の形にする。
-- 各周は自分の出力 (`<work>/r<N>/review.out.md`) だけを書く。どの周のプロンプトも、先頭に `この周の名前: r<N>`、最後に `templates/round-output.md` を連結する。出力の最後は「新しい項目 / 判定 / 見た範囲 / 壊せなかった箇所」の 4 つの見出しになる
+- 各周は自分の出力 (`<work>/r<N>/review.out.md`) だけを書く。どの周のプロンプトも、先頭に `この周の名前: r<N>`、最後に `templates/round-output.md` を連結する。呼び出し側の skill が同じ変更に回を重ねるときは、周の名前の前に `k<回>` を付ける (2 回目なら `k2r1`。前の回の ID と同じ文字列にしない)。出力の最後は「新しい項目 / 判定 / 見た範囲 / 壊せなかった箇所」の 4 つの見出しになる
 - 2 周目からのプロンプトには `## これまでの周の出力` の節を置き、前の周までの `review.out.md` (取りこぼしの run も) の絶対パスを全部並べて「全部読んでから始める (前の周の却下の根拠もここにある)」と書く。Claude は本文を開かずにパスだけを並べる
 - R6 (と取りこぼしの run) の後に、**集約の run** を 1 本回し、最終の台帳 `<work>/merge/merge.out.md` を作らせる (手順 5 の 4)。Claude が読むのは、この台帳と、採るか決める項目の根拠になった周の出力の該当の行だけ
 
 深掘りの run は 10 分を超えることがあるので、**各周を Bash ツールの `run_in_background: true` で起動し、完了の通知を待つ** (前面で回すと Bash の上限で切れる)。R1〜R5 は `codex-run` が `command codex`・`</dev/null`・`--ephemeral -o`・モデルと effort (gpt-6-luna + max)・stdout と rc の保存を引き受ける。
 
 ```bash
-# N 周目 (N = 1〜5)。<work> は手順 2 で控えた絶対パス。r<N> は作らずに渡す (既存の dir は codex-fanout が拒否する)
+# N 周目 (N = 1〜5)。<work> は手順 2 で控えた絶対パス。r<N> は作らずに渡す (空でない dir は codex-fanout が拒否する)
 # 未コミット変更 (-C は手順 2 の対象の tree。cwd が対象の tree なら省ける)
 codex-run -C <対象の tree> -o <work>/r<N> -l review -t 2400 review <work>/prompt.r<N>.md
 # commit / 基点付き差分
@@ -279,17 +279,21 @@ R6 のプロンプト: `この周の名前: r6` + `part.head.md` + 下の節 + `
 ### 5. 結果の読み取りと報告
 
 1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は `codex-usage-limit <work>/r6/review.log "$(cat <work>/r6/rc)"` が rc=0。codex-fanout と同じ規則で読み、log の途中の一致では上限にしない) なら枠切れとして、それ以降の周を起こさず、その周までの出力で 4 の集約へ進む
-2. `<work>/r<N>/review.out.md` が空でないかを見る (中身は開かない)。空なら log の最後の最終応答を機械で写す (`codex exec review` は `-o` に最終メッセージを書かず stdout にだけ出すことがある。log にはプロンプトの写しも入るので、最後に現れた `### 新しい項目` から後だけを取る):
+2. `<work>/r<N>/review.out.md` が空でないかを見る (中身は開かない)。空で、rc が 0 なら、log の最後の最終応答を機械で写す (`codex exec review` は `-o` に最終メッセージを書かず stdout にだけ出すことがある)。rc≠0 なら写さずに 3 へ進む (落ちた run の log の後ろの方は、思考とコマンドの出力で、本文ではない)。
+   `templates/round-output.md` は見出しを行頭に書かないので、log の中のプロンプトの写しは行頭の `### 新しい項目` に当たらない。前の周の出力を cat した出力は当たりうるので、最後に現れたものから後を取る:
    `awk '/^### 新しい項目/{buf=""; f=1} f{buf=buf $0 "\n"} END{printf "%s", buf}' <work>/r<N>/review.log > <work>/r<N>/review.out.md`
+   写した「新しい項目」の ID がこの周の名前で始まらない (前の周の出力の写しを拾った) なら、写したものを消して 3 の失敗として扱う。
+   round-output を連結しない run (codex-lead の Pass A など、ほかの skill が codex を直接呼ぶもの) で `-o` が空なら、この awk は使わず、log の最後の応答を Claude が読む
 3. 枠切れ以外で、どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、blind リトライはせず、log の末尾を添えて失敗をユーザーに報告する。R1 なら終える。R2〜R5 なら、その周の `review.out.md` に「(この周は失敗)」と書き、飛ばして次の周へ進む (次の周のパスの一覧からも外す)。R6 なら「(この周は失敗)」と書き、報告に「実験の周が失敗した」と添える
 4. **集約の run を回す**: `templates/ledger-merge.md` の末尾 (`## 読むファイル`) に、全部の周の `review.out.md` の絶対パスを並べて `<work>/prompt.merge.md` にし、
-   `codex-run -o <work>/merge -l merge -t 1200 ro <work>/prompt.merge.md` で起こす (luna-max。対象のコードは読ませない)。終わったら、どの周の ID も台帳に載っているかを機械で照合する:
+   `codex-run -C <repo> -o <work>/merge -l merge -t 1200 ro <work>/prompt.merge.md` で起こす (luna-max。対象のコードは読ませないので、上限は周より短い 1200 秒。`-C` は cwd が消えた worktree のときの起動の失敗を避けるため)。終わったら、どの周の ID も台帳に載っているかを機械で照合する:
    ```bash
-   cat <work>/r*/review.out.md <work>/gap*/review.out.md <work>/sol/review.out.md 2>/dev/null | grep -o '\[\(r[1-6][ab]\{0,1\}\|gap\|sol\)-[0-9][0-9]*\]' | sort -u > <work>/ids.rounds
+   for f in <work>/r*/review.out.md <work>/gap*/review.out.md <work>/sol/review.out.md; do [ -f "$f" ] && awk '/^### 新しい項目/{f=1;next} /^### /{f=0} f' "$f"; done \
+     | grep -o '^- \[[^]]*\]' | sed 's/^- //' | sort -u > <work>/ids.rounds
    awk '/^### 台帳/{f=1;next} /^### /{f=0} f' <work>/merge/merge.out.md | grep -o '^- \[[^]]*\]' | sed 's/^- //' | sort -u > <work>/ids.merge
    wc -l < <work>/ids.rounds; comm -23 <work>/ids.rounds <work>/ids.merge
    ```
-   `ids.rounds` が 0 行なのに周の出力に「なし」以外の項目がある (ID の形が崩れた)、または comm が行を出したら、その ID の行だけを周の出力から grep で拾って台帳に足す (本文を丸ごと読まない)。
+   `ids.rounds` は各周の「新しい項目」の節の行だけから拾う (「判定」が前の回の ID を挙げても数えない)。`ids.rounds` が 0 行なのにどれかの周の「新しい項目」の節に「なし」以外の行がある (行頭の形が崩れた)、または comm が行を出したら、その ID の行だけを周の出力から grep で拾って台帳に足す (本文を丸ごと読まない)。
    集約の run が失敗したら、周の出力を Claude が読んで合わせる (このときだけ本文を読む)。
    台帳の「見た範囲」に、手順 3 の `{差分の確認}` で自分が出した変更ファイルのうち、どの周も読んでいないものがあれば、そのファイルだけを対象に R1 の部品で取りこぼしの run を 1 本回す
    (周の名前は `gap`。`## これまでの周の出力` の節も置き、「新しい項目の状態は要確認で書く」を足す。この run は反証の周を通らないため。出力は `-o <work>/gap`。起こし方は R1 と同じ)。
@@ -380,6 +384,6 @@ Codex はリポジトリ内のコンテキストをある程度拾えるが、�
 - **worktree など別 tree をレビューさせるときは `cd` する。`codex exec review` は `-C` を受け付けない**
   (`codex exec -s read-only` は取れるので取り違えやすい)。selector を使わない (プロンプト指定の) 実行なら
   `bin/codex-run` がこの差分と出力・rc の保存をまとめて引き受ける
-- 深掘りの run は 10 分を超えうる。前面の Bash で回さず `run_in_background: true` で起こし、codex-run の `-t` (この skill は 2400 秒) で上限を持たせる (手順 4)
+- 深掘りの run は 10 分を超えうる。前面の Bash で回さず `run_in_background: true` で起こし、codex-run の `-t` (この skill は周が 2400 秒、集約の run が 1200 秒) で上限を持たせる (手順 4・5)
 - **構造的修正優先**: 指摘の報告時、修正案は中長期的に改修を続けることを前提とした構造的な方針を優先する。場当たり的な条件分岐やワークアラウンドを修正案として提示しない
 - **敵対モードの指摘を無検閲で採用しない**: コード・契約・再現で裏取りし、確定できないものは未確認として記録する（「敵対的レビューの作法」が正本）。逆に、敵対モードでない通常レビューでも「指摘なし＝安全」とは報告しない（見つからなかった、と書く）
