@@ -240,7 +240,7 @@ mkdir <work>/r6
 # codex-drive の parallel-launch.md の sandbox の節と同じ扱い)
 TMPDIR=<tmp> GOCACHE=<tmp>/go GOTMPDIR=<tmp> GOFLAGS=-mod=mod XDG_CACHE_HOME=<tmp>/cache \
   runtimeout 2400 codex exec -s workspace-write -c approval_policy="never" -C <work>/exp -m gpt-6-luna -c model_reasoning_effort="max" \
-  --ephemeral -o <work>/r6/review.out.md "$(cat <work>/prompt.r6.md)" </dev/null > <work>/r6/review.log 2>&1; echo "rc=$?" > <work>/r6/rc
+  --ephemeral -o <work>/r6/review.out.md "$(cat <work>/prompt.r6.md)" </dev/null > <work>/r6/review.log 2>&1; echo $? > <work>/r6/rc
 # 走り終えたら、codex が書いたものだけを証拠として残す (手順 6 で worktree ごと外す)
 [ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp diff --cached "$(cat <work>/exp.base)" > <work>/r6/exp.patch
 ```
@@ -275,7 +275,7 @@ R6 のプロンプト: 手順 3 の頭書き (敵対的モードならテンプ�
 
 ### 5. 結果の読み取りと報告
 
-1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は `codex-fanout` の `usage_limit_line` と同じ規則で読む: rc が 124 でなく、`review.log` の最後の `ERROR:` の行の塊が全部 `hit your usage limit` を含む。プロンプトや台帳・実験の出力も同じ文言を含みうるので、log の途中の一致では読まない) なら枠切れとして、それ以降の周を起こさず、その周までの台帳で報告する
+1. 各周の後に `<work>/r<N>/runs.tsv` の rc と cause を見る (R6 は `<work>/r6/rc` と `review.log`)。cause が `usage_limit` (R6 は `codex-usage-limit <work>/r6/review.log "$(cat <work>/r6/rc)"` が rc=0。codex-fanout と同じ規則で読み、log の途中の一致では上限にしない) なら枠切れとして、それ以降の周を起こさず、その周までの台帳で報告する
 2. `<work>/r<N>/review.out.md` を読む。空なら `<work>/r<N>/review.log` からレビュー本文を拾う (`codex exec review` は `-o` に最終メッセージを書かず stdout にだけ出すことがある)
 3. 枠切れ以外で、どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、blind リトライはせず、log の末尾を添えて失敗をユーザーに報告する。R1 なら終える。R2〜R5 なら、その周を飛ばして次の周へ進む (台帳はそのまま渡す)。R6 なら、R5 までの結果に「実験の周が失敗した」と添えて報告する
 4. **R1〜R5 の「見た範囲」の表を合わせ、手順 3 の `{差分の確認}` で自分が出した変更ファイルの一覧と突き合わせる**。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを対象に R1 のプロンプトでもう 1 本回し (プロンプトは `<work>/prompt.gap.md`。起こし方は R1 と同じで、出力だけ `-o <work>/gap` にする: `codex-run -o <work>/gap -l review -t 2400 [-C …] <mode> <work>/prompt.gap.md`)、結果を台帳に合わせる (この run は反証の周を通らないので、そこから出た項目は「要確認」で載せる。見ていない範囲を「指摘なし」と報告しない)
