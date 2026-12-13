@@ -8,13 +8,22 @@
 
 codex-review の反証の周 (R2) が、上限 `-t 2400` (40 分) を過ぎても本文を出さずに 1 時間 31 分走り続け、止まって見えた。
 調べると codex は止まっておらず、**マシンが約 76 分スリープしていた**。`runtimeout` の上限はスリープ中に数えないので、壁時計で 40 分を過ぎても止めなかった。
-今の道具には「スリープした」「進んでいない」のどちらも知らせる手段が無く、見ている側 (Claude・人) は「codex が止まった」と区別できない。
+codex-review が codex を起こす経路 (`codex-run` → `codex-fanout` → `runtimeout`、R6 の `runtimeout` の直接起動) には「スリープした」「進んでいない」のどちらも知らせる手段が無く、見ている側 (Claude・人) は「codex が止まった」と区別できない。
+(pro-con の dispatcher には transcript の新しい出力で停滞を判定する watchdog がある (`src/pro-con/dispatcher/dispatcher.go` の `watch`) が、codex-run の log は見ない。pro-con は今使っていない)
 
 ## 起きたこと (2026-12-13 の実測)
 
 - R1 (`codex-run -t 2400 ro`) は 20:21〜20:40 に起きている間に走り、1140 秒で終わった
 - R2 を 20:40 に起こした。`pmset -g log` では、20:55:54 にアイドルスリープ (`Entering Sleep state due to 'Idle Sleep'`) に入り、
   22:11:53 のキー入力 (`Wake from Deep Idle … UserActivity`) まで眠っていた。その間は 10〜60 秒の DarkWake (Maintenance Sleep) が 15 回ほど挟まるだけ
+- `pmset -g log` の要の行 (抜粋。時刻はローカル):
+
+  ```
+  2026-12-13 20:55:54 +0900 Sleep   Entering Sleep state due to 'Idle Sleep'
+  … (21:02〜22:02 に短い DarkWake と Maintenance Sleep の組が続く)
+  2026-12-13 22:11:53 +0900 Wake    Wake from Deep Idle … due to … UserActivity
+  ```
+
 - 22:12 に `ps` で見ると、`runtimeout 2400 codex exec …` の etime は 01:31:23。`review.out.md` は 0 バイト、`review.log` は 1 MB で、末尾は起きた直後の `ERROR: Reconnecting... 2/5`
   (スリープで切れた通信の張り直し)。log は 22:12:17 まで伸びていた = 起きた後は進んでいた
 - 私 (Claude) が `pid` を指定して止めた。起きていた時間は 20:40〜20:55 の約 16 分と DarkWake の合計で、2400 秒には届いていない
@@ -22,7 +31,8 @@ codex-review の反証の周 (R2) が、上限 `-t 2400` (40 分) を過ぎて�
 ## 原因
 
 - `runtimeout` (`src/runtimeout/main.go`) は `time.NewTimer(opt.limit)` で上限を数える。Go の timer は monotonic clock で、darwin では `mach_absolute_time` を使う
-  (go1.26.0 の `runtime/sys_darwin_arm64.s` の `nanotime1` が `libc_mach_absolute_time` を呼ぶ)。`mach_absolute_time` はスリープ中に進まない
+  (go1.26.0 の `runtime/sys_darwin.go` の `nanotime1` が `nanotime_trampoline` (`runtime/sys_darwin_arm64.s`) を通して `libc_mach_absolute_time` を呼ぶ)。`mach_absolute_time` はスリープ中に進まない (Apple の文書)。
+  timer の期限は「起動時の monotonic + 上限」なので、起きた時点で上限を過ぎた扱いにはならず、残りの起きている時間がたってから発火する
   → **上限は「起きていた時間」で数える**。壁時計で何時間たっても、起きていた時間が上限に届くまで止めない
 - `codex-fanout` の `runs.tsv` の `elapsed_s` は `date +%s` の差 (壁時計) なので、スリープを挟んだ run は所要が長く見えるが、スリープを挟んだことは記録しない
 - スリープ中は codex も API への通信も止まる。止めた時点では進んでいたので、今回は待てば終わっていた可能性が高い (確かめていない)
@@ -30,7 +40,8 @@ codex-review の反証の周 (R2) が、上限 `-t 2400` (40 分) を過ぎて�
 ## 何が困るか
 
 - 見ている側が「codex が止まった (hang)」と「マシンが寝ていた」を区別できず、run を止めて回し直す・周を省く判断をする (今回は R2 を止め、残りの周を省く方向に変えた)
-- 上限が壁時計でないことを、`runtimeout` の usage・`codex-fanout` の `-t` / `CODEX_FANOUT_TIMEOUT` の説明・codex-review / codex-drive の「1 本の上限」の記述のどれも書いていない
+- 上限が壁時計でないことを、`runtimeout` の usage・`codex-run` の `-t`・`codex-fanout` の `CODEX_FANOUT_TIMEOUT` / manifest の `timeout_s` の説明・codex-review / codex-drive の「1 本の上限」の記述のどれも書いていない
+  (`codex-fanout` の usage は `elapsed_s` が起動から終了までの秒と書くが、上限の時計とスリープには触れない)
 - 本当に進んでいない run (通信の張り直しを繰り返す・応答を待ち続ける) が起きたときも、今は上限まで待つしかなく、途中で気づく合図が無い (今回の観測の範囲では、この形は起きていない)
 
 ## 対応方針 (案。どれを採るかは着手の前に決める)
@@ -52,6 +63,8 @@ codex-review の反証の周 (R2) が、上限 `-t 2400` (40 分) を過ぎて�
 
 ## 関連ファイル
 
+- 同じ「Mac のスリープで時間の判定がずれる」既知の記録: `issues/epic/415/done/460-research-pro-con-fragility-audit-2026-09-25.md` (スリープ明けの最初の Tick で待ちが一斉に過ぎる)、`issues/epic/415/done/550-feat-pro-con-scheduler-with-visible-jobs.md` (長いスリープの後の誤った知らせ)。どちらも壁時計で比べる側の話で、この issue は monotonic で数える側の話
+
 - `src/runtimeout/main.go` (上限の timer)
 - `bin/codex-fanout` (`runs.tsv` の `elapsed_s`・`<label>.time`)
 - `bin/codex-run`
@@ -63,3 +76,4 @@ codex-review の反証の周 (R2) が、上限 `-t 2400` (40 分) を過ぎて�
 
 - [ ] 1〜4 のどれを採るかを決める
 - [ ] 2 を採るなら、通常の run の無出力の最長を測る
+- 2026-12-13 反証レビュー (codex、read-only): P3 3 件を全部採った (pro-con の watchdog があるので「手段が無い」を codex-review の経路に限った / `codex-fanout` に `-t` は無い / Go の関数名の参照を直した)。原因の断定と実測は反証されなかった (実測の原記録は repo に無いので、pmset の要の行を本文に貼った)
