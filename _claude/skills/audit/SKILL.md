@@ -1,6 +1,6 @@
 ---
 name: audit
-version: 1.8.0
+version: 1.9.0
 description: プロジェクト監査。「監査して」「audit」「/audit」で発火。設計/UX/品質/テストなどの観点でコードベース全体を監査し、課題をissuesディレクトリに書き出す。実行ログで重複実行を防止。特定の差分・コミットのレビューには使わない（codex-review / cross-review を使う）。
 disable-model-invocation: true
 ---
@@ -96,9 +96,10 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 
 `~/.claude/skills/forge/_common/modes.md` を読み取り、「モード一覧」テーブルから利用可能なモード名・説明を取得してください。
 このファイルが存在しない場合はプロジェクトローカルの `_claude/skills/forge/_common/modes.md` を試してください。
-両方存在しない場合は forge が未導入のため、自動的に「直接実行」を選択し、1問目と2問目をスキップしてください (3問目は聞く)。
+両方存在しない場合は forge が未導入のため、自動的に「直接実行」を選択し、1問目と2問目をスキップしてください (3問目と4問目は聞く)。
 
-取得したモード一覧 + 直接実行と、codex を組み合わせるかを、以下の順に選択させてください。
+取得したモード一覧 + 直接実行と、codex を組み合わせるか・どのタイプの検出を codex に任せるかを、以下の順に選択させてください。
+4問目で全部のタイプを codex に任せたときも 1問目と2問目は聞く (codex の検出が失敗したタイプを検出し直す方式になる)。
 
 **1問目**: 実行方式を選択
 - forge（forge スキル経由で実行）
@@ -110,11 +111,20 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 - codex と組み合わせる: Claude 側 (forge のクロスレビュー・直接実行の自分の判定) で発見をまとめた後に、codex に発見を反証させ、見落としを探させる周を足す (Step 4 の「codex を組み合わせる場合」)。起票前の反証レビューも codex で回す。codex の枠を使い、1 周あたり最大 40 分 (codex-run の `-t 2400`) 延びる
 - Claude だけで回す: 今までどおり。反証は forge のクロスレビューと、観点を分けた Claude のサブエージェントだけで行う
 
-codex を組み合わせるなら、選んだ直後に `ratelimit -source codex -check` を打つ。rc=1 なら超過した枠を示し、codex の周を縮める (反証の周を 1 周だけにする・タイプを絞る) か Claude だけで回すかを聞き直す。rc=0 でも、最初の codex の周の前に疎通確認を 1 本打つ (打ち方と通らなかったときの扱いは `subagent-model-tiering.md` の checklist の「codex の疎通確認」)。
+**4問目** (選んだタイプに「codex で検出できるタイプ」が 1 つ以上あるときだけ聞く。multiSelect: true): 「次のタイプは、検出 (主のスキャン) を codex (gpt-6-luna max) に任せますか？ 選ばなかったタイプは Claude で検出します」
+- 選択肢は、選んだタイプのうち次に当たるものを 1 タイプ 1 選択肢で並べる (4 つを超えたら 4 つずつに分けて聞く。当たるタイプが 1 つだけなら「<タイプ> を codex で検出」と「Claude で検出」の 2 択にする)
+- **codex で検出できるタイプ**: security / resource-leaks / broken-code / dead-code / error-handling / false-green / performance / concurrency。発見を発火条件と file:line で示せ、main がコードを読んで採否を決められる型。
+  設計の各タイプ・ux・test-cleanup・test-helpers・dependency・ci・lint-from-done・general は対象にしない (分割の良し悪しのような判断が中心で、コードで採否を決めにくい。
+  repo の CLAUDE.md・rule・「残す」の決定に従って候補を外す必要があり、codex にはそれらが注入されない。test-* はファイルを書き換え、dependency・ci は sandbox に無いネットワークが要る)
+- 選んだタイプで起きること: Step 4 の「codex に検出させる場合」で codex が検出し、main が各件をコードで確かめて採否を決める。そのタイプでは forge の体も直接実行の走査も回さない
+- 失うもの: そのタイプの Claude 側の独立した検出 (forge なら専門家の並行の調査とクロスレビュー)。luna の検出と Claude の検出の質の比較は未実測 (issue 1163)。記録に件数を残し、比べる材料にする
+
+codex を組み合わせる (3問目) か codex で検出する (4問目) なら、選んだ直後に `ratelimit -source codex -check` を打つ。rc=1 なら超過した枠を示し、codex の周を縮める (反証の周を 1 周だけにする・タイプを絞る) か Claude だけで回すかを聞き直す。rc=0 でも、最初の codex の周の前に疎通確認を 1 本打つ (打ち方と通らなかったときの扱いは `subagent-model-tiering.md` の checklist の「codex の疎通確認」)。
 
 ## Step 4: 監査の実行
 
 選択された監査タイプと実行モードに基づいて監査を実行します。
+Step 3 の 4問目で codex に検出させると選んだタイプは、forge にも直接実行にも渡さず、下の「codex に検出させる場合」で回す。
 
 **最初のタイプを回す前に、Step 5 の「起票の形」の監査の記録の骨組みを起こして push する** (発見は課題ごとの sub issue に分け、記録と一緒に epic にまとめる)。
 
@@ -273,6 +283,31 @@ Explore エージェントに任せてよいのは、読む場所を探すとこ
 - **test-helpers**: 複数テストファイルで繰り返されているセットアップやユーティリティを特定し、共通ヘルパーへの抽出を提案する
 - **general**: 上記すべての観点を広く浅くカバーし、最も影響が大きい課題を優先して報告する
 
+### codex に検出させる場合 (Step 3 の 4問目で選んだタイプ)
+
+検出を codex が担い、main が反証の側に回る (Claude が検出して codex が反証する「codex を組み合わせる場合」の逆の形)。置き場は「codex を組み合わせる場合」の 1 と同じ `<work>` を使う (まだ無ければそこで作る)。
+
+1. `<work>/prompt.<タイプ>.detect.md` に次を書く:
+   - そのタイプの観点: 「codex を組み合わせる場合」の 2 の 1 つ目と同じもの (forge の節のプロンプトから `[モード名]モードで実行して。` と「issuesディレクトリに書き出して」を除き、直接実行の指針の節があれば本文も貼る)
+   - この SKILL.md の「監査の姿勢」の節の本文
+   - 母集合 (走査するファイルの一覧) と、Step 4 の冒頭で控えた「残す」「対応しない」の決定。repo の root と対象の dir の CLAUDE.md の本文 (codex は `~/.claude` の rule も repo の CLAUDE.md も読み込まない)
+   - やること:
+     ```
+     この対象を監査して、このタイプの発見を挙げて。目的は不具合を 1 件でも多く見つけること。時間とトークンは惜しまなくてよい。
+     読み取りのコマンド (git show / git log / rg / cat / ls) は自由に使ってよい。ファイルを書き換えない。テストやビルドの実行が sandbox で拒否されたら、静的に追って続ける。
+     1. 母集合のファイルを全部読む。発見ごとに、このタイプの各件に必須の項目を全部書く。分類できない印象論は書かない
+     2. 「残す」「対応しない」と決めたものに当たる候補は挙げない
+     3. 発火条件をコードで示せないものは「未確認」として別に分ける
+     ## 出力
+     発見の一覧 (型・file:line・発火条件・各件に必須の項目) → 未確認 → 見た範囲の表 (ファイルごとに 発見 N 件 / 候補なし (何を確かめたか 1 行) / 未読 (理由))
+     ```
+2. `codex-run -o <work>/<タイプ>.detect -l detect -t 2400 ro <work>/prompt.<タイプ>.detect.md` を Bash の `run_in_background: true` で起こし、完了の通知を待つ (手動でポーリングしない)
+3. `<work>/<タイプ>.detect/runs.tsv` の rc と cause、`detect.out.md` を読む。cause が `usage_limit`・本文が空・時間切れなら、そのタイプは Step 3 の 1問目で選んだ実行方式 (forge か直接実行) で Claude が検出し直し、記録に「codex の検出は失敗」と理由を書く (blind に再試行しない)
+4. 見た範囲の表を母集合と突き合わせる。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを母集合にして 1 をもう 1 本回す (`<タイプ>.detect.gap`)。見ていない範囲を「候補なし」と記録しない
+5. **main が全件をコードで確かめる** (codex-review の「敵対的レビューの作法」の「指摘の採否」)。発火条件が成り立つなら採用、どの行がそれを防ぐかを示せるなら却下 (その行を記録に書く)、どちらも示せなければ「未確認」のまま記録に書く。件数が多いときは、観点を分けた read-only の Claude のサブエージェントに分けて確かめさせてよい (1 体ずつ。出力は main が検閲する)
+6. このタイプには「codex を組み合わせる場合」の反証の周を足さない (検出した codex に自分の結果を反証させても、同じ見落としを繰り返す)。反証は 5 の main の確かめが担う
+7. タイプの記録に、検出を codex に任せたことと件数 (codex の発見 / 採用 / 却下 / 未確認・未読を回した本数) を書く。luna と Claude の検出を比べる材料になる (issue 1163)
+
 ### codex を組み合わせる場合 (Step 3 の 3問目で選んだとき)
 
 forge でも直接実行でも、**タイプごとに Claude 側で発見をまとめた後** (forge なら統合の結果、直接実行なら自分の判定の後)、そのタイプの記録を書く前に codex の反証の周を足す。
@@ -309,7 +344,7 @@ forge でも直接実行でも、各タイプのプロンプトの「issuesデ�
 epic の置き方 (固定 2 段・group 内の `next/` `done/` `pending/`・親 issue は数行) は、注入される issue 運用規約と repo の `issues/README.md` に従う。
 
 - **監査の記録** (`NNN-research-audit-<対象>-<日付>.md`) は 1 回の監査 (選んだタイプ全部) につき 1 本で、次を書く。課題が 0 件でも起票する (どこを攻めて見つからなかったかの記録になる)
-  - 選んだタイプ・実行方式とモード・run の id・codex を組み合わせたか (組み合わせたなら、タイプごとの codex の周数と件数。失敗した周はその理由)
+  - 選んだタイプ・実行方式とモード・run の id・codex を組み合わせたか (組み合わせたなら、タイプごとの codex の周数と件数。失敗した周はその理由)・検出を codex に任せたタイプ (Step 4 の「codex に検出させる場合」の 7 の件数)
   - 母集合 (走査したファイルの一覧の置き場・本数・行数・絞った理由)
   - タイプごとの件数 (high / medium / low / 除外。forge の要約の文ではなく、統合の結果から数え直した値)
   - 読了の範囲 (未読・一部だけ読んだファイル。「候補なし」は網羅を意味しない)
@@ -347,7 +382,7 @@ epic の置き方 (固定 2 段・group 内の `next/` `done/` `pending/`・親 
 YYYY-MM-DD HH:MM	<audit-type-id>	<mode>	<output-files>
 ```
 
-フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。codex を組み合わせたなら末尾に `+codex` を付ける (`forge-Standard+codex` / `direct+codex`)。
+フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。codex を組み合わせたなら末尾に `+codex` を付ける (`forge-Standard+codex` / `direct+codex`)。Step 3 の 4問目で検出を codex に任せたタイプは `codex-detect` と書く (検出し直したなら、検出し直した方式を書き、`<output-files>` の括弧に「codex の検出は失敗」と添える)。
 `<output-files>` は監査の記録のパス (epic に移したなら移した先) で、括弧の中にそのタイプの発見が入った sub issue の番号を添える。例:
 ```
 2026-02-15 14:30	design	forge-Standard	issues/epic/123/120-research-audit-browser-2026-02-15.md (121・122 へ)
