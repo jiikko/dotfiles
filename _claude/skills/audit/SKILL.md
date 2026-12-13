@@ -99,7 +99,7 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 両方存在しない場合は forge が未導入のため、自動的に「直接実行」を選択し、1問目と2問目をスキップしてください (3問目と4問目は聞く)。
 
 取得したモード一覧 + 直接実行と、codex を組み合わせるか・どのタイプの検出を codex に任せるかを、以下の順に選択させてください。
-4問目で全部のタイプを codex に任せたときも 1問目と2問目は聞く (codex の検出が失敗したタイプを検出し直す方式になる)。
+1問目と2問目は、後の 4問目で全部のタイプを codex に任せることになっても飛ばさない (codex の検出が失敗したタイプを検出し直す方式になる)。forge が未導入なら上のとおり直接実行にする。
 
 **1問目**: 実行方式を選択
 - forge（forge スキル経由で実行）
@@ -111,16 +111,18 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 - codex と組み合わせる: Claude 側 (forge のクロスレビュー・直接実行の自分の判定) で発見をまとめた後に、codex に発見を反証させ、見落としを探させる周を足す (Step 4 の「codex を組み合わせる場合」)。起票前の反証レビューも codex で回す。codex の枠を使い、1 周あたり最大 40 分 (codex-run の `-t 2400`) 延びる
 - Claude だけで回す: 今までどおり。反証は forge のクロスレビューと、観点を分けた Claude のサブエージェントだけで行う
 
-**4問目** (選んだタイプに「codex で検出できるタイプ」が 1 つ以上あるときだけ聞く。multiSelect: true): 「次のタイプは、検出 (主のスキャン) を codex (gpt-6-luna max) に任せますか？ 選ばなかったタイプは Claude で検出します」
-- 選択肢は、選んだタイプのうち次に当たるものを 1 タイプ 1 選択肢で並べる (4 つを超えたら 4 つずつに分けて聞く。当たるタイプが 1 つだけなら「<タイプ> を codex で検出」と「Claude で検出」の 2 択にする)
+**4問目** (選んだタイプに「codex で検出できるタイプ」が 1 つ以上あるときだけ聞く): 「次のタイプは、検出 (主のスキャン) を codex (gpt-6-luna max) に任せますか？ 選ばなかったタイプは Claude で検出します」
+- 当たるタイプが 1 つだけなら multiSelect: false で「<タイプ> を codex で検出」と「Claude で検出」の 2 択にする
+- 2 つ以上なら multiSelect: true で、選んだタイプのうち次に当たるものを 1 タイプ 1 選択肢で 3 つずつ並べ、各問いの最後に「どれも Claude で検出」を置く (3 つを超えたら分けて聞く)
 - **codex で検出できるタイプ**: security / resource-leaks / broken-code / error-handling / false-green / performance / concurrency。発見を発火条件と file:line で示せ、main がコードを読んで採否を決められる型。
   設計の各タイプ・ux・lint-from-done・general は対象にしない (分割の良し悪しのような判断が中心で、コードで採否を決めにくい。codex には `~/.claude` の rule が注入されない)。
   dead-code は対象にしない (指針が求める言語のツール (compiler / analyzer) の裏取りを、read-only の sandbox では回せず、grep の「参照 0 件」だけが返る)。
   test-* はファイルを書き換え、dependency・ci は sandbox に無いネットワークが要るので対象にしない
 - 選んだタイプで起きること: Step 4 の「codex に検出させる場合」で codex が検出し、main が各件をコードで確かめて採否を決める。そのタイプでは forge の体も直接実行の走査も回さない
+- 所要: タイプごとに codex の run が 1 本 (最大 40 分) と、未読が残ったときの gap の run が 1 本延びる
 - 失うもの: そのタイプの Claude 側の独立した検出 (forge なら専門家の並行の調査とクロスレビュー)。luna の検出と Claude の検出の質の比較は未実測。監査の記録に件数を残し、比べる材料にする
 
-codex を組み合わせる (3問目) か codex で検出する (4問目) なら、選んだ直後に `ratelimit -source codex -check` を打つ。rc=1 なら超過した枠を示し、codex の周を縮める (反証の周を 1 周だけにする・タイプを絞る・codex で検出するタイプを減らす) か Claude だけで回すかを聞き直す。rc=0 でも rc=3 (判定不能) でも、最初の codex の周の前に疎通確認を 1 本打つ (打ち方と通らなかったときの扱いは `subagent-model-tiering.md` の checklist の「codex の疎通確認」)。
+codex を組み合わせる (3問目) か codex で検出する (4問目) なら、4問目まで答えを得た後に 1 回だけ `ratelimit -source codex -check` を打つ。rc=1 なら超過した枠を示し、codex の周を縮める (反証の周を 1 周だけにする・タイプを絞る・codex で検出するタイプを減らす) か Claude だけで回すかを聞き直す。rc=0 でも rc=3 (判定不能) でも、最初の codex の周の前に疎通確認を 1 本打つ (打ち方と通らなかったときの扱いは `subagent-model-tiering.md` の checklist の「codex の疎通確認」)。
 
 ## Step 4: 監査の実行
 
@@ -287,11 +289,12 @@ Explore エージェントに任せてよいのは、読む場所を探すとこ
 ### codex に検出させる場合 (Step 3 の 4問目で選んだタイプ)
 
 検出を codex が担い、main が反証の側に回る (Claude が検出して codex が反証する「codex を組み合わせる場合」の逆の形)。置き場は「codex を組み合わせる場合」の 1 と同じ `<work>` を使う (まだ無ければそこで作る)。
+codex の run はタイプをまたいで 1 本ずつ直列で回し、待つ間に forge や別のタイプを並べて回さない (Step 5 の「並行起動しないこと」)。
 
 1. `<work>/prompt.<タイプ>.detect.md` に次を書く:
-   - そのタイプの観点: 「codex を組み合わせる場合」の 2 の 1 つ目と同じもの (forge の節のプロンプトから `[モード名]モードで実行して。` と「issuesディレクトリに書き出して」を除き、直接実行の指針の節があれば本文も貼る)
+   - そのタイプの観点: 「codex を組み合わせる場合」の 2 の 1 つ目と同じもの (forge の節のプロンプトから `[モード名]モードで実行して。` と「issuesディレクトリに書き出して」を除き、直接実行の指針の節があれば本文も貼る)。観点と「監査の姿勢」が名指しする rule (`~/.claude/rules/*.md`) の本文も貼る
    - この SKILL.md の「監査の姿勢」の節の本文
-   - 母集合 (走査するファイルの一覧) と、Step 4 の冒頭で控えた「残す」「対応しない」の決定。repo の root と対象の dir の CLAUDE.md の本文 (codex は `~/.claude` の rule も repo の CLAUDE.md も読み込まない)
+   - 母集合 (走査するファイルの一覧) と、Step 4 の冒頭で控えた「残す」「対応しない」の決定。repo の root の CLAUDE.md と、母集合のファイルの dir から root までにある CLAUDE.md の本文 (codex は `~/.claude` の rule も repo の CLAUDE.md も読み込まない)
    - やること:
      ```
      この対象を監査して、このタイプの発見を挙げて。目的は不具合を 1 件でも多く見つけること。時間とトークンは惜しまなくてよい。
@@ -302,14 +305,17 @@ Explore エージェントに任せてよいのは、読む場所を探すとこ
      ## 出力
      発見の一覧 (型があれば型・file:line・発火条件・各件に必須の項目) → 未確認 → 見た範囲の表 (ファイルごとに 発見 N 件 / 候補なし (何を確かめたか 1 行) / 未読 (理由))
      ```
-2. `codex-run -o <work>/<タイプ>.detect -l detect -t 2400 ro <work>/prompt.<タイプ>.detect.md` を Bash の `run_in_background: true` で起こし、完了の通知を待つ (手動でポーリングしない)
-3. `<work>/<タイプ>.detect/runs.tsv` の rc と cause、`detect.out.md` を読む。rc≠0 (cause が `usage_limit`・時間切れの rc=124・分類されない失敗のどれでも) か本文が空なら、途中までの本文があっても使わず、そのタイプは Step 3 の 1問目で選んだ実行方式 (forge か直接実行) で Claude が検出し直し、記録に「codex の検出は失敗」と理由を書く (blind に再試行しない)。
-   検出し直したタイプは Claude が検出したタイプとして扱い、3問目で codex を組み合わせたなら「codex を組み合わせる場合」の反証の周も回す (cause が `usage_limit` なら回さない)
-4. 見た範囲の表を母集合と突き合わせる。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを母集合にして 1〜3 をもう 1 本回す (プロンプトは `<work>/prompt.<タイプ>.detect.gap.md`、出力は `-o <work>/<タイプ>.detect.gap`。既にある dir は codex-run が拒むので毎回新しい名前にする)。それでも残った未読と、gap の run が失敗したときのファイルは、記録に「未読」と書く。見ていない範囲を「候補なし」と記録しない
-5. **main が全件をコードで確かめる** (codex-review の「敵対的レビューの作法」の「指摘の採否」)。sandbox で回せない裏取り (false-green の「その退行を当てたら red になるか」・concurrency の `-race` で検出されるか) は codex から「未確認」で返る前提で、main が回して確かめる。発火条件が成り立つなら採用、どの行がそれを防ぐかを示せるなら却下 (その行を記録に書く)、どちらも示せなければ「未確認」のまま記録に書く。件数が多いときは、観点を分けた read-only の Claude のサブエージェントに分けて確かめさせてよい (1 体ずつ。出力は main が検閲する)
-6. このタイプには「codex を組み合わせる場合」の反証の周を足さない (検出した codex に自分の結果を反証させても、同じ見落としを繰り返す)。反証は 5 の main の確かめが担う
-7. タイプの記録に、検出を codex に任せたことと件数 (codex の発見 / 採用 / 却下 / 未確認・未読を回した本数) を書く。luna と Claude の検出を比べる材料になる。
-   全タイプの結果を記録に移して報告した後に `rm -rf -- <work>` で消す (「codex を組み合わせる場合」の 7 と同じ置き場。両方を選んだときは、そちらの 7 と合わせて 1 回だけ消す)
+2. `codex-run -J -o <work>/<タイプ>.detect -l detect -t 2400 ro <work>/prompt.<タイプ>.detect.md` を Bash の `run_in_background: true` で起こし、完了の通知を待つ (手動でポーリングしない。`-J` は完了のイベントが揃わない run を rc≠0 にする)
+3. `<work>/<タイプ>.detect/runs.tsv` の rc と cause、`detect.out.md` を読む。
+   - 時間切れ (rc=124) なら、母集合を dir で 2 つに分け、それぞれのプロンプト (`prompt.<タイプ>.detect.1.md` / `.2.md`) で 2 を 1 回ずつ回し直す (出力は `<タイプ>.detect.1` / `.2`)。それも時間切れなら下の失敗と同じに扱う
+   - cause が `usage_limit` なら、この監査で残った codex の run (ほかのタイプの検出・反証の周・Step 5 の issue の反証レビュー) を全部 Claude 側へ切り替え、記録にそう書く。このタイプは下の失敗と同じに扱う
+   - それ以外の rc≠0 か本文が空なら失敗とし、途中までの本文があっても使わない。そのタイプは Step 3 の 1問目で選んだ実行方式 (forge か直接実行) で Claude が検出し直し、記録に「codex の検出は失敗」と理由を書く (blind に再試行しない)。
+     検出し直したタイプは Claude が検出したタイプとして扱い、3問目で codex を組み合わせたなら「codex を組み合わせる場合」の反証の周も回す (codex の run を Claude 側へ切り替えた後なら回さない)
+4. 見た範囲の表を母集合と突き合わせる。表に無いファイル・「未読」のファイルがあれば、そのファイルだけを母集合にした 1 のプロンプト (`<work>/prompt.<タイプ>.detect.gap.md`) で 2 を 1 本だけ回す (`-o <work>/<タイプ>.detect.gap`)。
+   gap の run は 3 の検出し直しの対象にしない: 失敗したとき・それでも残った未読は、そのファイルを記録に「未読」と書く。見ていない範囲を「候補なし」と記録しない
+5. **main が全件をコードで確かめ、採用したものに重大度 (high / medium / low) を付ける** (codex-review の「敵対的レビューの作法」の「指摘の採否」)。sandbox で回せない裏取り (false-green の「その退行を当てたら red になるか」・concurrency の `-race` で検出されるか) は codex から「未確認」で返る前提で、main が回して確かめる。発火条件が成り立つなら採用、どの行がそれを防ぐかを示せるなら却下 (その行を記録に書く)、どちらも示せなければ「未確認」のまま記録に書く。件数が多いときは、観点を分けた read-only の Claude のサブエージェントに分けて確かめさせてよい (1 体ずつ。出力は main が検閲する)
+6. codex が「候補なし」としたファイルは、read-only の Claude のサブエージェント 1 体に、このタイプの観点で攻め直させる (呼び出し元・テスト・異常系の側から読ませる)。見つけたものは 5 と同じに確かめる。このタイプには「codex を組み合わせる場合」の反証の周を足さない (検出した codex に自分の結果を反証させても、同じ見落としを繰り返す)
+7. タイプの記録に、検出を codex に任せたことと件数を書く: codex の発見 N 件 / 採用 N 件 / 却下 N 件 / 未確認 N 件 / 6 で足した発見 N 件 / gap の run N 本 / 残った未読 N ファイル。luna と Claude の検出を比べる材料になる。置き場は Step 5 の終わりに消す
 
 ### codex を組み合わせる場合 (Step 3 の 3問目で選んだとき)
 
@@ -330,13 +336,13 @@ codex には発見を作らせるのではなく、Claude の発見を反証さ�
      ## 出力
      判定の表 (前の発見ごとに: 該当 / 確定・却下・要確認 / 根拠 file:line) → 新規の発見 → 見た範囲の表 (ファイルごとに 新規 N 件 / 候補なし (何を確かめたか 1 行) / 未読 (理由))
      ```
-3. `codex-run -o <work>/<タイプ>.r1 -l refute -t 2400 ro <work>/prompt.<タイプ>.r1.md` を Bash の `run_in_background: true` で起こし、完了の通知を待つ (10 分を超えることがある。手動でポーリングしない)。モデルと effort は codex-run が gpt-6-luna + max に固定する
+3. `codex-run -J -o <work>/<タイプ>.r1 -l refute -t 2400 ro <work>/prompt.<タイプ>.r1.md` を Bash の `run_in_background: true` で起こし、完了の通知を待つ (10 分を超えることがある。手動でポーリングしない)。モデルと effort は codex-run が gpt-6-luna + max に固定する
 4. `<work>/<タイプ>.r1/runs.tsv` の rc と cause、`refute.out.md` を読む。rc≠0 (cause が `usage_limit`・時間切れの rc=124・分類されない失敗のどれでも) か本文が空なら、そのタイプは「codex の周は失敗」と記録に書き、Claude だけの結果で進める (blind に再試行しない)
 5. 1 周目で結果が変わった (却下・新規・要確認の確定が出た) ときだけ、1 周目の本文を貼って同じプロンプトで 2 周目 (`r2`) を回す。2 周で打ち切る
 6. **codex の判定を無検閲で採らない** (codex-review の「敵対的レビューの作法」の「指摘の採否」)。「却下」は、codex が挙げた行を読んで防いでいることを確かめてから外す。「新規」は、Claude がコードで発火条件を確かめてから発見に入れる。確かめられないものは「未確認」のまま記録に書く
-7. タイプの記録には Claude 側の件数と並べて、codex の周数と件数 (確定 / 却下 / 要確認 / 新規 / 採用した新規) を書く。全タイプの結果を記録に移して報告した後に `rm -rf -- <work>` で消す (控えた完全一致のパスだけ。`$d` は同じ session の他の作業と共有なので glob を渡さない)
+7. タイプの記録には Claude 側の件数と並べて、codex の周数と件数 (確定 / 却下 / 要確認 / 新規 / 採用した新規) を書く。置き場は Step 5 の終わりに消す
 
-複数のタイプを回すときも、codex の周は 1 タイプずつ直列で回す (Step 5 の「並行起動しないこと」と同じ理由。枠の消費も 1 本ずつ見る)。
+複数のタイプを回すときも、codex の周 (検出の run を含む) は 1 タイプずつ直列で回す (Step 5 の「並行起動しないこと」と同じ理由。枠の消費も 1 本ずつ見る)。
 
 ## Step 5: 起票・commit・実行ログの記録
 
@@ -368,7 +374,7 @@ epic の置き方 (固定 2 段・group 内の `next/` `done/` `pending/`・親 
   - sub issue は全タイプが終わってから分ける (タイプをまたいで同じ関数を指す発見を 1 本にまとめるため)。epic の親と sub issue の番号を全部取り、
     epic の dir を作って記録を `git mv` で移し、骨組み (タイトル・起票日・親へのリンク) を先に push してから本文を書く。移した記録の相対リンクは張り直す
   - 本文は反証レビューに通してから commit する (注入される issue 運用規約の採番と反証レビューの節。sub issue が多いときは、まとめて 1 回のレビューに渡してよい)。
-    Step 3 で codex を組み合わせたなら、この反証レビューも codex で回す (`codex-run -o <work>/issues.r1 -l refute -t 2400 ro <プロンプト>`。`<work>` は Step 4 で作った置き場。プロンプトは issue 運用規約の反証の依頼文に本文を貼ったもの)。組み合わせていないなら観点を分けた Claude のサブエージェントで回す
+    Step 3 で codex を組み合わせたなら、この反証レビューも codex で回す (`codex-run -J -o <work>/issues.r1 -l refute -t 2400 ro <プロンプト>`。`<work>` は Step 4 で作った置き場。プロンプトは issue 運用規約の反証の依頼文に本文を貼ったもの)。rc≠0 か本文が空なら、または Step 4 で codex の run を Claude 側へ切り替えたなら、観点を分けた Claude のサブエージェントで回す。組み合わせていないなら同じく Claude のサブエージェントで回す
 - **test-cleanup・test-helpers**: そのセッションで削除・共通化を済ませたものは今までどおり issue に結果を書く。確かめきれずに残した候補
   (残るテストが落ちることを `mutate-verify` で確かめていない削除・取り込めるか確かめていない共通化) は sub issue に起こし、残した理由をユーザーへの報告に書く
 
@@ -385,12 +391,18 @@ epic の置き方 (固定 2 段・group 内の `next/` `done/` `pending/`・親 
 YYYY-MM-DD HH:MM	<audit-type-id>	<mode>	<output-files>
 ```
 
-フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。codex を組み合わせたなら末尾に `+codex` を付ける (`forge-Standard+codex` / `direct+codex`)。Step 3 の 4問目で検出を codex に任せたタイプは `codex-detect` と書く (検出し直したなら、検出し直した方式を書き、`<output-files>` の括弧に「codex の検出は失敗」と添える)。
+フィールドはタブ区切りです。`<mode>` は forge 経由なら `forge-<モード名>`（modes.md のモード名: Standard / Minimum+ / Maximum / Minimum / Ultra）、直接実行なら `direct`。そのタイプで codex の反証の周が 1 周でも成功したときだけ末尾に `+codex` を付ける (`forge-Standard+codex` / `direct+codex`)。Step 3 の 4問目で検出を codex に任せたタイプは `codex-detect` と書く (検出し直したなら、検出し直した方式を書き、`<output-files>` の括弧に「codex の検出は失敗」と添える)。
 `<output-files>` は監査の記録のパス (epic に移したなら移した先) で、括弧の中にそのタイプの発見が入った sub issue の番号を添える。例:
 ```
 2026-02-15 14:30	design	forge-Standard	issues/epic/123/120-research-audit-browser-2026-02-15.md (121・122 へ)
 2026-02-15 14:45	broken-code	direct	issues/epic/123/120-research-audit-browser-2026-02-15.md (0 件)
+2026-02-15 15:30	error-handling	codex-detect	issues/epic/123/120-research-audit-browser-2026-02-15.md (123 へ)
+2026-02-15 16:20	concurrency	direct	issues/epic/123/120-research-audit-browser-2026-02-15.md (0 件。codex の検出は失敗)
 ```
+
+### codex の置き場の後始末
+
+Step 4 で codex の置き場 `<work>` を作ったなら、audit-log を commit した後に `rm -rf -- <work>` で消す (控えた完全一致のパスだけ。`$d` は同じ session の他の作業と共有なので glob を渡さない)。
 
 🚨 **複数の監査タイプが選択された場合は、各タイプを順番に実行し**、それぞれログを記録してください。
 **並行起動しないこと。** 監査は issue ファイルを書くので、並行させると複数の書き込み体が
