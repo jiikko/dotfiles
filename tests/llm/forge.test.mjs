@@ -71,22 +71,7 @@ function fixture(t) {
   }
 }
 
-test('Maximum は Forge 本体と同じ Go ロスターを使い、一次結果から順にクロスレビューして最後に統合する', t => {
-  const f = fixture(t)
-  const r = f.run([], undefined, { GIT_DIR: '/not-this-repository', GIT_WORK_TREE: '/not-this-worktree' })
-  assert.equal(r.status, 0, r.stderr)
-  const output = JSON.parse(r.stdout)
-  assert.equal(output.mode, 'Maximum')
-  assert.equal(output.kind, 'review')
-  assert.equal(output.reviewed.length, 6)
-  assert.deepEqual(output.agents, ['go-architecture-designer', 'architecture-reviewer', 'security-auditor', 'test-coverage-advisor', 'Explore', 'dependency-analyzer'])
-  assert.equal(output.integrated.high.length, 0)
-  const requests = f.record()
-  assert.equal(requests.length, 13)
-  assert.deepEqual(requests.slice(0, 4).map(r => r.phase), ['findings', 'cross', 'findings', 'cross'])
-  assert.equal(requests.at(-1).phase, 'integrate')
-  assert.equal(output.cli.files, 2)
-  assert.equal(output.cli.excluded, 4)
+function assertIsolatedRequests(requests, model, effort) {
   for (const { options, prompt, cleanCwd, ignoredEnv, homeHasInstructions, isolatedAuth, schema } of requests) {
     for (const flag of ['--no-daemon', '--ignore-user-config', '--ignore-rules', '--strict-config', '--ephemeral', '--json', '--output-schema']) {
       assert.ok(options.includes(flag), flag)
@@ -99,8 +84,9 @@ test('Maximum は Forge 本体と同じ Go ロスターを使い、一次結果�
     }
     assert.equal(options[options.indexOf('--ask-for-approval') + 1], 'never')
     assert.equal(options[options.indexOf('--sandbox') + 1], 'read-only')
-    assert.equal(options[options.indexOf('--model') + 1], 'gpt-6.3-astra')
-    assert.ok(options.includes('model_reasoning_effort="max"'))
+    assert.deepEqual(options.flatMap((arg, i) => arg === '--model' ? [options[i + 1]] : []), model ? [model] : [])
+    assert.deepEqual(options.filter(arg => arg.startsWith('model_reasoning_effort=')),
+      effort ? [`model_reasoning_effort=${JSON.stringify(effort)}`] : [])
     assert.equal(options.at(-1), '-')
     assert.ok(cleanCwd && ignoredEnv && isolatedAuth)
     assert.equal(homeHasInstructions, false)
@@ -109,6 +95,44 @@ test('Maximum は Forge 本体と同じ Go ロスターを使い、一次結果�
     assert.doesNotMatch(prompt, /PRIVATE_|credentials\.json|\.env\.local|untracked\.txt/)
     assert.deepEqual(schema.required, Object.keys(schema.properties))
   }
+}
+
+test('通常の実行で未指定なら Forge の Standard と隔離された Codex の既定値を使う', t => {
+  const f = fixture(t)
+  const result = f.run()
+  assert.equal(result.status, 0, result.stderr)
+  const output = JSON.parse(result.stdout)
+  assert.equal(output.mode, 'Standard')
+  assert.equal(output.kind, 'review')
+  assert.equal(output.cli.caller, 'codex')
+  assert.equal(output.cli.model, null)
+  assert.equal(output.cli.effort, null)
+  const requests = f.record()
+  assert.ok(requests.length > 0)
+  assertIsolatedRequests(requests)
+})
+
+test('通常の実行で Maximum、モデル、effort を指定でき、設定したロスターがクロスレビューして統合する', t => {
+  const f = fixture(t)
+  const r = f.run(['--mode', 'Maximum', '--model', 'fixture-review', '--effort', 'high'], undefined,
+    { GIT_DIR: '/not-this-repository', GIT_WORK_TREE: '/not-this-worktree' })
+  assert.equal(r.status, 0, r.stderr)
+  const output = JSON.parse(r.stdout)
+  assert.equal(output.mode, 'Maximum')
+  assert.equal(output.kind, 'review')
+  assert.equal(output.cli.caller, 'codex')
+  assert.equal(output.cli.model, 'fixture-review')
+  assert.equal(output.cli.effort, 'high')
+  assert.equal(output.reviewed.length, 6)
+  assert.deepEqual(output.agents, ['go-architecture-designer', 'architecture-reviewer', 'security-auditor', 'test-coverage-advisor', 'Explore', 'dependency-analyzer'])
+  assert.equal(output.integrated.high.length, 0)
+  const requests = f.record()
+  assert.equal(requests.length, 13)
+  assert.deepEqual(requests.slice(0, 4).map(r => r.phase), ['findings', 'cross', 'findings', 'cross'])
+  assert.equal(requests.at(-1).phase, 'integrate')
+  assert.equal(output.cli.files, 2)
+  assert.equal(output.cli.excluded, 4)
+  assertIsolatedRequests(requests, 'fixture-review', 'high')
 })
 
 test('investigate + Minimum は一次調査だけを返す。調査テーマと実コードの範囲は別', t => {
@@ -134,10 +158,41 @@ test('Ultra は全員の新規発見がなくなれば上限より手前で収�
   assert.equal(f.record().at(-1).phase, 'ultra-integrate')
 })
 
+test('Dot の既定は実際に Ultra 周回と統合を実行し、全呼び出しが Astra / max', t => {
+  const f = fixture(t)
+  const result = f.run(['--caller', 'dot', '--task', '加算APIの境界を調べる'])
+  assert.equal(result.status, 0, result.stderr)
+  const output = JSON.parse(result.stdout)
+  assert.equal(output.kind, 'ultra')
+  assert.equal(output.mode, 'Ultra')
+  assert.equal(output.roundsRun, 2)
+  assert.deepEqual(output.rounds.map(round => round.length), [6, 6])
+  assert.equal(output.cli.caller, 'dot')
+  assert.equal(output.cli.model, 'gpt-6.3-astra')
+  assert.equal(output.cli.effort, 'max')
+  const requests = f.record()
+  assert.deepEqual(requests.map(r => r.phase), [...Array(12).fill('ultra-round'), 'ultra-integrate'])
+  assert.ok(requests.every(r => r.prompt.includes('加算APIの境界を調べる')))
+  assertIsolatedRequests(requests, 'gpt-6.3-astra', 'max')
+})
+
+test('Dot でモデル呼び出しが失敗しても、別モデルで再試行せず未完了として返す', t => {
+  const f = fixture(t)
+  f.behavior({ 1: 'stderr-and-exit' })
+  const result = f.run(['--caller', 'dot', '--kind', 'ultra', '--mode', 'Ultra'])
+  assert.equal(result.status, 1)
+  const output = JSON.parse(result.stdout)
+  assert.equal(output.cli.status, 'incomplete')
+  assert.deepEqual(output.cli.failures, [{ label: 'ultra-r1:go-architecture-designer', reason: 'codex-exit-7' }])
+  const requests = f.record()
+  assert.equal(requests.length, 13)
+  assertIsolatedRequests(requests, 'gpt-6.3-astra', 'max')
+})
+
 test('Maximum で一件だけ失敗したとき、他の結果を残しても完全な成功にはしない', t => {
   const f = fixture(t)
   f.behavior({ 1: 'stderr-and-exit' })
-  const result = f.run()
+  const result = f.run(['--mode', 'Maximum'])
   assert.equal(result.status, 1)
   const output = JSON.parse(result.stdout)
   assert.equal(output.cli.status, 'incomplete')
@@ -167,7 +222,7 @@ for (const [scenario, reason] of Object.entries({
 test('全専門家失敗では空の統合を開始しない', t => {
   const f = fixture(t)
   f.behavior(Object.fromEntries(Array.from({ length: 6 }, (_, index) => [index + 1, 'no-output'])))
-  const result = f.run()
+  const result = f.run(['--mode', 'Maximum'])
   assert.equal(result.status, 1)
   const output = JSON.parse(result.stdout)
   assert.equal(output.integrated, null)
@@ -182,6 +237,13 @@ test('不正な引数・追跡外・秘匿パス・他 checkout・資格情報�
     ['--path', 'src', '--kind', 'investigate'], ['--path', 'src', '--kind', 'ultra', '--mode', 'Minimum'],
     ['--path', 'src', '--max-rounds', '2'], ['--path', 'src/.env.local'], ['--path', 'src/outside.txt'],
     ['--path', 'src/untracked.txt'], ['--path', '../outside.txt'], ['--path', f.box],
+    ...[
+      ['--caller', 'unknown'], ['--model='], ['--effort', 'high"'],
+      ['--model', 'sk-test-not-a-real-key-000000000000000'],
+      ['--caller', 'dot', '--kind', 'review'], ['--caller', 'dot', '--kind', 'investigate'],
+      ['--caller', 'dot', '--mode', 'Maximum'], ['--caller', 'dot', '--model', 'another-model'],
+      ['--caller', 'dot', '--effort', 'high'],
+    ].map(args => ['--path', 'src', ...args]),
   ]
   for (const args of invalid) assert.equal(f.run([], args).status, 2, args.join(' '))
   put(join(f.repo, 'src/note.md'), '-----BEGIN PRIVATE KEY-----\nFAKE_TEST_MARKER\n')

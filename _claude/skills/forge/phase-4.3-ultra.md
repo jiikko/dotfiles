@@ -1,7 +1,7 @@
 # Phase 4.3: 反復並列思考（Ultra モードのみ）
 
 > **実行は `bin/llm/forge`**: 下記は挙動の仕様。ロスター・制御フローの正本は `_claude/workflows/forge.js`。
-> 親は `~/dotfiles/bin/llm/forge --kind ultra --mode Ultra` に、認可済み `--path` などを渡す。
+> 通常は `~/dotfiles/bin/llm/forge --kind ultra --mode Ultra` に、認可済み `--path` などを渡す。Dots では `~/dotfiles/bin/llm/forge --caller dot` が同じ周回に入り、モデルと effort も固定する。
 > CLI 引数と部分失敗の扱いは [SKILL.md の呼び出し契約](SKILL.md#forge-cli-呼び出し契約) に従う。
 
 Ultra モード選択時は、Phase 4.1/4.2 の代わりにこのフェーズを実行する。

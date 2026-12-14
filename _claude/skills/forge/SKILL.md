@@ -1,6 +1,6 @@
 ---
 name: forge
-version: 2.1.0
+version: 2.2.0
 description: 専門家エージェントの並行実行＋クロスレビューで実装・改善・レビューを行う高品質ワークフロー。「/forge」「forgeで」「専門家エージェントで実装して」、またはバグ修正の自前試行が1-2回失敗した時のエスカレーション先として発火。typo修正・数行の軽微変更には使わない。レビューのみ（修正・実装まで不要）なら cross-review、Codex単体レビューなら codex-review を使う。
 ---
 
@@ -39,7 +39,7 @@ description: 専門家エージェントの並行実行＋クロスレビュー�
 
 ## Phase -1: モード選択（必須・全タスク共通）
 
-**すべてのタスク開始時に、AskUserQuestion でモードを選択させる。**
+**通常のタスク開始時に、AskUserQuestion でモードを選択させる。** Dots 経由（`--caller dot`）の場合は Ultra 固定なので選択を尋ねない。
 
 > **呼び出し元がモードを明示している場合は、この AskUserQuestion を省略してそのモードを使う**（例: `audit` / `escalate-to-forge` から「Maximum モードで」と指定された、または非対話で起動された場合）。モードを二重に尋ねない。明示が無いときのみ選択させる。
 
@@ -76,7 +76,14 @@ Phase 1・4・4.3 では、親セッションから対象リポジトリ内で *
   --path internal/export --max-rounds 3
 ```
 
-`--path` はリポジトリのルートからの相対パスで繰り返せる。調査の目的は `--task`、条件付きの観点は `--extra-agent <名前>` を繰り返して渡す。実行モードは Phase -1 の結果を使用し、CLI の既定は Maximum。モデルは `gpt-6.3-astra`、effort は `max` に固定。認証と runtimeout の準備は [README の Forge CLI](../../../README.md#forge-cli) を参照する。
+`--path` はリポジトリのルートからの相対パスで繰り返せる。調査の目的は `--task`、条件付きの観点は `--extra-agent <名前>` を繰り返して渡す。通常は Phase -1 で選んだ `--mode` を使う。CLI を直接起動して省略した場合は Standard。`--model` と `--effort` は選択でき、省略時は隔離された Codex CLI の既定を使う。認証と runtimeout は [README の Forge CLI](../../../README.md#forge-cli) を参照する。
+
+**Dots から呼ぶ場合だけ** `--caller dot` を付ける。事前調査・レビューともに Ultra の反復分析（`kind=ultra`）を実行し、`gpt-6.3-astra` / `max` に固定される。`--kind investigate` や `--kind review` の代わりに、`--task` でその段階の目的を渡し、`rounds` と `integrated` を読む。CLI の制限や失敗を理由に別モデルへ切り替えない。要件確認・承認・実装の役割は変えない。
+
+```bash
+~/dotfiles/bin/llm/forge --caller dot --language go --path internal/export \
+  --task '進捗監視を分ける設計案を比較する'
+```
 
 スコープはユーザーがすでに認可した通常のコード・文書に限る。リポジトリの追跡済みテキストのうち指定した範囲だけを送る。未追跡ファイル、資格情報、`.git`、`.env` 等を対象に入れず、会話履歴やアカウントの情報を `--task` に書かない。CLI の除外は、本文に秘密が残っていないことを保証するものではない。実行・侵入・脆弱性の再現ではなく、防御目的の静的調査に使う。
 

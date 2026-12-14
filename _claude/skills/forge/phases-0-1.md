@@ -62,7 +62,7 @@
 ## Phase 1: 事前調査 + 類似コード特定（実装モードのみ）
 
 > **実行は `bin/llm/forge`**: 下記は挙動の仕様。ロスター・制御フローの正本は `_claude/workflows/forge.js`。
-> 親は `~/dotfiles/bin/llm/forge --kind investigate` に、認可済み `--path` などを渡す。
+> 通常は `~/dotfiles/bin/llm/forge --kind investigate` に、認可済み `--path` などを渡す。Dots は `--caller dot` と `--task` を渡し、Ultra の反復結果を事前調査に使う。
 > CLI 引数と部分失敗の扱いは [SKILL.md の呼び出し契約](SKILL.md#forge-cli-呼び出し契約) に従う。
 
 > **モード別動作**: `~/.claude/skills/forge/_common/modes.md` を参照

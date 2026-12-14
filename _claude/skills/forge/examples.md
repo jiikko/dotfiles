@@ -12,6 +12,8 @@
 > 実装・セルフレビュー・修正方針・Codex・レポート）は対話を伴うため main Claude（skill 層）が担当する。
 > 詳細は SKILL.md「アーキテクチャ」「Forge CLI 呼び出し契約」を参照。
 
+以下は通常の実行例。Codex / Claude Code からは `--caller dot` を付けず、必要なら `--mode`、`--model`、`--effort` を指定する。Dots からは `bin/llm/forge --caller dot --path Sources --task '変更の妥当性をレビューする'` のように呼び、Ultra の反復分析（Astra 6.3 / max）を使う。
+
 ### 実装モード
 
 ```

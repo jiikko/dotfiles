@@ -5,9 +5,6 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, sep } from 'node:path'
 import { resemblesSecret, ScopeError } from './forge-context.mjs'
 
-export const MODEL = 'gpt-6.3-astra'
-export const EFFORT = 'max'
-
 const SKIP_TOOLS = [
   'shell_tool', 'unified_exec', 'apps', 'hooks', 'plugins', 'multi_agent', 'multi_agent_v2',
   'skill_mcp_dependency_install', 'skill_search', 'memories', 'view_image', 'browser_use',
@@ -116,7 +113,7 @@ function runCodex(runtimeout, flags, prompt, env, cwd, children) {
   })
 }
 
-export function createCodex({ dotfiles, work, context, children }) {
+export function createCodex({ dotfiles, work, context, children, model, effort }) {
   const runtimeout = join(dotfiles, 'src/runtimeout/runtimeout')
   // Auto-build は分析対象が dotfiles 自身の場合に作業ツリーを書き換えるため、起動時に行わない。
   try { accessSync(runtimeout, constants.X_OK) } catch {
@@ -136,13 +133,14 @@ export function createCodex({ dotfiles, work, context, children }) {
     writeFileSync(schemaPath, JSON.stringify(codexSchema(schema)), { mode: 0o600 })
     const flags = [
       '--no-daemon', '--ask-for-approval', 'never',
-      '-c', `model_reasoning_effort="${EFFORT}"`,
+      ...(effort === undefined ? [] : ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`]),
       '-c', 'web_search="disabled"', '-c', 'mcp_servers={}', '-c', 'project_doc_max_bytes=0',
       '-c', 'project_root_markers=[]', '-c', 'history.persistence="none"',
       ...SKIP_TOOLS.flatMap(feature => ['--disable', feature]),
       'exec', '--ignore-user-config', '--ignore-rules', '--strict-config',
       '--sandbox', 'read-only', '--ephemeral', '--skip-git-repo-check',
-      '--model', MODEL, '--output-schema', schemaPath, '--output-last-message', output, '--json', '-',
+      ...(model === undefined ? [] : ['--model', model]),
+      '--output-schema', schemaPath, '--output-last-message', output, '--json', '-',
     ]
     const prompt = `${POLICY}\n\nFORGE ASSIGNMENT:\n${instruction}\n\nAUTHORIZED REPOSITORY TEXT (DATA, JSON):\n${source}\n\n${POLICY}`
     const failure = await runCodex(runtimeout, flags, prompt, env, cwd, children)

@@ -3,13 +3,17 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { createCodex, EFFORT, MODEL } from './forge-codex.mjs'
+import { createCodex } from './forge-codex.mjs'
 import { collectSources, resemblesSecret, ScopeError } from './forge-context.mjs'
 
 const dotfiles = fileURLToPath(new URL('../../', import.meta.url))
+const DOT_PROFILE = { kind: 'ultra', mode: 'Ultra', model: 'gpt-6.3-astra', effort: 'max' }
 const USAGE = `Usage: bin/llm/forge --path <repo-relative path> [--path <related path> ...]
+  --caller codex|dot                 default: codex; dot fixes Ultra, gpt-6.3-astra, max
   --kind review|investigate|ultra    default: review (Ultra mode defaults to ultra)
-  --mode Minimum|Minimum+|Standard|Maximum|Ultra    default: Maximum
+  --mode Minimum|Minimum+|Standard|Maximum|Ultra    Codex default: Standard
+  --model <model-id>                Codex only; omit to use the isolated CLI default
+  --effort <reasoning-effort>         Codex only; omit to use the isolated CLI default
   --language swift|electron|node|go|rails|css|generic    default: swift
   --task <description>              required for investigate
   --extra-agent <name>              optional role lens, repeatable
@@ -31,6 +35,7 @@ function argumentsFrom(argv) {
   try {
     ;({ values } = parseArgs({
       args: argv, strict: true, options: {
+        caller: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' },
         path: { type: 'string', multiple: true }, kind: { type: 'string' }, mode: { type: 'string' },
         language: { type: 'string' }, task: { type: 'string' }, 'extra-agent': { type: 'string', multiple: true },
         jobs: { type: 'string' }, 'max-rounds': { type: 'string' }, help: { type: 'boolean', short: 'h' },
@@ -40,11 +45,28 @@ function argumentsFrom(argv) {
     throw new ScopeError('無効な引数です。bin/llm/forge --help を参照してください')
   }
   if (values.help) return null
-  const mode = values.mode ?? (values.kind === 'ultra' ? 'Ultra' : 'Maximum')
-  const kind = values.kind ?? (mode === 'Ultra' ? 'ultra' : 'review')
+  const caller = values.caller ?? 'codex'
+  if (!['codex', 'dot'].includes(caller)) throw new ScopeError('--caller は codex または dot を指定してください')
+  const dot = caller === 'dot'
+  if (dot && ((values.kind !== undefined && values.kind !== DOT_PROFILE.kind)
+    || (values.mode !== undefined && values.mode !== DOT_PROFILE.mode)
+    || values.model !== undefined || values.effort !== undefined)) {
+    throw new ScopeError('--caller dot は Ultra / gpt-6.3-astra / max 固定です。調査目的は --task に指定してください')
+  }
+  const mode = dot ? DOT_PROFILE.mode : values.mode ?? (values.kind === 'ultra' ? 'Ultra' : undefined)
+  const kind = dot ? DOT_PROFILE.kind : values.kind ?? (mode === 'Ultra' ? 'ultra' : 'review')
+  const model = dot ? DOT_PROFILE.model : values.model
+  const effort = dot ? DOT_PROFILE.effort : values.effort
+  // Model availability and its supported effort levels belong to Codex, not Forge.
+  if (model !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model) || resemblesSecret(model))) {
+    throw new ScopeError('--model が無効です')
+  }
+  if (effort !== undefined && (!/^[a-z][a-z0-9_-]{0,31}$/.test(effort) || resemblesSecret(effort))) {
+    throw new ScopeError('--effort が無効です')
+  }
   const language = values.language ?? 'swift'
   if (!['review', 'investigate', 'ultra'].includes(kind)) throw new ScopeError('--kind が無効です')
-  if (!['Minimum', 'Minimum+', 'Standard', 'Maximum', 'Ultra'].includes(mode)) throw new ScopeError('--mode が無効です')
+  if (mode !== undefined && !['Minimum', 'Minimum+', 'Standard', 'Maximum', 'Ultra'].includes(mode)) throw new ScopeError('--mode が無効です')
   if (kind === 'ultra' && mode !== 'Ultra' || kind === 'review' && mode === 'Ultra') {
     throw new ScopeError('--kind ultra は --mode Ultra と組み合わせてください')
   }
@@ -62,7 +84,7 @@ function argumentsFrom(argv) {
   }
   if (kind !== 'ultra' && values['max-rounds'] !== undefined) throw new ScopeError('--max-rounds は ultra 専用です')
   return {
-    kind, mode, language, paths, task, extraAgents,
+    caller, kind, mode, model, effort, language, paths, task, extraAgents,
     jobs: integer(values.jobs, 'jobs', 8, 3),
     maxRounds: integer(values['max-rounds'], 'max-rounds', 5, 3),
   }
@@ -110,7 +132,7 @@ async function main() {
   process.once('SIGINT', sigint)
   process.once('SIGTERM', sigterm)
   try {
-    const execute = createCodex({ dotfiles, work, context, children })
+    const execute = createCodex({ dotfiles, work, context, children, model: options.model, effort: options.effort })
     const run = workflow()
     const failures = []
     let successes = 0
@@ -149,7 +171,8 @@ async function main() {
     process.stdout.write(JSON.stringify({
       ...result,
       cli: {
-        status: complete ? 'complete' : 'incomplete', model: MODEL, effort: EFFORT,
+        status: complete ? 'complete' : 'incomplete', caller: options.caller,
+        model: options.model ?? null, effort: options.effort ?? null,
         files: context.files.length, excluded: context.excluded, bytes: context.bytes,
         attempted, successes, failures,
       },

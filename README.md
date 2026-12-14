@@ -87,12 +87,17 @@ macOS と Node.js 22 以降、必要な安全オプションに対応した Code
 ~/dotfiles/bin/runtimeout 0 true
 CODEX_HOME="$HOME/.codex-forge" codex login
 
-# 調査対象のリポジトリから、許可済みのファイルまたはディレクトリを明示
+# Codex / Claude Code / 端末からの通常実行（調査対象のリポジトリで実行）
 ~/dotfiles/bin/llm/forge --language go --path internal/export --path docs/export.md
-~/dotfiles/bin/llm/forge --kind investigate --language go --path internal/export --task "進捗監視を分ける設計案"
+# 必要な場合は利用可能なモデルと effort を指定
+~/dotfiles/bin/llm/forge --mode Minimum --model gpt-6.3-astra --effort high --language go --path internal/export
+
+# Dots から呼ぶ場合だけ（調査目的も --task で渡す）
+~/dotfiles/bin/llm/forge --caller dot --language go --path internal/export --task "進捗監視を分ける設計案"
 ```
 
-- 指定なしでは Maximum、モデルは `gpt-6.3-astra`、effort は `max`。非対応時は失敗し、別モデルに切り替えない。言語は必要に応じて指定する（既定は Swift）。
+- 通常の実行（`--caller codex`、省略可）は Forge の既定 `Standard`。`--mode` で選び直せる。`--model`・`--effort` を省略した項目は、隔離された Codex CLI の既定に従う。個人の Codex 設定を読み込むわけではない。出力の `cli.model`・`cli.effort` が `null` なら、Forge からは指定していない。
+- `--caller dot` は `--kind ultra --mode Ultra` の反復分析、モデル `gpt-6.3-astra`、effort `max` に固定。矛盾するモードやモデル設定は受け付けない。指定したモデルや effort に対応しないとき、Forge は別モデルでやり直さない。どちらの入口でも言語の既定は Swift。
 - 選択した追跡済みの UTF-8 テキストだけを送る。未追跡、symlink、資格情報・履歴・ローカル設定のパスやバイナリは除外し、典型的な資格情報の形を本文に検出した場合は送らない。それは全種類の秘密の検知を保証しない。送信権限があるファイルだけを選ぶ。内容の上限を超えたら対象を小分けにする。
 - 通常の Codex home・履歴・AGENTS は使わない。別の認証専用ディレクトリを使う場合は `FORGE_CODEX_HOME` に絶対パスを指定する。Codex は空の作業ディレクトリで read-only／シェル・外部ツール無効で起動し、対象 repo を変更しない。
-- stdout は JSON。終了コード 0 は全呼び出し成功、1 は部分失敗を含む実行失敗、2 は引数・準備の問題。1 なら成功分が入っていても `cli.status: incomplete`。Skill はこれを Maximum の完了とみなさない。構造化出力の検査とモックによるテストは `make test-dir DIR=tests/llm`。
+- stdout は JSON。終了コード 0 は全呼び出し成功、1 は部分失敗を含む実行失敗、2 は引数・準備の問題。1 なら成功分が入っていても `cli.status: incomplete`。Skill はこれを指定モードの完了とみなさない。構造化出力の検査とモックによるテストは `make test-dir DIR=tests/llm`。

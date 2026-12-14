@@ -1,7 +1,7 @@
 # Phase 4〜4.2: 専門家レビュー・クロスレビュー・統合
 
 > **実行は `bin/llm/forge`**: 下記は挙動の仕様。ロスター・制御フローの正本は `_claude/workflows/forge.js`。
-> 親は `~/dotfiles/bin/llm/forge --kind review` に、認可済み `--path` などを渡す。
+> 通常は `~/dotfiles/bin/llm/forge --kind review` に、認可済み `--path` などを渡す。Dots は `--caller dot` の Ultra 反復分析（Phase 4.3）を使う。
 > CLI 引数と部分失敗の扱いは [SKILL.md の呼び出し契約](SKILL.md#forge-cli-呼び出し契約) に従う。
 
 ## Phase 4: 専門家レビュー（両モード共通）
