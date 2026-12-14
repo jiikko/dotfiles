@@ -17,21 +17,22 @@
 # 窓は残る (設定を変えた直後に commit するとその崩れが履歴に入る)。ソートが保証するのは
 # 「正規化後の形が入力の履歴に依らず一意」までで、diff を静かにするのはそこ。
 #
-# 実行タイミング: SessionStart hook (毎セッション冒頭 = その回の commit / pull より前) と
-# `make pull` (セッションを起こさずに pull するとき)。書き込み直後を捕まえる Stop /
-# SessionEnd は採らない — Stop は CLI の書き込みと競合し、SessionEnd は crash / kill で
-# 発火しない。SessionStart は必ず来て冪等なので、前回の書き込みをここで畳む。
-# 加えて ConfigChange hook (セッション中に設定ファイルが変わった直後) でも走らせ、
-# /model 等の書き込みを次のセッションまで dirty のまま残さない。自分の書き戻しで
-# ConfigChange が再発火しても、変化が無ければ書かないので 2 回目で止まる。
-# 🚨 ConfigChange では exit 2 が「その変更を block する」意味になる (CLI の書き込みを
-#    取り消しうる)。jq の usage error 等の rc=2 を漏らさないよう、EXIT trap で 1 に丸める。
+# 手動実行: `_claude/hooks/normalize-settings.sh --apply` または `make pull` (mp)。
+# 2 ファイルの読み書きは一体ではない。ほかのセッションやエディタが設定を
+# 変更していないときに実行する。SessionStart・ConfigChange からは呼ばない。
 #
-# 🚨 SessionStart hook の stdout はセッションのコンテキストへ注入される。成功時は無言にし、
-#    退避の通知も含めて出力は stderr へ出す (`make pull` では端末に出るので情報は失わない)。
 # 🚨 settings.json は dotfiles への symlink。書き戻しは `cat >` で行う (mv は symlink を
 #    実ファイルに置き換えてしまい、以後 dotfiles 側へ反映されなくなる)。
 set -eu
+
+# 起動時の hook 設定を持ったままのセッションは、このパスを引数なしで呼び得る。
+# 非対話では明示したときだけ書く。入力を読むと開いたままのパイプで待たされる。
+if [ "$#" -eq 0 ]; then
+  [ -t 0 ] || { echo "normalize-settings: 非対話で正規化するには --apply を指定してください" >&2; exit 0; }
+elif [ "$#" -ne 1 ] || [ "$1" != --apply ]; then
+  echo "usage: $0 [--apply]" >&2
+  exit 1
+fi
 
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
 SETTINGS="${CLAUDE_DIR}/settings.json"
@@ -80,7 +81,6 @@ if [ "$extracted" != "{}" ]; then
 fi
 
 # 2. 揮発キーの削除とキーソートを 1 パスで行い、1 回だけ書き戻す
-#    (並行セッションの SessionStart が割り込みうるので、read-modify-write は最小回数にする)
 jq -S --argjson keys "$VOLATILE" 'delpaths([$keys[] | [.]])' "$SETTINGS" > "$tmp_dir/settings.json"
 jq empty "$tmp_dir/settings.json" 2>/dev/null \
   || { echo "normalize-settings: strip produced invalid JSON; abort" >&2; exit 1; }

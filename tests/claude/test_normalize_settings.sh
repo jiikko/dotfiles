@@ -5,7 +5,7 @@
 # なぜ: このスクリプトは「追跡ファイルを書き換える」道具なので、壊れ方が 2 方向ある。
 #   (a) 素通り = 正規化されないのに黙って rc=0 (churn が残り続け、誰も気づかない)
 #   (b) 過剰 = 値を失う / symlink を実ファイルに置き換える / 退避できないのに削除する /
-#       SessionStart の stdout を汚してセッションのコンテキストに毎回ノイズを注入する
+#       設定変更やセッション開始だけでほかのセッションの設定を書き換える
 # 規範: ~/.claude/rules/adversarial-review-own-safeguards.md
 set -euo pipefail
 unset CDPATH
@@ -28,12 +28,10 @@ fixture() {
   LOCAL="$CFG/settings.local.json"
 }
 
-# run: 偽環境で hook を実行し、stdout を OUT、stderr を ERR、rc を RC に入れる。
-# 🚨 stdout と stderr を混ぜない (SessionStart は stdout だけをコンテキストへ注入するので、
-#    「無言か」の判定は stdout 単独で見る必要がある)。
+# run: 偽環境で手動の入口を実行し、stdout を OUT、stderr を ERR、rc を RC に入れる。
 run() {
   set +e
-  OUT=$(CLAUDE_CONFIG_DIR="$CFG" "$HOOK" 2>"$CFG/stderr")
+  OUT=$(CLAUDE_CONFIG_DIR="$CFG" "$HOOK" --apply </dev/null 2>"$CFG/stderr")
   RC=$?
   set -e
   ERR=$(cat "$CFG/stderr")
@@ -84,8 +82,8 @@ order=$(jq -r '.hooks.SessionStart[0].hooks | map(.command) | join(",")' "$SETTI
 # --- 4. 日本語が \uXXXX へエスケープされない ------------------------------
 grep -q '"language": "日本語"' "$SETTINGS" || ng "4: UTF-8 がエスケープされた: $(grep language "$SETTINGS")"
 
-# --- 5. 成功時 stdout は空 (SessionStart のコンテキストを汚さない) --------
-[ -z "$OUT" ] || ng "5: stdout に出力がある (SessionStart へ注入されてしまう): $OUT"
+# --- 5. 手動で退避したキーの通知は stderr にだけ出す -----------------------
+[ -z "$OUT" ] || ng "5: stdout に出力がある: $OUT"
 grep -q 'moved' <<<"$ERR" || ng "5: 退避の通知が stderr に出ていない"
 
 # --- 6. 冪等 (2 回目で内容が変わらない) -----------------------------------
@@ -143,13 +141,13 @@ for c in mktemp cmp cat; do ln -s "$(command -v "$c")" "$CFG/bin/$c"; done
 command -v jq >/dev/null 2>&1 || ng "13: 前提が崩れている (実環境に jq が無い)"
 PATH="$CFG/bin" command -v jq >/dev/null 2>&1 && ng "13: 偽 PATH から jq を消せていない (このケースは何も検査していない)"
 set +e
-OUT=$(CLAUDE_CONFIG_DIR="$CFG" PATH="$CFG/bin" "$HOOK" 2>"$CFG/stderr"); RC=$?
+OUT=$(CLAUDE_CONFIG_DIR="$CFG" PATH="$CFG/bin" "$HOOK" --apply 2>"$CFG/stderr"); RC=$?
 set -e
 [ "$RC" -eq 0 ] || ng "13: rc=$RC (jq 不在は skip なので 0)"
 [ "$(cat "$SETTINGS")" = "$orig" ] || ng "13: jq が無いのに settings.json を書き換えた"
 grep -q 'jq not found' "$CFG/stderr" || ng "13: jq 不在が stderr に出ていない"
 
-# --- 14. rc=2 を漏らさない (ConfigChange では exit 2 が設定変更の block になる) --
+# --- 14. 手動での正規化に失敗したら rc=1 を返す -----------------------------
 # 事前検証 (jq empty) は通し、退避キーの抽出で jq が rc=2 を返す状況を shim で作る。
 fixture case14; scrambled > "$SETTINGS"
 real_jq=$(command -v jq)
@@ -162,22 +160,41 @@ SHIM
 chmod +x "$CFG/shim/jq"
 case "$real_jq" in "$CFG/shim"/*) ng "14: shim が自分自身を実体として解決した" ;; esac
 set +e
-OUT=$(CLAUDE_CONFIG_DIR="$CFG" PATH="$CFG/shim:$PATH" "$HOOK" 2>"$CFG/stderr"); RC=$?
+OUT=$(CLAUDE_CONFIG_DIR="$CFG" PATH="$CFG/shim:$PATH" "$HOOK" --apply 2>"$CFG/stderr"); RC=$?
 set -e
 [ "$RC" -eq 1 ] || ng "14: rc=$RC (jq の rc=2 は 1 に丸めるべき)"
 
-# --- 15. 追跡している _claude/settings.json が、この hook の不動点である --------
-# 🚨 正規化前の形 (鍵の並びが崩れた・揮発キー入り) を commit すると、本体の checkout で次の SessionStart / ConfigChange が
-#    書き直して dirty になり、scripts/pull_main_checkout.sh の pull が止まる (2026-11-09 に skillOverrides を足した commit で起きた)。
-#    判定は hook そのものを通す (jq -S を写すと、hook が揮発キーや並べ方を変えたときに検査だけが古い規則で緑になる)。
+# --- 15. 追跡している _claude/settings.json が、手動の正規化の不動点である ----
+# 正規化前の形を commit すると、次の make pull で本体が dirty になる。
 fixture case15; cat "$ROOT_DIR/_claude/settings.json" > "$SETTINGS"
 run
 [ "$RC" -eq 0 ] || ng "15: rc=$RC"
 cmp -s "$SETTINGS" "$ROOT_DIR/_claude/settings.json" \
-  || ng "15: _claude/settings.json が正規化後の形ではない。_claude/hooks/normalize-settings.sh を通した形で commit する (CLAUDE_CONFIG_DIR に写しを置いて走らせ、結果で置き換える)"
+  || ng "15: _claude/settings.json が正規化後の形ではない。_claude/hooks/normalize-settings.sh --apply を通した形で commit する (CLAUDE_CONFIG_DIR に写しを置いて走らせ、結果で置き換える)"
+
+# --- 16. --apply 付きも含め、どの hook からも正規化を起動しない -------------
+jq -e '(.hooks.SessionStart | length > 0) and
+       ([.hooks | .. | strings | select(contains("normalize-settings.sh"))] | length == 0)' \
+  "$ROOT_DIR/_claude/settings.json" >/dev/null || ng "16: 自動で設定を書き戻す配線があるか、SessionStart が無い"
+
+# --- 17. 設定を読み直す前のセッションが引数なしで呼んでも両方とも変えない ---
+for event in SessionStart ConfigChange; do
+  fixture "case17-$event"
+  scrambled > "$SETTINGS"
+  printf '{"model":"local","voice":"keep"}\n' > "$LOCAL"
+  cp "$SETTINGS" "$CFG/shared.before"
+  cp "$LOCAL" "$CFG/local.before"
+  source=startup
+  [ "$event" != ConfigChange ] || source=user_settings
+  input=$(jq -nc --arg ev "$event" --arg src "$source" '{hook_event_name:$ev,source:$src}')
+  OUT=$(CLAUDE_CONFIG_DIR="$CFG" "$HOOK" <<<"$input" 2>"$CFG/stderr") || ng "17: $event で失敗した"
+  [ -z "$OUT" ] || ng "17: $event で stdout が空でない: $OUT"
+  cmp -s "$SETTINGS" "$CFG/shared.before" || ng "17: $event が settings.json を書き換えた"
+  cmp -s "$LOCAL" "$CFG/local.before" || ng "17: $event が settings.local.json を書き換えた"
+done
 
 if [ "$fails" -eq 0 ]; then
-  echo "OK: normalize-settings.sh (15 ケース)"
+  echo "OK: normalize-settings.sh (17 ケース)"
 else
   echo "✗ normalize-settings.sh: $fails 件の失敗"
   exit 1

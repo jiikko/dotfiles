@@ -107,14 +107,11 @@ clean-tmp:
 	@DAYS=$(DAYS) DRY_RUN=$(DRY_RUN) scripts/clean_tmp.sh
 
 # settings.json の揮発キー (model/effort 等) を settings.local.json へ退避し、
-# 残りのキーをソートしてから pull する。追跡対象の settings.json に混ざるマシン
-# ローカルな churn と、CLI がキーを再挿入して起こす順序の入れ替わりを取り除き、
-# 複数セッション常駐中でも pull がコンフリクトしないようにする。
-# 同じスクリプトを SessionStart hook でも呼んでいる (_claude/settings.json)。
-# ここは「セッションを起こさずに pull するとき」用。
-# 詳細: _claude/hooks/normalize-settings.sh
+# 残りのキーをソートしてから pull する。設定変更の直後やセッション開始時には
+# 自動で書き戻さない。ほかのセッションが設定を変更していないときに実行する。
+# pull せずに正規化だけ行うには _claude/hooks/normalize-settings.sh --apply。
 pull:
-	@_claude/hooks/normalize-settings.sh
+	@_claude/hooks/normalize-settings.sh --apply
 	@git pull --rebase
 
 # test-src (= go lint + test) を含める。test-go (テストのみ) にすると、
