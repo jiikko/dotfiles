@@ -2,13 +2,19 @@
 
 起票日: 2026-12-14
 
-## 結論
+## 現在の状態（2026-12-15 JST）
+
+- **修正済み**: 設定の同時更新と、CI結果を別ブランチから流用する問題は [#18](https://github.com/jiikko/dotfiles/pull/18) で修正済み。正規化は手動入口に限定し、CIのキーはrepo・remote・ブランチ・SHAで分けた。下のP1は当時の再現と修正前の案として残す。
+- **未対応**: 自動レビューが実際のSHA集合を取り違える件、別repoのissueを拾う件、公開する文面とcommit本文に含む根拠の扱い。新しい常時hookは増やさず、既存のevalと集計で検証する提案。
+- **Forgeの現在**: [#19](https://github.com/jiikko/dotfiles/pull/19) で旧Codex CLI入口を廃止。Claude Codeはネイティブの `forge.js`、Dotsは専用Codexログインなしの独立反証を使う。[#20](https://github.com/jiikko/dotfiles/pull/20) の [共通手順](../docs/forge.md) が現在の入口。末尾のモック・認証の記述は旧方式の当時の試験記録で、現行の前提ではない。
+
+## 当時の結論
 
 新しい常時 rule や Stop hook は先に増やさない。**まず、今ある仕組みが判断対象を取り違えるところを直す。次に、既存の eval と sessiontimeline で、止めたことではなく何が改善したかを測る。**
 
 今の構成は、検証 → commit → Stop の見直し → rule-harvest／retro → 次の作業、までつながっている。rule-harvest には既存規範の優先、repo 内への局所化、採用前の反証があり、#1136 は繰り返し破る規範を機械の検査へ移している。#1179 は常時読み込み量の余裕を確保済み。これらの代替は作らない。
 
-## 先に直すもの
+## 当時の指摘（P1は修正済み、P2は候補）
 
 | 優先 | 指摘 | 確認の強さ |
 |---|---|---|
@@ -18,9 +24,9 @@
 | P2 | 親セッションの retro・進捗催促に、独立した子 repo の issue が混ざる | ローカル Git で retro の件数を再現。Stop はコード追跡 |
 | P2 | 非公開の出来事を公開 rule に一般化しても、その根拠が commit 本文に残り得る | 公開範囲の確認工程が無いことを静的に確認。実漏えいの証拠なし |
 
-### P1: 設定の正規化を、他の書き込みと競合する場面では書き戻さない
+### P1（修正済み）: 設定の正規化を、他の書き込みと競合する場面では書き戻さない
 
-[settings.json:15–25](../_claude/settings.json#L15-L25) と [:321–324](../_claude/settings.json#L321-L324) は同じ正規化を ConfigChange と SessionStart に配線する。現行 [normalize-settings.sh:61–88](../_claude/hooks/normalize-settings.sh#L61-L88) は、退避値と残す設定を別々に読み、local を先に書き、最後に共有設定を書き戻す。ConfigChange の変更元も読み分けない。Claude Code の [ConfigChange の入力仕様](https://code.claude.com/docs/en/hooks#configchange-input) は変更元と、得られる場合はファイルのパスを渡す。
+[settings.json:15–25](https://github.com/jiikko/dotfiles/blob/281e45aa53313f944404d8c1f17f2f35495a22c4/_claude/settings.json#L15-L25) と [:321–324](https://github.com/jiikko/dotfiles/blob/281e45aa53313f944404d8c1f17f2f35495a22c4/_claude/settings.json#L321-L324) は同じ正規化を ConfigChange と SessionStart に配線する。当時の [normalize-settings.sh:61–88](https://github.com/jiikko/dotfiles/blob/281e45aa53313f944404d8c1f17f2f35495a22c4/_claude/hooks/normalize-settings.sh#L61-L88) は、退避値と残す設定を別々に読み、local を先に書き、最後に共有設定を書き戻す。ConfigChange の変更元も読み分けない。Claude Code の [ConfigChange の入力仕様](https://code.claude.com/docs/en/hooks#configchange-input) は変更元と、得られる場合はファイルのパスを渡す。
 
 ローカルの合成例で、正規化が結果を生成したあと、別の書き込みでモデルと別キーを新しい値へ変更した。hook の完了後は両方が古い値に戻り、symlink は保たれた。#1053 が残した「truncate 中に空を読む」懸念と別に、**両方の書き込みが成功しても最後の変更が消える**。Claude Code 実機での発生頻度は未測定。
 
@@ -28,12 +34,12 @@
 - 両ファイルを同じ入力スナップショットに基づいて扱う。途中で内容が変わったら削除・上書きせず保留する。hook 同士の排他や原子的な置換だけでは、同じロックに参加しない Claude Code の書き込みまで保護できない。
 - 検証: 現行15ケースに加え、二つの正規化、生成と書き戻しの間に別の更新、無関係な ConfigChange、連続二回の同じ入力を別々に固定する。最終値、local の退避値、symlink と更新回数を観測する。
 
-### P1: CI の終了記録を repo・remote・ブランチ・SHA で分ける
+### P1（修正済み）: CI の終了記録を repo・remote・ブランチ・SHA で分ける
 
-[ci_pushed_tip_check.py:289–295,313–341](../_claude/hooks/lib/ci_pushed_tip_check.py#L289-L341) は push をブランチ別に処理するが、完了の再利用は SHA だけ。既存の一方のブランチで S の CI を終了と記録し、同じセッションで既存のもう一方へ S を進めると、後者の照会前に終了扱いになる。fake gh とローカルの push 履歴を使った二回の Stop で、同一セッションは照会0回・無出力、印の無い対照セッションは赤の run を報告した。
+[ci_pushed_tip_check.py:289–295,313–341](https://github.com/jiikko/dotfiles/blob/281e45aa53313f944404d8c1f17f2f35495a22c4/_claude/hooks/lib/ci_pushed_tip_check.py#L289-L341) は push をブランチ別に処理するが、完了の再利用は SHA だけ。既存の一方のブランチで S の CI を終了と記録し、同じセッションで既存のもう一方へ S を進めると、後者の照会前に終了扱いになる。fake gh とローカルの push 履歴を使った二回の Stop で、同一セッションは照会0回・無出力、印の無い対照セッションは赤の run を報告した。
 
 - 終了のキーに対象の GitHub repo・remote・branch・SHA を残し、古い形式の印は緑とみなさず必要時に取り直す。run ID ごとの再通知抑制と、#1134 の再照会を減らす目的は維持する。
-- [100件で打ち切った場合の再照会](../_claude/hooks/lib/ci_pushed_tip_check.py#L185-L194) でもブランチを落とさない。CI が無い場合、対象を取得できなかった場合、緑を見た場合を区別する。
+- [100件で打ち切った場合の再照会](https://github.com/jiikko/dotfiles/blob/281e45aa53313f944404d8c1f17f2f35495a22c4/_claude/hooks/lib/ci_pushed_tip_check.py#L185-L194) でもブランチを落とさない。CI が無い場合、対象を取得できなかった場合、緑を見た場合を区別する。
 - 検証: 既存ブランチAで緑 → 同じ S の既存ブランチBで赤、B の初回だけ通知する。同じ枝の後続成功による鎮静と、一覧を打ち切った場合を対照にする。
 
 ### P2: Stop のレビュー対象を、実際に拾った SHA の集合に限定する
@@ -71,6 +77,6 @@
 
 [claude-assets-health](../_claude/skills/claude-assets-health/SKILL.md#L96-L111) は予算を変更後に再計測するが、compact に渡す判定は開始時に書いた `budget.txt` も読める書き方。残りが 2,100 → 1,900 字など閾値を跨ぐと、古い計測で決められる。最終差分の計測結果と終了値だけを判断に使う。hard limit の検査自体を抜ける話ではない。
 
-## 確認範囲
+## 起票時点の確認範囲
 
 公開 dotfiles の `281e45aa` の登録設定、実行コード、関連する既決 issue、既存の合成テストを照合し、Astra 6.3 / max の独立3担当で追加案・副作用・適用範囲を分担し相互に反証した。途中で master に Forge CLI を追加する `92c3e9d` が入り、PR に取り込んだ。今回の対象となる settings・フック・計測コードはその差分で変わっていない。追加の pull 指示を受け、更新版の Forge CLI はモック15ケースが成功し、通常起動は前提の runtimeout が無いためモデル起動前に停止した。専用認証も未設定で、実モデルでの追試はしていない。既存の commit-followup と CI hook テストは隔離して成功。正規化の既存15ケースは Linux の stat 互換ラッパーで成功。追加した合成ケースは P1 の現行挙動を再現するためだけに使い、実際の Claude Code セッション、設定ファイル、CI、ルールの変更は行っていない。issue の採番・リンク等、pre-push が列挙する6検査も合格。この PR は指摘のみ。
