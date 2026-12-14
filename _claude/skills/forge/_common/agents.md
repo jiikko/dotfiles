@@ -6,14 +6,14 @@
 > `_claude/workflows/forge.js` の `baseRoster()` / `resolveRoster()` が実装している。エージェントを
 > 追加・置換したら forge.js も同期更新すること。**「条件付き必須」「追加エージェント（検出パターン）」の
 > 判定（async→swift-concurrency-expert 等）は main Claude がこのファイルを読んで `extraAgents` を決め、
-> forge.js に渡す**（コード内容を読む判断は skill 層）。プロンプトテンプレートは agentType の
-> システムプロンプトに委ねるため forge.js には簡潔なバージョンのみ持つ。
+> forge.js に渡す**（コード内容を読む判断は skill 層）。`forge.js` が作る課題と `agentType` を、
+> CLI が `FORGE ROLE` として Codex に渡す。役割はレビュー観点であり、別のシステムプロンプト・モデル・権限を読み込まない。
 
 ---
 
 ## 共通出力フォーマット仕様
 
-**重要**: 全エージェントは以下の構造で出力すること。
+以下の Markdown は人間向けの表示例。エージェントは `forge.js` のフェーズ別 JSON スキーマで出力する。
 
 ### 必須セクション
 
@@ -97,12 +97,12 @@
 ```json
 {
   "agent": "agent-name",
-  "file": "target-file",
+  "summary": "変更された動作の要約",
   "issues": [
     {
-      "line": 42,
-      "severity": "high" | "medium" | "low",
-      "category": "category-name",
+      "location": "src/example.go:42",
+      "severity": "medium",
+      "category": "testing",
       "description": "問題の説明",
       "suggestion": "修正案"
     }
@@ -124,35 +124,35 @@
 
 ## 必須エージェント（6+1つ）
 
-> **🚨 ここに書くのはエージェント名と役割だけ**。プロンプト本文は forge v2 (`forge.js`) の汎用 `investigatePrompt()` / `reviewPrompt()` が生成するので、変えたいときは `forge.js` を編集する (かつてここに載せていた per-agent プロンプトは実行時に使われておらず、削除した。履歴は `git log` にある)。実運用で意味を持つのは、この後の「条件付き必須」「追加エージェント（検出パターン）」「言語別置換」テーブル (skill 層が `extraAgents` を決めるのに使う)。「(model: main 継承)」は固定値ではなく、その時のセッションモデルを指す。
+> ここに書くのは役割の説明。プロンプトは `forge.js` が生成し、CLI のその実行で選んだモデル/effort をすべての役割で使用する。skill 層は以下を `extraAgents` の選択に使う。
 
-以下の6エージェント + swiftui-performance-expert（Phase 4 常時必須）を Standard/Maximum/Ultra モードで使用します。
+Swift の Standard は事前調査7役、レビュー6役。research-assistant は `kind=investigate` のみで、`kind=ultra` には含まれない。Maximum/Ultra では言語別の基本ロスターに下記の共通追加が加わる。
 
-### 1. swift-language-expert (model: main 継承)
+### 1. swift-language-expert
 
 Swift 言語面 (async/await・actor・メモリ管理・エラーハンドリング・protocol/generics)。
 
-### 2. swiftui-macos-designer (model: main 継承)
+### 2. swiftui-macos-designer
 
 SwiftUI/macOS の View・State 設計と macOS HIG 準拠。
 
-### 3. research-assistant (model: main 継承) - Phase 1 のみ
+### 3. research-assistant（`kind=investigate` のみ）
 
-公式ドキュメント・ベストプラクティスの調査 (複数ソースのクロスチェックと信頼性評価つき)。
+渡された仕様・参考資料とコードの整合確認。CLI の専門家は Web 検索や未指定のファイル参照をしない。
 
-### 4. Explore (model: main 継承)
+### 4. Explore
 
 既存コードベースの横断調査 (関連ファイル・呼び出し箇所の洗い出し)。
 
-### 5. architecture-reviewer (model: main 継承)
+### 5. architecture-reviewer
 
 レイヤー分離・責務・依存方向のレビュー。
 
-### 6. swiftui-test-expert (model: main 継承)
+### 6. swiftui-test-expert
 
 テスト戦略と XCTest/XCUITest の設計・不安定テストの診断。
 
-### 7. swiftui-performance-expert (model: main 継承) - Phase 4 常時必須
+### 7. swiftui-performance-expert
 
 再描画・メモリ・メインスレッドブロックの検出。
 
@@ -160,10 +160,10 @@ SwiftUI/macOS の View・State 設計と macOS HIG 準拠。
 
 ## 条件付き必須エージェント
 
-| 条件 | エージェント | モデル |
-|------|-------------|--------|
-| async/await, actor, Task を含む | swift-concurrency-expert | main 継承 |
-| ファイル操作、外部入力、API 通信 | security-auditor | main 継承 |
+| 条件 | エージェント |
+|------|-------------|
+| async/await, actor, Task を含む | swift-concurrency-expert |
+| ファイル操作、外部入力、API 通信 | security-auditor |
 
 ---
 
@@ -202,20 +202,19 @@ SwiftUI/macOS の View・State 設計と macOS HIG 準拠。
 
 ---
 
-## Maximum 専用エージェント
+## Maximum / Ultra の追加エージェント
 
-Maximum モード選択時は、dependency-analyzer と test-coverage-advisor を**必ず追加で並行起動**する。
-refactoring-patterns は条件つき（下記）。
+Maximum / Ultra は dependency-analyzer と test-coverage-advisor を基本ロスターに追加する（重複を除く）。refactoring-patterns は固定追加ではなく、該当タスクに `--extra-agent refactoring-patterns` を渡す。
 
-### dependency-analyzer (model: main 継承)
+### dependency-analyzer
 
 変更の影響半径 (依存関係・循環・波及先) の分析。
 
-### test-coverage-advisor (model: main 継承)
+### test-coverage-advisor
 
 テストの穴と優先順位の提案 (リスクの高い箇所から)。
 
-### refactoring-patterns (model: main 継承) - リファクタ系タスクのみ
+### refactoring-patterns（リファクタ系タスクのみ）
 
 **条件**: タスクが「リファクタ」「分割」「抽出」「移動」「整理」を含む場合
 
@@ -225,7 +224,7 @@ refactoring-patterns は条件つき（下記）。
 
 ## 言語別エージェント置換ルール
 
-非 Swift プロジェクトでは、必須エージェント #1-2 を以下の言語別エージェントに置き換える：
+非 Swift プロジェクトでは `--language` に対応する基本ロスターを `forge.js` が選ぶ。以下は主要観点の対応で、Swift ロスターの #1〜2 だけを置き換える実装ではない。
 
 | 検出条件 | 置換エージェント | 代替する必須エージェント |
 |---------|-----------------|----------------------|

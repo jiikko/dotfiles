@@ -8,13 +8,14 @@
 → Phase 0: 要件確認
   「letterSpacing を追加し、UI からも設定可能にする」で合意
 
-→ Phase 1: 6エージェントが並行で調査
+→ Phase 1: Swift の Standard 基本ロスター7役で調査
   - swift-language-expert: CGFloat プロパティ、Codable 対応を提案
   - swiftui-macos-designer: Text modifier との連携方法を調査
-  - research-assistant: Apple の Typography ガイドを参照
+  - research-assistant: 渡されたタイポグラフィ仕様と実装を比較
   - Explore: 既存の fontSize 実装を発見（TextElement.swift:45-60）
   - architecture-reviewer: Model層への配置を推奨
   - swiftui-test-expert: ラウンドトリップテストの更新が必要と指摘
+  - swiftui-performance-expert: 長いテキストの再描画範囲を確認
 
 → Phase 1.1: クロスレビュー（並行実行）
   - architecture-reviewer が swift-language-expert の結果をレビュー
@@ -27,7 +28,7 @@
     → ✅ 同意: ラウンドトリップテスト更新必要
   - swiftui-test-expert が Explore の結果をレビュー
     → 💡 追加: ExportSnapshotTest も更新推奨
-  - security-auditor が research-assistant の結果をレビュー
+  - swift-language-expert が research-assistant の結果をレビュー（security-auditor を追加していない場合）
     → ✅ 問題なし
 
 → 統合エージェントが結果を統合
@@ -124,6 +125,8 @@
 ```
 
 ## Ultra モード（デバッグ）
+
+通常は `--kind ultra --extra-agent debugger`、Dots では `--caller dot --extra-agent debugger`。以下のログは親が採取し、必要な観測だけを `--task` で共有した想定。CLI の役割は実際のデバッガーやアプリを起動しない。
 
 ```
 /forge テキストエレメントをダブルクリックしても編集モードに入れない

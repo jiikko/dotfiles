@@ -7,9 +7,9 @@
 
 ## フロー概要
 
-> **二層構成**: 下記フローのうち Phase 1/1.1（事前調査）・Phase 4/4.1/4.2（レビュー）・Phase 4.3（Ultra）は
+> **二層構成**: 下記フローのうち Phase 1/1.1（事前調査）・Phase 4〜4.3（レビュー）・Phase 5/5.3 の再レビューと最終レビューは
 > `bin/llm/forge` が `_claude/workflows/forge.js` に従って実行する。それ以外（モード選択・要件確認・設計承認・
-> 実装・セルフレビュー・修正方針・Codex・レポート）は対話を伴うため main Claude（skill 層）が担当する。
+> 実装・セルフレビュー・修正方針・レポート）は親セッションが担当する。
 > 詳細は SKILL.md「アーキテクチャ」「Forge CLI 呼び出し契約」を参照。
 
 以下は通常の実行例。Codex / Claude Code からは `--caller dot` を付けず、必要なら `--mode`、`--model`、`--effort` を指定する。Dots からは `bin/llm/forge --caller dot --path Sources --task '変更の妥当性をレビューする'` のように呼び、Ultra の反復分析（Astra 6.3 / max）を使う。
@@ -32,7 +32,7 @@ Phase 4.1 → クロスレビュー
 Phase 4.2 → 統合レビュー
 Phase 4.5 → デバッグ支援（エラー発生時）
 Phase 5  → 修正と収束
-Phase 5.3 → Codex Review（全モード必須）
+Phase 5.3 → 変更に対する最終レビュー（同じ Forge CLI 設定）
 Phase 5.5 → スキルテスト（TESTING）
 → 完了レポート
 ```
@@ -48,7 +48,7 @@ Phase 4.1 → クロスレビュー
 Phase 4.2 → 統合レビュー
 Phase 4.5 → デバッグ支援（エラー発生時）
 Phase 5  → 修正と収束
-Phase 5.3 → Codex Review（全モード必須）
+Phase 5.3 → 変更があれば最終レビュー（同じ Forge CLI 設定）
 Phase 5.5 → スキルテスト（TESTING）
 → 完了レポート
 ```

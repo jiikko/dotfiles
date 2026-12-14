@@ -97,6 +97,8 @@ function assertIsolatedRequests(requests, model, effort) {
   }
 }
 
+const roleOf = request => request.prompt.match(/^FORGE ROLE: (.+)$/m)?.[1]
+
 test('通常の実行で未指定なら Forge の Standard と隔離された Codex の既定値を使う', t => {
   const f = fixture(t)
   const result = f.run()
@@ -129,7 +131,12 @@ test('通常の実行で Maximum、モデル、effort を指定でき、設定�
   const requests = f.record()
   assert.equal(requests.length, 13)
   assert.deepEqual(requests.slice(0, 4).map(r => r.phase), ['findings', 'cross', 'findings', 'cross'])
+  assert.deepEqual(requests.slice(0, -1).map(roleOf), output.reviewed.flatMap(r => [r.agent, r.reviewer]))
+  assert.equal(roleOf(requests[0]), 'go-architecture-designer')
+  assert.equal(roleOf(requests[1]), 'security-auditor')
+  assert.match(requests[1].prompt, /go-architecture-designer のコードレビュー結果/)
   assert.equal(requests.at(-1).phase, 'integrate')
+  assert.equal(roleOf(requests.at(-1)), 'integrator (cross-domain synthesis)')
   assert.equal(output.cli.files, 2)
   assert.equal(output.cli.excluded, 4)
   assertIsolatedRequests(requests, 'fixture-review', 'high')
@@ -148,14 +155,28 @@ test('investigate + Minimum は一次調査だけを返す。調査テーマと�
 
 test('Ultra は全員の新規発見がなくなれば上限より手前で収束する', t => {
   const f = fixture(t)
-  const result = f.run(['--kind', 'ultra', '--max-rounds', '4'])
+  const result = f.run(['--mode', 'Ultra', '--max-rounds', '4', '--task', '加算APIの境界を調べる'])
   assert.equal(result.status, 0, result.stderr)
   const output = JSON.parse(result.stdout)
+  assert.equal(output.kind, 'ultra')
   assert.equal(output.mode, 'Ultra')
   assert.equal(output.roundsRun, 2)
   assert.equal(output.rounds[0].length, 6)
   assert.equal(f.record().length, 13)
   assert.equal(f.record().at(-1).phase, 'ultra-integrate')
+})
+
+test('Ultra と通常の kind の混在や Dot の単独ラウンドは起動前に拒否する', t => {
+  const f = fixture(t)
+  for (const kind of ['investigate', 'review']) {
+    const result = f.run(['--mode', 'Ultra', '--kind', kind, '--task', '加算APIの境界を調べる'])
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, /--kind ultra.*--task/)
+  }
+  const dot = f.run(['--caller', 'dot', '--max-rounds', '1'])
+  assert.equal(dot.status, 2, dot.stderr)
+  assert.match(dot.stderr, /--max-rounds は 2〜5/)
+  assert.deepEqual(f.record(), [])
 })
 
 test('Dot の既定は実際に Ultra 周回と統合を実行し、全呼び出しが Astra / max', t => {
@@ -172,6 +193,9 @@ test('Dot の既定は実際に Ultra 周回と統合を実行し、全呼び出
   assert.equal(output.cli.effort, 'max')
   const requests = f.record()
   assert.deepEqual(requests.map(r => r.phase), [...Array(12).fill('ultra-round'), 'ultra-integrate'])
+  assert.deepEqual(requests.slice(0, 6).map(roleOf), requests.slice(6, 12).map(roleOf))
+  assert.equal(new Set(requests.slice(0, 6).map(roleOf)).size, 6)
+  assert.equal(roleOf(requests.at(-1)), 'integrator (cross-domain synthesis)')
   assert.ok(requests.every(r => r.prompt.includes('加算APIの境界を調べる')))
   assertIsolatedRequests(requests, 'gpt-6.3-astra', 'max')
 })
@@ -240,6 +264,7 @@ test('不正な引数・追跡外・秘匿パス・他 checkout・資格情報�
     ...[
       ['--caller', 'unknown'], ['--model='], ['--effort', 'high"'],
       ['--model', 'sk-test-not-a-real-key-000000000000000'],
+      ['--extra-agent', 'sk-test-not-a-real-key-000000000000000'],
       ['--caller', 'dot', '--kind', 'review'], ['--caller', 'dot', '--kind', 'investigate'],
       ['--caller', 'dot', '--mode', 'Maximum'], ['--caller', 'dot', '--model', 'another-model'],
       ['--caller', 'dot', '--effort', 'high'],

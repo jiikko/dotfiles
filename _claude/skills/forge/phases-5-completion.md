@@ -2,7 +2,7 @@
 
 ## Phase 4.5: デバッグ支援（エラー発生時）
 
-レビューで**ランタイムエラーやクラッシュ**が報告された場合、debugger エージェントを起動する。
+レビューで**ランタイムエラーやクラッシュ**が報告された場合、親セッションが通常の操作・テストで確認する。Forge の追加分析が必要なら同じ入口・モデル設定で `--extra-agent debugger` を渡し、機密を除いた観測を `--task` に書く。CLI の debugger は静的な観点で、実行権限は持たない。
 
 ### 起動条件
 
@@ -126,9 +126,9 @@ Phase 4 の統合結果に `performance` カテゴリの High 指摘が含まれ
 
 ---
 
-## Phase 5.3: Codex Review（全モード必須）
+## Phase 5.3: 最終レビュー（全モード共通）
 
-Phase 5 の修正が収束した後、`/codex-review` スキルを使って Codex による外部レビューを実施する。
+Phase 5 の修正が収束したら、同じ `bin/llm/forge` の入口・モード・モデル設定で最終状態をレビューする。ここで個人の Codex 設定を読む別経路、固定 Luna、組み込みの `codex exec review`、`/codex-review` へ自動で切り替えない。
 
 ### 実行条件
 
@@ -137,19 +137,13 @@ Phase 5 の修正が収束した後、`/codex-review` スキルを使って Code
 
 ### 実行手順
 
-1. `/codex-review` スキルの SKILL.md を Read する
-2. SKILL.md の手順に従い、`command codex exec review` を基本にレビューを実行する
-   - 未コミット変更のデフォルトレビューなら `command codex exec review -m gpt-6-luna -c model_reasoning_effort="max" --uncommitted`
-   - selector と追加指示を両立させる必要がある場合は `command codex exec -s read-only -m gpt-6-luna -c model_reasoning_effort="max"` の fallback を使う
-   - モデルと effort は `-m gpt-6-luna -c model_reasoning_effort="max"` で明示する (理由は codex-review の SKILL.md の「ルール」)
-   - 出力は `./tmp` の `-o` ファイルを優先し、空なら Codex コマンドの stdout / stderr を使う
-3. Codex の指摘を Phase 5 と同じフローで処理する（P1/P2 は修正、P3 は Issue 化を検討）
-4. P1/P2 の修正があった場合、`make lint && make build && make test` を再実行
+1. 最終版の変更箇所・呼び出し側・テストのうち、追跡済みかつ認可済みの範囲を `--path` で渡す。CLI は diff ではなくファイルの現在の内容を読むので、`--task` に変更した仕様と、確認したい回帰・境界を短く書く。未追跡でレビューできない項目は完了レポートに残す。
+2. 通常は `bin/llm/forge --kind review` に選択済みのモードを渡す。通常の Ultra の場合は `--kind ultra`、Dots は `--caller dot` を使用する。Phase 4 または再レビューで、同じ最終内容・対象範囲・最終確認の観点で**成功済み**なら、その結果を再利用できる。
+3. 指摘を Phase 5 の確認手順で扱う。追加修正があれば `make lint && make build && make test`（または同等コマンド）を再実行し、変更後をレビューする。CLI が未完了なら、未実施の周回や観点を明記する。
 
 ### 注意
 
-- Forge の専門家エージェント群とは異なる視点（Codex = GPT ベース）でのセカンドオピニオンとして機能する
-- Codex の指摘と Forge エージェントの指摘が矛盾する場合、Phase 4.2 の矛盾解決ルールに従う
+- 別モデルのセカンドオピニオンではなく、最終状態に対する回帰・境界条件の確認。以前の指摘と矛盾する場合は双方の根拠を残し、Phase 4.2 の矛盾解決ルールに従う。
 
 ---
 

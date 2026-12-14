@@ -98,6 +98,7 @@ CODEX_HOME="$HOME/.codex-forge" codex login
 
 - 通常の実行（`--caller codex`、省略可）は Forge の既定 `Standard`。`--mode` で選び直せる。`--model`・`--effort` を省略した項目は、隔離された Codex CLI の既定に従う。個人の Codex 設定を読み込むわけではない。出力の `cli.model`・`cli.effort` が `null` なら、Forge からは指定していない。
 - `--caller dot` は `--kind ultra --mode Ultra` の反復分析、モデル `gpt-6.3-astra`、effort `max` に固定。矛盾するモードやモデル設定は受け付けない。指定したモデルや effort に対応しないとき、Forge は別モデルでやり直さない。どちらの入口でも言語の既定は Swift。
-- 選択した追跡済みの UTF-8 テキストだけを送る。未追跡、symlink、資格情報・履歴・ローカル設定のパスやバイナリは除外し、典型的な資格情報の形を本文に検出した場合は送らない。それは全種類の秘密の検知を保証しない。送信権限があるファイルだけを選ぶ。内容の上限を超えたら対象を小分けにする。
+- 選択した追跡済み UTF-8 テキストの作業ツリー上の内容だけを送る。未追跡、symlink、資格情報・履歴・ローカル設定のパスやバイナリは除外し、典型的な資格情報の形を本文に検出した場合は送らない。それは全種類の秘密の検知を保証しない。対象は最大60ファイル、各48 KiB、合計192 KiB。送信権限と対象を確認し、上限を超えたら小分けにする。
 - 通常の Codex home・履歴・AGENTS は使わない。別の認証専用ディレクトリを使う場合は `FORGE_CODEX_HOME` に絶対パスを指定する。Codex は空の作業ディレクトリで read-only／シェル・外部ツール無効で起動し、対象 repo を変更しない。
-- stdout は JSON。終了コード 0 は全呼び出し成功、1 は部分失敗を含む実行失敗、2 は引数・準備の問題。1 なら成功分が入っていても `cli.status: incomplete`。Skill はこれを指定モードの完了とみなさない。構造化出力の検査とモックによるテストは `make test-dir DIR=tests/llm`。
+- `--jobs` は同時実行数（既定3、最大8）。Ultra の周回上限 `--max-rounds` は既定3、最大5（Dots は最低2）。通常の Ultra も `--kind ultra` を使い、調査目的は `--task` で渡す。
+- 開始後に返す結果は stdout の JSON。終了コード0は全呼び出し成功、1は部分失敗を含む実行失敗、2は引数・準備の問題。初期化失敗や `--help` は JSON を返さない。中断は 130（SIGINT）または143（SIGTERM）。`cli.status: incomplete` は成功分があっても指定モードの完了ではない。モックテストは `make test-dir DIR=tests/llm`。

@@ -18,7 +18,7 @@ const USAGE = `Usage: bin/llm/forge --path <repo-relative path> [--path <related
   --task <description>              required for investigate
   --extra-agent <name>              optional role lens, repeatable
   --jobs <1..8>                      default: 3
-  --max-rounds <1..5>                ultra only, default: 3
+  --max-rounds <1..5>                ultra only, default: 3 (Dot: 2..5)
   -h, --help
 
 静的・防御目的の調査とレビュー。出力は JSON。専門家が一部失敗した場合も exit 1。
@@ -67,8 +67,8 @@ function argumentsFrom(argv) {
   const language = values.language ?? 'swift'
   if (!['review', 'investigate', 'ultra'].includes(kind)) throw new ScopeError('--kind が無効です')
   if (mode !== undefined && !['Minimum', 'Minimum+', 'Standard', 'Maximum', 'Ultra'].includes(mode)) throw new ScopeError('--mode が無効です')
-  if (kind === 'ultra' && mode !== 'Ultra' || kind === 'review' && mode === 'Ultra') {
-    throw new ScopeError('--kind ultra は --mode Ultra と組み合わせてください')
+  if ((kind === 'ultra') !== (mode === 'Ultra')) {
+    throw new ScopeError('Ultra は --kind ultra で実行し、事前調査などの目的には --task を使ってください')
   }
   if (!['swift', 'electron', 'node', 'go', 'rails', 'css', 'generic'].includes(language)) {
     throw new ScopeError('--language が無効です')
@@ -79,14 +79,16 @@ function argumentsFrom(argv) {
   if (kind === 'investigate' && !task) throw new ScopeError('--kind investigate には --task が必要です')
   if (task && (Buffer.byteLength(task) > 4096 || resemblesSecret(task))) throw new ScopeError('--task の長さまたは内容を見直してください')
   const extraAgents = values['extra-agent'] ?? []
-  if (extraAgents.length > 8 || extraAgents.some(name => !/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(name))) {
+  if (extraAgents.length > 8 || extraAgents.some(name => !/^[A-Za-z][A-Za-z0-9-]{0,63}$/.test(name) || resemblesSecret(name))) {
     throw new ScopeError('--extra-agent は英字から始まる名前で最大8個です')
   }
   if (kind !== 'ultra' && values['max-rounds'] !== undefined) throw new ScopeError('--max-rounds は ultra 専用です')
+  const maxRounds = integer(values['max-rounds'], 'max-rounds', 5, 3)
+  if (dot && maxRounds < 2) throw new ScopeError('--caller dot の --max-rounds は 2〜5 を指定してください')
   return {
     caller, kind, mode, model, effort, language, paths, task, extraAgents,
     jobs: integer(values.jobs, 'jobs', 8, 3),
-    maxRounds: integer(values['max-rounds'], 'max-rounds', 5, 3),
+    maxRounds,
   }
 }
 
@@ -144,7 +146,7 @@ async function main() {
         return null
       }
       attempted++
-      const { value, failure } = await execute(prompt, details.schema)
+      const { value, failure } = await execute(prompt, details.schema, details.agentType)
       if (failure) {
         failures.push({ label: details.label, reason: failure })
         process.stderr.write(`forge: ${details.label}: ${failure}\n`)
