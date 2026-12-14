@@ -1,0 +1,369 @@
+#!/usr/bin/env python3
+"""Convert MP3 audio tracks in a video to AAC-LC 96 kbps and validate the MP4."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+
+DURATION_TOLERANCE_SECONDS = 0.001
+TARGET_AUDIO_BITRATE = 96_000
+BITRATE_RELATIVE_TOLERANCE = 0.10
+
+
+class Mp3ToAacError(Exception):
+    pass
+
+
+def probe(path: Path, ffprobe: str) -> dict[str, Any]:
+    result = subprocess.run(
+        [ffprobe, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or "ffprobe failed"
+        raise Mp3ToAacError(f"ffprobeで読めません: {path}\n{detail}")
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise Mp3ToAacError(f"ffprobeの出力を解析できません: {path}") from exc
+
+
+def number(value: Any) -> float | None:
+    if value in (None, "", "N/A"):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def stream_label(kind: str, index: int) -> str:
+    return f"{kind}トラック{index + 1}"
+
+
+def is_actual_video_stream(stream: dict[str, Any]) -> bool:
+    return (
+        stream.get("codec_type") == "video"
+        and not stream.get("disposition", {}).get("attached_pic", 0)
+    )
+
+
+def compare_timing(label: str, source: Any, output: Any, field: str) -> float:
+    source_value = number(source.get(field))
+    output_value = number(output.get(field))
+    if source_value is None or output_value is None:
+        raise Mp3ToAacError(f"{label}の{field}を比較できません")
+    difference = abs(output_value - source_value)
+    if difference > DURATION_TOLERANCE_SECONDS:
+        raise Mp3ToAacError(
+            f"{label}の{field}が変わりました: "
+            f"入力 {source_value:.6f}秒 / 出力 {output_value:.6f}秒 "
+            f"(差 {difference:.6f}秒、許容 {DURATION_TOLERANCE_SECONDS:.3f}秒)"
+        )
+    return difference
+
+
+def validate_streams(source: dict[str, Any], output: dict[str, Any]) -> tuple[float, float]:
+    source_streams = source.get("streams", [])
+    output_streams = output.get("streams", [])
+    source_video = [stream for stream in source_streams if is_actual_video_stream(stream)]
+    source_audio = [stream for stream in source_streams if stream.get("codec_type") == "audio"]
+    output_video = [stream for stream in output_streams if is_actual_video_stream(stream)]
+    output_audio = [stream for stream in output_streams if stream.get("codec_type") == "audio"]
+
+    unsupported = [
+        stream.get("codec_type", "unknown")
+        for stream in source_streams
+        if stream.get("codec_type") not in ("video", "audio")
+    ]
+    if unsupported:
+        kinds = ", ".join(sorted(set(unsupported)))
+        raise Mp3ToAacError(
+            f"入力に字幕・データ等のストリーム ({kinds}) があります。"
+            "このコマンドは動画と音声だけを対象にするため、出力を作りません。"
+        )
+    if not source_video:
+        raise Mp3ToAacError("入力に動画トラックがありません")
+    if not source_audio:
+        raise Mp3ToAacError("入力に音声トラックがありません")
+    if any(stream.get("codec_name") != "mp3" for stream in source_audio):
+        codecs = ", ".join(str(stream.get("codec_name", "unknown")) for stream in source_audio)
+        raise Mp3ToAacError(f"すべての音声トラックがMP3ではありません (検出: {codecs})")
+
+    if len(source_video) != len(output_video):
+        raise Mp3ToAacError(
+            f"動画トラック数が変わりました: 入力 {len(source_video)} / 出力 {len(output_video)}"
+        )
+    if len(source_audio) != len(output_audio):
+        raise Mp3ToAacError(
+            f"音声トラック数が変わりました: 入力 {len(source_audio)} / 出力 {len(output_audio)}"
+        )
+    for index, stream in enumerate(output_audio):
+        label = stream_label("audio", index)
+        if stream.get("codec_name") != "aac" or stream.get("profile") != "LC":
+            raise Mp3ToAacError(f"{label}がAAC-LCになっていません")
+        bitrate = number(stream.get("bit_rate"))
+        if bitrate is not None:
+            relative_difference = abs(bitrate - TARGET_AUDIO_BITRATE) / TARGET_AUDIO_BITRATE
+            if relative_difference > BITRATE_RELATIVE_TOLERANCE:
+                raise Mp3ToAacError(
+                    f"{label}の平均ビットレートが96 kbpsから大きく外れています: "
+                    f"{bitrate / 1000:.1f} kbps"
+                )
+
+    max_start_difference = 0.0
+    max_duration_difference = 0.0
+    for kind, sources, outputs in (
+        ("video", source_video, output_video),
+        ("audio", source_audio, output_audio),
+    ):
+        for index, (source_stream, output_stream) in enumerate(zip(sources, outputs)):
+            label = stream_label(kind, index)
+            if kind == "video":
+                for field in ("codec_name", "width", "height", "pix_fmt"):
+                    if source_stream.get(field) != output_stream.get(field):
+                        raise Mp3ToAacError(
+                            f"{label}の{field}が変わりました: "
+                            f"入力 {source_stream.get(field)} / 出力 {output_stream.get(field)}"
+                        )
+            else:
+                for field in ("sample_rate", "channels"):
+                    if source_stream.get(field) != output_stream.get(field):
+                        raise Mp3ToAacError(
+                            f"{label}の{field}が変わりました: "
+                            f"入力 {source_stream.get(field)} / 出力 {output_stream.get(field)}"
+                        )
+
+            max_start_difference = max(
+                max_start_difference,
+                compare_timing(label, source_stream, output_stream, "start_time"),
+            )
+            max_duration_difference = max(
+                max_duration_difference,
+                compare_timing(label, source_stream, output_stream, "duration"),
+            )
+
+    source_format = source.get("format", {})
+    output_format = output.get("format", {})
+    output_format_names = set(str(output_format.get("format_name", "")).split(","))
+    if "mp4" not in output_format_names:
+        raise Mp3ToAacError("出力コンテナがMP4ではありません")
+    max_start_difference = max(
+        max_start_difference,
+        compare_timing("ファイル全体", source_format, output_format, "start_time"),
+    )
+    max_duration_difference = max(
+        max_duration_difference,
+        compare_timing("ファイル全体", source_format, output_format, "duration"),
+    )
+    return max_start_difference, max_duration_difference
+
+
+def decode_entire_file(path: Path, ffmpeg: str) -> None:
+    print("全編をデコードして破損がないか確認します…", flush=True)
+    result = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-i",
+            str(path),
+            "-map",
+            "0:v",
+            "-map",
+            "0:a",
+            "-f",
+            "null",
+            "-",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or "ffmpeg decode failed"
+        raise Mp3ToAacError(f"出力を全編デコードできませんでした\n{detail}")
+    if result.stderr.strip():
+        raise Mp3ToAacError(f"全編デコード中にエラーが出ました\n{result.stderr.strip()}")
+
+
+def default_output_path(source: Path) -> Path:
+    return source.with_name(f"{source.stem}-aac-96k.mp4")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="MP3音声の動画を、映像をコピーしたままAAC-LC 96 kbpsのMP4に変換し、出力を自己検証する。",
+        epilog=(
+            "字幕やデータ等のストリームがある入力は、取りこぼし防止のため変換を拒否します。 "
+            f"長さ・開始時刻の差が{DURATION_TOLERANCE_SECONDS:.3f}秒を超えた場合も失敗として出力を残しません。"
+        ),
+    )
+    parser.add_argument("input", type=Path, help="入力動画 (音声トラックはすべてMP3)")
+    parser.add_argument("-o", "--output", type=Path, help="出力MP4のパス (省略時: <入力名>-aac-96k.mp4)")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    source_arg: Path = args.input
+    try:
+        source_path = source_arg.expanduser()
+        if not source_path.is_file():
+            raise Mp3ToAacError(f"入力ファイルが見つかりません: {source_path}")
+        source = source_path.resolve(strict=True)
+        if not source.is_file():
+            raise Mp3ToAacError(f"入力が通常ファイルではありません: {source}")
+        output_arg = args.output if args.output else default_output_path(source)
+        output = output_arg.expanduser().absolute()
+        if output.suffix.lower() != ".mp4":
+            raise Mp3ToAacError("出力ファイルの拡張子は .mp4 にしてください")
+        if output.resolve(strict=False) == source:
+            raise Mp3ToAacError("入力ファイルを上書きできません")
+        if not output.parent.is_dir():
+            raise Mp3ToAacError(f"出力先フォルダがありません: {output.parent}")
+        if output.exists():
+            raise Mp3ToAacError(f"出力ファイルがすでにあります (上書きしません): {output}")
+
+        ffmpeg = shutil.which("ffmpeg")
+        ffprobe = shutil.which("ffprobe")
+        if not ffmpeg or not ffprobe:
+            missing = "ffmpeg" if not ffmpeg else "ffprobe"
+            raise Mp3ToAacError(f"{missing} がPATHにありません")
+
+        source_info = probe(source, ffprobe)
+        source_duration = number(source_info.get("format", {}).get("duration"))
+        if source_duration is None:
+            raise Mp3ToAacError("入力ファイル全体の長さをffprobeで取得できません")
+        source_streams = source_info.get("streams", [])
+        source_audio = [stream for stream in source_streams if stream.get("codec_type") == "audio"]
+        source_video = [stream for stream in source_streams if is_actual_video_stream(stream)]
+        unsupported = [
+            stream.get("codec_type", "unknown")
+            for stream in source_streams
+            if stream.get("codec_type") not in ("video", "audio")
+        ]
+        if unsupported:
+            kinds = ", ".join(sorted(set(unsupported)))
+            raise Mp3ToAacError(
+                f"入力に字幕・データ等のストリーム ({kinds}) があります。"
+                "このコマンドは動画と音声だけを対象にするため、変換しません。"
+            )
+        if not source_video:
+            raise Mp3ToAacError("入力に動画ストリームがありません (音声だけ、またはカバー画像だけのファイル)")
+        if any((number(stream.get("width")) or 0) <= 0 or (number(stream.get("height")) or 0) <= 0 for stream in source_video):
+            raise Mp3ToAacError("入力に有効な動画サイズがありません")
+        if not source_audio:
+            raise Mp3ToAacError("入力に音声トラックがありません")
+        if any(stream.get("codec_name") != "mp3" for stream in source_audio):
+            codecs = ", ".join(str(stream.get("codec_name", "unknown")) for stream in source_audio)
+            raise Mp3ToAacError(f"すべての音声トラックがMP3ではありません (検出: {codecs})")
+
+        with tempfile.NamedTemporaryFile(
+            prefix=f".{output.stem}.", suffix=".mp4", dir=output.parent, delete=False
+        ) as temp_file:
+            temporary_output = Path(temp_file.name)
+
+        try:
+            command = [
+                ffmpeg,
+                "-hide_banner",
+                "-nostdin",
+                "-y",
+                "-i",
+                str(source),
+                "-map",
+                "0:v",
+                "-map",
+                "0:a",
+                "-map_metadata",
+                "0",
+                "-map_chapters",
+                "0",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-profile:a",
+                "aac_low",
+                "-b:a",
+                "96k",
+                "-t",
+                f"{source_duration:.9f}",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+                str(temporary_output),
+            ]
+            print(f"入力: {source}", flush=True)
+            print(f"出力予定: {output}", flush=True)
+            print("映像をコピーし、MP3音声をAAC-LC 96 kbpsに変換します…", flush=True)
+            conversion = subprocess.run(command, check=False)
+            if conversion.returncode != 0:
+                raise Mp3ToAacError(f"ffmpeg変換に失敗しました (終了コード {conversion.returncode})")
+
+            if not temporary_output.is_file() or temporary_output.stat().st_size == 0:
+                raise Mp3ToAacError("変換後の一時ファイルが空です")
+
+            print("ストリーム形式と長さを検証します…", flush=True)
+            output_info = probe(temporary_output, ffprobe)
+            start_difference, duration_difference = validate_streams(source_info, output_info)
+            decode_entire_file(temporary_output, ffmpeg)
+
+            # Hard-link publication is atomic and fails if another invocation created the destination.
+            try:
+                os.link(temporary_output, output)
+            except FileExistsError as exc:
+                raise Mp3ToAacError(f"変換中に出力ファイルが作られたため保存しません: {output}") from exc
+            temporary_output.unlink()
+
+            output_audio = [
+                stream for stream in output_info.get("streams", []) if stream.get("codec_type") == "audio"
+            ]
+            sizes = ", ".join(
+                f"{int(stream.get('channels', 0))}ch/{stream.get('sample_rate', '?')}Hz/"
+                f"{(number(stream.get('bit_rate')) or TARGET_AUDIO_BITRATE) / 1000:.1f}kbps"
+                for stream in output_audio
+            )
+            duration = number(output_info.get("format", {}).get("duration"))
+            print("検証OK: AAC-LC、音声トラック数・チャンネル・サンプルレートを保持", flush=True)
+            print(
+                f"検証OK: 開始時刻の最大差 {start_difference:.6f}秒、"
+                f"長さの最大差 {duration_difference:.6f}秒 "
+                f"(許容 {DURATION_TOLERANCE_SECONDS:.3f}秒)",
+                flush=True,
+            )
+            print(f"検証OK: 映像・音声を全編デコード", flush=True)
+            if duration is not None:
+                print(f"長さ: {duration:.3f}秒 / 音声: {sizes}", flush=True)
+            print(f"完了: {output}", flush=True)
+            return 0
+        finally:
+            try:
+                temporary_output.unlink(missing_ok=True)
+            except OSError:
+                pass
+    except (Mp3ToAacError, OSError) as exc:
+        print(f"mp3toaac: エラー: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

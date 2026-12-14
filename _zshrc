@@ -628,6 +628,10 @@ av1c() {
   (( ${+functions[_reload_then_call]} )) || source "$HOME/dotfiles/zshlib/_reload_then_call.zsh"
   _reload_then_call "av1c av1ify" "$HOME/dotfiles/zshlib/_av1ify.zsh" av1c "$@"
 }
+# dotfiles/bin が PATH に無いシェルでも呼べるよう、実体の絶対パスを使う。
+mp3toaac() {
+  "$HOME/dotfiles/bin/mp3toaac" "$@"
+}
 concat() {
   (( ${+functions[_reload_then_call]} )) || source "$HOME/dotfiles/zshlib/_reload_then_call.zsh"
   _reload_then_call concat "$HOME/dotfiles/zshlib/_concat.zsh" concat "$@"

@@ -417,7 +417,7 @@ CI_HEAVY_PRUNE := \( $(foreach d,$(CI_HEAVY_TEST_DIRS),-path $(d) -o) -false \) 
 # heavy は zsh テストのみなので tmux/bats を省いて ~60s 節約している。
 # ffmpeg (ffprobe も同じ formula) は av1ify の e2e (tests/zshrc/av1ify/test_av1ify_vfr_e2e.sh) 用。
 # 無いと e2e は exit 77 で skip し、CI では一度も走らない。
-CI_COMMANDS_HEAVY := zsh make ffmpeg
+CI_COMMANDS_HEAVY := zsh make ffmpeg python3
 CI_COMMANDS_REST  := tmux zsh make bats rg
 # rest にはあるが heavy には無い = heavy で使うと CI が落ちるコマンド (乖離検査の対象)
 CI_COMMANDS_ONLY_REST := $(filter-out $(CI_COMMANDS_HEAVY),$(CI_COMMANDS_REST))

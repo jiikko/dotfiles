@@ -136,6 +136,27 @@ if [ -e "$ROOT_DIR/bin/av1c" ]; then
 fi
 printf '✓ bin/ has no av1c executable shadowing the shell function\n'
 
+# 8c. mp3toaac は PATH に bin が無くても関数から実体を直接起動する。
+MP3TOAAC_TEST_BIN="$TMP_HOME/mp3toaac-path"
+mkdir -p "$MP3TOAAC_TEST_BIN"
+cat > "$MP3TOAAC_TEST_BIN/python3" <<'PYTHON'
+#!/bin/sh
+printf '%s\n' "$@" > "$MP3TOAAC_ARGS_LOG"
+printf 'MOCK_PYTHON3_RAN\n'
+PYTHON
+chmod +x "$MP3TOAAC_TEST_BIN/python3"
+MP3TOAAC_ARGS_LOG="$TMP_HOME/mp3toaac-args.log"
+mp3toaac_output="$(HOME="$TMP_HOME" ZDOTDIR="$TMP_ZDOTDIR" \
+  MP3TOAAC_TEST_PATH="$MP3TOAAC_TEST_BIN" MP3TOAAC_ARGS_LOG="$MP3TOAAC_ARGS_LOG" \
+  zsh -i -c '
+    PATH="$MP3TOAAC_TEST_PATH"
+    mp3toaac --sentinel-argument
+  ' 2>/dev/null)"
+assert_contains "$mp3toaac_output" "MOCK_PYTHON3_RAN" "mp3toaac runs without dotfiles/bin on PATH"
+mp3toaac_args="$(cat "$MP3TOAAC_ARGS_LOG")"
+assert_contains "$mp3toaac_args" "$TMP_HOME/dotfiles/bin/mp3toaac" "mp3toaac wrapper invokes the dotfiles binary directly"
+assert_contains "$mp3toaac_args" "--sentinel-argument" "mp3toaac forwards its arguments"
+
 # 9. av1c を呼んだ後も av1ify の lazy-reload ラッパーが残る
 # 同じ lib (_av1ify.zsh) が av1ify も再定義するので、_reload_then_call の復元対象から
 # 漏らすと av1ify が実体で固定され、lib を編集しても反映されなくなる (無音の劣化)。
