@@ -22,6 +22,11 @@ cd dotfiles
 セッション永続化)、glogx の画面の仕様、tmux 周りの仕組み、nvim の棚卸しがある。
 自作ツールの使い方は [`src/README.md`](src/README.md) から各プロジェクトの README へ。
 
+## Forge
+
+- Claude Codeでは [Forge skill](_claude/skills/forge/SKILL.md) から元のネイティブ [forge.js](_claude/workflows/forge.js) を呼ぶ。
+- Dotsでは [Dot用のForge手順](docs/forge-dots.md) に従い、Astra 6.3 / maxのサブエージェントで独立調査・反証・修正・再レビューを行う。別途Codexのログインは不要。
+
 ## Git hooks
 
 `githooks/` を `setup.sh` が `core.hooksPath` に設定する。
@@ -72,33 +77,8 @@ tests/zshrc/test_zshrc.sh  # existing zsh tests (also run via make test)
 
 自作ツールの使い方は [`docs/tools/`](docs/tools/) に置いている (索引は [`docs/README.md`](docs/README.md))。
 
-- [Forge](_claude/skills/forge/SKILL.md) — `bin/llm/forge` で専門家の静的調査・レビュー・相互レビューを Codex CLI に任せる
 - [tmux のキーと表示](docs/tools/tmux.md) — prefix は `C-t`。ペイン・ウィンドウ操作、popup、ウィンドウ名、Claude Code の作業状態表示
 - [動画のシェル関数](docs/tools/video-functions.md) — `repair` / `av1ify` (`av1c`) / `concat`
 - [macOS 連携](docs/tools/macos.md) — Karabiner-Elements / `kernel-alloc-watch` / Finder Quick Actions
 - [serial-run を他のプロジェクトに組み込む](docs/tools/serial-run.md) — 重いコマンドを 1 本ずつ流す待ち列
 - Go で書いた自作ツール (glogx・pro-con など) — [`src/README.md`](src/README.md) から各プロジェクトの README へ
-
-### Forge CLI
-
-macOS と Node.js 22 以降、必要な安全オプションに対応した Codex CLI を用意する。最初の一度だけ、既存の `runtimeout` を準備し、Forge 専用の Codex home で認証する。既に `OPENAI_API_KEY` を使っている場合は別ログインは不要（CLI の認証用で、プロンプトには加えない）。
-
-```bash
-~/dotfiles/bin/runtimeout 0 true
-CODEX_HOME="$HOME/.codex-forge" codex login
-
-# Codex / Claude Code / 端末からの通常実行（調査対象のリポジトリで実行）
-~/dotfiles/bin/llm/forge --language go --path internal/export --path docs/export.md
-# 必要な場合は利用可能なモデルと effort を指定
-~/dotfiles/bin/llm/forge --mode Minimum --model gpt-6.3-astra --effort high --language go --path internal/export
-
-# Dots から呼ぶ場合だけ（調査目的も --task で渡す）
-~/dotfiles/bin/llm/forge --caller dot --language go --path internal/export --task "進捗監視を分ける設計案"
-```
-
-- 通常の実行（`--caller codex`、省略可）は Forge の既定 `Standard`。`--mode` で選び直せる。`--model`・`--effort` を省略した項目は、隔離された Codex CLI の既定に従う。個人の Codex 設定を読み込むわけではない。出力の `cli.model`・`cli.effort` が `null` なら、Forge からは指定していない。
-- `--caller dot` は `--kind ultra --mode Ultra` の反復分析、モデル `gpt-6.3-astra`、effort `max` に固定。矛盾するモードやモデル設定は受け付けない。指定したモデルや effort に対応しないとき、Forge は別モデルでやり直さない。どちらの入口でも言語の既定は Swift。
-- 選択した追跡済み UTF-8 テキストの作業ツリー上の内容だけを送る。未追跡、symlink、資格情報・履歴・ローカル設定のパスやバイナリは除外し、典型的な資格情報の形を本文に検出した場合は送らない。それは全種類の秘密の検知を保証しない。対象は最大60ファイル、各48 KiB、合計192 KiB。送信権限と対象を確認し、上限を超えたら小分けにする。
-- 通常の Codex home・履歴・AGENTS は使わない。別の認証専用ディレクトリを使う場合は `FORGE_CODEX_HOME` に絶対パスを指定する。Codex は空の作業ディレクトリで read-only／シェル・外部ツール無効で起動し、対象 repo を変更しない。
-- `--jobs` は同時実行数（既定3、最大8）。Ultra の周回上限 `--max-rounds` は既定3、最大5（Dots は最低2）。通常の Ultra も `--kind ultra` を使い、調査目的は `--task` で渡す。
-- 開始後に返す結果は stdout の JSON。終了コード0は全呼び出し成功、1は部分失敗を含む実行失敗、2は引数・準備の問題。初期化失敗や `--help` は JSON を返さない。中断は 130（SIGINT）または143（SIGTERM）。`cli.status: incomplete` は成功分があっても指定モードの完了ではない。モックテストは `make test-dir DIR=tests/llm`。

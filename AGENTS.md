@@ -4,8 +4,9 @@
 
 ## Forge
 
-専門家の事前調査・レビュー・相互レビュー・統合は [`bin/llm/forge`](bin/llm/forge) を使う。Claude Code の [Forge skill](_claude/skills/forge/SKILL.md) からもこの CLI を呼び、ネイティブ `Workflow` へ自動で切り替えない。ロスターと判断手順の実装は [`_claude/workflows/forge.js`](_claude/workflows/forge.js) が正本。
+Forge はコマンド名ではなく、独立調査・反証・修正・再レビューを繰り返して成果を検証する手順。
 
-Dots から実行する場合だけ `--caller dot` を渡す。この入口では `Ultra` の反復分析、`gpt-6.3-astra`、effort `max` に固定し、別モデルへ切り替えない。Codex や Claude Code から直接呼ぶ場合は `--caller dot` を付けず、必要に応じて `--mode`、`--model`、`--effort` を選ぶ。最終レビューでも入口と設定は変えない。
-
-送信するのは既に認可された追跡済みのコード・文書だけ。秘密や履歴を渡さず、CLI に実装や書き込みを任せない。要件確認・設計承認・修正方針は親セッションで行う。部分失敗を完全なレビューとして扱わない。
+- Claude Code: [Forge skill](_claude/skills/forge/SKILL.md) からネイティブ `Workflow` と [forge.js](_claude/workflows/forge.js) を使う。
+- Dots: [Dot用の手順](docs/forge-dots.md) に従い、Dot自身のサブエージェントで実施する。Ultra / `gpt-6.3-astra` / effort `max` を使用し、別モデルに切り替えない。
+- [forge-dots.js](bin/llm/forge-dots.js) はレビュー担当と次の周回を決めるだけ。外部のCLI、アカウント、認証情報には依存しない。ForgeからCodexを起動しない。
+- 親が要件・権限・修正・検証・公開可否を管理する。未完の担当や未実行のテストを完了と扱わない。

@@ -12,19 +12,19 @@
 → Phase 1: 6エージェントが並行で調査
   - nodejs-expert: Stream ベースの進捗計算、IPC でのチャンク送信を提案
   - electron-expert: BrowserWindow の setProgressBar API と IPC チャネル設計を調査
-  - security-auditor: preload に公開する IPC の範囲を確認
+  - research-assistant: Electron 公式ドキュメントの progress bar パターンを参照
   - Explore: 既存の importFile 実装を発見（src/main/fileHandler.ts:80-120）
   - architecture-reviewer: main/renderer の責務分離を推奨
   - css-expert: 進捗バーの CSS アニメーション設計を提案
 
 → Phase 1.1: クロスレビュー（並行実行）
-  - security-auditor が nodejs-expert の結果をレビュー
+  - architecture-reviewer が nodejs-expert の結果をレビュー
     → ✅ 同意: Stream ベースは適切
   - nodejs-expert が electron-expert の結果をレビュー
     → 🚨 要注意: IPC メッセージの頻度制限（throttle）が必要
-  - nodejs-expert が security-auditor の結果をレビュー
+  - security-auditor が research-assistant の結果をレビュー
     → 💡 追加: ファイルパスの sanitize が必要
-  - nodejs-expert が electron-expert の結果をレビュー
+  - css-expert が electron-expert の結果をレビュー
     → ✅ 同意: OS ネイティブの進捗バーとカスタム UI の併用は妥当
 
 → 統合エージェントが結果を統合
@@ -51,9 +51,9 @@
   - security-auditor: 「preload.ts で contextBridge の exposeInMainWorld が不足」
 
 → Phase 4.1: クロスレビュー（並行実行）
-  - nodejs-expert が security-auditor の指摘をレビュー
+  - electron-expert が security-auditor の指摘をレビュー
     → ✅ 同意: contextBridge は必須
-  - security-auditor が nodejs-expert の指摘をレビュー
+  - architecture-reviewer が nodejs-expert の指摘をレビュー
     → ✅ 同意: Stream リーク防止は必須
 
 → Phase 4.2: 統合レビュー
@@ -70,7 +70,7 @@
   - preload.ts に contextBridge.exposeInMainWorld を追加
   - npm run lint/build/test → 通過
 
-→ Phase 3（セルフレビュー ×5, skill）→ bin/llm/forge（--kind review）を再起動（Phase 4/4.1/4.2）
+→ Phase 3（セルフレビュー ×5, skill）→ forge.js（kind=review）を再起動（Phase 4/4.1/4.2）
   - 統合結果: 指摘なし
 
 → 完了（2サイクル）
@@ -122,8 +122,6 @@
 ```
 
 ## Ultra モード（デバッグ）
-
-通常は `--kind ultra --extra-agent debugger`、Dots では `--caller dot --extra-agent debugger`。親が現象を通常操作で確認したうえで、秘密を除いた観測の要約だけを渡す。CLI は入力されたコードと観測を静的に検討する。
 
 ```
 /forge ウィンドウを閉じた後もプロセスが残り続けてメモリが増加する

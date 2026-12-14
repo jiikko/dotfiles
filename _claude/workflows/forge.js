@@ -1,9 +1,9 @@
 export const meta = {
   // 名前は 'forge-fanout' (skill 'forge' との一覧上の衝突を避ける)。
-  // ネイティブ互換の scriptPath 起動では name 解決に依存しない。
+  // 起動は scriptPath 経由なので name 解決には依存しない。
   name: 'forge-fanout',
   description: 'Forge の fan-out オーケストレーション本体: 専門家エージェントの並行調査/レビュー/反復デバッグ + クロスレビュー + 統合を決定論的に実行する',
-  whenToUse: '通常は bin/llm/forge がこの正本を評価する。scriptPath はネイティブ互換用。承認は skill 側、fan-out はこのファイル側。',
+  whenToUse: 'forge skill (SKILL.md) から scriptPath で起動される。人間ループ (モード選択/設計承認/修正方針) は skill 側、重い fan-out はこのファイル側。',
   phases: [
     { title: 'Investigate' },
     { title: 'Cross-Review' },
@@ -20,12 +20,11 @@ export const meta = {
 // 役割分担 (SKILL.md と対応):
 //   skill 側 (main Claude, 対話あり): Phase -1 モード選択 / Phase 0 要件確認 /
 //     Phase 1.5 設計承認 / Phase 2 実装 / Phase 3 セルフレビュー / Phase 5 修正方針 /
-//     Phase 5.3 最終状態のレビュー判断 / 完了レポート
+//     Phase 5.3 最終独立レビューの判断 / 完了レポート
 //   この workflow 側 (決定論的 fan-out): Phase 1+1.1 (investigate) /
 //     Phase 4+4.1+4.2 (review) / Phase 4.3 (ultra)
 //
-// 通常の起動入口は bin/llm/forge（SKILL.md 参照）。以下はネイティブ互換 API の例で、
-// skill 側からこれを自動起動したり、CLI が失敗した場合に切り替えたりしない。
+// 起動例 (SKILL.md より):
 //   Workflow({ scriptPath: "$HOME/.claude/workflows/forge.js", args: {
 //     kind: 'review',            // 'investigate' | 'review' | 'ultra'
 //     mode: 'Standard',          // 'Minimum'|'Minimum+'|'Standard'|'Maximum'|'Ultra'
