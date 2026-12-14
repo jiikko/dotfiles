@@ -72,8 +72,27 @@ tests/zshrc/test_zshrc.sh  # existing zsh tests (also run via make test)
 
 自作ツールの使い方は [`docs/tools/`](docs/tools/) に置いている (索引は [`docs/README.md`](docs/README.md))。
 
+- [Forge](_claude/skills/forge/SKILL.md) — `bin/llm/forge` で専門家の静的調査・レビュー・相互レビューを Codex CLI に任せる
 - [tmux のキーと表示](docs/tools/tmux.md) — prefix は `C-t`。ペイン・ウィンドウ操作、popup、ウィンドウ名、Claude Code の作業状態表示
 - [動画のシェル関数](docs/tools/video-functions.md) — `repair` / `av1ify` (`av1c`) / `concat`
 - [macOS 連携](docs/tools/macos.md) — Karabiner-Elements / `kernel-alloc-watch` / Finder Quick Actions
 - [serial-run を他のプロジェクトに組み込む](docs/tools/serial-run.md) — 重いコマンドを 1 本ずつ流す待ち列
 - Go で書いた自作ツール (glogx・pro-con など) — [`src/README.md`](src/README.md) から各プロジェクトの README へ
+
+### Forge CLI
+
+macOS と Node.js 22 以降、必要な安全オプションに対応した Codex CLI を用意する。最初の一度だけ、既存の `runtimeout` を準備し、Forge 専用の Codex home で認証する。既に `OPENAI_API_KEY` を使っている場合は別ログインは不要（CLI の認証用で、プロンプトには加えない）。
+
+```bash
+~/dotfiles/bin/runtimeout 0 true
+CODEX_HOME="$HOME/.codex-forge" codex login
+
+# 調査対象のリポジトリから、許可済みのファイルまたはディレクトリを明示
+~/dotfiles/bin/llm/forge --language go --path internal/export --path docs/export.md
+~/dotfiles/bin/llm/forge --kind investigate --language go --path internal/export --task "進捗監視を分ける設計案"
+```
+
+- 指定なしでは Maximum、モデルは `gpt-6.3-astra`、effort は `max`。非対応時は失敗し、別モデルに切り替えない。言語は必要に応じて指定する（既定は Swift）。
+- 選択した追跡済みの UTF-8 テキストだけを送る。未追跡、symlink、資格情報・履歴・ローカル設定のパスやバイナリは除外し、典型的な資格情報の形を本文に検出した場合は送らない。それは全種類の秘密の検知を保証しない。送信権限があるファイルだけを選ぶ。内容の上限を超えたら対象を小分けにする。
+- 通常の Codex home・履歴・AGENTS は使わない。別の認証専用ディレクトリを使う場合は `FORGE_CODEX_HOME` に絶対パスを指定する。Codex は空の作業ディレクトリで read-only／シェル・外部ツール無効で起動し、対象 repo を変更しない。
+- stdout は JSON。終了コード 0 は全呼び出し成功、1 は部分失敗を含む実行失敗、2 は引数・準備の問題。1 なら成功分が入っていても `cli.status: incomplete`。Skill はこれを Maximum の完了とみなさない。構造化出力の検査とモックによるテストは `make test-dir DIR=tests/llm`。

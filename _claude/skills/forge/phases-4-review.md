@@ -1,11 +1,8 @@
 # Phase 4〜4.2: 専門家レビュー・クロスレビュー・統合
 
-> **⚙️ 実行は `forge.js`（Workflow）**: Phase 4（専門家レビュー）・4.1（クロスレビュー）・4.2（統合）は
-> `_claude/workflows/forge.js` が決定論的に実行する。main Claude は **`Workflow({scriptPath, args:{kind:"review", ...}})`** を
-> 起動するだけで、自分でエージェントを並べてはいけない（Ultra モードは `kind:"ultra"` → `phase-4.3-ultra.md`）。
-> 起動契約は SKILL.md「forge.js 呼び出し契約」を参照。
-> **このファイルは forge.js が実装している仕様の索引**であり、ロスター/ペアリング/統合の詳細は下記共通ファイルにある。
-> 仕様を変更したら `forge.js` も同期更新すること。
+> **実行は `bin/llm/forge`**: 下記は挙動の仕様。ロスター・制御フローの正本は `_claude/workflows/forge.js`。
+> 親は `~/dotfiles/bin/llm/forge --kind review` に、認可済み `--path` などを渡す。
+> CLI 引数と部分失敗の扱いは [SKILL.md の呼び出し契約](SKILL.md#forge-cli-呼び出し契約) に従う。
 
 ## Phase 4: 専門家レビュー（両モード共通）
 

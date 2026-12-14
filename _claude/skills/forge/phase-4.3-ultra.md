@@ -1,11 +1,8 @@
 # Phase 4.3: 反復並列思考（Ultra モードのみ）
 
-> **⚙️ 実行は `forge.js`（Workflow）**: Ultra モードのこのフェーズは `_claude/workflows/forge.js` が
-> **`Workflow({scriptPath, args:{kind:"ultra", maxRounds:3, ...}})`** で実行する。収束判定（各エージェントの
-> `hasNewFindings` が全て false / 最大ラウンド到達）も forge.js が行う。main Claude は起動と結果受け取りのみ。
-> **このファイルは forge.js が実装している仕様の索引**。仕様を変更したら forge.js も同期更新すること。
-> **以下の出力例 (絵文字見出しの markdown) は説明用**。実際の wire format は forge.js の `*_SCHEMA` (JSON) で、
-> ここの体裁を編集しても動作は変わらない。
+> **実行は `bin/llm/forge`**: 下記は挙動の仕様。ロスター・制御フローの正本は `_claude/workflows/forge.js`。
+> 親は `~/dotfiles/bin/llm/forge --kind ultra --mode Ultra` に、認可済み `--path` などを渡す。
+> CLI 引数と部分失敗の扱いは [SKILL.md の呼び出し契約](SKILL.md#forge-cli-呼び出し契約) に従う。
 
 Ultra モード選択時は、Phase 4.1/4.2 の代わりにこのフェーズを実行する。
 

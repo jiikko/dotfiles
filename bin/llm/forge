@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+unset CDPATH
+
+entry=$(readlink -f "$0")
+root=$(dirname "$(dirname "$(dirname "$entry")")")
+# shellcheck source=bin/lib/git_location_env.sh
+. "$root/bin/lib/git_location_env.sh"
+git_location_env_unset || { echo "forge: Git の継承設定を解除できません" >&2; exit 2; }
+exec node "$root/bin/llm/forge.mjs" "$@"
