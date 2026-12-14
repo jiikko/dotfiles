@@ -1,10 +1,13 @@
 # Phase 4.3: 反復並列思考（Ultra モードのみ）
 
-> **実行は `bin/llm/forge`**: 下記は挙動の仕様。ロスター・制御フローの正本は `_claude/workflows/forge.js`。
-> 通常は `~/dotfiles/bin/llm/forge --kind ultra --mode Ultra` に、認可済み `--path` などを渡す。Dots では `~/dotfiles/bin/llm/forge --caller dot` が同じ周回に入り、モデルと effort も固定する。
-> CLI 引数と部分失敗の扱いは [SKILL.md の呼び出し契約](SKILL.md#forge-cli-呼び出し契約) に従う。
+> **⚙️ 実行は `forge.js`（Workflow）**: Ultra モードのこのフェーズは `_claude/workflows/forge.js` が
+> **`Workflow({scriptPath, args:{kind:"ultra", maxRounds:3, ...}})`** で実行する。収束判定（各エージェントの
+> `hasNewFindings` が全て false / 最大ラウンド到達）も forge.js が行う。main Claude は起動と結果受け取りのみ。
+> **このファイルは forge.js が実装している仕様の索引**。仕様を変更したら forge.js も同期更新すること。
+> **以下の出力例 (絵文字見出しの markdown) は説明用**。実際の wire format は forge.js の `*_SCHEMA` (JSON) で、
+> ここの体裁を編集しても動作は変わらない。
 
-Ultra モード選択時は、事前調査や最終レビューでも通常のペア検証・統合の代わりに同じ反復分析を実行する。`--task` でその段階の目的を渡す。
+Ultra モード選択時は、Phase 4.1/4.2 の代わりにこのフェーズを実行する。
 
 ## フロー
 
@@ -12,7 +15,7 @@ Ultra モード選択時は、事前調査や最終レビューでも通常の�
 Round 1: 全エージェント並行実行（Phase 4 と同じ）
   → 各エージェントが独立して分析 → 結果を収集
 
-Round 2: 再分析（得られた Round 1 結果を入力）
+Round 2: 再分析（全員の Round 1 結果を入力）
   → 同じエージェントを再度並行起動
   → 他エージェントの発見を踏まえて再分析
 
@@ -67,10 +70,13 @@ Round 2: 再分析（得られた Round 1 結果を入力）
 
 | 条件 | 判定 |
 |------|------|
-| 回答が1件以上あり、回答した全員が `hasNewFindings: false` | 統合へ |
-| `--max-rounds` の上限に到達（既定3、最大5。Dots は最低2） | 統合へ |
+| 全エージェントから「新たな発見なし」 | **収束** |
+| 「合意事項」が全エージェントで一致 | **収束** |
+| 最大ラウンド数（3回）に到達 | **強制終了** |
+| 「未解決の疑問」が減少傾向 | 継続を検討 |
+| 「未解決の疑問」が増加傾向 | 1ラウンド追加して終了 |
 
-> `agreements` や `openQuestions` の自由記述は機械比較しない。回答が欠けた場合、統合まで進んでも CLI の全体結果は `incomplete`。仮説を実際に検証したとみなさず、必要な動作確認は親が行う。以下の Markdown は表示例で、CLI の実際の出力は JSON。
+> **⚙️ forge.js が実装する収束条件**: 実行可能な判定は **`ULTRA_ROUND_SCHEMA.hasNewFindings` が全応答エージェントで `false`**（= 上表「新たな発見なし」）と **最大ラウンド到達** の 2 つ。各エージェントは「合意事項の一致」「未解決の疑問の増減」を自己評価したうえで `hasNewFindings` に畳み込んで返す（自由記述の `agreements`/`openQuestions` をコード側で機械比較はしない）。上表の他の行はエージェントが `hasNewFindings` を決める際の判断材料であって、forge.js 側の独立した分岐ではない。
 
 ## 統合プロンプト（Ultra モード用）
 

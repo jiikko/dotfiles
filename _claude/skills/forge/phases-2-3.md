@@ -233,7 +233,7 @@ Phase 3 セルフレビュー中に判定困難な問題が発生しました。
 
 ## Phase 3.5: スキル自動検証（VALIDATION）
 
-> **Minimum モード**: このフェーズは省略。Minimum+ は CSS 変更時の style-review のみ。
+> **Minimum/Minimum+ モード**: このフェーズは省略
 > **詳細**: `~/.claude/skills/forge/_common/skill-triggers.md` を参照
 
 Phase 3 完了後、`skill-triggers.md` のトリガーレジストリに基づき、**VALIDATION カテゴリ**のスキルを自動実行する。
@@ -242,7 +242,7 @@ Phase 3 完了後、`skill-triggers.md` のトリガーレジストリに基づ�
 
 1. Phase 3 セルフレビュー完了（BLOCKER 0 件）
 2. `applicable_skills`（Phase 0 で特定済み）に VALIDATION スキルが存在
-3. 選んだモードが該当スキルのトリガー条件を満たす（Minimum+ の CSS を含む）
+3. モードが Standard 以上
 
 ### 実行手順
 

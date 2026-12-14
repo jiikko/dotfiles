@@ -1,6 +1,6 @@
 ---
 name: forge
-version: 2.2.1
+version: 2.0.0
 description: 専門家エージェントの並行実行＋クロスレビューで実装・改善・レビューを行う高品質ワークフロー。「/forge」「forgeで」「専門家エージェントで実装して」、またはバグ修正の自前試行が1-2回失敗した時のエスカレーション先として発火。typo修正・数行の軽微変更には使わない。レビューのみ（修正・実装まで不要）なら cross-review、Codex単体レビューなら codex-review を使う。
 ---
 
@@ -8,13 +8,41 @@ description: 専門家エージェントの並行実行＋クロスレビュー�
 
 専門家エージェントによる高品質な実装・改善スキル。タスク実装とコードレビュー両方に対応。
 
-## アーキテクチャ（対話シェル + 読み取り専用 CLI）
+Claude Code はこの手順のネイティブ `Workflow` と `forge.js` を使う。Dots は [Dot用の手順](../../../docs/forge-dots.md) で同じ検証工程を回し、Codex は起動しない。
 
-- **親セッション（この skill）**: モード選択、要件確認、設計承認、実装、セルフレビュー、修正方針、完了レポートを担当する。Phase 2 と Phase 5 のファイル変更は親だけが行う。
-- **`bin/llm/forge`**: Phase 1/1.1（事前調査・相互レビュー）、Phase 4〜4.3（レビュー）、Phase 5 の再レビュー、Phase 5.3（最終レビュー）を、読み取り専用のローカル Codex CLI で実行する。`agentType` は役割として渡し、追加権限や別モデルを割り当てない。
-- **`_claude/workflows/forge.js`**: ロスター・組み合わせ・プロンプト・スキーマ・制御フローの実装の正本。CLI はこれを Node で評価し、並列処理と agent 呼び出しを接続する。ネイティブランタイムとの互換性は残すが、この skill から **`Workflow` は起動しない**。
+## アーキテクチャ（v2: 対話シェル + 決定論 fan-out エンジン）
 
-並行側はコードやファイルを変更しない。調査・レビューのために別々の書き込み worktree は作らない。モード別仕様やロスターを変更したら、`forge.js` と `_common/{modes,agents,cross-review}.md` を同期する。
+```
+┌────────────────────────────────────────────────────────────────┐
+│  メイン Claude（対話シェル）— skill 層                            │
+│  人間ループを担当: モード選択 / 要件確認 / 設計承認 /            │
+│  実装 / セルフレビュー / 修正方針 / 最終レビュー / 完了レポート          │
+└────────────────────────────────────────────────────────────────┘
+                              │ Workflow ツールで起動
+                              ▼
+┌────────────────────────────────────────────────────────────────┐
+│  forge.js（決定論 fan-out エンジン）— Workflow 層                 │
+│  scriptPath: $HOME/.claude/workflows/forge.js                    │
+│  重い並行処理を担当:                                             │
+│   - investigate: Phase 1（専門家並行調査）+ 1.1（クロスレビュー） │
+│   - review:      Phase 4（専門家レビュー）+ 4.1 + 4.2（統合）     │
+│   - ultra:       Phase 4.3（反復並列思考・収束まで）             │
+└────────────────────────────────────────────────────────────────┘
+```
+
+**なぜ二層なのか**: fan-out / クロスレビュー / 収束ループは `pipeline`/`parallel`/loop で**決定論的**に書ける（`forge.js`）。一方モード選択・設計承認・修正方針は **mid-run でユーザーに聞く必要があり、background 実行の Workflow では表現できない**ため skill 層（main Claude）に残す。
+
+> 🚨 **fan-out する体は全部 read-only（調査・レビュー）で、ファイルを書くのは main Claude だけ**。
+> Phase 2（実装）・Phase 5（修正）は skill 層に残っており、**並行しない**。だから forge は
+> [`parallel-write-agents-need-worktree-isolation.md`](../../rules/parallel-write-agents-need-worktree-isolation.md)
+> が要求する worktree 分離を**必要としない**（分離が要るのは書き込み体を 2 体以上並行させるときだけ）。
+>
+> 🚨 **これを書いてあるのは、書いていないと誤解されるから**。実測 2026-09-06: audit → forge で
+> 起こした 3 体に**同じ worktree を渡した**セッションがあり、体が書き込むと思い込んでいた
+> （気づいたのは起動側ではなくサブエージェント側だった）。**もし将来 fan-out に書き込み体を
+> 足すなら、その時点で体ごとに worktree を配ること**（1 体なら不要。read-only は分離不要）。
+
+> **重要**: `forge.js` は `_common/modes.md`（モード別動作）・`_common/agents.md`（ロスター）・`_common/cross-review.md`（ペアリング/統合）の仕様を実装したもの。これらの仕様を変更したら `forge.js` も同期更新すること（片方だけ直すと乖離する）。
 
 ## 使い方
 
@@ -37,13 +65,11 @@ description: 専門家エージェントの並行実行＋クロスレビュー�
 | ファイル/ディレクトリパス | レビュー | `review`（Ultra 選択時は `ultra`）|
 | それ以外（タスク説明） | 実装 | `investigate` →（実装後）`review` |
 
-Ultra では事前調査・レビューのどちらも `--kind ultra`。Dots の場合は `--caller dot` で Ultra になり、`--task` に各段階の目的を渡す。
-
 ## Phase -1: モード選択（必須・全タスク共通）
 
-**通常のタスク開始時に、AskUserQuestion でモードを選択させる。** Dots 経由（`--caller dot`）の場合は Ultra 固定なので選択を尋ねない。
+**すべてのタスク開始時に、AskUserQuestion でモードを選択させる。**
 
-> **通常の実行で呼び出し元がモードを明示している場合は、この AskUserQuestion を省略してそのモードを使う**。モードを二重に尋ねない。非対話の CLI で指定が無ければ Standard。
+> **呼び出し元がモードを明示している場合は、この AskUserQuestion を省略してそのモードを使う**（例: `audit` / `escalate-to-forge` から「Maximum モードで」と指定された、または非対話で起動された場合）。モードを二重に尋ねない。明示が無いときのみ選択させる。
 
 選択肢: Minimum / Minimum+ / Standard / Maximum / Ultra（各モードの意味は `_common/modes.md`）。
 提示時に `_common/modes.md` のスコアリングで算出した推奨モードを 💡 付きで明示する（例: 「💡 推奨: Standard（スコア 4）」）。
@@ -60,36 +86,23 @@ Read: ~/.claude/skills/forge/_common/skill-triggers.md # VALIDATION/DIAGNOSTIC/T
 
 > `_common/cross-review.md` はペアリング/統合の仕様で、実装は `forge.js` 側にある。skill 層が読む必要はない（仕様確認時のみ参照）。
 
-## Forge CLI 呼び出し契約
+## forge.js 呼び出し契約（fan-out フェーズの実行方法）
 
-Phase 1・4・5 の再レビュー・5.3 では、親セッションから対象リポジトリ内で **`~/dotfiles/bin/llm/forge`** を呼ぶ。別のエージェントを手で並べたり、失敗時にネイティブ Workflow や別モデルへ自動で切り替えたりしない。
+Phase 1（事前調査）・Phase 4（レビュー）・Phase 4.3（Ultra）に到達したら、**自分でエージェントを並べず** Workflow ツールで `forge.js` を起動する:
 
-```bash
-# Phase 1: 承認済みの変更テーマと、調査用のファイル・ディレクトリを別々に渡す
-~/dotfiles/bin/llm/forge --kind investigate --mode Maximum --language go \
-  --path internal/export --path docs/export.md --task '進捗監視を分ける設計案'
-
-# Phase 4: 承認済みの変更箇所と、比較に必要なコード・テストを指定
-~/dotfiles/bin/llm/forge --kind review --mode Maximum --language swift \
-  --path Sources/ExportState.swift --path Tests/ExportStateTests.swift
-
-# 通常の Ultra: 事前調査・レビュー・最終レビューで同じ入口を使う
-~/dotfiles/bin/llm/forge --kind ultra --mode Ultra --language go \
-  --path internal/export --task '境界条件と回帰を確認する' --max-rounds 3
 ```
-
-`--path` はリポジトリのルートからの相対パスで繰り返せる。調査の目的は `--task`、条件付きの観点は `--extra-agent <名前>` を繰り返して渡す。通常は Phase -1 で選んだ `--mode` を使う。CLI を直接起動して省略した場合は Standard。`--model` と `--effort` は選択でき、省略時は隔離された Codex CLI の既定を使う。認証と runtimeout は [README の Forge CLI](../../../README.md#forge-cli) を参照する。
-
-**Dots から呼ぶ場合だけ** `--caller dot` を付ける。事前調査・レビューともに Ultra の反復分析（`kind=ultra`）を実行し、`gpt-6.3-astra` / `max` に固定される。`--kind investigate` や `--kind review` の代わりに、`--task` でその段階の目的を渡し、`rounds` と `integrated` を読む。CLI の制限や失敗を理由に別モデルへ切り替えない。要件確認・承認・実装の役割は変えない。
-
-```bash
-~/dotfiles/bin/llm/forge --caller dot --language go --path internal/export \
-  --task '進捗監視を分ける設計案を比較する'
+Workflow({
+  scriptPath: "<HOME>/.claude/workflows/forge.js",   // ~ は $HOME に展開して絶対パスで渡す
+  args: {
+    kind: "investigate" | "review" | "ultra",
+    mode: "Minimum" | "Minimum+" | "Standard" | "Maximum" | "Ultra",   // Phase -1 で選択したモード
+    target: "タスク説明（investigate）または ファイル/ディレクトリパス（review/ultra）",
+    language: "swift" | "electron" | "node" | "go" | "rails" | "css" | "generic",  // 対象から判定
+    extraAgents: [ ... ],   // 任意: agents.md の検出ルールで判定した条件付き専門家
+    maxRounds: 3,           // ultra のみ（指定しなければ 3）
+  }
+})
 ```
-
-スコープはユーザーがすでに認可した通常のコード・文書に限る。追跡済みファイルの**作業ツリー上の内容**を読む。未追跡ファイルは対象外なので、必要な新規ファイルが含まれないときは無断でステージせず、対象にできないことを記録する。資格情報、`.git`、`.env` 等を対象に入れず、会話履歴やアカウントの情報を `--task` に書かない。CLI の除外は、本文に秘密が残っていないことを保証するものではない。実行・侵入・脆弱性の再現ではなく、防御目的の静的調査に使う。入力と並行数の上限は [README](../../../README.md#forge-cli) を参照する。
-
-結果は stdout の JSON。終了コード 1 または `cli.status: incomplete` は、一部の成果物があっても**指定したモードの完了ではない**。`cli.failures` を確認し、未完了部分を明記する。途中成果を使う場合も、全専門家の相互レビュー完了として扱わない。長い fan-out は Bash のバックグラウンド実行で終了を待ち、出力を得る前に次の承認段階へ進まない。
 
 ### extraAgents の決め方（agents.md の検出ルール）
 
@@ -100,7 +113,7 @@ Phase 1・4・5 の再レビュー・5.3 では、親セッションから対象
 - リファクタ/分割/抽出/移動/整理タスク → `refactoring-patterns`
 - `NSViewRepresentable` 等 → `appkit-swiftui-integration-expert`、`Codable`/`SwiftData` → `data-persistence-expert` 等（agents.md「追加エージェント」表）
 
-> CLI が受けるのは `--extra-agent` の名前だけ。既存のロスターとペアリングは `forge.js` で決める。
+> ロスターを完全に自前制御したい特殊ケースでは `args.agents: [{name, reviewer, lens}]` を渡すと内蔵ロスターを上書きできる。通常は不要。
 
 ### 返り値の使い方
 
@@ -113,15 +126,15 @@ Phase 1・4・5 の再レビュー・5.3 では、親セッションから対象
 ```
 Phase -1  モード選択（AskUserQuestion）                          [skill]
 Phase 0   要件確認（AskUserQuestion）+ skill 候補特定            [skill]   → phases-0-1.md
-Phase 1   事前調査 + 1.1 クロスレビュー + 統合                   [Forge CLI。Ultra/Dots は反復分析]
+Phase 1   事前調査 + 1.1 クロスレビュー + 統合                   [forge.js: kind=investigate]
 Phase 1.5 設計書作成 → ユーザー承認（AskUserQuestion）          [skill]   → phases-0-1.md
 Phase 2   実装 + ビルド確認（難所は Agent で専門家相談可）       [skill]   → phases-2-3.md
 Phase 3   セルフレビュー ×5                                     [skill]   → phases-2-3.md
-Phase 3.5 VALIDATION スキル自動検証（モードと検出条件に従う）     [skill]   → skill-triggers.md
-Phase 4   専門家レビュー + 4.1 + 4.2 統合                        [Forge CLI。Ultra/Dots は反復分析]
+Phase 3.5 VALIDATION スキル自動検証（Standard 以上 / 条件付き）  [skill]   → skill-triggers.md
+Phase 4   専門家レビュー + 4.1 + 4.2 統合                        [forge.js: kind=review、Ultra なら kind=ultra]
 Phase 4.5 デバッグ支援（ランタイムエラー時のみ）                 [skill]   → phases-5-completion.md
-Phase 5   修正方針（AskUserQuestion）→ 修正 → 再レビュー収束      [skill + bin/llm/forge で再レビュー]
-Phase 5.3 最終レビュー（全モード共通）                           [Forge CLI、同じ profile]
+Phase 5   修正方針（AskUserQuestion）→ 修正 → 再レビュー収束      [skill + forge.js を収束まで再起動]
+Phase 5.3 最終独立レビュー（全モード）                            [skill + Workflow]
 Phase 5.5 TESTING スキル（Maximum 以上 / 現状未登録のためスキップ）[skill]
 → 完了レポート                                                  [skill]   → phases-5-completion.md
 ```
@@ -130,29 +143,30 @@ Phase 5.5 TESTING スキル（Maximum 以上 / 現状未登録のためスキッ
 
 ```
 Phase -1  モード選択（AskUserQuestion）                          [skill]
-Phase 4   専門家レビュー + 4.1 + 4.2 統合                        [Forge CLI。Ultra/Dots は反復分析]
+Phase 4   専門家レビュー + 4.1 + 4.2 統合                        [forge.js: kind=review、Ultra なら kind=ultra]
 Phase 4.5 デバッグ支援（必要時）                                 [skill]
-Phase 5   修正方針 → 修正 → 再レビュー収束                       [skill + bin/llm/forge]
-Phase 5.3 最終レビュー（変更がある場合）                         [Forge CLI、同じ profile]
+Phase 5   修正方針 → 修正 → 再レビュー収束                       [skill + forge.js]
+Phase 5.3 最終独立レビュー（全モード）                            [skill + Workflow]
 → 完了レポート                                                  [skill]
 ```
 
-## Phase 5 の収束ループ（skill + CLI）
+## Phase 5 の収束ループ（skill + forge.js）
 
-1. 完了した `bin/llm/forge` の `integrated`（Minimum は `raw`）を確認し、AskUserQuestion で対応方針を確認（全部修正 / 個別確認 / レポートのみ / Issue 化）。
+1. `forge.js` の `integrated` を受け取り、AskUserQuestion で対応方針を確認（全部修正 / 個別確認 / レポートのみ / Issue 化）。
 2. 承認された修正を main Claude が実施 → `make lint && make build && make test`（無ければ同等コマンド）。
-3. 同じ CLI 設定でレビューし直す。通常は `--kind review`、通常の Ultra は `--kind ultra`、Dots は `--caller dot` を渡す。「指摘なし」または残りが全てスキップ/Issue 化されたら収束。Phase 5.3 でも入口を変えない。
+3. 再レビューが必要なら `forge.js`（kind=review）を再起動。「指摘なし」または残りが全てスキップ/Issue 化されたら収束。
 4. 上限 **5 サイクル**。超過時は AskUserQuestion で継続可否を確認（詳細は phases-5-completion.md）。
 
 ## 詳細ドキュメント
 
 各フェーズの詳細は `~/.claude/skills/forge/` 配下を該当フェーズ開始前に Read すること:
 
-- `phases-0-1.md` - Phase 0（要件確認・interactive）/ Phase 1.5（設計書・承認・interactive）と Phase 1 の CLI 呼び出し
+- `phases-0-1.md` - Phase 0（要件確認・interactive）/ Phase 1.5（設計書・承認・interactive）。Phase 1/1.1 の fan-out は `forge.js` が実行
 - `phases-2-3.md` - Phase 2（実装）/ Phase 3（セルフレビュー ×5）/ Phase 3.5（VALIDATION）— すべて skill 層
-- `phases-4-review.md` - Phase 4/4.1/4.2 の**仕様**（実行は `bin/llm/forge --kind review`）
-- `phase-4.3-ultra.md` - Phase 4.3 の**仕様**（実行は `bin/llm/forge --kind ultra`）
-- `phases-5-completion.md` - Phase 4.5/5/5.3/5.5/完了レポート（5.3 は同じ CLI で最終確認）
+- `phases-4-review.md` - Phase 4/4.1/4.2 の**仕様**（実行は `forge.js: kind=review`）
+- `phase-4.3-ultra.md` - Phase 4.3 の**仕様**（実行は `forge.js: kind=ultra`）
+- `phases-5-completion.md` - Phase 4.5/5/5.3/5.5/完了レポート — skill 層
 - `_common/modes.md` / `_common/agents.md` / `_common/cross-review.md` / `_common/skill-triggers.md` - `forge.js` が実装する仕様の出典
 - `examples.md` - 使用例
 - `forge.js`（= `_claude/workflows/forge.js`） - fan-out エンジン本体
+```

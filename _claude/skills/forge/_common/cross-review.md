@@ -8,7 +8,6 @@
 > 直接読む必要はない（fan-out は forge.js が実行する）。仕様確認の出典としてのみ参照する。
 > **以下の出力例 (絵文字見出しの markdown) は説明用**。実際の wire format は forge.js の `*_SCHEMA` (JSON) で、
 > ここの体裁を編集しても動作は変わらない。
-> CLI はペアの担当を `FORGE ROLE` で渡し、元の担当は課題本文で示す。統合は同じ CLI モデルへの依頼であり、コードが機械的に多数決や重複排除を行うわけではない。
 
 ## クロスレビューの目的
 
@@ -35,7 +34,7 @@ Phase 1.1 および Phase 4.1 はスキップ。速度優先のため、クロ�
 
 ### Minimum+ モード用ペアリング（3エージェント間）
 
-Swift の Minimum+ は次の少人数用ペアリングを使用。Go、Rails、フロントエンドはそれぞれの言語別ペアを使う。
+Minimum+ モードでは3エージェントのみのため、以下の専用ペアリングを使用:
 
 | 元エージェント | レビュー担当 | 検証観点 |
 |---------------|-------------|---------|
@@ -52,9 +51,8 @@ Swift の Minimum+ は次の少人数用ペアリングを使用。Go、Rails、
 | css-expert | nodejs-expert | CSS の指摘がビルド設定と整合しているか |
 | nodejs-expert | security-auditor | Node.js の指摘がセキュリティを考慮しているか |
 | electron-expert | nodejs-expert | Electron の指摘が Node.js パターンと整合しているか |
-| security-auditor | nodejs-expert | セキュリティ指摘が実装制約と整合しているか |
-| architecture-reviewer | nodejs-expert | 設計が実装パターンを活かしているか |
-| Explore | nodejs-expert | 類似コードのカバレッジは十分か |
+| electron-expert (フレームワーク統合) | css-expert | フレームワーク統合がスタイリング/CSP と整合しているか |
+| electron-expert (データ永続化) | security-auditor | ストレージのセキュリティ（暗号化、パス検証）が適切か |
 
 ### バックエンド用
 
