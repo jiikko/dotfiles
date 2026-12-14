@@ -18,7 +18,7 @@ export XDG_CACHE_HOME="$WORK/cache"
 unset CLAUDE_STOP_CI_CHECK CLAUDE_STOP_CI_BUDGET_SEC
 export GIT_CONFIG_GLOBAL=/dev/null
 
-# gh の代わり: run list の --commit <sha> に FAKE の下の commit-<sha>.json (無ければ only-commit-<sha>.json) を、
+# gh の代わり: run list の --commit <sha> に FAKE の下の commit-<sha>.json (無ければ only-commit-<branch>-<sha>.json) を、
 # --branch <b> に branch-<b>.json と全部の commit-*.json を合わせたもの (本物の branch の一覧は、その branch の commit の run を含む) を返す。
 # FAKE/fail があれば rc=1、FAKE/delay があればその秒数だけ待つ。呼ばれた引数を FAKE/calls に足す
 FAKE="$WORK/fake"; mkdir -p "$FAKE"
@@ -33,7 +33,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in --commit) commit="$2"; shift ;; --branch) branch="$2"; shift ;; esac
   shift
 done
-if [ -n "$commit" ]; then cat "$FAKE/commit-$commit.json" 2>/dev/null || cat "$FAKE/only-commit-$commit.json" 2>/dev/null || echo '[]'; exit 0; fi
+if [ -n "$commit" ]; then cat "$FAKE/commit-$commit.json" 2>/dev/null || cat "$FAKE/only-commit-$branch-$commit.json" 2>/dev/null || echo '[]'; exit 0; fi
 shopt -s nullglob
 files=("$FAKE/branch-$branch.json" "$FAKE"/commit-*.json)
 existing=(); for f in "${files[@]}"; do [ -f "$f" ] && existing+=("$f"); done
@@ -273,8 +273,9 @@ check "時間の上限が近いときは判定できないと出す" "時間の�
 # 14. branch の一覧が上限 (100 本) で埋まり push より前まで届かないときは commit で引く
 reset_fake
 jq -n --arg sha "$mB" '[range(100) | {workflowName:"Other",status:"completed",conclusion:"success",databaseId:(1400+.),headSha:$sha,createdAt:"2027-01-02T00:00:00Z"}]' >"$FAKE/branch-master.json"
-runs "only-commit-$mA.json" "Lint|completed|failure|141|$mA|2027-01-01T00:00:01Z"
+runs "only-commit-master-$mA.json" "Lint|completed|failure|141|$mA|2027-01-01T00:00:01Z"
 check "一覧に無い先端を commit で引いて赤を見る" "run 141" "$(run s14 "$two" "$multi" | field reason)"
+check "同じ sha の他の branch の run を混ぜない" "--branch master" "$(grep -F -- "--commit $mA" "$FAKE/calls" || true)"
 jq -n --arg sha "$mB" --arg a "$mA" '[range(99) | {workflowName:"Other",status:"completed",conclusion:"success",databaseId:(1500+.),headSha:$sha,createdAt:"2027-01-02T00:00:00Z"}]
   + [{workflowName:"Bench",status:"completed",conclusion:"success",databaseId:1599,headSha:$a,createdAt:"2027-01-02T00:00:00Z"}]' >"$FAKE/branch-master.json"
 check "一覧に先端の run が一部しか無いときも commit で引いて残りの赤を見る" "run 141" "$(run s14b "$two" "$multi" | field reason)"
@@ -284,7 +285,7 @@ check "時刻を読めない run が一覧にあれば、届いたと見ずに c
 jq -n --arg sha "$mB" --arg old "$(iso $((T-30)))" '[range(99) | {workflowName:"Other",status:"completed",conclusion:"success",databaseId:(1700+.),headSha:$sha,createdAt:"2027-01-02T00:00:00Z"}]
   + [{workflowName:"Other",status:"completed",conclusion:"success",databaseId:1799,headSha:$sha,createdAt:$old}]' >"$FAKE/branch-master.json"
 check "一覧の最も古い run が時計のずれの見込みの内側なら、届いたと見ずに commit で引く" "run 141" "$(run s14d "$two" "$multi" | field reason)"
-rm -f "$FAKE/only-commit-$mA.json"
+rm -f "$FAKE/only-commit-master-$mA.json"
 
 # 15. 前の赤を黙らせる「後の先端の緑」は同じ branch のものだけ
 reset_fake; GIT_COMMITTER_DATE="@$((T+10)) +0000" git -C "$multi" update-ref -m "update by push" refs/remotes/origin/dev "$mA"
@@ -293,6 +294,25 @@ runs "commit-$mB.json" "Lint|completed|success|152|$mB|2027-01-01T00:01:00Z"
 out=$(run s15 "$two" "$multi" | field reason)
 check "別の branch の後の緑では前の赤を黙らせない" "origin/dev" "$out"
 git -C "$multi" update-ref -d refs/remotes/origin/dev
+
+# 15b. dev の push では起動しなかった CI が、同じ commit を master に送ると赤になる
+reset_fake
+GIT_COMMITTER_DATE="@$((T+10)) +0000" git -C "$multi" update-ref -m "update by push" refs/remotes/origin/dev "$mB"
+dev=$(transcript dev "git push origin HEAD:dev" "$multi" $((T+8)) $((T+12)) "land: pushed $mB to origin/dev")
+both=$(transcript both "git push origin HEAD:dev && git push origin HEAD:master" "$multi" $((T+8)) $((T+25)) "land: pushed $mB to origin/dev
+land: pushed $mB to origin/master")
+check "dev には run が無い" "" "$(run s15b "$dev" "$multi")"
+runs "branch-master.json" "Lint|completed|failure|153|$mB|2027-01-01T00:00:01Z"
+out=$(run s15b "$both" "$multi" | field reason)
+check "dev の終わりの印で次の Stop の master の赤を消さない" "run 153" "$out"
+check "赤は master として報告する" "origin/master" "$out"
+check "どちらの先端も終わった後は再照会しない" "" "$(run s15b "$both" "$multi")"
+check "dev と master を 1 回ずつ照会する" "calls=2." "calls=$(grep -c . "$FAKE/calls")."
+git -C "$multi" update-ref -d refs/remotes/origin/dev
+
+# 15c. 旧版の印には push 先が無いので、終わりを見たのが master かは分からない
+printf 's15c\tdone\t["%s", []]\n' "$mB" >>"$XDG_CACHE_HOME/claude-ci-pushed-tip.marks"
+check "sha だけの印は使わずに引き直す" "run 153" "$(run s15c "$both" "$multi" | field reason)"
 
 # 16. ssh の Host の別名 (github.com-<別名>) の remote も GitHub として見る
 alias_r="$WORK/alias"; mkrepo "$alias_r" git@github.com-work:x/al.git 1; push_at "$alias_r" "$(git -C "$alias_r" rev-parse HEAD)" "$T"

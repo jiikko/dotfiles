@@ -11,9 +11,9 @@ remote-tracking の ref の reflog の「update by push」の行 (transcript に
 読む出力は Bash の結果と、push のコマンドの結果が指すハーネスの出力のファイル (背景のコマンド・大きすぎて先頭だけ載せた出力) の末尾。
 背景のコマンドの窓は完了の通知まで (transcript_bash.end_of)。
 窓に入る自分の先端は全部、新しい順に見る (後の push が issues/ だけで CI を起動しないと、前の先端の赤が最後の先端に出ない。
-時間の上限で打ち切るときは古い先端から落ちる)。run は branch の一覧 (1 回) から取り、一覧が push の時刻まで届いていなければ commit で引く。
+時間の上限で打ち切るときは古い先端から落ちる)。run は branch の一覧 (1 回) から取り、一覧が push の時刻まで届いていなければ同じ branch と commit で引く。
 push から PENDING_SEC を過ぎ、全部の run が終わり、判定できない・最後の先端の取り消しが無い先端は、緑の workflow を印 (KIND_DONE) に残して
-次の Stop から gh を引かない (赤は run の印で知らせ済みになる)。
+次の Stop から gh を引かない (赤は run の印で知らせ済みになる)。同じ sha でも push 先によって起動する workflow が違うので、終わりの印は push 先ごとに持つ。
 判定 (先端ごと・workflow ごとに、その commit の最後の run):
   赤 (failure・timed_out・startup_failure) → block。印は run の ID で、同じ run は 1 セッション 1 回 (block の続きの Stop でも止める。
     印があるので同じ赤で繰り返さない。印を書けないときは繰り返さないよう止めずに systemMessage に出す)。同じ branch の自分の後の先端で同じ workflow が緑になっていれば黙る (直した後の赤で止めない)
@@ -50,7 +50,7 @@ from transcript_bash import git, repos_of  # noqa: E402
 
 MARKS = "claude-ci-pushed-tip.marks"
 KIND = "run"
-KIND_DONE = "done"  # 値は [sha, 緑の workflow の列] の JSON
+KIND_DONE = "done"  # 値は [GitHub の repo, remote, branch, sha, 緑の workflow の列] の JSON
 MARKER = os.path.join(".claude", "ci-check-on-stop")
 # コマンドの位置に限らない (for ... do git push・if ! git push・bash scripts/issue_claim.sh・引用符を含む git -c の値を取りこぼさない)
 PUSH_CMD = re.compile(r"\bgit\b(?:[^\n]|\\\n)*\bpush\b|\bland\b|issue_claim")  # \ で継いだ行もまたぐ
@@ -191,7 +191,7 @@ class Branch:
             reached = None not in created and min(created, default=0) < pushed_at - CLOCK_SKEW_SEC
             if len(listed) < BRANCH_LIMIT or reached:
                 return [r for r in listed if r.get("headSha") == sha]
-        return gh_runs(self.rep, self.slug, ["--commit", sha, "--limit", "100"], self.budget)
+        return gh_runs(self.rep, self.slug, ["--branch", self.branch, "--commit", sha, "--limit", "100"], self.budget)
 
 
 def judge(br, sha, pushed_at, newest):
@@ -290,8 +290,9 @@ def main():
     for k, v in marks:
         if k == KIND_DONE:
             try:
-                sha, greens = json.loads(v)
-                done[sha] = {w: {"status": "completed", "conclusion": "success"} for w in greens}
+                # 旧版の [sha, greens] は push 先を復元できないので、印が無いものとして引き直す。
+                slug, remote, branch, sha, greens = json.loads(v)
+                done[slug, remote, branch, sha] = {w: {"status": "completed", "conclusion": "success"} for w in greens}
             except (ValueError, TypeError):
                 continue
     new_done = []
@@ -322,8 +323,9 @@ def main():
             visited.add((remote, branch))
             if br is None:
                 continue
-            if sha in done:  # 前の Stop で終わりを見た先端。緑の workflow だけを、前の赤を黙らせる材料に残す
-                judged.append((remote, branch, sha, [], done[sha]))
+            key = (br.slug, remote, branch, sha)
+            if key in done:  # 前の Stop で終わりを見た先端。緑の workflow だけを、前の赤を黙らせる材料に残す
+                judged.append((remote, branch, sha, [], done[key]))
                 continue
             got = judge(br, sha, ts, newest)
             if got is None:
@@ -332,7 +334,7 @@ def main():
             judged.append((remote, branch, sha, red, last))
             if settled(last, ts, newest):
                 greens = sorted(w for w, r in last.items() if r.get("conclusion") == "success")
-                new_done.append(json.dumps([sha, greens], ensure_ascii=False))
+                new_done.append(json.dumps([*key, greens], ensure_ascii=False))
             if extra:
                 notes.append("%s %s (%s/%s): %s" % (name, sha[:9], remote, branch, " / ".join(extra)))
         for i, (remote, branch, sha, red, _) in enumerate(judged):
