@@ -24,6 +24,8 @@ cd dotfiles
 
 ## Forge
 
+ホストを問わない入口は [Forgeの共通手順](docs/forge.md)。別のAIアシスタントや別リポジトリでは、この文書を明示して読む。
+
 - Claude Codeでは [Forge skill](_claude/skills/forge/SKILL.md) から元のネイティブ [forge.js](_claude/workflows/forge.js) を呼ぶ。
 - Dotsでは [Dot用のForge手順](docs/forge-dots.md) に従い、Astra 6.3 / maxのサブエージェントで独立調査・反証・修正・再レビューを行う。別途Codexのログインは不要。
 
