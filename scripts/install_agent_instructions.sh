@@ -2,7 +2,7 @@
 # setup.sh から標準の Codex プロファイルに共通指示へのリンクだけを追加する。
 set -u
 
-instructions="$HOME/dotfiles/agent.md"
+instructions="$HOME/dotfiles/_codex/AGENT.md"
 profile="$HOME/.codex"
 target="$profile/AGENTS.md"
 
@@ -16,7 +16,7 @@ if [ -L "$profile" ] || { [ -e "$profile" ] && [ ! -d "$profile" ]; }; then
 fi
 
 if [ ! -f "$instructions" ] || [ ! -r "$instructions" ] || [ ! -s "$instructions" ]; then
-  printf '%s\n' 'ERROR: ~/dotfiles/agent.md を読めないか空のためリンクを変更しない' >&2
+  printf '%s\n' 'ERROR: ~/dotfiles/_codex/AGENT.md を読めないか空のためリンクを変更しない' >&2
   exit 1
 fi
 if [ -L "$target" ] && [ "$(readlink "$target")" = "$instructions" ]; then

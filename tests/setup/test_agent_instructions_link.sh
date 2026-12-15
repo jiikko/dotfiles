@@ -14,7 +14,7 @@ ln -s "$root_dir" "$HOME/dotfiles"
 installer="$root_dir/scripts/install_agent_instructions.sh"
 profile="$HOME/.codex"
 target="$profile/AGENTS.md"
-instructions="$HOME/dotfiles/agent.md"
+instructions="$HOME/dotfiles/_codex/AGENT.md"
 
 check_absent() {
   if [ -e "$1" ] || [ -L "$1" ]; then
@@ -60,6 +60,19 @@ ln -s ../missing.md "$target"
 grep -q '既存の' "$tmp/warning"
 test "$(readlink "$target")" = ../missing.md
 
+# 旧ルートのプレビュー版を指すリンクも、壊れていても自動では置き換えない。
+legacy_home="$tmp/legacy-home"
+legacy_link="$legacy_home/.codex/AGENTS.md"
+old_preview="$legacy_home/dotfiles/agent.md"
+mkdir -p "$legacy_home/dotfiles/_codex" "$legacy_home/.codex"
+cp "$instructions" "$legacy_home/dotfiles/_codex/AGENT.md"
+ln -s "$old_preview" "$legacy_link"
+test ! -e "$legacy_link"
+HOME="$legacy_home" "$installer" 2>"$tmp/warning"
+grep -q '既存の' "$tmp/warning"
+test "$(readlink "$legacy_link")" = "$old_preview"
+test ! -e "$legacy_link"
+
 # シンボリックリンク化済みの親の先に書き込まない。
 mv "$profile" "$tmp/previous"
 ln -s "$tmp/alternate" "$profile"
@@ -69,24 +82,25 @@ test "$(readlink "$profile")" = "$tmp/alternate"
 check_absent "$target"
 
 # ソースのない HOME では壊れたリンクもディレクトリも作らない。
-mkdir "$tmp/missing-home"
+mkdir -p "$tmp/missing-home/dotfiles"
+printf '%s\n' '旧パスを読み込まない' > "$tmp/missing-home/dotfiles/agent.md"
 if HOME="$tmp/missing-home" "$installer" 2>"$tmp/warning"; then
-  printf 'Unexpected success without agent.md\n' >&2
+  printf 'Unexpected success without _codex/AGENT.md\n' >&2
   exit 1
 fi
-grep -q 'agent.md' "$tmp/warning"
+grep -qF '~/dotfiles/_codex/AGENT.md' "$tmp/warning"
 check_absent "$tmp/missing-home/.codex"
 
 # リンクだけが残っている場合もリンクを消さず、ソース欠落を報告する。
 missing_profile="$tmp/missing-home/.codex"
-missing_source="$tmp/missing-home/dotfiles/agent.md"
+missing_source="$tmp/missing-home/dotfiles/_codex/AGENT.md"
 mkdir "$missing_profile"
 ln -s "$missing_source" "$missing_profile/AGENTS.md"
 if HOME="$tmp/missing-home" "$installer" 2>"$tmp/warning"; then
   printf 'Unexpected success with a missing managed source\n' >&2
   exit 1
 fi
-grep -q 'agent.md' "$tmp/warning"
+grep -qF '~/dotfiles/_codex/AGENT.md' "$tmp/warning"
 test "$(readlink "$missing_profile/AGENTS.md")" = "$missing_source"
 
-printf '%s\n' '[test-agent-instructions-link] fresh, re-run, override, rollback, redirected profiles and conflicts passed'
+printf '%s\n' '[test-agent-instructions-link] fresh, re-run, override, rollback, redirected profiles, legacy preview and conflicts passed'

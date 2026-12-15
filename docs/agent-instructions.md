@@ -2,11 +2,11 @@
 
 ## どこに何を書くか
 
-[dotfiles の `agent.md`](../agent.md) は、実行環境やアプリの種類によらず使える規約の正本。例外や実行コマンドを列挙する場所にはしない。
+[dotfiles の `_codex/AGENT.md`](../_codex/AGENT.md) は、実行環境やアプリの種類によらず使える規約の正本。例外や実行コマンドを列挙する場所にはしない。
 
 2026-12-15 に管理対象のアプリ 11 件のルートを確認した。10 件に `AGENTS.md` があり（うち 1 件は `CLAUDE.md` への案内のみ）、残る 1 件は `CLAUDE.md` が入口だった。入口と指示の実体を分けて考える。
 
-| 確認した規約の種類 | 共通の `agent.md` | リポジトリに残すもの |
+| 確認した規約の種類 | 共通の `_codex/AGENT.md` | リポジトリに残すもの |
 | --- | --- | --- |
 | 着手・変更範囲 | ルートの指示を読み、現状と既存変更を見てから必要な箇所に手を入れる | 構成、担当範囲、触る前に読む設計資料 |
 | テスト・レビュー | 実際の入口で検証する。根拠を反証し、修正後は再レビューする | lint・ビルド・テストのコマンド、実機確認、必須の検証 |
@@ -16,20 +16,31 @@
 
 ## 読み込み
 
-`./setup.sh` は `$HOME/.codex/AGENTS.md` が空いているときにだけ、`$HOME/dotfiles/agent.md` へのシンボリックリンクを張る。[Codex の指示探索](https://learn.chatgpt.com/docs/agent-configuration/agents-md#how-codex-discovers-guidance)に合うファイル名なので、標準プロファイルの次回セッションから読まれる。リンク作成に Perl を使う。Codex 本体のインストール、ログイン、起動、設定ファイルの編集は行わない。
+`./setup.sh` は `$HOME/.codex/AGENTS.md` が空いているときにだけ、`$HOME/dotfiles/_codex/AGENT.md` へのシンボリックリンクを張る。[Codex の指示探索](https://learn.chatgpt.com/docs/agent-configuration/agents-md#how-codex-discovers-guidance)に合うファイル名なので、標準プロファイルの次回セッションから読まれる。リンク作成に Perl を使う。Codex 本体のインストール、ログイン、起動、設定ファイルの編集は行わない。
 
-リンク済みなら何もしない。他者のファイル・ディレクトリ・リンクがある場合や、`~/.codex` 自体がシンボリックリンクの場合は変更しない。別の `CODEX_HOME` は対象外。ユーザーが置いた `AGENTS.override.md` は変更せず、非空ならそちらが優先される。必要なら既存の指示を保持したまま、本書の正本を明示的に読ませる。
+リンク済みなら何もしない。他者のファイル・ディレクトリ・リンクがある場合や、`~/.codex` 自体がシンボリックリンクの場合は変更しない。別の `CODEX_HOME` を指定すると標準リンクの設定は行わない。指定されたプロファイルへのリンクと、その `AGENTS.md` は壊れていても掃除しない。相対パスは、setup を始めた実ディレクトリを基準にする。標準プロファイルの `AGENTS.override.md` は変更せず、非空ならそちらが優先される。必要なら既存の指示を保持したまま、本書の正本を明示的に読ませる。
 
-`agent.local.md` は自動検出名ではない。共通指示またはリポジトリ直下の入口から明示的に読む。Claude Code や Dots では、Codex 用ホームのリンクは不要。[Claude Code の読み込み規則](https://code.claude.com/docs/en/memory#agents-md)に従い、`CLAUDE.md` が入口のリポジトリではそちらにも案内を残す。dotfiles を入れていない環境では、[共通指示の公開版](https://github.com/jiikko/dotfiles/blob/master/agent.md)を明示すればよい。
+Claude Code や Dots では、Codex 用ホームのリンクは不要。[Claude Code の読み込み規則](https://code.claude.com/docs/en/memory#agents-md)に従い、`CLAUDE.md` が入口のリポジトリではそちらにも案内を残す。dotfiles を入れていない環境では、[共通指示の公開版](https://github.com/jiikko/dotfiles/blob/master/_codex/AGENT.md)を明示すればよい。
 
-## 各アプリへの展開（次の変更）
+### プレビュー版のリンクが残っている場合
 
-1. リポジトリ直下にプロジェクト固有の指示を置く `agent.local.md` を用意する。これはチームで共有する場合のファイル名で、個人設定・秘密・マシン固有の絶対パスをコピーする場所ではない。既に同名のファイルがあれば確認し、勝手に上書きしない。
-2. 既存の `AGENTS.md` を環境を問わず読める短い通常ファイルとして残し、`agent.local.md` を読むよう明記する。共通指示への案内を置き、利用できなければリポジトリ固有の文書で作業できる構成にする。開発機への絶対シンボリックリンクはコミットしない。
-3. `CLAUDE.md` を維持し、両方ある場合には `@agent.local.md` のようなリポジトリ内参照で固有の指示に到達できるようにする。下位の指示や既存の自動生成・検証と衝突しないことを確認する。
-4. dotfiles の入っていない checkout でもルートの入口から固有の指示を辿れ、展開前の検証・マージ条件が失われないことを確かめる。
+旧版の `$HOME/dotfiles/agent.md` を指すシンボリックリンクを、setup は自動で切り替えない。標準プロファイルでこのプレビュー版だけを切り替えるときは、次で旧リンクだけを外し、その後 dotfiles の checkout で `./setup.sh` を実行する。通常ファイル・別の転送先・カスタムプロファイルは変更しない。
 
-dotfiles 側の導入は各アプリの指示を自動で書き換えない。展開はアプリごとの変更として行う。
+```sh
+profile="$HOME/.codex"
+link="$profile/AGENTS.md"
+if { [ -z "${CODEX_HOME:-}" ] || [ "$CODEX_HOME" = "$profile" ]; } &&
+   [ ! -L "$profile" ] && [ -L "$link" ] &&
+   [ "$(readlink "$link")" = "$HOME/dotfiles/agent.md" ]; then
+  rm "$link"
+fi
+```
+
+## リポジトリ固有の指示
+
+固有の指示は、各リポジトリで既に使っている `AGENT.md`、`AGENTS.md`、`CLAUDE.md` などに残す。複数ある場合は、その環境が見つける入口から案内先へのリンクを保ち、同じ規約を複製しない。固有の指示が無い場合も、必要になったときにその環境の標準の入口（例: `AGENTS.md`）に書く。
+
+この機能で `./setup.sh` が行うのは、標準の Codex プロファイルに共通指示のリンクを設定することだけ。アプリの指示や設定は書き換えない。
 
 ## 元に戻す
 
@@ -37,7 +48,7 @@ setup が作ったリンクだけを外す。既存のプロファイルや over
 
 ```sh
 link="$HOME/.codex/AGENTS.md"
-if [ ! -L "$HOME/.codex" ] && [ -L "$link" ] && [ "$(readlink "$link")" = "$HOME/dotfiles/agent.md" ]; then
+if [ ! -L "$HOME/.codex" ] && [ -L "$link" ] && [ "$(readlink "$link")" = "$HOME/dotfiles/_codex/AGENT.md" ]; then
   rm "$link"
 fi
 ```

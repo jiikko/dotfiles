@@ -95,8 +95,8 @@ ensure_config_link "$HOME/.config/nvim/init.lua" "$HOME/dotfiles/_nviminit.lua"
 ensure_config_link "$HOME/.config/nvim/lazy-lock.json" "$HOME/dotfiles/_lazy-lock.json"
 ensure_config_link "$HOME/.tmux.conf" "$HOME/dotfiles/_tmux.conf"
 ensure_config_link "$HOME/.config/container/config.toml" "$HOME/dotfiles/_container-config.toml"
-ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/agent.md"
-cmp -s "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/agent.md"
+ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/_codex/AGENT.md"
+cmp -s "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/_codex/AGENT.md"
 
 # .claude directory: agents/skills should be real dirs with individual symlinks
 if [[ -L "$HOME/.claude/agents" ]]; then
@@ -126,9 +126,42 @@ print "[test-setup:zsh] testing claude migration..."
 rm -rf "$HOME/.claude/agents" "$HOME/.claude/skills"
 ln -sfn "$HOME/dotfiles/_claude/agents" "$HOME/.claude/agents"
 ln -sfn "$HOME/dotfiles/_claude/skills" "$HOME/.claude/skills"
+# 全体の setup でも、仮 HOME に既にある Codex プロファイルのリンクは壊れていても保持する。
+# 1 回目に作ったプロファイルは仮ディレクトリ内で退避し、ほかの移行を検査する 2 回目の setup を使う。
+codex_profile="$HOME/.codex"
+codex_redirect="$HOME/dotfiles/_missing_codex_profile_setup_test"
+if [[ -e "$codex_redirect" || -L "$codex_redirect" ]]; then
+  print -u2 "Codex プロファイルのテスト用リンク先が既にある: $codex_redirect"
+  exit 1
+fi
+mv "$codex_profile" "$TEST_TMPDIR/saved-codex"
+ln -s "$codex_redirect" "$codex_profile"
+# .config に置く別プロファイルでは AGENTS.md だけを守る。相対指定と末尾スラッシュを使う。
+alternate_profile="$HOME/.config/alternate-codex"
+alternate_rules="$alternate_profile/AGENTS.md"
+alternate_source="$HOME/dotfiles/_missing_alternate_codex_rules_setup_test"
+ordinary_rules="$HOME/.config/AGENTS.md"
+mkdir -p "$alternate_profile"
+ln -s "$alternate_source" "$alternate_rules"
+ln -s "$alternate_source" "$ordinary_rules"
 # run setup.sh again
-HOME="$HOME" "$ROOT_DIR/setup.sh"
-ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/agent.md"
+(
+  cd "$HOME"
+  HOME="$HOME" CODEX_HOME='./.config/./alternate-codex/' "$ROOT_DIR/setup.sh"
+)
+ensure_config_link "$codex_profile" "$codex_redirect"
+ensure_config_link "$alternate_rules" "$alternate_source"
+if [[ -e "$ordinary_rules" || -L "$ordinary_rules" ]]; then
+  print -u2 "Codex プロファイルの外の通常の壊れたリンクが残った: $ordinary_rules"
+  exit 1
+fi
+if [[ -e "$codex_redirect" || -L "$codex_redirect" || -e "$codex_profile/AGENTS.md" || -L "$codex_profile/AGENTS.md" ]]; then
+  print -u2 "壊れた Codex プロファイルのリンク先に setup が書き込んだ"
+  exit 1
+fi
+rm -- "$codex_profile"
+mv "$TEST_TMPDIR/saved-codex" "$codex_profile"
+ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/_codex/AGENT.md"
 if [[ -L "$HOME/.claude/agents" ]]; then
   print -u2 "Migration failed: ~/.claude/agents is still a symlink"
   exit 1

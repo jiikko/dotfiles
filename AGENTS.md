@@ -1,6 +1,6 @@
 # AGENTS.md
 
-着手前に [共通の作業指示](agent.md) を読み、このリポジトリの作業規約は [CLAUDE.md](CLAUDE.md) に従う。
+着手前に [共通の作業指示](_codex/AGENT.md) を読み、このリポジトリの作業規約は [CLAUDE.md](CLAUDE.md) に従う。
 
 ## Forge
 
