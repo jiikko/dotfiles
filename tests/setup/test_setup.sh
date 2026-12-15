@@ -146,7 +146,7 @@ ln -s "$alternate_source" "$alternate_rules"
 ln -s "$alternate_source" "$ordinary_rules"
 # run setup.sh again
 (
-  cd "$HOME"
+  cd "$HOME" || exit 1
   HOME="$HOME" CODEX_HOME='./.config/./alternate-codex/' "$ROOT_DIR/setup.sh"
 )
 ensure_config_link "$codex_profile" "$codex_redirect"
