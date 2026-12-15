@@ -18,7 +18,7 @@ cd dotfiles
 
 ## エージェントの共通指示
 
-[`_codex/AGENT.md`](_codex/AGENT.md) がリポジトリ横断の正本です。標準の Codex プロファイルでは `./setup.sh` が未使用の `~/.codex/AGENTS.md` にだけリンクします。既存設定は置き換えません。リポジトリ固有の指示の分け方、他の環境からの読み方、戻し方は [共通指示の導入](docs/agent-instructions.md) を参照してください。
+[`_codex/AGENT.md`](_codex/AGENT.md) がリポジトリ横断の正本です。標準の Codex プロファイルでは、`./setup.sh` が既存の `~/.codex/AGENTS.md` を退避してから共通指示へのリンクに切り替えます。このリンク設定の対象は標準プロファイルの `AGENTS.md` だけで、標準の `AGENTS.override.md` は変更しません。リポジトリ固有の指示の分け方、他の環境からの読み方、戻し方は [共通指示の導入](docs/agent-instructions.md) を参照してください。
 
 ## 設計文書・仕様・調査記録
 
