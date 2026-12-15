@@ -48,6 +48,11 @@ ln -s "$HOME/dotfiles/../gone_1067" "$HOME/.config/x1067/dotdot.link"
 ln -s "$HOME/dotfiles/setup.sh" "$HOME/.config/x1067/live.link"
 ln -s "$HOME/dotfiles/setup.sh/sub_1067" "$HOME/.config/x1067/notdir.link"
 
+# 実際の setup の入口でも、既存の通常ファイルを退避してから共通リンクへ替える。
+mkdir -p "$HOME/.codex"
+printf '%s\n' 'existing Codex rules' > "$HOME/.codex/AGENTS.md"
+chmod 0640 "$HOME/.codex/AGENTS.md"
+
 print "[test-setup:zsh] running setup.sh with HOME=$HOME"
 HOME="$HOME" "$ROOT_DIR/setup.sh" | tee "$TEST_TMPDIR/setup.out"
 
@@ -97,6 +102,10 @@ ensure_config_link "$HOME/.tmux.conf" "$HOME/dotfiles/_tmux.conf"
 ensure_config_link "$HOME/.config/container/config.toml" "$HOME/dotfiles/_container-config.toml"
 ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/_codex/AGENT.md"
 cmp -s "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/_codex/AGENT.md"
+codex_backup=$(sed -n 's/^INFO: 元の AGENTS.md を退避しました: //p' "$TEST_TMPDIR/setup.out")
+[[ -f "$codex_backup" && ! -L "$codex_backup" ]]
+[[ "$(cat "$codex_backup")" == 'existing Codex rules' ]]
+[[ "$(find "$codex_backup" -perm 0640 -print)" == "$codex_backup" ]]
 
 # .claude directory: agents/skills should be real dirs with individual symlinks
 if [[ -L "$HOME/.claude/agents" ]]; then

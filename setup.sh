@@ -57,7 +57,7 @@ ln -sf ~/dotfiles/_tmux.conf ~/.tmux.conf
 mkdir -p ~/.config/container
 ln -sf ~/dotfiles/_container-config.toml ~/.config/container/config.toml
 
-# Codex の既定の探索先へ共通指示を追加する。自分のファイルや別プロファイルは移さない。
+# 標準 Codex プロファイルに共通指示を設定する。既存の AGENTS.md は退避してから切り替える。
 ~/dotfiles/scripts/install_agent_instructions.sh || echo "WARN: 共通のエージェント指示を設定できなかった" >&2
 
 # setup .claude directory
