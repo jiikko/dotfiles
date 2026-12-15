@@ -37,6 +37,16 @@ check_link_text() {
   perl -e 'my $value = readlink($ARGV[0]); exit !(defined($value) && $value eq $ARGV[1]);' -- "$1" "$2"
 }
 
+# 案内の復旧スニペット自体を検査する。シェルの置換で readlink の改行を失わない。
+rollback="$tmp/rollback.sh"
+awk '
+  /^## 元に戻す$/ { section = 1; next }
+  section && /^```sh$/ { snippet = 1; next }
+  snippet && /^```$/ { exit }
+  snippet { print }
+' "$root_dir/docs/agent-instructions.md" > "$rollback"
+test -s "$rollback"
+
 # 初回リンクが読めること、同じリンクの再実行で余計な退避を作らないこと。
 "$installer"
 check_link_text "$target" "$instructions"
@@ -47,7 +57,7 @@ check_link_text "$target" "$instructions"
 cmp "$target" "$instructions"
 test "$(cat "$profile/AGENTS.override.md")" = 'preserve override'
 check_no_backups
-rm "$target"
+sh "$rollback"
 check_absent "$target"
 
 # 明示した別プロファイルも、既定の場所も変更しない。
@@ -111,10 +121,13 @@ rm "$target"
 newline_link="$instructions$(printf '\nx')"
 newline_link=${newline_link%x}
 ln -s "$newline_link" "$target"
+sh "$rollback"
+check_link_text "$target" "$newline_link"
 "$installer" >"$tmp/result"
 check_link_text "$(backup_from_output)" "$newline_link"
 check_link_text "$target" "$instructions"
-rm "$target"
+sh "$rollback"
+check_absent "$target"
 
 # 旧ルートのプレビュー版を指す壊れた絶対リンクも退避する。
 old_preview="$HOME/dotfiles/agent.md"

@@ -36,8 +36,14 @@ setup が作ったリンクだけを外す。既存のプロファイル、overr
 
 ```sh
 link="$HOME/.codex/AGENTS.md"
-if [ ! -L "$HOME/.codex" ] && [ -L "$link" ] && [ "$(readlink "$link")" = "$HOME/dotfiles/_codex/AGENT.md" ]; then
-  rm "$link"
+if [ ! -L "$HOME/.codex" ]; then
+  perl -e '
+    my ($link, $expected) = @ARGV;
+    my $current = readlink($link);
+    if (defined($current) && $current eq $expected) {
+      unlink($link) or die "unlink: $!\n";
+    }
+  ' -- "$link" "$HOME/dotfiles/_codex/AGENT.md"
 fi
 ```
 
