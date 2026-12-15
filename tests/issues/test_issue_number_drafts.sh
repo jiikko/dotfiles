@@ -56,13 +56,14 @@ EOF
 d="$work/ok"
 make_fixture "$d"
 out="$(cd "$d" && "$SCRIPT")" || fail "正常系で失敗した: $out"
-[ -f "$d/issues/epic/415/531-bug-first.md" ] || fail "パスの辞書順で最初の仮の名前が 531 になっていない (ref の 530 を跨いでいない?): $(find "$d/issues" -name '*.md')"
-[ -f "$d/issues/532-feat-second.md" ] || fail "2 本目が 532 になっていない"
+[ -f "$d/issues/epic/415/0531-bug-first.md" ] || fail "パスの辞書順で最初の仮の名前が 0531 になっていない (ref の 530 を跨いでいない?): $(find "$d/issues" -name '*.md')"
+[ -f "$d/issues/0532-feat-second.md" ] || fail "2 本目が 0532 になっていない"
+[ -f "$d/issues/done/520-bug-old.md" ] || fail "既存の 3 桁のファイル名が変わった"
 [ -z "$(find "$d/issues" -name 'new-*')" ] || fail "仮の名前が残っている"
-grep -qxF '# 531 (bug): 1 本目' <<< "$(head -1 "$d/issues/epic/415/531-bug-first.md")" || fail "見出しの番号が書き換わっていない"
-grep -qF '](../../532-feat-second.md)' "$d/issues/epic/415/531-bug-first.md" || fail "改名した issue の中の参照が張り替わっていない"
-grep -qF '](epic/415/531-bug-first.md)' "$d/issues/532-feat-second.md" || fail "他の issue からの参照が張り替わっていない"
-grep -qF 'issues/epic/415/531-bug-first.md' "$d/docs/x.md" || fail "issues/ の外からの参照が張り替わっていない"
+grep -qxF '# 0531 (bug): 1 本目' <<< "$(head -1 "$d/issues/epic/415/0531-bug-first.md")" || fail "見出しの番号が書き換わっていない"
+grep -qF '](../../0532-feat-second.md)' "$d/issues/epic/415/0531-bug-first.md" || fail "改名した issue の中の参照が張り替わっていない"
+grep -qF '](epic/415/0531-bug-first.md)' "$d/issues/0532-feat-second.md" || fail "他の issue からの参照が張り替わっていない"
+grep -qF 'issues/epic/415/0531-bug-first.md' "$d/docs/x.md" || fail "issues/ の外からの参照が張り替わっていない"
 [ -z "$(git -C "$d" grep -lF 'new-' || true)" ] || fail "旧名の参照が残っている"
 grep -q '^R' <<< "$(git -C "$d" diff --cached --name-status)" || fail "git mv で改名していない (index に rename が無い)"
 
@@ -94,5 +95,16 @@ g "$d" init -q; g "$d" add -A; g "$d" commit -qm base
 g "$d" update-ref refs/remotes/origin/master HEAD
 out="$(cd "$d" && "$SCRIPT")" || fail "999 と 1000 があるときに失敗した: $out"
 [ -f "$d/issues/1001-bug-x.md" ] || fail "999 と 1000 があるとき仮の名前が 1001 にならない: $(find "$d/issues" -name '*.md')"
+
+# ⑤ 番号なしから複数の仮ファイルを採番し、最低幅を維持する。
+d="$work/first"
+mkdir -p "$d/issues"
+printf '# new (bug): a\n' > "$d/issues/new-bug-a.md"
+printf '# new (bug): b\n' > "$d/issues/new-bug-b.md"
+g "$d" init -q; g "$d" add -A; g "$d" commit -qm drafts
+g "$d" update-ref refs/remotes/origin/master HEAD
+out="$(cd "$d" && "$SCRIPT")" || fail "番号なしの repo で失敗した: $out"
+grep -qxF '# 0001 (bug): a' "$d/issues/0001-bug-a.md" || fail "最初の仮の名前や見出しが 0001 になっていない"
+grep -qxF '# 0002 (bug): b' "$d/issues/0002-bug-b.md" || fail "2 つ目の仮の名前や見出しが 0002 になっていない"
 
 printf '✓ issue_number_drafts.sh\n'

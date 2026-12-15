@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# 番号が 1000 を超えた後の採番と重複の検査。
+# 新規採番の最低幅と、既存の桁数が混ざる状態での重複の検査。
 #
-#   ① scripts/issue_next_number.sh は 999 と 1000 を数値で比べる (文字列の sort は 999 を 1000 より後に置く)。
-#      作業ツリーに無く ref にだけある 4 桁の番号も数える。ゼロ埋めの 3 桁は 999 まで
-#   ② tests/issues/test_issue_numbers_unique.sh は 4 桁の番号の重複を落とす (3 桁で切り出すと別の値になって見逃す)
+#   ① scripts/issue_next_number.sh は数値の最大 + 1 を最低 4 桁で返す。
+#   ② tests/issues/test_issue_numbers_unique.sh は幅や置き場が違っても同じ番号を重複として扱う。
 set -euo pipefail
 unset CDPATH
 # 利用者の git の設定を読まない (`core.quotePath = false` を設定していると、ls-tree が非 ASCII の名前に引用符を付ける既定の形を再現できない)
@@ -33,9 +32,21 @@ new_repo() {
 
 next_in() { (cd "$1" && "$NEXT" origin/master); }
 
-# ① 3 桁だけ: ゼロ埋めを保つ
+# ① 最初と、3 桁の既存番号からの採番は最低 4 桁。
+d="$work/empty"; new_repo "$d" README.md
+[ "$(next_in "$d")" = 0001 ] || fail "最初の番号が 0001 にならない: $(next_in "$d")"
 d="$work/three"; new_repo "$d" 007-a.md done/010-b.md
-[ "$(next_in "$d")" = 011 ] || fail "3 桁だけのとき 011 にならない: $(next_in "$d")"
+[ "$(next_in "$d")" = 0011 ] || fail "3 桁だけのとき 0011 にならない: $(next_in "$d")"
+d="$work/mixed-width"; new_repo "$d" 693-a.md done/0692-b.md
+[ "$(next_in "$d")" = 0694 ] || fail "幅の異なる番号を数えて 0694 にならない: $(next_in "$d")"
+
+# ① 0999 の次は 1000、9999 の次は 10000。
+d="$work/last-padded"; new_repo "$d" 0999-a.md
+[ "$(next_in "$d")" = 1000 ] || fail "0999 の次が 1000 にならない: $(next_in "$d")"
+d="$work/last-four"; new_repo "$d" 9999-a.md
+[ "$(next_in "$d")" = 10000 ] || fail "9999 の次が 10000 にならない: $(next_in "$d")"
+: > "$d/issues/10001-b.md"
+[ "$(next_in "$d")" = 10002 ] || fail "作業ツリーの 5 桁の番号を数えない: $(next_in "$d")"
 
 # ① 999 と 1000 の跨ぎ (文字列の sort だと 999 が最大に見える)
 d="$work/cross"; new_repo "$d" done/998-a.md 999-b.md epic/900/next/1000-c.md
@@ -48,15 +59,22 @@ g "$d" update-ref refs/remotes/origin/master HEAD; g "$d" reset -q --hard HEAD~1
 [ ! -e "$d/issues/1003-x.md" ] || fail "前提: 作業ツリーに 1003 が残っている"
 [ "$(next_in "$d")" = 1004 ] || fail "ref にだけある 1003 を跨がない: $(next_in "$d")"
 
+# ゼロ埋めした番号が ref にだけあっても 10 進で数える。
+d="$work/ref-padded"; new_repo "$d" 690-a.md
+: > "$d/issues/0693-x.md"; g "$d" add -A; g "$d" commit -qm other
+g "$d" update-ref refs/remotes/origin/master HEAD; g "$d" reset -q --hard HEAD~1
+[ ! -e "$d/issues/0693-x.md" ] || fail "前提: 作業ツリーに 0693 が残っている"
+[ "$(next_in "$d")" = 0694 ] || fail "ref にだけある 0693 を 10 進で数えない: $(next_in "$d")"
+
 # ① 番号でないファイル (new- の仮の名前・README・2 桁・日付で始まる記録) は数えない
 d="$work/noise"; new_repo "$d" 120-a.md new-feat-x.md README.md 99-short.md logs/2026-02-20-150715-incident.md
-[ "$(next_in "$d")" = 121 ] || fail "番号でないファイルを数えた: $(next_in "$d")"
+[ "$(next_in "$d")" = 0121 ] || fail "番号でないファイルを数えた: $(next_in "$d")"
 
 # ① ref にだけある非 ASCII の名前 (git ls-tree が引用符を付ける) も数える
 d="$work/quoted"; new_repo "$d" 130-a.md
 : > "$d/issues/140-bug-日本語.md"; g "$d" add -A; g "$d" commit -qm other
 g "$d" update-ref refs/remotes/origin/master HEAD; g "$d" reset -q --hard HEAD~1
-[ "$(next_in "$d")" = 141 ] || fail "ref にだけある非 ASCII の名前 (140) を数えない: $(next_in "$d")"
+[ "$(next_in "$d")" = 0141 ] || fail "ref にだけある非 ASCII の名前 (140) を数えない: $(next_in "$d")"
 
 # ① ref を省くと origin の既定のブランチ (origin/HEAD) を数える。サブディレクトリから相対パスで起動しても動く
 d="$work/defref"; new_repo "$d" 150-a.md
@@ -66,7 +84,7 @@ g "$d" update-ref refs/remotes/origin/main HEAD; g "$d" reset -q --hard HEAD~1
 g "$d" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 mkdir -p "$d/sub/dir" "$d/bin"; cp -R "$ROOT_DIR/scripts" "$d/scripts"; cp -RL "$ROOT_DIR/bin/lib" "$d/bin/lib" # 採番の道具は bin/lib/git_location_env.sh (devtool/lib への symlink) も読む
 got="$(cd "$d/sub/dir" && ../../scripts/issue_next_number.sh)" || fail "サブディレクトリから相対パスで起動して落ちた"
-[ "$got" = 161 ] || fail "ref を省いたとき origin/HEAD (origin/main) の 160 を数えない: $got"
+[ "$got" = 0161 ] || fail "ref を省いたとき origin/HEAD (origin/main) の 160 を数えない: $got"
 
 # ① repo が自分の採番の道具 (bin/next-issue-number) を持つなら、番号を出さずにそれを案内する (入れ子の issues/ と通しで採番する repo で
 #    直下だけを数えると、入れ子の側の番号を取り直す)
@@ -91,4 +109,17 @@ grep -qF '番号 1000:' "$work/dup4.log" || { cat "$work/dup4.log" >&2; fail "�
 d="$work/uniq4"; mkdir -p "$d/issues"; : > "$d/issues/1000-a.md"; : > "$d/issues/1001-b.md"; : > "$d/issues/100-c.md"
 bash "$UNIQUE" "$d/issues" > "$work/uniq4.log" 2>&1 || { cat "$work/uniq4.log" >&2; fail "1000・1001・100 を重複と読んだ"; }
 
-printf '✓ issue 番号の 4 桁: 採番 (3 桁のゼロ埋め・999 と 1000 の跨ぎ・ref にだけある番号・番号でないファイルと日付の記録・ref にだけある非 ASCII の名前・既定の ref と相対パスでの起動・repo の採番の道具への案内) / 重複の検査 (4 桁の重複・別の番号)\n'
+d="$work/dupmixed"
+mkdir -p "$d/issues/done"
+: > "$d/issues/694-a.md"
+: > "$d/issues/done/0694-b.md"
+if bash "$UNIQUE" "$d/issues" > "$work/dupmixed.log" 2>&1; then
+  fail "694 と 0694 を同じ番号として扱わない"
+fi
+for expected in '番号 694:' 'issues/694-a.md' 'issues/done/0694-b.md'; do
+  grep -qF "$expected" "$work/dupmixed.log" || { cat "$work/dupmixed.log" >&2; fail "表記違いの重複報告に $expected が無い"; }
+done
+mv "$d/issues/done/0694-b.md" "$d/issues/done/0695-b.md"
+bash "$UNIQUE" "$d/issues" > "$work/dupmixed.log" 2>&1 || { cat "$work/dupmixed.log" >&2; fail "694 と 0695 を重複と読んだ"; }
+
+printf '✓ 新規採番の最低 4 桁・既存の桁数・重複を確認\n'

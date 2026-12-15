@@ -16,7 +16,7 @@
 #   1. repo root から `issues/` 配下の `new-*.md` (実体) を集める。0 件なら何もしない
 #   2. 次の番号 = working tree と <ref> の `issues/` の `NNN-*.md` の最大 + 1 (issue 規約の採番と同じ母集合)。
 #      パスの辞書順に 1 つずつ振る
-#   3. `git mv` で `NNN-<type>-<slug>.md` へ改名し、1 行目の `# new (` を `# NNN (` へ書き換える
+#   3. 最低 4 桁で番号を付け、`git mv` で `NNN-<type>-<slug>.md` へ改名する。1 行目の `# new (` も `# NNN (` へ書き換える
 #   4. 追跡している text ファイル中の旧ファイル名 (`new-<type>-<slug>.md`) を新しい名前へ置き換える
 #      (同じディレクトリ内の改名なのでリンクの相対部分は変わらない)
 #
@@ -78,7 +78,7 @@ n="$(issue_max_number "$ref")"
 
 for f in "${drafts[@]}"; do
   n=$((n + 1))
-  num="$(printf '%03d' "$n")"
+  num="$(issue_format_new_number "$n")"
   old="${f##*/}"
   new="$num-${old#new-}"
   git mv -- "$f" "${f%/*}/$new"

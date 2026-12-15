@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 次に採番する issue の番号を出す (999 までは 3 桁のゼロ埋め、1000 からは桁が増える)。
+# 次に採番する issue の番号を出す (最低 4 桁のゼロ埋め)。
 #
 #   scripts/issue_next_number.sh [<数える ref>]     (ref を省くと origin/HEAD が指すブランチ。無ければ origin/master)
 #
@@ -29,4 +29,4 @@ git rev-parse --verify -q "$ref^{commit}" >/dev/null || { echo "issue_next_numbe
 [ -d issues ] || { echo "issue_next_number: $root に issues/ が無い" >&2; exit 1; }
 
 max="$(issue_max_number "$ref")"
-printf '%03d\n' "$((max + 1))"
+issue_format_new_number "$((max + 1))"

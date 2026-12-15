@@ -48,8 +48,8 @@ fi
 total=$(printf '%s\n' "$files" | wc -l | tr -d ' ')
 
 # basename の先頭の番号 (3 桁以上の数字) を取り出して重複を数える。🚨 3 桁で切り出さない: 1000 番以降はファイル名のまま残り、
-# `1000-a.md` と `1000-b.md` が別の値になって重複を見逃す
-numbers=$(printf '%s\n' "$files" | sed 's|.*/||; s|^\([0-9]\{3,\}\)-.*|\1|')
+# `1000-a.md` と `1000-b.md` が別の値になって重複を見逃す。先頭のゼロを除き、`694` と `0694` も同値とする。
+numbers=$(printf '%s\n' "$files" | sed 's|.*/||; s|^\([0-9]\{3,\}\)-.*|\1|; s|^0*\([0-9]\)|\1|')
 dups=$(printf '%s\n' "$numbers" | sort | uniq -d)
 
 if [ -n "$dups" ]; then
@@ -58,7 +58,7 @@ if [ -n "$dups" ]; then
     [ -n "$n" ] || continue
     printf '  番号 %s:\n' "$n" >&2
     # grep はパイプ終端に置かない (pipefail + grep -q の判定反転を避ける形に揃える)
-    printf '%s\n' "$files" | sed -n "s|\(.*/${n}-.*\)|    \1|p" >&2
+    printf '%s\n' "$files" | sed -n "s|\(.*/0*${n}-.*\)|    \1|p" >&2
   done <<< "$dups"
   printf '\n  直し方: 参照の少ない側を空き番号へ改番する。参照は\n' >&2
   printf '    grep -rn "<番号>" . --exclude-dir=.git --exclude-dir=tmp\n' >&2

@@ -1,10 +1,15 @@
 # shellcheck shell=bash
 # issue の番号を数える関数 (issue_next_number.sh・issue_number_drafts.sh が source する)。cwd は repo の root。
 #
-# 番号はファイル名の先頭の「3 桁以上の数字 + - + 英字 (種別)」。999 までは 3 桁のゼロ埋め、1000 からは桁が増える。
+# 番号はファイル名の先頭の「3 桁以上の数字 + - + 英字 (種別)」。既存の 3 桁も引き続き数える。
 # 🚨 「-」の後の英字まで見る: 日付で始まる記録 (`2026-02-20-….md`。issues/ の下に置く repo がある) を番号 2026 と読まない。
 # 🚨 3 桁を決め打たない (`^[0-9]{3}-`・`cut -c1-3`・`[0-9][0-9][0-9]-*.md`) / 文字列で並べ替えない (`sort` は `999-` を `1000-` より後に置く)。
 # どちらも 1000 番以降を数えず、次の採番が既にある番号を取り直す。
+
+# issue_format_new_number <10 進の番号>: 新規採番は最低 4 桁にゼロ埋めする。
+issue_format_new_number() {
+  printf '%04d\n' "$1"
+}
 
 # issue_default_ref: ref を渡さないときに数える ref (origin/HEAD が指すブランチ。無い・指す先が消えているなら origin/master)。
 issue_default_ref() {

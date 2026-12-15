@@ -1,6 +1,6 @@
 ---
 name: start-issues-ops
-version: 1.1.0
+version: 1.2.0
 description: repo の root に issues/ を作り、dotfiles の issues/README.md を持ち込んで issue 運用を始める。claim (next/) を使うかと commit するかはユーザーに聞く。「issue運用を始めて」「issuesディレクトリを作って」「start-issues-ops」で発火。
 ---
 
@@ -41,6 +41,7 @@ hook が注入する。README には写さない。
      - **他の repo からも呼べる道具** (パスを `~/dotfiles/scripts/…` に書き換えて残す): 採番の `issue_next_number.sh`、
        claim の `issue_claim.sh` (Go で dotfiles の `issue-claim` を建てる)、完了の `issue_done.sh` (`epic/<name>/done/` も扱う)。
        glogx の issues viewer (`i` キー) もその repo の `issues/` を読む
+     - 新規採番の出力は最低 4 桁（`0001`・`0694`・`1846`、`10000` 以上はそのまま）。repo 独自の採番を案内する場合も出力を確認する。既存のファイル名・番号・参照は移行しない
      - **dotfiles にしか無いもの** (消すか、その repo の同等物に置き換える): `tests/issues/` の検査、`githooks/pre-push`、
        pro-con 用の `issue_number_drafts.sh`、`audit-log`、経緯の節
    - 次のセッションから適用される hook: 規約の注入 (`issue-rules-inject.sh`。本体・claim・反証レビュー・検証レポートの移し方)、
