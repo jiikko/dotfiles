@@ -23,7 +23,7 @@ unset GOENV
 # どれも立っていないが、立っている環境では setup.sh の hash の記録・claude のリンク・go env の書き先が HOME の外へ出る)。
 # 🚨 落とせないもの: setup.sh は ~/dotfiles (= この repo へのリンク) の git config に core.hooksPath を書く。値は同じなので害は無いが、
 # 隔離はされていない
-unset XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME CLAUDE_HOME CLAUDE_CONFIG_DIR
+unset XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME CLAUDE_HOME CLAUDE_CONFIG_DIR CODEX_HOME
 # Terminal プロファイル適用は実ユーザー状態に触れる (defaults/osascript は HOME 隔離が
 # 効かない) ため必ず skip する
 export DOTFILES_SKIP_TERMINAL_PROFILE=1
@@ -95,6 +95,8 @@ ensure_config_link "$HOME/.config/nvim/init.lua" "$HOME/dotfiles/_nviminit.lua"
 ensure_config_link "$HOME/.config/nvim/lazy-lock.json" "$HOME/dotfiles/_lazy-lock.json"
 ensure_config_link "$HOME/.tmux.conf" "$HOME/dotfiles/_tmux.conf"
 ensure_config_link "$HOME/.config/container/config.toml" "$HOME/dotfiles/_container-config.toml"
+ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/agent.md"
+cmp -s "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/agent.md"
 
 # .claude directory: agents/skills should be real dirs with individual symlinks
 if [[ -L "$HOME/.claude/agents" ]]; then
@@ -126,6 +128,7 @@ ln -sfn "$HOME/dotfiles/_claude/agents" "$HOME/.claude/agents"
 ln -sfn "$HOME/dotfiles/_claude/skills" "$HOME/.claude/skills"
 # run setup.sh again
 HOME="$HOME" "$ROOT_DIR/setup.sh"
+ensure_config_link "$HOME/.codex/AGENTS.md" "$HOME/dotfiles/agent.md"
 if [[ -L "$HOME/.claude/agents" ]]; then
   print -u2 "Migration failed: ~/.claude/agents is still a symlink"
   exit 1
