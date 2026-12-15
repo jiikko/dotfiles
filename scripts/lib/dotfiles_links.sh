@@ -17,13 +17,63 @@ dotfiles_links_find_deep() {
 # 外したリンクは検査も掃除も見ない
 dotfiles_links_nl_glob() { printf '*\n*'; }
 
-# dotfiles_links_scan: setup.sh がリンクを張る場所の symlink を 1 行 1 本で出す。
-# setup.sh が $HOME 直下・~/.claude・~/.config 以外へ張り始めたら、ここに根を足す。
-# $HOME 直下だけ深さ 1 (ホーム全部の走査になるため)。
-dotfiles_links_scan() {
-  find "$HOME" -maxdepth 1 -type l ! -path "$(dotfiles_links_nl_glob)" 2>/dev/null
+# setup.sh が管理する $HOME 直下・~/.claude・~/.config のリンクだけを列挙する。
+# ~/.codex 自体は利用者のプロファイル。壊れたリンクでも保持するため、HOME 直下の列挙から外す。
+# 大文字小文字を区別しない環境では .CoDeX も同じ場所を指す。中身も掃除の対象にしない。
+dotfiles_links_candidates() {
+  # $HOME 直下だけ深さ 1 (ホーム全部の走査になるため)。
+  find "$HOME" -maxdepth 1 -type l ! -iname '.codex' ! -path "$(dotfiles_links_nl_glob)" 2>/dev/null
   dotfiles_links_find_deep "$HOME/.claude"
   dotfiles_links_find_deep "$HOME/.config"
+  return 0
+}
+
+# 明示した CODEX_HOME のプロファイルのリンクと AGENTS.md だけを保護する。
+# ./ や既存ディレクトリの別名に対応するため親の同一性を確認するが、リンク自身は解決しない。
+dotfiles_link_is_codex_entry() {
+  local link="$1" profile="$2" link_parent="" profile_parent=""
+  if [ "$link" = "$profile" ] || [ "$link" = "${profile%/}/AGENTS.md" ]; then
+    return 0
+  fi
+  link_parent="${link%/*}"
+  profile_parent="${profile%/*}"
+  if [ "${link##*/}" = "${profile##*/}" ] &&
+     [ "${link_parent:-/}" -ef "${profile_parent:-/}" ]; then
+    return 0
+  fi
+  case "${link##*/}" in
+    [Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]) [ "${link_parent:-/}" -ef "$profile" ] ;;
+    *) return 1 ;;
+  esac
+}
+
+# dotfiles_links_scan: setup.sh と検査が走査する symlink を 1 行 1 本で出す。
+dotfiles_links_scan() {
+  local profile="${CODEX_HOME:-}" link work_dir=""
+  case "$profile" in
+    ''|/*) ;;
+    *)
+      # 相対指定は setup 開始時の物理 cwd が基準。.. は消さず、既存の親の同一性で比較する。
+      if work_dir="$(pwd -P 2>/dev/null)"; then
+        profile="${work_dir%/}/$profile"
+      else
+        profile=""
+      fi
+      ;;
+  esac
+  case "$profile" in
+    /*)
+      while [ "$profile" != / ] && [ "$profile" != "${profile%/}" ]; do
+        profile="${profile%/}"
+      done
+      dotfiles_links_candidates | while IFS= read -r link; do
+        if ! dotfiles_link_is_codex_entry "$link" "$profile"; then
+          printf '%s\n' "$link"
+        fi
+      done
+      ;;
+    *) dotfiles_links_candidates ;;
+  esac
   return 0
 }
 

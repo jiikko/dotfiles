@@ -16,6 +16,10 @@ cd dotfiles
 
 [for Mac](./mac "for Mac")
 
+## エージェントの共通指示
+
+[`_codex/AGENT.md`](_codex/AGENT.md) がリポジトリ横断の正本です。標準の Codex プロファイルでは `./setup.sh` が未使用の `~/.codex/AGENTS.md` にだけリンクします。既存設定は置き換えません。リポジトリ固有の指示の分け方、他の環境からの読み方、戻し方は [共通指示の導入](docs/agent-instructions.md) を参照してください。
+
 ## 設計文書・仕様・調査記録
 
 [`docs/README.md`](docs/README.md) が索引。触る前に読む制約 (glogx の bubbletea、テーマ色、tmux の
