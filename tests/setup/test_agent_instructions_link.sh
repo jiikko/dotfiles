@@ -88,7 +88,7 @@ if HOME="$tmp/missing-home" "$installer" 2>"$tmp/warning"; then
   printf 'Unexpected success without _codex/AGENT.md\n' >&2
   exit 1
 fi
-grep -qF '~/dotfiles/_codex/AGENT.md' "$tmp/warning"
+grep -qF 'ERROR: ~/dotfiles/_codex/AGENT.md' "$tmp/warning"
 check_absent "$tmp/missing-home/.codex"
 
 # リンクだけが残っている場合もリンクを消さず、ソース欠落を報告する。
@@ -100,7 +100,7 @@ if HOME="$tmp/missing-home" "$installer" 2>"$tmp/warning"; then
   printf 'Unexpected success with a missing managed source\n' >&2
   exit 1
 fi
-grep -qF '~/dotfiles/_codex/AGENT.md' "$tmp/warning"
+grep -qF 'ERROR: ~/dotfiles/_codex/AGENT.md' "$tmp/warning"
 test "$(readlink "$missing_profile/AGENTS.md")" = "$missing_source"
 
 printf '%s\n' '[test-agent-instructions-link] fresh, re-run, override, rollback, redirected profiles, legacy preview and conflicts passed'
