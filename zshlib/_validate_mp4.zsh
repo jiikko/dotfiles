@@ -32,16 +32,30 @@ source "${${(%):-%x}:A:h}/_ffprobe_helpers.zsh"
 # 従来出力や validate-mp4 単体利用 (--mark のリネーム) で誤 NG が出る。
 __VALIDATE_MP4_DECODE_ERROR_RE='corrupt|Invalid NAL|Error splitting|Invalid data found|moov atom not found|Error while decoding'
 
-# inner: 単一ファイルのフルデコード検証 (フィルタリングや表示はしない=outer の責務)
+# 判定材料を __VALIDATE_MP4_DETAIL に積む (decode-error / truncated のときだけ)。
+# 引数: declared actual_hms ff_rc decode_log
+# ffmpeg の進捗行 (frame= で始まる行) は数万行になるので除き、警告行だけを末尾 5 行残す。
+__validate_mp4_set_detail() {
+  local warn_lines
+  warn_lines=$(print -r -- "$4" | tr '\r' '\n' | grep -vE '^(frame|size)=' | tail -n 5 || true)
+  __VALIDATE_MP4_DETAIL="declared=${1}s decoded_end=${2:-なし} ffmpeg_rc=${3}"
+  [[ -n "$warn_lines" ]] && __VALIDATE_MP4_DETAIL+=$'\n'"$warn_lines"
+  return 0
+}
+
+# 1 回分の検証 (読み直しは呼び出し側 __validate_mp4_check の責務)
 # $1: ファイルパス (呼び出し側が「検証対象の .mp4」と判断済みである前提)
 # 戻り値: 0=正常 / 1=破損 (REPLY=理由)
 # REPLY: NG 理由 (unreadable/no-video/no-audio/decode-error/truncated/trim-drops-audio)
+# __VALIDATE_MP4_DETAIL: decode-error / truncated のときの判定材料 (それ以外は空)
 #
 # チェックは上から順に実行し、最初に引っかかった理由で早期確定する。
-__validate_mp4_check() {
+__validate_mp4_check_once() {
   emulate -L zsh
   local file="$1"
   local declared vcodec acodec acodec_names decode_log actual_hms truncated cn trim_risk
+  local -i ff_rc=0
+  __VALIDATE_MP4_DETAIL=""
 
   # --- チェック1: コンテナが読めるか (ffprobe一発, 速い) ---
   declared=$(__ff_format_field "$file" format=duration || true)
@@ -71,14 +85,17 @@ __validate_mp4_check() {
   # --- チェック4+5: 全デコード1パスで「破損」と「実デコード終端」を両方取る (重い) ---
   # -stats で進捗の time= を強制出力させ、最後の time= を実デコード終端とみなす。
   #
-  # 🚨 ffmpeg の exit code は意図的に見ない (|| true で捨てる)。破損判定は exit code でなく
+  # 🚨 ffmpeg の exit code は NG の判定に使わない。破損判定は exit code でなく
   # DECODE_ERROR_RE の特定文字列マッチで行う (理由は上の DECODE_ERROR_RE コメント参照)。
+  # ff_rc は NG のときの判定材料として表示するだけ。
   # ffmpeg/ffprobe 不在の環境ではチェック1 の ffprobe が空を返し unreadable で確定するため
   # ここに到達しない。この前提が崩れない限り exit code 判定は追加しない。
-  decode_log=$(ffmpeg -v warning -stats -i "$file" -f null - 2>&1 || true)
+  decode_log=$(ffmpeg -v warning -stats -i "$file" -f null - 2>&1) || ff_rc=$?
+  actual_hms=$(print -r -- "$decode_log" | grep -oE 'time=[0-9:.]+' | tail -n1 | cut -d= -f2 || true)
 
   # チェック4: デコードエラー
   if print -r -- "$decode_log" | grep -qE "$__VALIDATE_MP4_DECODE_ERROR_RE"; then
+    __validate_mp4_set_detail "$declared" "$actual_hms" "$ff_rc" "$decode_log"
     REPLY="decode-error"; return 1
   fi
 
@@ -86,10 +103,10 @@ __validate_mp4_check() {
   # 「宣言 duration より実デコード終端が 10s 以上手前」= シークバーは長いのに途中で止まる状態のみ
   # NG とする (declared - actual > 10)。実デコード終端が宣言より長いケースは NG にしない
   # (絶対値化すると latent bug になるため directional のまま維持すること)。
-  actual_hms=$(print -r -- "$decode_log" | grep -oE 'time=[0-9:.]+' | tail -n1 | cut -d= -f2 || true)
   if [[ -n "$actual_hms" ]]; then
     truncated=$(awk -F: -v d="$declared" '{ a=($1*3600)+($2*60)+$3; print (d-a>10)?1:0 }' <<< "$actual_hms")
     if [[ "$truncated" == "1" ]]; then
+      __validate_mp4_set_detail "$declared" "$actual_hms" "$ff_rc" "$decode_log"
       REPLY="truncated"; return 1
     fi
   fi
@@ -113,6 +130,33 @@ __validate_mp4_check() {
   REPLY=""; return 0
 }
 
+# inner: 単一ファイルの検証 (フィルタリングや表示はしない=outer の責務)
+# 読み取り由来の NG は 1 回だけ読み直し、2 回目で正常なら NG にしない。
+#
+# 読み直す理由: 読み取りが 1 回失敗してデコードが手前で止まると truncated / decode-error になり、
+# av1ify は出力をリネームする。同じファイルを後から検証したら正常だった例がある
+# (2026-12-16 実測。当時のログは残っておらず、読み取りの失敗だったことは推定)。
+# 壊れたファイルは読み直しても同じ NG になるので、読み直しで検出力は落ちない。
+# trim-drops-audio は音声コーデックで決まる判定なので読み直さない。
+# 戻り値・REPLY は __validate_mp4_check_once と同じ。
+__validate_mp4_check() {
+  emulate -L zsh
+  local first_reason first_detail
+  # ${var//pat/repl} の repl 側では $'\n' が展開されないので、変数に入れて渡す
+  local nl=$'\n'
+  __validate_mp4_check_once "$1" && return 0
+  first_reason="$REPLY"; first_detail="$__VALIDATE_MP4_DETAIL"
+  if [[ "$first_reason" != "trim-drops-audio" ]]; then
+    if __validate_mp4_check_once "$1"; then
+      print -ru2 -- "🚨 検証の 1 回目は ${first_reason} だったが、読み直したら正常だったので NG にしません (一過性の読み取り失敗の疑い)"
+      [[ -n "$first_detail" ]] && print -ru2 -- "   1 回目の判定材料: ${first_detail//$nl/$nl   }"
+      REPLY=""; return 0
+    fi
+  fi
+  [[ -n "$__VALIDATE_MP4_DETAIL" ]] && print -ru2 -- "🚨 検証 NG (${REPLY}) の判定材料: ${__VALIDATE_MP4_DETAIL//$nl/$nl   }"
+  return 1
+}
+
 __validate_mp4_usage() {
   print -u2 -- "Usage: validate-mp4 [--mark] [--limit N] <file.mp4|glob> ..."
   print -u2 -- "       --mark     破損のみ <name>.broken(reason).mp4 にリネーム (正常はリネームしない)"
@@ -125,6 +169,9 @@ __validate_mp4_usage() {
   print -u2 -- "    decode-error  ... 全デコードで破損フレーム検出"
   print -u2 -- "    truncated     ... 宣言durationより実デコード終端が大きく手前で切れている"
   print -u2 -- "    trim-drops-audio ... 再生可だがMP4音声が非AAC(mp3等)。QuickTime/Finder等のトリムで音声が無言で消える"
+  print -u2 -- ""
+  print -u2 -- "  trim-drops-audio 以外の NG は 1 回読み直し、2 回目で正常なら NG にしない (一過性の読み取り失敗の吸収)。"
+  print -u2 -- "  NG のときは判定材料 (宣言duration・デコード終端・ffmpeg の終了コード・警告行) を stderr に出す。"
 }
 
 # 既に判定済み (broken(...) / -enc 派生) はスキップ。

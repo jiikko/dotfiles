@@ -43,15 +43,25 @@ EOF
 chmod +x "$MOCK_BIN_DIR/ffprobe"
 
 # ffmpeg モック (フルデコードログを stderr に出す):
-#   MOCK_DECODE_LOG  デコードログ全文 (未設定=clean な time=00:00:10.00)
+#   MOCK_DECODE_LOG        デコードログ全文 (未設定=clean な time=00:00:10.00)
+#   MOCK_DECODE_LOG_FIRST  1 回目の呼び出しだけに使うログ (MOCK_FFMPEG_COUNT_FILE と併用)
+#   MOCK_FFMPEG_COUNT_FILE 呼び出しのたびに 1 行足すファイル (回数 = 行数)
+#   MOCK_FFMPEG_RC         終了コード (未設定=0)
 cat > "$MOCK_BIN_DIR/ffmpeg" <<'EOF'
 #!/usr/bin/env sh
-if [ -n "${MOCK_DECODE_LOG-}" ]; then
+n=1
+if [ -n "${MOCK_FFMPEG_COUNT_FILE-}" ]; then
+  echo x >> "$MOCK_FFMPEG_COUNT_FILE"
+  n=$(wc -l < "$MOCK_FFMPEG_COUNT_FILE" | tr -d ' ')
+fi
+if [ "$n" = 1 ] && [ -n "${MOCK_DECODE_LOG_FIRST-}" ]; then
+  printf '%s\n' "$MOCK_DECODE_LOG_FIRST" >&2
+elif [ -n "${MOCK_DECODE_LOG-}" ]; then
   printf '%s\n' "$MOCK_DECODE_LOG" >&2
 else
   printf 'frame=  240 fps=0.0 q=-0.0 size=N/A time=00:00:10.00 bitrate=N/A speed=20x\n' >&2
 fi
-exit 0
+exit "${MOCK_FFMPEG_RC-0}"
 EOF
 chmod +x "$MOCK_BIN_DIR/ffmpeg"
 
@@ -80,6 +90,33 @@ assert_eq() {  # <actual> <expected> <message>
   fi
 }
 
+assert_contains() {  # <haystack> <needle> <message>
+  if [[ "$1" == *"$2"* ]]; then
+    printf '✓ %s\n' "$3"
+  else
+    printf '✗ %s (見つからない: %q / 出力: %q)\n' "$3" "$2" "$1"; return 1
+  fi
+}
+assert_not_contains() {  # <haystack> <needle> <message>
+  if [[ "$1" != *"$2"* ]]; then
+    printf '✓ %s\n' "$3"
+  else
+    printf '✗ %s (含まれてはならない: %q / 出力: %q)\n' "$3" "$2" "$1"; return 1
+  fi
+}
+# ffmpeg の呼び出し回数も確かめる。呼び出し側はサブシェル ( ... ) で囲む (export が漏れないように)
+assert_check_calls() {  # <file> <expected_rc> <expected_reason> <expected_ffmpeg_calls> <message>
+  local count_file="$TEST_TMP/ffmpeg.count"
+  : > "$count_file"
+  export MOCK_FFMPEG_COUNT_FILE="$count_file"
+  assert_check "$1" "$2" "$3" "$5" || return 1
+  assert_eq "$(wc -l < "$count_file" | tr -d ' ')" "$4" "$5 (ffmpeg の呼び出し回数)"
+}
+# inner が stderr に出した診断だけを返す (ffmpeg の出力は inner が内部で取り込む)
+stderr_of_check() {  # <file>
+  __validate_mp4_check "$1" 2>&1 >/dev/null || true
+}
+
 printf '\n=== validate-mp4 Tests ===\n\n'
 touch "$TEST_TMP/x.mp4"
 F="$TEST_TMP/x.mp4"
@@ -102,6 +139,46 @@ printf '## inner __validate_mp4_check の契約\n'
 ( export MOCK_ACODEC_NAMES="mp3";                                       assert_check "$F" 1 "trim-drops-audio" "非AAC音声 → trim-drops-audio" )
 ( export MOCK_ACODEC_NAMES="aac
 mp3";                                                                   assert_check "$F" 1 "trim-drops-audio" "複数音声に非AAC混在 → trim-drops-audio" )
+
+printf '\n## 読み直し: 1 回の読み取り失敗を NG にしない\n'
+FULL_LOG='frame=1800 fps=0.0 q=-0.0 size=N/A time=00:01:00.00 bitrate=N/A speed=20x'
+CUT_LOG='frame=30 fps=0.0 q=-0.0 size=N/A time=00:00:01.00 bitrate=N/A speed=20x'
+ERR_LOG="frame=30 fps=0.0 q=-0.0 size=N/A time=00:00:01.00 bitrate=N/A speed=20x
+[h264 @ 0x0] corrupt decoded frame"
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_DECODE_LOG_FIRST="$CUT_LOG"
+  assert_check_calls "$F" 0 "" 2 "1回目だけ truncated → 読み直して正常なら NG にしない" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_DECODE_LOG_FIRST="$ERR_LOG"
+  assert_check_calls "$F" 0 "" 2 "1回目だけ decode-error → 読み直して正常なら NG にしない" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$CUT_LOG"
+  assert_check_calls "$F" 1 "truncated" 2 "2回とも truncated → NG のまま" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG"
+  assert_check_calls "$F" 0 "" 1 "正常なら読み直さない (デコードは 1 回)" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_ACODEC_NAMES=mp3
+  assert_check_calls "$F" 1 "trim-drops-audio" 1 "trim-drops-audio は読み直さない" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_FFMPEG_RC=1
+  assert_check_calls "$F" 0 "" 1 "ffmpeg の終了コードが非 0 でもログが正常なら NG にしない" )
+
+printf '\n## NG の判定材料 (stderr)\n'
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_DECODE_LOG_FIRST="$CUT_LOG" MOCK_FFMPEG_COUNT_FILE="$TEST_TMP/diag1.count"
+  : > "$MOCK_FFMPEG_COUNT_FILE"
+  out=$(stderr_of_check "$F")
+  assert_contains "$out" "読み直したら正常" "一過性だったことを知らせる"
+  assert_contains "$out" "declared=60.0s decoded_end=00:00:01.00 ffmpeg_rc=0" "1回目の判定材料を出す" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$ERR_LOG" MOCK_FFMPEG_RC=2
+  out=$(stderr_of_check "$F")
+  assert_contains "$out" "検証 NG (decode-error)" "NG の理由を出す"
+  assert_contains "$out" "ffmpeg_rc=2" "ffmpeg の終了コードを出す"
+  assert_contains "$out" "corrupt decoded frame" "ffmpeg の警告行を出す"
+  assert_not_contains "$out" "frame=30" "進捗行は出さない"
+  assert_not_contains "$out" "\$'" "改行を \$'\\n' の文字のまま出さない" )
+
+# --mark 経由 (outer) でも、読み直しで正常なファイルはリネームしない
+FLAKY="$TEST_TMP/flaky.mp4"; touch "$FLAKY"
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_DECODE_LOG_FIRST="$CUT_LOG" MOCK_FFMPEG_COUNT_FILE="$TEST_TMP/flaky.count"
+  : > "$MOCK_FFMPEG_COUNT_FILE"
+  validate_mp4 --mark "$FLAKY" >/dev/null 2>&1 || true )
+assert_eq "$([[ -f "$FLAKY" ]] && echo yes || echo no)" "yes" \
+  "--mark: 1回目だけ NG のファイルはリネームしない"
 
 printf '\n## outer validate_mp4: --mark リネーム\n'
 # 破損 (unreadable) を --mark すると <name>.broken(unreadable).mp4 にリネームされる
