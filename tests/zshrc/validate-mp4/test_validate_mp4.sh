@@ -47,9 +47,13 @@ chmod +x "$MOCK_BIN_DIR/ffprobe"
 #   MOCK_DECODE_LOG_FIRST  1 回目の呼び出しだけに使うログ (MOCK_FFMPEG_COUNT_FILE と併用)
 #   MOCK_FFMPEG_COUNT_FILE 呼び出しのたびに 1 行足すファイル (回数 = 行数)
 #   MOCK_FFMPEG_RC         終了コード (未設定=0)
+#   MOCK_FFMPEG_ARGS_FILE  呼び出しのたびに引数を 1 行足すファイル
 cat > "$MOCK_BIN_DIR/ffmpeg" <<'EOF'
 #!/usr/bin/env sh
 n=1
+if [ -n "${MOCK_FFMPEG_ARGS_FILE-}" ]; then
+  echo "$*" >> "$MOCK_FFMPEG_ARGS_FILE"
+fi
 if [ -n "${MOCK_FFMPEG_COUNT_FILE-}" ]; then
   echo x >> "$MOCK_FFMPEG_COUNT_FILE"
   n=$(wc -l < "$MOCK_FFMPEG_COUNT_FILE" | tr -d ' ')
@@ -171,6 +175,22 @@ printf '\n## NG の判定材料 (stderr)\n'
   assert_contains "$out" "corrupt decoded frame" "ffmpeg の警告行を出す"
   assert_not_contains "$out" "frame=30" "進捗行は出さない"
   assert_not_contains "$out" "\$'" "改行を \$'\\n' の文字のまま出さない" )
+
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$CUT_LOG" MOCK_DECODE_LOG_FIRST="$ERR_LOG" MOCK_FFMPEG_COUNT_FILE="$TEST_TMP/diag2.count"
+  : > "$MOCK_FFMPEG_COUNT_FILE"
+  out=$(stderr_of_check "$F")
+  assert_contains "$out" "x.mp4: 1 回目の検証 NG (decode-error)" "理由が違う 2 回とも NG: 1回目の理由とファイル名を出す"
+  assert_contains "$out" "corrupt decoded frame" "理由が違う 2 回とも NG: 1回目の警告行を出す"
+  assert_contains "$out" "x.mp4: 検証 NG (truncated)" "理由が違う 2 回とも NG: 2回目の理由を出す" )
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$CUT_LOG" MOCK_DECODE_LOG_FIRST="$ERR_LOG" MOCK_FFMPEG_COUNT_FILE="$TEST_TMP/diag3.count"
+  : > "$MOCK_FFMPEG_COUNT_FILE"
+  assert_check "$F" 1 "truncated" "理由が違う 2 回とも NG: 2回目の理由を返す" )
+
+printf '\n## ffmpeg の起こし方\n'
+( export MOCK_DURATION=60.0 MOCK_DECODE_LOG="$FULL_LOG" MOCK_FFMPEG_ARGS_FILE="$TEST_TMP/args.log"
+  : > "$MOCK_FFMPEG_ARGS_FILE"
+  __validate_mp4_check "$F" || true
+  assert_contains "$(cat "$MOCK_FFMPEG_ARGS_FILE")" "-nostdin" "端末の入力を読ませない (q でデコードが止まらない)" )
 
 # --mark 経由 (outer) でも、読み直しで正常なファイルはリネームしない
 FLAKY="$TEST_TMP/flaky.mp4"; touch "$FLAKY"
