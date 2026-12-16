@@ -56,6 +56,11 @@ CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_A
   その commit は、それを含む後の commit の run で確かめ、待ちもそちらに張り直す (`gh run list --commit` は完全な sha で渡す。retro 647)
 - **CI の起動経路を増やしたら (手動起動の入力など)、同じ SHA の複数 run を読み手 (verifier・集計) が区別できるか確かめ、必要な修正を同じ変更で行う** (event・ref・入力・run ID)。
   起動の前に concurrency group と取消の条件も読み、必要な検証の run を取り消さない経路を選ぶ (swift-smbee retro 110)
+- **GITHUB_TOKEN が起こした event (workflow の中の `gh pr merge`・`git push`。dependabot の自動の merge など) は、`workflow_dispatch`・`repository_dispatch` を除いて workflow を起動しない**。
+  その merge の commit には run が無く、上の「範囲で判定する」の対象になる (次の push が workflow を起動したときに、その run が差分ごと確かめる)。
+  自動の merge を入れる・頼るなら、merge を PAT・GitHub App の token か人の手で行う。どちらもしないなら、その commit を未検証として記録する。
+  merge の後に `workflow_dispatch` で起こした run は push の run と別物で、push の run だけを数える verifier (swift-smbee の `bin/ci/verify-agent-push`) は数えない
+  (swift-smbee `issues/231-chore-swift-dependencies-have-no-update-path.md`: dependabot の merge の commit 500d7bc は run 0 件)
 
 ## キャッシュされた緑と path filter は、鍵に数えない入力の変化を見ない
 
