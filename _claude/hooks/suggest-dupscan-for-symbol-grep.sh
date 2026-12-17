@@ -56,7 +56,9 @@ ACTIVE_WINDOW=${DUPSCAN_ACTIVE_WINDOW:-600}
 . "$(dirname "$0")/lib/hook_io.sh" 2>/dev/null || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
-marks="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)/lib/session_marks.py"
+hook_lib="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)/lib"
+marks="$hook_lib/session_marks.py"
+[ -r "$hook_lib/shell_split.py" ] || { printf '⚠ %s: %s が無いので grep のコマンドを読めない\n' "$(basename "$0")" "$hook_lib/shell_split.py" >&2; exit 0; }
 
 input=$(cat)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
@@ -83,8 +85,12 @@ esac
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
 session_root=$root
 # 言語と名前を返す。対象dirの内容を調べて言語を推測しない。
-match=$(HOOK_TOOL="$tool" HOOK_CMD="$cmd" HOOK_INPUT="$input" HOOK_CWD="$cwd" python3 -I - <<'PY' 2>/dev/null
-import json, os, re, shlex
+match=$(HOOK_LIB="$hook_lib" HOOK_TOOL="$tool" HOOK_CMD="$cmd" HOOK_INPUT="$input" HOOK_CWD="$cwd" python3 -I - <<'PY' 2>/dev/null
+import json, os, re, shlex, sys
+
+sys.dont_write_bytecode = True  # hooks/lib に __pycache__ を作らない (python3 -I は PYTHONDONTWRITEBYTECODE を読まない)
+sys.path.insert(0, os.environ['HOOK_LIB'])
+from shell_split import SEPARATORS, split_shell
 
 DECL = r'(?:func|struct|class|enum|protocol|extension|actor|init|var|let|case|typealias)'
 IDENT = r'[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?'
@@ -282,41 +288,6 @@ def not_source_files(paths, extension=".swift"):
             return False
     return True
 
-def split_shell(cmd):
-    # `||` `&&` `;` 改行 `|` で、引用符とバックスラッシュの外にあるものだけで分ける (パターンの中の `|` で割らない)。区切りも要素として残す
-    parts, buf, quote, i = [], [], None, 0
-    while i < len(cmd):
-        c = cmd[i]
-        if quote:
-            buf.append(c)
-            if c == '\\' and quote == '"' and i + 1 < len(cmd):
-                buf.append(cmd[i + 1])
-                i += 1
-            elif c == quote:
-                quote = None
-        elif c == '\\' and i + 1 < len(cmd):
-            buf.append(c)
-            buf.append(cmd[i + 1])
-            i += 1
-        elif c in '\'"':
-            quote = c
-            buf.append(c)
-        else:
-            op = next((o for o in ('||', '&&', ';', '\n', '|') if cmd.startswith(o, i)), None)
-            if op:
-                parts.append(''.join(buf))
-                parts.append(op)
-                buf = []
-                i += len(op)
-                continue
-            buf.append(c)
-        i += 1
-    if quote:
-        # 引用が閉じない: `# it's` のコメントや `$'it\'s'` を引用と取り違えている。後ろの grep を落とさないよう単純な分割に倒す
-        return re.split(r'(\|\||&&|;|\n|\|)', cmd)
-    parts.append(''.join(buf))
-    return parts
-
 SEG_TARGETS = []
 
 def target_dir(targets, cwd):
@@ -412,7 +383,7 @@ else:
     pushed = []    # pushd の前の (cwd_now, grep_dir)。popd で戻す
     subshells = [] # `(` で入った subshell の前の (cwd_now, grep_dir)。`)` で閉じたら戻す
     for seg in parts:
-        if seg in ('||', '&&', ';', '\n', '|'):
+        if seg in SEPARATORS:
             prev = seg
             continue
         after_pipe = prev == '|'

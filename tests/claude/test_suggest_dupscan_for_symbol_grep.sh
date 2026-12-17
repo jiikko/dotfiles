@@ -24,7 +24,7 @@ MARKS="$XDG_CACHE_HOME/claude-dupscan-hooks.marks"
 # Pair the hook with its own no-build companion, independent of the user's installed binary.
 mkdir -p "$TMP_ROOT/tool/_claude/hooks/lib" "$TMP_ROOT/tool/bin"
 cp "$HOOK" "$TMP_ROOT/tool/_claude/hooks/"
-cp "$ROOT_DIR/_claude/hooks/lib/hook_io.sh" "$ROOT_DIR/_claude/hooks/lib/session_marks.py" "$TMP_ROOT/tool/_claude/hooks/lib/"
+cp "$ROOT_DIR/_claude/hooks/lib/hook_io.sh" "$ROOT_DIR/_claude/hooks/lib/session_marks.py" "$ROOT_DIR/_claude/hooks/lib/shell_split.py" "$TMP_ROOT/tool/_claude/hooks/lib/"
 HOOK="$TMP_ROOT/tool/_claude/hooks/suggest-dupscan-for-symbol-grep.sh"
 export CAPABILITY_LOG="$TMP_ROOT/capability.log"
 cat > "$TMP_ROOT/tool/bin/dupscan" <<'CLI'
