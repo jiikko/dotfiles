@@ -96,6 +96,7 @@ func runCommand(args []string) int {
 	pull := fs.String("pull-cmd", "", "shell command run before the build when the restart confirmation is answered with p")
 	stop := fs.String("stop-cmd", "", "shell command that asks the child to exit")
 	stopTimeout := fs.Duration("stop-cmd-timeout", 5*time.Second, "maximum run time for --stop-cmd")
+	stopIndeterminate := fs.Int("stop-cmd-indeterminate-code", 0, "stop-command exit code requiring a clean child exit within --stop-cmd-timeout (0 disables)")
 	termGrace := fs.Duration("term-grace", 5*time.Second, "wait after SIGTERM before SIGKILL")
 	ready := fs.String("ready-cmd", "", "shell command that exits 0 when the child is ready")
 	readyTimeout := fs.Duration("ready-timeout", 120*time.Second, "maximum time to wait for --ready-cmd")
@@ -115,6 +116,14 @@ func runCommand(args []string) int {
 	}
 	if *stopTimeout <= 0 {
 		fmt.Fprintln(os.Stderr, "--stop-cmd-timeout must be positive")
+		return 2
+	}
+	if *stopIndeterminate < 0 || *stopIndeterminate > 125 {
+		fmt.Fprintln(os.Stderr, "--stop-cmd-indeterminate-code must be between 0 and 125")
+		return 2
+	}
+	if *stopIndeterminate != 0 && *stop == "" {
+		fmt.Fprintln(os.Stderr, "--stop-cmd-indeterminate-code requires --stop-cmd")
 		return 2
 	}
 	if *termGrace < 0 {
@@ -140,7 +149,7 @@ func runCommand(args []string) int {
 	}
 	cfg := withTerminals(runner.Config{
 		BuildCommand: *build, PullCommand: *pull, RunArgs: runArgs, StopCommand: *stop,
-		StopCommandTimeout: *stopTimeout, TermGrace: *termGrace,
+		StopCommandTimeout: *stopTimeout, StopCommandIndeterminateCode: *stopIndeterminate, TermGrace: *termGrace,
 		ReadyCommand: *ready, ReadyTimeout: *readyTimeout,
 		IDEnv: *idEnv, ControlPath: resolved, Stdin: os.Stdin,
 		Stdout: os.Stdout, Stderr: os.Stderr,

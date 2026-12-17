@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -19,16 +20,17 @@ import (
 type Config struct {
 	BuildCommand string
 	// PullCommand は再起動の確認で p を選んだときだけ、ビルドの前に走らせる。BuildCommand が要る (main が検査する)
-	PullCommand         string
-	RunArgs             []string
-	StopCommand         string
-	StopCommandTimeout  time.Duration
-	TermGrace           time.Duration
-	ReadyCommand        string
-	ReadyTimeout        time.Duration
-	ReadyInterval       time.Duration
-	ReadyAttemptTimeout time.Duration
-	ReadyCleanupGrace   time.Duration
+	PullCommand                  string
+	RunArgs                      []string
+	StopCommand                  string
+	StopCommandTimeout           time.Duration
+	StopCommandIndeterminateCode int
+	TermGrace                    time.Duration
+	ReadyCommand                 string
+	ReadyTimeout                 time.Duration
+	ReadyInterval                time.Duration
+	ReadyAttemptTimeout          time.Duration
+	ReadyCleanupGrace            time.Duration
 	// OutputDrainTimeout は終了時に子の出力が閉じるのを待つ上限。0 なら 500ms (テストが手順の窓を広げるための差し込み口)。
 	OutputDrainTimeout time.Duration
 	IDEnv              string
@@ -726,8 +728,14 @@ func (a *actor) handleEvent(ev actorEvent) {
 		}
 		a.completeChildExit()
 	case stopDoneEvent:
+		if ev.proc != a.stop {
+			return
+		}
 		a.stop = nil
 		a.stopRunning = false
+		if a.model.State != Stopping {
+			return
+		}
 		if ev.err != nil {
 			reason := "stop-cmd failed: " + ev.err.Error()
 			a.observeChildExit()
@@ -981,6 +989,7 @@ func (a *actor) beginStop() {
 	}
 	if a.cfg.StopCommand != "" {
 		a.model.Message = "停止コマンド実行中 (Ctrl-C で強制終了)"
+		started := time.Now()
 		proc, err := startProcess([]string{a.cfg.StopCommand}, true, a.env(), a.cfg.Stdin, a.sink, a.cfg.StdinIsTerminal)
 		if err != nil {
 			a.transition(Event{Kind: StopCommandFailEvent, Reason: err.Error()})
@@ -992,7 +1001,10 @@ func (a *actor) beginStop() {
 		a.stop = proc
 		a.trackProcess(proc)
 		a.stopRunning = true
-		go func() { a.events <- actorEvent{kind: stopDoneEvent, err: a.waitStopCommand(proc)} }()
+		child := a.child
+		go func() {
+			a.post(actorEvent{kind: stopDoneEvent, proc: proc, err: a.waitStopCommand(proc, child, started)})
+		}()
 		return
 	}
 	a.model.Message = "終了待ち (Ctrl-C で強制終了)"
@@ -1015,23 +1027,46 @@ func (a *actor) beginGroupStop(p *process) {
 	}()
 }
 
-func (a *actor) waitStopCommand(proc *process) error {
-	timer := time.NewTimer(a.cfg.StopCommandTimeout)
-	defer timer.Stop()
+func (a *actor) waitStopCommand(proc, child *process, started time.Time) error {
+	code := a.cfg.StopCommandIndeterminateCode
+	deadline := time.Now().Add(a.cfg.StopCommandTimeout)
+	if code != 0 {
+		deadline = started.Add(a.cfg.StopCommandTimeout)
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
 	select {
 	case <-proc.done:
-		result := proc.wait()
-		if result.Code != 0 {
-			return fmt.Errorf("exit status %d", result.Code)
+	case <-ctx.Done():
+		if code == 0 || !proc.finished.Load() || proc.result.Code != code || !proc.result.reapedAt.Before(deadline) {
+			_ = signalGroup(proc.pid, syscall.SIGTERM)
+			waitForTermBoundary([]*process{proc}, a.cfg.TermGrace)
+			_ = killRemainingGroups([]*process{proc})
+			proc.wait()
+			return errors.New("timeout")
 		}
-		return nil
-	case <-timer.C:
-		_ = signalGroup(proc.pid, syscall.SIGTERM)
-		waitForTermBoundary([]*process{proc}, a.cfg.TermGrace)
-		_ = killRemainingGroups([]*process{proc})
-		proc.wait()
-		return errors.New("timeout")
 	}
+
+	result := proc.wait()
+	if result.Code == 0 {
+		return nil
+	}
+	failure := fmt.Errorf("exit status %d", result.Code)
+	if result.Code != code || !result.reapedAt.Before(deadline) {
+		return failure
+	}
+	// 返答が曖昧なだけでは成功にしない。別の PID を探さず、この要求を始めた時の子の Wait で確認する。
+	select {
+	case <-child.done:
+	case <-ctx.Done():
+	case <-a.actorDone:
+		return failure
+	}
+	// 期限と子の通知が同時に届くと select の順は不定。actor のイベント処理時刻ではなく Wait の時刻を使う。
+	if child.finished.Load() && child.result.Code == 0 && !child.result.reapedAt.Before(started) && child.result.reapedAt.Before(deadline) {
+		return nil
+	}
+	return fmt.Errorf("%w (clean child exit not confirmed)", failure)
 }
 
 // waitForTermBoundary waits until every target process group is gone or the

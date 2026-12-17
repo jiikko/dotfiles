@@ -11,11 +11,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 )
 
 type processResult struct {
-	Code int
-	Err  error
+	Code     int
+	Err      error
+	reapedAt time.Time
 }
 
 type process struct {
@@ -82,7 +84,7 @@ func startProcess(argv []string, shell bool, env []string, stdin io.Reader, sink
 	}()
 	go func() {
 		err := cmd.Wait()
-		result := processResult{Code: processExitCode(cmd.ProcessState, err), Err: err}
+		result := processResult{Code: processExitCode(cmd.ProcessState, err), Err: err, reapedAt: time.Now()}
 		p.result = result
 		p.finished.Store(true)
 		close(p.done)

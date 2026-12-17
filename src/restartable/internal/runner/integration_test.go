@@ -115,21 +115,23 @@ func TestRunnerHelper(t *testing.T) {
 			os.Exit(1)
 		}
 	}
+	stopIndeterminateCode, _ := strconv.Atoi(os.Getenv("RESTARTABLE_TEST_STOP_INDETERMINATE_CODE"))
 	code, err := Run(Config{
-		BuildCommand:        os.Getenv("RESTARTABLE_TEST_BUILD"),
-		PullCommand:         os.Getenv("RESTARTABLE_TEST_PULL"),
-		RunArgs:             []string{"/bin/sh", "-c", os.Getenv("RESTARTABLE_TEST_RUN")},
-		StopCommand:         os.Getenv("RESTARTABLE_TEST_STOP"),
-		StopCommandTimeout:  runnertest.EnvDuration("RESTARTABLE_TEST_STOP_TIMEOUT", 250*time.Millisecond),
-		TermGrace:           runnertest.EnvDuration("RESTARTABLE_TEST_TERM_GRACE", 60*time.Millisecond),
-		ReadyCommand:        os.Getenv("RESTARTABLE_TEST_READY"),
-		ReadyTimeout:        runnertest.EnvDuration("RESTARTABLE_TEST_READY_TIMEOUT", 120*time.Second),
-		ReadyInterval:       runnertest.EnvDuration("RESTARTABLE_TEST_READY_INTERVAL", 500*time.Millisecond),
-		ReadyAttemptTimeout: runnertest.EnvDuration("RESTARTABLE_TEST_READY_ATTEMPT_TIMEOUT", 5*time.Second),
-		ReadyCleanupGrace:   runnertest.EnvDuration("RESTARTABLE_TEST_READY_CLEANUP_GRACE", 30*time.Millisecond),
-		IDEnv:               os.Getenv("RESTARTABLE_TEST_ID_ENV"),
-		ControlPath:         os.Getenv("RESTARTABLE_TEST_SOCKET"),
-		Stdin:               stdin, Stdout: os.Stdout, Stderr: os.Stderr, Headless: os.Getenv("RESTARTABLE_TEST_INTERACTIVE") != "1", StdinIsTerminal: stdinIsTerminal,
+		BuildCommand:                 os.Getenv("RESTARTABLE_TEST_BUILD"),
+		PullCommand:                  os.Getenv("RESTARTABLE_TEST_PULL"),
+		RunArgs:                      []string{"/bin/sh", "-c", os.Getenv("RESTARTABLE_TEST_RUN")},
+		StopCommand:                  os.Getenv("RESTARTABLE_TEST_STOP"),
+		StopCommandIndeterminateCode: stopIndeterminateCode,
+		StopCommandTimeout:           runnertest.EnvDuration("RESTARTABLE_TEST_STOP_TIMEOUT", 250*time.Millisecond),
+		TermGrace:                    runnertest.EnvDuration("RESTARTABLE_TEST_TERM_GRACE", 60*time.Millisecond),
+		ReadyCommand:                 os.Getenv("RESTARTABLE_TEST_READY"),
+		ReadyTimeout:                 runnertest.EnvDuration("RESTARTABLE_TEST_READY_TIMEOUT", 120*time.Second),
+		ReadyInterval:                runnertest.EnvDuration("RESTARTABLE_TEST_READY_INTERVAL", 500*time.Millisecond),
+		ReadyAttemptTimeout:          runnertest.EnvDuration("RESTARTABLE_TEST_READY_ATTEMPT_TIMEOUT", 5*time.Second),
+		ReadyCleanupGrace:            runnertest.EnvDuration("RESTARTABLE_TEST_READY_CLEANUP_GRACE", 30*time.Millisecond),
+		IDEnv:                        os.Getenv("RESTARTABLE_TEST_ID_ENV"),
+		ControlPath:                  os.Getenv("RESTARTABLE_TEST_SOCKET"),
+		Stdin:                        stdin, Stdout: os.Stdout, Stderr: os.Stderr, Headless: os.Getenv("RESTARTABLE_TEST_INTERACTIVE") != "1", StdinIsTerminal: stdinIsTerminal,
 		Presenter: presenter,
 	})
 	if err != nil {
@@ -528,6 +530,98 @@ func TestStopCommandFailureKeepsChildRunningAndPassesID(t *testing.T) {
 	}
 	if code := r.signalAndWait(t, syscall.SIGTERM); code != 143 {
 		t.Fatalf("runner exit code = %d, want 143", code)
+	}
+}
+
+func TestStopCommandIndeterminateRequiresCleanExitOfSupervisedChild(t *testing.T) {
+	for _, tc := range []struct {
+		name                                   string
+		indeterminate, stopStatus, childStatus int
+		childExits, restarted                  bool
+		failure                                string
+	}{
+		{name: "clean exit", indeterminate: 4, stopStatus: 4, childExits: true, restarted: true},
+		{name: "abnormal child exit", indeterminate: 4, stopStatus: 4, childExits: true, childStatus: 7, failure: "exit status 4"},
+		{name: "explicit refusal", indeterminate: 4, stopStatus: 1, childExits: true, failure: "exit status 1"},
+		{name: "legacy command", stopStatus: 4, childExits: true, failure: "exit status 4"},
+		{name: "only an unrelated child exits", indeterminate: 4, stopStatus: 4, failure: "clean child exit not confirmed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			fifo, launched := filepath.Join(dir, "app-input"), filepath.Join(dir, "launched")
+			if err := syscall.Mkfifo(fifo, 0600); err != nil {
+				t.Fatal(err)
+			}
+			run := fmt.Sprintf(`if [ -e %s ]; then exec /bin/sleep 30; fi
+				touch %s; read status < %s; exit "$status"`,
+				runnertest.ShellQuote(launched), runnertest.ShellQuote(launched), runnertest.ShellQuote(fifo))
+			stop := fmt.Sprintf("/bin/true; exit %d", tc.stopStatus)
+			limit := "5s"
+			if tc.childExits {
+				stop = fmt.Sprintf("printf '%%s\n' %d > %s; exit %d", tc.childStatus, runnertest.ShellQuote(fifo), tc.stopStatus)
+			} else {
+				limit = "500ms"
+			}
+			r := startTestRunner(t, map[string]string{
+				"RESTARTABLE_TEST_RUN": run, "RESTARTABLE_TEST_STOP": stop,
+				"RESTARTABLE_TEST_STOP_TIMEOUT":            limit,
+				"RESTARTABLE_TEST_STOP_INDETERMINATE_CODE": strconv.Itoa(tc.indeterminate),
+			})
+			before := r.waitStatus(t, string(Running))
+			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+			defer cancel()
+			got, err := control.Call(ctx, r.path, control.Restart)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.OK != tc.restarted {
+				t.Fatalf("restart result %+v, want OK=%v", got, tc.restarted)
+			}
+			if tc.restarted {
+				after := r.waitStatus(t, string(Running))
+				if before.PID == nil || after.PID == nil || *before.PID == *after.PID ||
+					after.Generation != before.Generation+1 || got.Generation != after.Generation {
+					t.Fatalf("restart did not advance the supervised child: before=%+v restart=%+v after=%+v", before, got, after)
+				}
+			} else {
+				if !strings.Contains(got.Reason, tc.failure) {
+					t.Fatalf("restart result %+v, want failure containing %q", got, tc.failure)
+				}
+				if !tc.childExits {
+					after := r.waitStatus(t, string(Running))
+					if before.PID == nil || after.PID == nil || *before.PID != *after.PID || before.Generation != after.Generation {
+						t.Fatalf("deadline changed the running child: before=%+v after=%+v", before, after)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestIndeterminateStopRejectsChildExitOutsideSameDeadline(t *testing.T) {
+	now := time.Now()
+	a := &actor{cfg: Config{StopCommandTimeout: time.Second, StopCommandIndeterminateCode: 4}}
+	start := now.Add(-2 * time.Second)
+	for _, tc := range []struct {
+		name     string
+		reapedAt time.Time
+		accepted bool
+	}{
+		{"before the stop began", start.Add(-time.Millisecond), false},
+		{"within the shared deadline", start.Add(time.Millisecond), true},
+		{"after the shared deadline", now, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stop := &process{done: make(chan struct{}), result: processResult{Code: 4, reapedAt: start.Add(time.Millisecond)}}
+			stop.finished.Store(true)
+			close(stop.done)
+			child := &process{done: make(chan struct{}), result: processResult{Code: 0, reapedAt: tc.reapedAt}}
+			child.finished.Store(true)
+			close(child.done)
+			if err := a.waitStopCommand(stop, child, start); (err == nil) != tc.accepted {
+				t.Fatalf("stop returned %v, want accepted=%v", err, tc.accepted)
+			}
+		})
 	}
 }
 

@@ -55,7 +55,9 @@ TTY の最下行にはキーと状態が表示され、子の stdout / stderr �
 restartable --build 'make build' --stop-cmd 'curl -fsS -X POST http://127.0.0.1:8080/quit' -- ./bin/server
 ```
 
-`--stop-cmd-timeout` は stop command 自身の上限 (既定 5 秒)、`--term-grace` は強制終了経路で SIGTERM から SIGKILL まで待つ時間 (既定 5 秒) です。
+`--stop-cmd-timeout` は stop command の上限 (既定 5 秒)、`--term-grace` は強制終了経路で SIGTERM から SIGKILL まで待つ時間 (既定 5 秒) です。
+
+正規の終了要求を送った後にアプリが応答より先に閉じる stop command では、その結果だけを別の終了コードに分け、`--stop-cmd-indeterminate-code <code>` で指定できます (`--stop-cmd` 必須、1–125、既定の 0 は無効)。このコードを受けても停止を即成功にせず、要求開始から同じ `--stop-cmd-timeout` の範囲で、監督している同じ子が rc 0 で終わったと確認できた場合にだけ続行します。期限は延びず、子に追加のシグナルは送りません。接続失敗や明示的な拒否は別のコードにしてください。停止コマンドの通常の rc 0 はこれまでどおり、子の終了を待ちます。
 既定の control socket は canonical cwd から決まります。
 
 ## キー
@@ -74,7 +76,7 @@ restartable --build 'make build' --stop-cmd 'curl -fsS -X POST http://127.0.0.1:
 ## 停止の順序
 
 - `--stop-cmd '<command>'` を指定した場合、R / Q / control restart は stop command を実行します。成功後はシグナルを送らず、アプリ自身が終了するのを待ちます。終了確認をアプリ側で出す構成に使えます。
-- stop command が失敗するか `--stop-cmd-timeout` を超えた場合は子へシグナルを送らず running に戻り、エラーを表示します。
+- stop command が失敗するか `--stop-cmd-timeout` を超えた場合 (指定した保留コードで、同じ子の正常終了を確認できない場合も含む) は再起動せず、子へシグナルを送らずにエラーを表示します。子がまだ動いていれば running に戻ります。
 - stop command の成功後、子の終了待ち中に Esc を押すと停止を取り消します。Ctrl-C は待ちを中断し、プロセスグループへ SIGTERM、`--term-grace` 後に SIGKILL を送ります。
 - stop command の成功後にアプリ (子のプロセス) が終わっても、そのプロセスグループに残りのプロセス (アプリが起こした子) がいれば、再起動のビルドの前に SIGTERM、`--term-grace` 後に SIGKILL を送ります。残ったプロセスがポート等を握ったまま新しいアプリと並ぶのを防ぎます。
 - `--stop-cmd` がない場合は、R / Q / control restart でもプロセスグループに SIGTERM を送り、猶予後も残っていれば SIGKILL を送ります。
