@@ -10,24 +10,27 @@ codex で敵対的にレビューした (検出 1 周 + 反証 5 周。最後の
 
 ## 項目
 
-1. **P2: 結果不明のコードで子の終了を待つ間に、子が異常終了すると runner が rc 0 で終わる**
+1. **P2 (636 の決定の見直しの提案): 結果不明のコードで子の終了を待つ間に、子が異常終了すると runner が rc 0 で終わる**
    - 発火条件: `--stop-cmd-indeterminate-code 4` で再起動を要求し、停止コマンドが 4 を返す。待っている間に、監督中の子が rc 7 で終わる
    - 経路: `actor.go` の `stopDoneEvent` で、停止コマンドが失敗し `childResult` がある → `model.go` の `StopCommandFailEvent` の `ChildExited` → `finishStopping` が `ExitCode = 0` で `Exiting` にする
-   - 前からの経路: 指定しない呼び出しでも、停止コマンドが rc≠0 で終わる前に子が異常終了すれば同じく rc 0 になる。今回の変更は、子の終了を待つ分だけこの経路に入る場合を増やした
-   - R6 の実験 (headless の actor で、停止のコード 4 と子の rc 7) で `retCode=0` を確かめた
-   - 直す向き: 子の終了コードを `finishStopping` の終了コードへ渡す (停止の失敗と子の異常終了を、正常の終了と分ける)
+   - この経路は issue 636 の「採らなかった指摘」で、採らないと決めてある (停止を頼んでいる最中の終了は、子の rc が停止の結果か自滅かを区別できない)。
+     `TestStopCommandFailureAfterChildExitExitsAndFailsRestart` が rc 0 を意図して固定している
+   - 見直す理由: コード 4 の待ちは、アプリが終了の要求を受けたこと自体は分からないまま、同じ子の終わり方を見て判定するためのもの。そこで子が rc≠0 で終わったなら、
+     少なくとも「正常に止まった」ではないことは分かっている。今回の変更で、この経路に入る場合が増えた (R6 の実験で、headless の actor で停止のコード 4 と子の rc 7 から `retCode=0`)
+   - 見直すなら、636 の決定と上のテストをどう変えるか (コード 4 の場合だけ子の rc を `finishStopping` に渡すか) を決めてから実装する。決めないまま子の rc を渡すと、636 の決定とテストの両方に反する
 2. **P3: 停止コマンドが子プロセスを残して終わると、その子孫が残ったまま次の起動へ進む**
    - コード 4 を受けた後に子が正常に終わった場合と、期限が来たときに停止コマンドの本体 (leader) が既に終わっていた場合の 2 つで、停止コマンドのプロセスグループが残った (R6 の実験)
-   - 停止コマンドが rc 0 で終わる今までの経路も、停止コマンドの子孫を片付けない。dropbox-multi-video-player-electron の停止コマンド (`bin/app-cdp quit`) は node 1 本で子孫を作らないので、今の利用者では起きない
+   - 停止コマンドが rc 0 で終わる今までの経路も、停止コマンドの子孫を片付けない。issue 586・636 の「自然終了で子孫を消さない」方針は監督中の子の子孫についてのもので、停止コマンドの子孫はその対象の外。dropbox-multi-video-player-electron の停止コマンド (`bin/app-cdp quit`) は node 1 本で子孫を作らないので、今の利用者では起きない
 3. **P3: 大文字と小文字だけが違う `--version` が、同じ置き場を共有する**
    - 大文字小文字を区別しない APFS で `v1.2.3-RC.1` と `v1.2.3-rc.1` を並行で入れると、要求と違うバージョンが起動した (R6 の実験。偽の go を使った)
    - そういう 2 つの tag が実在するかは確かめていない
 4. **P3: `--version` を付けない呼び出しで、実行ファイルの置き場がディレクトリに壊れていると、終了コードが 126 から 1 に変わる**
-   - 今は `-f` を見るので、壊れた置き場を入れ直そうとし、go が無ければ rc 1 で止まる。壊れた置き場でしか起きない
+   - 今は `-f` を見るので、壊れた置き場を入れ直そうとし、go の有無に関わらず rc 1 で止まる (ディレクトリの置き場へは入れられない)。壊れた置き場でしか起きない
+   - どちらの終了コードを望むか (126 / 1) は決めていない。項目 5 の `restartable-run` のテストは、決めた方を固定する
 5. **P3: テストの穴 (実装をわざと壊しても、テストが落ちない)**
    - `main.go` の `runCommand` で `Config.StopCommandIndeterminateCode` への代入を消しても、`TestStopIndeterminateCodeRequiresExplicitValidStopCommand` は緑 (不正値の拒否だけを見ている)
-   - `process_unix.go` の `startProcess` で `reapedAt` を記録しないようにしても、既存のテストは緑 (境界のテストは `reapedAt` を直接置く)
    - `restartable-run` の、`--version` を付けないときの `-f "$restartable_bin"` を外しても、`tests/devtool/test_restartable_run.sh` は緑
+   - R6 が「落ちない」と報告した `process_unix.go` の `reapedAt` の記録は、外して `mutate-verify` で確かめると、本物のプロセスを起こす `TestStopCommandIndeterminateRequiresCleanExitOfSupervisedChild` の `clean_exit` が赤になった (R6 は sandbox で Unix socket を作れず、この結合テストを回せていなかった)。穴ではないので項目から外した
 
 ## 採らなかった指摘
 
