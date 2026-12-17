@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""video-health-blockdetect — 動画のブロックノイズの有無と、フィルタで軽減できるかを判定する。
+
+使い方:
+  video-health-blockdetect [--samples N] [--seconds S] <動画ファイル>
+    --samples N   調べる区間の数 (1〜50、指定しないと 5)
+    --seconds S   1 区間の秒数 (1〜30、指定しないと 4)
+
+結果の読み方:
+  ブロック指標 = 8x8 の境目の段差がまわりの何倍か (ffmpeg の blockdetect)。ノイズの無い映像は 1 前後。
+  低下率       = 指標 / spp フィルタを掛けた後の指標。大きいほどフィルタで軽減できる。
+  しきい値は合成した試験映像で決めた目安。最後は目で確かめること。
+  調べるのは抜き出した区間だけで、ファイル全体の破損の検査は video_health を使う。
+
+対応:
+  コンテナ: asf(wmv) avi mp4/mov mkv/webm mpeg mpegts flv
+  映像コーデック: wmv1 wmv2 wmv3 vc1 mpeg1video mpeg2video mpeg4 msmpeg4v1-3 h263 flv1 h264 mjpeg
+  8bit の YUV のみ。拡大された映像はブロックの境目が 8px からずれるので正しく測れない。
+
+終了コード:
+  0  目立つブロックノイズは無い
+  1  ブロックノイズがあり、フィルタで軽減できる
+  2  指標は高いがフィルタで下がらない (映像そのものの格子模様などと区別できない)
+  64 引数の誤り   65 対応していない入力   69 ffmpeg/ffprobe が無い   70 測定に失敗
+"""
+
+import json
+import math
+import os
+import re
+import shlex
+import shutil
+import statistics
+import subprocess
+import sys
+
+EX_CLEAN, EX_REPAIRABLE, EX_NOT_REDUCIBLE = 0, 1, 2
+EX_USAGE, EX_INPUT, EX_UNAVAILABLE, EX_MEASURE = 64, 65, 69, 70
+
+# 判定の目安。合成映像では無圧縮が約 1.05、画質を保った圧縮でも 1.6 前後まで上がり、強い圧縮で 3 以上になる。
+NOISE_MIN = 1.8
+NOISE_STRONG = 2.5
+REDUCTION_MIN = 1.3
+
+# 再生リスト系 (concat / hls など) を含めない。含めると入力の中身が別のファイルや URL を読ませられる。
+FORMATS = "asf,avi,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mpeg,mpegts,flv"
+CODECS = frozenset(
+    "wmv1 wmv2 wmv3 vc1 mpeg1video mpeg2video mpeg4 msmpeg4v1 msmpeg4v2 msmpeg4v3 h263 flv1 h264 mjpeg".split()
+)
+PIX_FMTS = frozenset("yuv420p yuvj420p yuv422p yuvj422p yuv444p yuvj444p yuv411p".split())
+MIN_SIDE, MAX_SIDE = 64, 8192
+FILTER = "spp=quality=4:qp=6"
+DETECT = "blockdetect=period_min=8:period_max=8"
+INPUT_GUARD = ["-protocol_whitelist", "file", "-format_whitelist", FORMATS]
+DECODE_ERROR = re.compile(r"corrupt decoded frame|Error submitting packet|Invalid data found|concealing ")
+BLOCK_MEAN = re.compile(r"\[Parsed_blockdetect_(\d+) @ [^\]]*\].*block mean: (\S+)")
+
+
+class Failure(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def parse_args(argv):
+    options = {"--samples": (5, 50), "--seconds": (4, 30)}
+    values = {name: default for name, (default, _) in options.items()}
+    paths = []
+    rest = list(argv)
+    while rest:
+        arg = rest.pop(0)
+        if arg in ("-h", "--help"):
+            print(__doc__.rstrip())
+            sys.exit(0)
+        if arg == "--":
+            paths += rest
+            break
+        if arg in options:
+            limit = options[arg][1]
+            text = rest.pop(0) if rest else ""
+            if not re.fullmatch(r"[0-9]{1,2}", text) or not 1 <= int(text) <= limit:
+                raise Failure(EX_USAGE, f"{arg} は 1〜{limit} の整数で指定してください: {text!r}")
+            values[arg] = int(text)
+        elif arg.startswith("-"):
+            raise Failure(EX_USAGE, f"知らないオプションです: {arg}")
+        else:
+            paths.append(arg)
+    if len(paths) != 1:
+        raise Failure(EX_USAGE, "動画ファイルを 1 つ指定してください (--help で使い方)")
+    return paths[0], values["--samples"], values["--seconds"]
+
+
+def check_file(path):
+    if not os.path.exists(path):
+        raise Failure(EX_INPUT, f"ファイルがありません: {path}")
+    if not os.path.isfile(path):
+        raise Failure(EX_INPUT, f"通常のファイルではありません: {path}")
+    if not os.access(path, os.R_OK):
+        raise Failure(EX_INPUT, f"読み取れません: {path}")
+    if os.path.getsize(path) == 0:
+        raise Failure(EX_INPUT, f"空のファイルです: {path}")
+    return os.path.abspath(path)
+
+
+def run(command, timeout):
+    try:
+        return subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        raise Failure(EX_MEASURE, f"{command[0]} が {timeout} 秒で終わりませんでした")
+
+
+def probe(path):
+    result = run(
+        ["ffprobe", "-v", "error", *INPUT_GUARD, "-of", "json", "-show_format", "-show_streams", "file:" + path], 60
+    )
+    if result.returncode != 0:
+        raise Failure(EX_INPUT, f"動画として読めません (対応していないコンテナか破損): {result.stderr.strip()[-200:]}")
+    info = json.loads(result.stdout)
+    videos = [
+        s
+        for s in info.get("streams", [])
+        if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
+    ]
+    if not videos:
+        raise Failure(EX_INPUT, "映像ストリームがありません")
+    video = videos[0]
+    codec, pix_fmt = video.get("codec_name"), video.get("pix_fmt")
+    width, height = video.get("width", 0), video.get("height", 0)
+    if codec not in CODECS:
+        raise Failure(EX_INPUT, f"対応していない映像コーデックです: {codec} (対応: {' '.join(sorted(CODECS))})")
+    if pix_fmt not in PIX_FMTS:
+        raise Failure(EX_INPUT, f"対応していない画素形式です: {pix_fmt} (8bit の YUV のみ)")
+    if not all(MIN_SIDE <= side <= MAX_SIDE for side in (width, height)):
+        raise Failure(EX_INPUT, f"対応していない解像度です: {width}x{height} (各辺 {MIN_SIDE}〜{MAX_SIDE})")
+    try:
+        duration = float(info.get("format", {}).get("duration", ""))
+    except ValueError:
+        duration = math.nan
+    if not (math.isfinite(duration) and duration >= 1):
+        raise Failure(EX_INPUT, "長さが取れないか 1 秒未満です")
+    return {"index": video["index"], "codec": codec, "width": width, "height": height, "duration": duration}
+
+
+def windows(duration, samples, seconds):
+    if duration <= samples * seconds:
+        return [(0.0, duration)]
+    return [(min(duration * (i + 1) / (samples + 1), duration - seconds), seconds) for i in range(samples)]
+
+
+def measure(path, index, start, length):
+    """1 区間の (フィルタ前の指標, 後の指標, デコードのエラー数) を返す。指標が取れない区間は None。"""
+    graph = f"[0:{index}]split[a][b];[a]{DETECT},nullsink;[b]{FILTER},{DETECT}[out]"
+    result = run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "repeat+level+info", *INPUT_GUARD,
+         "-noautorotate", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", "file:" + path,
+         "-filter_complex", graph, "-map", "[out]", "-f", "null", "-"],
+        600,
+    )
+    if result.returncode != 0:
+        raise Failure(EX_MEASURE, f"ffmpeg が失敗しました: {result.stderr.strip()[-300:]}")
+    errors = sum(1 for line in result.stderr.splitlines() if DECODE_ERROR.search(line))
+    found = sorted((int(n), float(v)) for n, v in BLOCK_MEAN.findall(result.stderr))
+    if len(found) != 2 or not all(math.isfinite(v) and v > 0 for _, v in found):
+        return None, errors
+    return (found[0][1], found[1][1]), errors
+
+
+def judge(before, reduction):
+    if before < NOISE_MIN:
+        return EX_CLEAN, "目立つブロックノイズはありません"
+    if reduction < REDUCTION_MIN:
+        return EX_NOT_REDUCIBLE, "指標は高いものの、フィルタでは下がりません (映像の格子模様などの可能性)"
+    level = "はっきりした" if before >= NOISE_STRONG else "弱い"
+    return EX_REPAIRABLE, f"{level}ブロックノイズがあり、フィルタで軽減できます (失われた細部は戻りません)"
+
+
+def main(argv):
+    path, samples, seconds = parse_args(argv)
+    path = check_file(path)
+    for tool in ("ffmpeg", "ffprobe"):
+        if not shutil.which(tool):
+            raise Failure(EX_UNAVAILABLE, f"{tool} がありません (brew install ffmpeg)")
+    info = probe(path)
+
+    values, errors = [], 0
+    for start, length in windows(info["duration"], samples, seconds):
+        value, count = measure(path, info["index"], start, length)
+        errors += count
+        if value is None:
+            print(f"  {start:8.1f}s  測れません (フレームが無いか、値が出ない)")
+            continue
+        values.append(value)
+        print(f"  {start:8.1f}s  指標 {value[0]:6.2f} → フィルタ後 {value[1]:6.2f}")
+    if not values:
+        raise Failure(EX_MEASURE, "どの区間も測れませんでした")
+
+    before = statistics.median(b for b, _ in values)
+    reduction = statistics.median(b / a for b, a in values)
+    code, verdict = judge(before, reduction)
+    print(f"映像: {info['codec']} {info['width']}x{info['height']}")
+    print(f"ブロック指標 {before:.2f} / 低下率 {reduction:.2f} 倍 ({len(values)} 区間の中央値)")
+    print(f"判定: {verdict}")
+    if errors:
+        print(f"注意: 調べた区間でデコードのエラーが {errors} 件あります。全体の破損は video_health で調べてください")
+    if code == EX_REPAIRABLE:
+        output = os.path.splitext(path)[0] + "_deblock.mkv"
+        command = ["ffmpeg", "-n", "-i", path, "-map", f"0:{info['index']}", "-map", "0:a?", "-vf", FILTER,
+                   "-fps_mode", "passthrough", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                   "-c:a", "copy", output]
+        print("軽減するコマンド (元のファイルは変わりません):")
+        print("  " + shlex.join(command))
+    return code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Failure as failure:
+        print(f"video-health-blockdetect: {failure}", file=sys.stderr)
+        sys.exit(failure.code)

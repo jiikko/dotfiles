@@ -154,6 +154,8 @@ ffprobe の推測値で CFR/VFR とも誤検知するため。詳細は __video_
     video_health movie.mp4
     video_health file1.mp4 file2.mp4
     video_health /path/to/videos/
+
+画質のブロックノイズ（圧縮の四角いむら）の判定は video-health-blockdetect <ファイル>。
 EOF
     return 0
   fi
