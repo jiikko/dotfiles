@@ -117,6 +117,6 @@ macOS の `git grep -E` (`--extended-regexp`) では、`\b`・`\<`・`\>`・`\w`
 
 - [x] 敵対的レビュー (7 周) の結果を反映する
 - [x] `make test` (fb1c753db で rc=0)・`bin/land` (master の e0e924295)・done へ送る
-- スコープ外 (寄せるかはユーザーの答え待ち。寄せるなら別の issue で行う。挙動は変わらない寄せ):
+- 寄せない (ユーザー決定 2026-12-17)。次の 2 件は挙動を変えない寄せの候補だったが、行わない:
   - git grep の起動を読む判定 (頭の語を外す・git の大域オプションを飛ばす) が、dupscan の hook (`suggest-dupscan-for-symbol-grep.sh` の `from_segment`) と別々に書かれている
   - シェルの字句を読む関数 (`substitutions`・`matching_close`) を、`split_shell` と同じ `_claude/hooks/lib/shell_split.py` へ移せば、ほかの hook も使える

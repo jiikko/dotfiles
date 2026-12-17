@@ -213,6 +213,8 @@ def ere_escapes(pattern):
     return hits
 
 
+# dupscan の hook (suggest-dupscan-for-symbol-grep.sh の from_segment) も git grep の起動を別に読むが、1 つの関数に寄せない
+# (ユーザー決定 2026-12-17)。どちらかの判定を直すときに、もう片方にも同じ穴が無いかを見る。3 つ目の hook が同じ判定を要るなら再評価する
 def git_grep(words):
     # git grep の (pattern の種類, pattern の一覧)。git grep でなければ None
     if not words or os.path.basename(words[0]) != 'git':
