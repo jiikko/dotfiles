@@ -59,16 +59,56 @@ expect '小さすぎる解像度' 65 '対応していない解像度' "$work/tin
 expect '圧縮の弱い映像' 0 '目立つブロックノイズはありません' "$work/clean.avi"
 expect '強く圧縮した映像' 1 '軽減できます' "$work/noisy.wmv"
 expect '格子模様の映像' 2 'フィルタでは下がりません' "$work/grid.avi"
-expect 'コロンと引用符と空白の名前' 1 '軽減するコマンド' "$work/a:b 'c'.wmv"
+expect 'コロンと引用符と空白の名前' 1 '--repair を付けて' "$work/a:b 'c'.wmv"
 
-# 案内したコマンドがそのまま動き、出力が「軽減できる」側に残らないこと
-command_line="$("$TOOL" "$work/a:b 'c'.wmv" | tail -n 1)" || true
-if (eval "$command_line -loglevel error" </dev/null) && [ -s "$work/a:b 'c'_deblock.mkv" ]; then
-  echo '✓ 案内したコマンドで出力ができる'
-else
-  echo "✗ 案内したコマンドが失敗: $command_line" >&2
-  fails=$((fails + 1))
-fi
-expect '軽減した出力' 0 '目立つブロックノイズはありません' "$work/a:b 'c'_deblock.mkv"
+check() { # check <名前> <条件...>
+  local name="$1"
+  shift
+  if "$@"; then printf '✓ %s\n' "$name"; else printf '✗ %s\n' "$name" >&2; fails=$((fails + 1)); fi
+}
+no_leftover() { [ -z "$(find "$work" -name '.deblock-*' -o -name "$1")" ]; }
+
+src_file="$work/a:b 'c'.wmv"
+out_file="$work/a:b 'c'_deblock.mkv"
+before="$(cksum <"$src_file")"
+expect '--repair で軽減した動画を作る' 0 '作りました' --repair "$src_file"
+check '出力がある' test -s "$out_file"
+check '元のファイルは変わらない' test "$(cksum <"$src_file")" = "$before"
+check '一時ファイルが残らない' no_leftover '.deblock-*'
+expect '軽減した出力' 0 '目立つブロックノイズはありません' "$out_file"
+
+printf 'keep\n' >"$out_file"
+expect '既にある出力は上書きしない' 73 '出力先が既にあります' --repair "$src_file"
+check '既にある出力の中身が変わらない' test "$(cat "$out_file")" = keep
+
+expect 'ノイズが無ければ作らない' 0 '目立つブロックノイズはありません' --repair "$work/clean.avi"
+check 'ノイズの無い映像の出力は無い' test ! -e "$work/clean_deblock.mkv"
+
+# 変換の段だけ差し替える ffmpeg。実体は PATH を書き換える前に絶対パスで解決する
+real_ffmpeg="$(command -v ffmpeg)"
+mkdir "$work/shim"
+cat >"$work/shim/ffmpeg" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in
+*" libx264 "*)
+  case "\$SHIM_MODE" in
+  fail) exit 1 ;;
+  short) exec "$real_ffmpeg" "\${@:1:\$#-1}" -frames:v 5 "\${!#}" ;;
+  term) kill -TERM "\$PPID"; exec sleep 5 ;; # sleep-ok: killed: 道具が中断して止める子
+  esac
+  ;;
+esac
+exec "$real_ffmpeg" "\$@"
+SHIM
+chmod +x "$work/shim/ffmpeg"
+cp "$work/noisy.wmv" "$work/broken.wmv"
+real_path="$PATH"
+PATH="$work/shim:$PATH"
+for case_ in 'fail 70 変換に失敗' 'short 70 フレーム数が合いません' 'term 130 中断しました'; do
+  read -r mode rc_want word <<<"$case_"
+  SHIM_MODE="$mode" expect "変換の異常: $mode" "$rc_want" "$word" --repair "$work/broken.wmv"
+  check "変換の異常: $mode で出力も一時ファイルも残らない" no_leftover 'broken_deblock.mkv'
+done
+PATH="$real_path"
 
 [ "$fails" -eq 0 ]
