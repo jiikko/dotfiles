@@ -1,7 +1,5 @@
 # 1174 (feat): `git grep -E` の正規表現に `\b` などを書いたら知らせる
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-17〜）
-
 起票日: 2026-12-07
 
 ## 概要
@@ -118,5 +116,7 @@ macOS の `git grep -E` (`--extended-regexp`) では、`\b`・`\<`・`\>`・`\w`
 ### 残り
 
 - [x] 敵対的レビュー (7 周) の結果を反映する
-- [ ] `make test`・`bin/land`・done へ送る
-- 未決: git grep の起動を読む判定 (頭の語・`$(` を外す、git の大域オプションを飛ばす) が dupscan の hook と別々に書かれている。lib の 1 つの関数に寄せるかはユーザーに聞いている
+- [x] `make test` (fb1c753db で rc=0)・`bin/land` (master の e0e924295)・done へ送る
+- スコープ外 (寄せるかはユーザーの答え待ち。寄せるなら別の issue で行う。挙動は変わらない寄せ):
+  - git grep の起動を読む判定 (頭の語を外す・git の大域オプションを飛ばす) が、dupscan の hook (`suggest-dupscan-for-symbol-grep.sh` の `from_segment`) と別々に書かれている
+  - シェルの字句を読む関数 (`substitutions`・`matching_close`) を、`split_shell` と同じ `_claude/hooks/lib/shell_split.py` へ移せば、ほかの hook も使える

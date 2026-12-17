@@ -1,1 +1,0 @@
-../1174-feat-warn-word-boundary-in-git-grep-extended.md
