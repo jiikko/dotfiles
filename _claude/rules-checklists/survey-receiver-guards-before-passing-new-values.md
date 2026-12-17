@@ -11,6 +11,9 @@ rule `_claude/rules/survey-receiver-guards-before-passing-new-values.md` の本�
 
 - **protocol に、conformer が書かなくても使われる実装 (extension の実装) つきで要件を足すときは、本物を包む conformer (proxy / decorator / wrapper) を全部挙げ、転送を同じ変更で足すか起票する**。
   その実装 (何もしない・1 件だけ返す) はビルドを落とさないので、包む側が転送し忘れると機能が気づかないうちに消える
+- **conformer に extension の実装と同名のメソッド (`validate()` など) を書くときは、書く前に extension の実装が担っていた仕事を読み、自分の実装から呼ぶか同じことをする**。
+  conformer の実装が extension の実装を置き換えるので、extension だけがしていた検査・登録はビルドもテストの名前も変えずに外れる
+  (swift-smbee retro 266: smbcli の setacl に `validate()` を足し、`SMBCLIURLCommand` の extension の URL の検査が呼ばれなくなった。protocol の doc に「自分で書くなら `validateSMBURLs` を呼ぶ」とあった)
 
 ## 状態 × 読み手の表の軸
 
