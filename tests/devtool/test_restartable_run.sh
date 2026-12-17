@@ -26,7 +26,7 @@ cat > "$work/fakebin/go" <<'FAKE'
 #!/bin/bash
 if [ "${1:-} ${2:-}" = "version -m" ]; then
   built_version=$(sed -n 's/^version=//p' "$3")
-  printf '\tmod\tgithub.com/jiikko/dotfiles/src/restartable\t%s\n' "$built_version"
+  printf '\tmod\t%s\t%s\n' "${FAKE_GO_BUILT_MODULE:-github.com/jiikko/dotfiles/src/restartable}" "$built_version"
   exit 0
 fi
 printf 'GOBIN=%s arg=%s\n' "${GOBIN:-}" "$*" >> "$FAKE_GO_LOG"
@@ -136,6 +136,14 @@ if [ "$rc" -eq 1 ] && [ ! -e "$cache/$wrong_version/restartable" ] && [ ! -e "$c
   && ! grep -qxF "$preview:wrong-module-version" "$FAKE_VERSION_LOG"; then
   ok "完成品の実際の版が違えば印を書かず起動もしない"
 else ng "完成品の版が違うのに続行した (rc=$rc): $(cat "$work/out")"; fi
+
+expected_version="v1.2.7"
+FAKE_GO_BUILT_MODULE=example.test/other-module PATH="$work/fakebin:$PATH" \
+  "$TOOL" --bin-dir "$bin" --version "$expected_version" -- wrong-module-name > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && [ ! -e "$cache/$expected_version/restartable" ] && [ ! -e "$cache/$expected_version/restartable.version" ] \
+  && ! grep -qxF "$expected_version:wrong-module-name" "$FAKE_VERSION_LOG"; then
+  ok "版が合っていてもGo moduleが違えば印を書かず起動もしない"
+else ng "完成品のGo moduleが違うのに続行した (rc=$rc): $(cat "$work/out")"; fi
 
 broken_version="v1.2.5"
 mkdir -p "$cache/$broken_version/restartable.version" || exit 1
