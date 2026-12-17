@@ -1038,7 +1038,8 @@ func (a *actor) waitStopCommand(proc, child *process, started time.Time) error {
 	select {
 	case <-proc.done:
 	case <-ctx.Done():
-		if code == 0 || !proc.finished.Load() || proc.result.Code != code || !proc.result.reapedAt.Before(deadline) {
+		// opt-in 時に Wait 済みなら、select が期限と完了のどちらを選んでも結果は同じ。
+		if code == 0 || !proc.finished.Load() {
 			_ = signalGroup(proc.pid, syscall.SIGTERM)
 			waitForTermBoundary([]*process{proc}, a.cfg.TermGrace)
 			_ = killRemainingGroups([]*process{proc})
@@ -1048,11 +1049,14 @@ func (a *actor) waitStopCommand(proc, child *process, started time.Time) error {
 	}
 
 	result := proc.wait()
+	if code != 0 && !result.reapedAt.Before(deadline) {
+		return errors.New("timeout")
+	}
 	if result.Code == 0 {
 		return nil
 	}
 	failure := fmt.Errorf("exit status %d", result.Code)
-	if result.Code != code || !result.reapedAt.Before(deadline) {
+	if result.Code != code {
 		return failure
 	}
 	// 返答が曖昧なだけでは成功にしない。別の PID を探さず、この要求を始めた時の子の Wait で確認する。

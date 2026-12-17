@@ -598,28 +598,40 @@ func TestStopCommandIndeterminateRequiresCleanExitOfSupervisedChild(t *testing.T
 	}
 }
 
-func TestIndeterminateStopRejectsChildExitOutsideSameDeadline(t *testing.T) {
+func TestOptInStopUsesWaitTimestampsAfterSharedDeadlineFires(t *testing.T) {
 	now := time.Now()
 	a := &actor{cfg: Config{StopCommandTimeout: time.Second, StopCommandIndeterminateCode: 4}}
 	start := now.Add(-2 * time.Second)
+	timely := start.Add(time.Millisecond)
 	for _, tc := range []struct {
-		name     string
-		reapedAt time.Time
-		accepted bool
+		name                        string
+		stopCode                    int
+		stopReapedAt, childReapedAt time.Time
+		wantError                   string
 	}{
-		{"before the stop began", start.Add(-time.Millisecond), false},
-		{"within the shared deadline", start.Add(time.Millisecond), true},
-		{"after the shared deadline", now, false},
+		{"timely acknowledgement", 0, timely, now, ""},
+		{"late acknowledgement", 0, now, timely, "timeout"},
+		{"timely refusal", 1, timely, timely, "exit status 1"},
+		{"late refusal", 1, now, timely, "timeout"},
+		{"timely indeterminate and clean child", 4, timely, timely, ""},
+		{"late indeterminate with timely child", 4, now, timely, "timeout"},
+		{"child exited before the stop began", 4, timely, start.Add(-time.Millisecond), "clean child exit not confirmed"},
+		{"child exited after the shared deadline", 4, timely, now, "clean child exit not confirmed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			stop := &process{done: make(chan struct{}), result: processResult{Code: 4, reapedAt: start.Add(time.Millisecond)}}
+			stop := &process{done: make(chan struct{}), result: processResult{Code: tc.stopCode, reapedAt: tc.stopReapedAt}}
 			stop.finished.Store(true)
 			close(stop.done)
-			child := &process{done: make(chan struct{}), result: processResult{Code: 0, reapedAt: tc.reapedAt}}
+			child := &process{done: make(chan struct{}), result: processResult{Code: 0, reapedAt: tc.childReapedAt}}
 			child.finished.Store(true)
 			close(child.done)
-			if err := a.waitStopCommand(stop, child, start); (err == nil) != tc.accepted {
-				t.Fatalf("stop returned %v, want accepted=%v", err, tc.accepted)
+			err := a.waitStopCommand(stop, child, start)
+			if tc.wantError == "" {
+				if err != nil {
+					t.Fatalf("stop returned %v, want success", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("stop returned %v, want %q", err, tc.wantError)
 			}
 		})
 	}

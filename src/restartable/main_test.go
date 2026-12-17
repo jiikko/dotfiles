@@ -271,8 +271,6 @@ func TestPullCommandRequiresBuild(t *testing.T) {
 	}
 }
 
-// 配る先の repo は `go install github.com/jiikko/dotfiles/src/restartable@<版>` で入れる。replace があると go install は
-// 「must not contain directives」で断るので、固定した版を上げた利用者の起動が丸ごと落ちる。
 func TestStopIndeterminateCodeRequiresExplicitValidStopCommand(t *testing.T) {
 	for _, args := range [][]string{
 		{"--stop-cmd-indeterminate-code", "4", "--", "/bin/true"},
@@ -285,6 +283,8 @@ func TestStopIndeterminateCodeRequiresExplicitValidStopCommand(t *testing.T) {
 	}
 }
 
+// 配る先の repo は `go install github.com/jiikko/dotfiles/src/restartable@<版>` で入れる。replace があると go install は
+// 「must not contain directives」で断るので、固定した版を上げた利用者の起動が丸ごと落ちる。
 func TestGoModHasNoReplaceSoGoInstallWorks(t *testing.T) {
 	data, err := os.ReadFile("go.mod")
 	if err != nil {
