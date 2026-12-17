@@ -18,3 +18,15 @@
 未着手。原因 (このマシンの環境か、master の退行か) を 1 本ずつ切り分ける。
 
 同じ日の CI の Tests (6bdffca73、run 47517131969) は success なので、このマシンの環境 (textlint が入っていない・go の toolchain の差など) に由来する見込み (未確認)。
+
+## 決着
+
+2026-12-17 に origin/master (0b9e65a09) を detached の worktree に出し、概要の 5 本を `bash <テスト>` で回すと全部 rc=0 だった。ログに skip の行は無く、どれも実際に走った。
+
+- `tests/bin/test_ja_textlint.sh`: `OK: ja-textlint`
+- `tests/claude/test_ja_textlint_on_edit.sh`: ok=39 fail=0
+- `tests/claude/test_ja_writing_hook.sh`: ok=3 fail=0
+- `tests/pro-con/test_e2e_screen_relay.sh`: 3 項目とも ✓
+- `tests/tmux/test_agent_panel.sh`: `all ok`
+
+ja-textlint と ja-writing の hook の 3 本は、issue 1168 (textlint を 16.1.4 に上げ、hook の行の数え方を合わせた) の後で通るようになった見込み。このマシンには今 textlint が入っている (`~/.nodenv/shims/textlint`)。pro-con の e2e と tmux の agent panel の赤がどの変更で消えたかは切り分けていない (未確認)。どちらかが再び赤くなったら、この issue を open に戻して切り分けから始める。`src/restartable` の flaky は issue 1158 の担当で、ここでは回していない。
