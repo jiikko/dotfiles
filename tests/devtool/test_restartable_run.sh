@@ -119,6 +119,15 @@ PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version latest -- no-insta
 if [ "$rc" -eq 2 ] && [ "$(go_calls)" -eq "$go_before" ]; then ok "動く版指定は go を呼ぶ前に拒否する"
 else ng "固定されていない版 (rc=$rc): $(cat "$work/out")"; fi
 
+broken_version="v1.2.5"
+mkdir -p "$cache/$broken_version/restartable.version" || exit 1
+go_before=$(go_calls)
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$broken_version" -- broken-marker > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && [ "$(go_calls)" -eq "$go_before" ] && [ ! -e "$cache/$broken_version/restartable" ] \
+  && ! grep -qxF "$broken_version:broken-marker" "$FAKE_VERSION_LOG"; then
+  ok "固定版の印の位置がディレクトリなら入れ直しも起動もしない"
+else ng "固定版の印がディレクトリなのに続行した (rc=$rc): $(cat "$work/out")"; fi
+
 # 別版を準備中に、以前の固定版を起動し同じ別版のもう一つのインストールを完了させる。
 # shellcheck source=bin/lib/runtimeout.sh
 . "$ROOT_DIR/bin/lib/runtimeout.sh"
