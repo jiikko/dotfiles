@@ -87,6 +87,7 @@ check 'ノイズの無い映像の出力は無い' test ! -e "$work/clean_debloc
 # 変換の段だけ差し替える ffmpeg。実体は PATH を書き換える前に絶対パスで解決する
 real_ffmpeg="$(command -v ffmpeg)"
 mkdir "$work/shim"
+# sleep-ok: stub: 中断される変換の役。道具が止める
 cat >"$work/shim/ffmpeg" <<SHIM
 #!/usr/bin/env bash
 case " \$* " in
@@ -94,7 +95,7 @@ case " \$* " in
   case "\$SHIM_MODE" in
   fail) exit 1 ;;
   short) exec "$real_ffmpeg" "\${@:1:\$#-1}" -frames:v 5 "\${!#}" ;;
-  term) kill -TERM "\$PPID"; exec sleep 5 ;; # sleep-ok: killed: 道具が中断して止める子
+  term) kill -TERM "\$PPID"; exec sleep 5 ;;
   esac
   ;;
 esac
