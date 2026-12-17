@@ -24,6 +24,7 @@ case "${1:-}" in
 esac
 
 readonly RESTARTABLE_VERSION="v0.0.0-20261107035918-7556ea433fa4"
+readonly RESTARTABLE_MODULE="github.com/jiikko/dotfiles/src/restartable"
 
 [ "${1:-}" = --bin-dir ] && [ -n "${2:-}" ] || { echo "$prog: 使い方: $prog --bin-dir <dir> [--] [restartable の引数…]" >&2; exit 2; }
 bin_dir="$2"
@@ -68,12 +69,19 @@ install_restartable() (
     }
     trap 'rm -rf -- "$install_dir"' EXIT
   fi
-  if ! GOBIN="$install_dir" go install "github.com/jiikko/dotfiles/src/restartable@$version"; then
+  if ! GOBIN="$install_dir" go install "$RESTARTABLE_MODULE@$version"; then
     echo "$prog: restartable のインストールに失敗した。Go の設定とネットワークを確認して再実行してください。" >&2
     return 1
   fi
   if [ ! -f "$install_dir/restartable" ] || [ ! -x "$install_dir/restartable" ]; then
     echo "$prog: go install は成功したが実行ファイルが見つからない: $install_dir/restartable" >&2
+    return 1
+  fi
+  if [ "$pinned" -eq 1 ] && ! go version -m "$install_dir/restartable" | awk -v module="$RESTARTABLE_MODULE" -v version="$version" '
+    $1 == "mod" && $2 == module && $3 == version { matched = 1 }
+    END { exit !matched }
+  '; then
+    echo "$prog: 完成品の Go module の版が指定と一致しない: $version" >&2
     return 1
   fi
   if [ "$pinned" -eq 1 ] && { [ -d "$restartable_bin" ] || ! mv -f "$install_dir/restartable" "$restartable_bin"; }; then

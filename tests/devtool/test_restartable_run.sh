@@ -24,10 +24,15 @@ ng() { echo "  NG   - $1"; fails=$((fails + 1)); }
 mkdir -p "$work/fakebin"
 cat > "$work/fakebin/go" <<'FAKE'
 #!/bin/bash
+if [ "${1:-} ${2:-}" = "version -m" ]; then
+  built_version=$(sed -n 's/^version=//p' "$3")
+  printf '\tmod\tgithub.com/jiikko/dotfiles/src/restartable\t%s\n' "$built_version"
+  exit 0
+fi
 printf 'GOBIN=%s arg=%s\n' "${GOBIN:-}" "$*" >> "$FAKE_GO_LOG"
 [ "${FAKE_GO_RC:-0}" -eq 0 ] || exit "$FAKE_GO_RC"
 {
-  printf '#!/bin/bash\nversion=%q\n' "${2##*@}"
+  printf '#!/bin/bash\nversion=%q\n' "${FAKE_GO_BUILT_VERSION:-${2##*@}}"
   cat <<'R'
 printf 'ARGC=%s\n' "$#" >> "$FAKE_RUN_LOG"
 printf 'ARG=%s\n' "$@" >> "$FAKE_RUN_LOG"
@@ -118,6 +123,19 @@ go_before=$(go_calls)
 PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version latest -- no-install > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 2 ] && [ "$(go_calls)" -eq "$go_before" ]; then ok "動く版指定は go を呼ぶ前に拒否する"
 else ng "固定されていない版 (rc=$rc): $(cat "$work/out")"; fi
+
+preview="v1.2.3-pre.1"
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$preview" -- pinned-prerelease > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && grep -qxF "$preview:pinned-prerelease" "$FAKE_VERSION_LOG"; then
+  ok "完全指定のプレリリース版が実行ファイルの版と合えば受理する"
+else ng "完全指定のプレリリース版 (rc=$rc): $(cat "$work/out")"; fi
+
+wrong_version="v1.2.6"
+FAKE_GO_BUILT_VERSION="$preview" PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$wrong_version" -- wrong-module-version > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && [ ! -e "$cache/$wrong_version/restartable" ] && [ ! -e "$cache/$wrong_version/restartable.version" ] \
+  && ! grep -qxF "$preview:wrong-module-version" "$FAKE_VERSION_LOG"; then
+  ok "完成品の実際の版が違えば印を書かず起動もしない"
+else ng "完成品の版が違うのに続行した (rc=$rc): $(cat "$work/out")"; fi
 
 broken_version="v1.2.5"
 mkdir -p "$cache/$broken_version/restartable.version" || exit 1
