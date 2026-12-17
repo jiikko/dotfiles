@@ -26,15 +26,24 @@ cat > "$work/fakebin/go" <<'FAKE'
 #!/bin/bash
 printf 'GOBIN=%s arg=%s\n' "${GOBIN:-}" "$*" >> "$FAKE_GO_LOG"
 [ "${FAKE_GO_RC:-0}" -eq 0 ] || exit "$FAKE_GO_RC"
-cat > "$GOBIN/restartable" <<'R'
-#!/bin/bash
+{
+  printf '#!/bin/bash\nversion=%q\n' "${2##*@}"
+  cat <<'R'
 printf 'ARGC=%s\n' "$#" >> "$FAKE_RUN_LOG"
 printf 'ARG=%s\n' "$@" >> "$FAKE_RUN_LOG"
+printf '%s:%s\n' "$version" "${1:-}" >> "$FAKE_VERSION_LOG"
 R
+} > "$GOBIN/restartable"
 chmod +x "$GOBIN/restartable"
+if [ -n "${FAKE_GO_READY:-}" ]; then
+  printf 'ready\n' > "$FAKE_GO_READY"
+  read -r release < "$FAKE_GO_RELEASE"
+  [ "$release" = run ] || exit 1
+fi
+exit "${FAKE_GO_FINISH_RC:-0}"
 FAKE
 chmod +x "$work/fakebin/go"
-export FAKE_GO_LOG="$work/go.log" FAKE_RUN_LOG="$work/run.log"
+export FAKE_GO_LOG="$work/go.log" FAKE_RUN_LOG="$work/run.log" FAKE_VERSION_LOG="$work/version.log"
 bin="$work/bin"
 go_calls() { [ -f "$FAKE_GO_LOG" ] && wc -l < "$FAKE_GO_LOG" | tr -d ' ' || echo 0; }
 
@@ -75,6 +84,68 @@ else ng "go install の失敗 (rc=$rc): $(cat "$work/out")"; fi
 
 "$TOOL" status > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 2 ]; then ok "--bin-dir が無ければ rc 2"; else ng "--bin-dir 無しで rc=$rc"; fi
+
+pinned_version="v0.0.0-20260106070809-112233abcdef"
+other_version="v1.2.3"
+failed_version="v1.2.4"
+cache="$bin/restartable-versions"
+rm -f "$FAKE_GO_LOG" "$FAKE_VERSION_LOG"
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" -- status > "$work/out" 2>&1
+go_before=$(go_calls)
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$pinned_version" -- pinned-first > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(go_calls)" -eq "$((go_before + 1))" ] \
+  && grep -qxF "$pinned_version:pinned-first" "$FAKE_VERSION_LOG" \
+  && [ "$(cat "$cache/$pinned_version/restartable.version")" = "$pinned_version" ] \
+  && [ "$(cat "$bin/restartable.version")" = "$VERSION" ]; then
+  ok "--version のキャッシュは既定の版と分かれる"
+else ng "--version の初回 install (rc=$rc): $(cat "$work/out")"; fi
+
+go_before=$(go_calls)
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$pinned_version" -- pinned-again > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ "$(go_calls)" -eq "$go_before" ] && grep -qxF "$pinned_version:pinned-again" "$FAKE_VERSION_LOG"; then
+  ok "同じ固定版のキャッシュで status/restart 相当の引数も実行する"
+else ng "固定版のキャッシュ再利用 (rc=$rc): $(cat "$work/out")"; fi
+
+FAKE_GO_FINISH_RC=1 PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$failed_version" -- aborted > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && [ ! -e "$cache/$failed_version/restartable" ] && [ ! -e "$cache/$failed_version/restartable.version" ] \
+  && ! grep -qxF "$failed_version:aborted" "$FAKE_VERSION_LOG"; then
+  PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$pinned_version" -- rollback > "$work/out" 2>&1
+  if grep -qxF "$pinned_version:rollback" "$FAKE_VERSION_LOG"; then ok "固定版の失敗は完成品も印も出さず、前の版に戻せる"
+  else ng "前の固定版へ戻せない"; fi
+else ng "固定版失敗時に未完成品を公開した (rc=$rc): $(cat "$work/out")"; fi
+
+go_before=$(go_calls)
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version latest -- no-install > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && [ "$(go_calls)" -eq "$go_before" ]; then ok "動く版指定は go を呼ぶ前に拒否する"
+else ng "固定されていない版 (rc=$rc): $(cat "$work/out")"; fi
+
+# 別版を準備中に、以前の固定版を起動し同じ別版のもう一つのインストールを完了させる。
+# shellcheck source=bin/lib/runtimeout.sh
+. "$ROOT_DIR/bin/lib/runtimeout.sh"
+runtimeout_resolve "$ROOT_DIR" || exit 1
+ready="$work/install-ready"
+release="$work/install-release"
+mkfifo "$ready" "$release" || exit 1
+FAKE_GO_READY="$ready" FAKE_GO_RELEASE="$release" PATH="$work/fakebin:$PATH" \
+  "$RUNTIMEOUT" 20 "$TOOL" --bin-dir "$bin" --version "$other_version" -- concurrent-first > "$work/first" 2>&1 &
+first=$!
+if [ "$("$RUNTIMEOUT" 5 /usr/bin/head -1 "$ready")" = ready ] && [ ! -e "$cache/$other_version/restartable" ]; then
+  PATH="$work/fakebin:$PATH" "$RUNTIMEOUT" 5 "$TOOL" --bin-dir "$bin" --version "$pinned_version" -- during-install > "$work/previous" 2>&1; previous_rc=$?
+  PATH="$work/fakebin:$PATH" "$RUNTIMEOUT" 5 "$TOOL" --bin-dir "$bin" --version "$other_version" -- concurrent-second > "$work/second" 2>&1; second_rc=$?
+  "$RUNTIMEOUT" 5 /bin/bash -c 'printf "run\n" > "$1"' test "$release"; release_rc=$?
+  wait "$first"; first_rc=$?
+  if [ "$previous_rc:$second_rc:$release_rc:$first_rc" = "0:0:0:0" ] \
+    && grep -qxF "$pinned_version:during-install" "$FAKE_VERSION_LOG" \
+    && grep -qxF "$other_version:concurrent-first" "$FAKE_VERSION_LOG" \
+    && grep -qxF "$other_version:concurrent-second" "$FAKE_VERSION_LOG" \
+    && [ "$(cat "$cache/$other_version/restartable.version")" = "$other_version" ]; then
+    ok "準備中の版を公開せず、並行する同じ固定版・別の固定版とも正しい実行ファイルを使う"
+  else ng "固定版の並行実行: $previous_rc:$second_rc:$release_rc:$first_rc"; fi
+else
+  "$RUNTIMEOUT" 5 /bin/bash -c 'printf "run\n" > "$1"' test "$release" || true
+  wait "$first" || true
+  ng "並行インストールを隔離して待てないか、準備中の版を公開した"
+fi
 
 [ "$fails" -eq 0 ] || { echo "[test-restartable-run] $fails 件 NG"; exit 1; }
 echo "[test-restartable-run] すべて ok"

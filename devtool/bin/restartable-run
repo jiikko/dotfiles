@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # restartable-run — restartable (dotfiles の src/restartable) を決めたバージョンで <dir> に入れ、残りの引数で起こす。
 #
-#   restartable-run --bin-dir <dir> [--] [restartable の引数…]
+#   restartable-run --bin-dir <dir> [--version <固定の Go module 版>] [--] [restartable の引数…]
 #
 # 各 app の bin/dev-fg-loop が呼ぶ。app に固有の指定
 # (--build・--stop-cmd・--ready-cmd・--pull-cmd・--id-env と起動するコマンド) は呼び口が restartable の引数として渡す。
 # ここが持つのは restartable のバージョンと、入れ方 (go install して <dir>/restartable.version に印を書く) だけ。
-# 各 app の bin/dev-restart は同じ <dir>/restartable を status / restart で叩くので、<dir> は呼び口が決める (普段は app の tmp/bin)。
+# 各 app の bin/dev-restart は同じ道具を status / restart で叩くので、<dir> は呼び口が決める (普段は app の tmp/bin)。
+# --version を指定した呼び出しだけ、<dir>/restartable-versions/<版>/restartable を使う。直接叩くか同じ --version を渡す。
+# 未指定は従来の <dir>/restartable を使い、どちらの版の印も他方には使わない。
 #
 # バージョンを上げるときは dotfiles に push した commit の pseudo-version に書き換える
 #   (`go list -m -f '{{.Version}}' github.com/jiikko/dotfiles/src/restartable@<commit>`)。上げた後の確かめ方は各 app の make dev-fg-loop
@@ -26,11 +28,24 @@ readonly RESTARTABLE_VERSION="v0.0.0-20261107035918-7556ea433fa4"
 [ "${1:-}" = --bin-dir ] && [ -n "${2:-}" ] || { echo "$prog: 使い方: $prog --bin-dir <dir> [--] [restartable の引数…]" >&2; exit 2; }
 bin_dir="$2"
 shift 2
+version="$RESTARTABLE_VERSION"
+pinned=0
+if [ "${1:-}" = --version ]; then
+  version="${2:-}"
+  version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-([0-9A-Za-z]+[.-])*[0-9A-Za-z]+)?(\+incompatible)?$'
+  if [[ ! "$version" =~ $version_pattern || "${#version}" -gt 128 ]]; then
+    echo "$prog: --version には固定の Go module 版 (例: v1.2.3 または pseudo-version) が必要です" >&2
+    exit 2
+  fi
+  pinned=1
+  bin_dir="$bin_dir/restartable-versions/$version"
+  shift 2
+fi
 [ "${1:-}" = -- ] && shift
 restartable_bin="$bin_dir/restartable"
 version_file="$bin_dir/restartable.version"
 
-install_restartable() {
+install_restartable() (
   if ! mkdir -p "$bin_dir"; then
     echo "$prog: restartable の保存先を作れない: $bin_dir" >&2
     return 1
@@ -40,23 +55,36 @@ install_restartable() {
     echo "             restartable は固定のバージョンを go install して $restartable_bin に配置します。" >&2
     return 1
   fi
-  if ! GOBIN="$bin_dir" go install "github.com/jiikko/dotfiles/src/restartable@$RESTARTABLE_VERSION"; then
+  local install_dir="$bin_dir"
+  if [ "$pinned" -eq 1 ]; then
+    # 並行して入れても同じ版の完成品だけが見えるよう、公開先とは別の GOBIN を使う。
+    install_dir="$(cd -P "$bin_dir" && mktemp -d "$PWD/.install.XXXXXXXX")" || {
+      echo "$prog: 一時インストール先を作れない: $bin_dir" >&2
+      return 1
+    }
+    trap 'rm -rf -- "$install_dir"' EXIT
+  fi
+  if ! GOBIN="$install_dir" go install "github.com/jiikko/dotfiles/src/restartable@$version"; then
     echo "$prog: restartable のインストールに失敗した。Go の設定とネットワークを確認して再実行してください。" >&2
     return 1
   fi
-  if [ ! -x "$restartable_bin" ]; then
-    echo "$prog: go install は成功したが実行ファイルが見つからない: $restartable_bin" >&2
+  if [ ! -f "$install_dir/restartable" ] || [ ! -x "$install_dir/restartable" ]; then
+    echo "$prog: go install は成功したが実行ファイルが見つからない: $install_dir/restartable" >&2
+    return 1
+  fi
+  if [ "$pinned" -eq 1 ] && { [ -d "$restartable_bin" ] || ! mv -f "$install_dir/restartable" "$restartable_bin"; }; then
+    echo "$prog: restartable の完成品を配置できない: $restartable_bin" >&2
     return 1
   fi
   local marker_tmp="$version_file.$$.tmp"
-  if ! printf '%s\n' "$RESTARTABLE_VERSION" > "$marker_tmp" || ! mv -f "$marker_tmp" "$version_file"; then
+  if ! printf '%s\n' "$version" > "$marker_tmp" || ! mv -f "$marker_tmp" "$version_file"; then
     rm -f "$marker_tmp"
     echo "$prog: restartable のバージョンの印を書けない: $version_file" >&2
     return 1
   fi
-}
+)
 
-if [ ! -x "$restartable_bin" ] || [ ! -f "$version_file" ] || [ "$(cat "$version_file" 2>/dev/null)" != "$RESTARTABLE_VERSION" ]; then
+if [ ! -f "$restartable_bin" ] || [ ! -x "$restartable_bin" ] || [ ! -f "$version_file" ] || [ "$(cat "$version_file" 2>/dev/null)" != "$version" ]; then
   install_restartable || exit 1
 fi
 exec "$restartable_bin" "$@"

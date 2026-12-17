@@ -1,16 +1,17 @@
 # 開発中のアプリの build と再起動 (restartable-run)
 
 `restartable-run` は restartable (アプリを build して起動し、端末の R で止めて build し直して起動し直すループ) を、決めたバージョンで入れてから起こす。
-restartable のバージョンを持つのはこの道具だけで、各 repo はアプリに固有の引数だけを渡す。
+既定版はこの道具が持つ。特定の版が必要な呼び出しだけ、固定の Go module 版を `--version` で選べる。
 
 ```
-restartable-run --bin-dir <dir> [--] [restartable の引数…]
+restartable-run --bin-dir <dir> [--version <Go module 版>] [--] [restartable の引数…]
 ```
 
-- `<dir>/restartable.version` の印が無い・違うバージョンなら `go install` し直す (印は書き終わってから置き換える)
+- `--version` を省略した場合は従来の `<dir>/restartable` と `<dir>/restartable.version` を使う。印が無い・版が違うときだけ既定版を `go install` する (印は書き終わってから置き換える)
+- `--version` を明示した場合は、固定した版ごとに `<dir>/restartable-versions/<版>/` に実行ファイルと印を置く。既定版や別の版のキャッシュは変更しない。同じ版の初回インストールが重なった場合は重複してビルドすることはあるが、完成品だけを公開する
 - go が無いとき・`go install` が落ちたときは、restartable を起こさずに rc 1
-- `<dir>` は呼び口が決める (普段は repo の `tmp/bin`)。外から再起動する道具 (`bin/dev-restart` など) も同じ `<dir>/restartable` を `status` / `restart` で叩く
-- バージョンを上げるときは、道具の中の pseudo-version を dotfiles に push した commit のものに書き換える (道具の `--help`)
+- `<dir>` は呼び口が決める (普段は repo の `tmp/bin`)。外から `status` / `restart` する道具は同じ `--bin-dir` と `--version` の組で呼ぶか、上記の対応する実行ファイルを直接叩く
+- 既定版を上げるときは道具の中の pseudo-version を更新する。呼び出し固有の版を上げるときは、その呼び出し側の `--version` だけを更新する。どちらも GitHub 上で解決・インストールを確認できた固定版を使う
 
 ## 呼び出し例
 
