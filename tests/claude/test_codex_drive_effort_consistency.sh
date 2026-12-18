@@ -195,7 +195,6 @@ done
 EXTERNAL_MDS=(
   "$ROOT_DIR/_claude/skills/codex-review/SKILL.md"
   "$ROOT_DIR/_claude/skills/codex-lead/SKILL.md"
-  "$ROOT_DIR/_claude/agents/code-reviewer.md"
   "$ROOT_DIR/_claude/issue-rules.d/issue-creation-codex-review.md"
 )
 n_ext=0
