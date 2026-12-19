@@ -37,7 +37,7 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
 - status・ls-files・rev-list は `--git-dir` と `--work-tree` を明示する (worktree の `config.worktree` の `core.worktree` が別の木を指しても、その worktree の木を読む)。
 - git は全部 `subproc.GitArgs` を通す (`--no-optional-locks` で、status が index を書き戻して最後に触った時刻を今にするのと、他人の worktree に index.lock を作るのを止める。
   数える repo の設定の `core.fsmonitor` なども走らせない)。status はさらに `GitRepoArgs` で repo のローカルの filter を止め、`--ignore-submodules=dirty` で
-  submodule の中の git を起こさない。その分 submodule の中の変更は数えないので、submodule を初期化した worktree (`has_submodules`) は `keep`
+  submodule の中の git を起こさない。その分 submodule の中の変更は数えないので、submodule を初期化した worktree (`has_submodules`) は `keep`。初期化していない submodule の dir に中身がある worktree (`submodule_dirs`。中のファイルは status に出ない) も `keep`。実体の無い登録は `registration` に登録の dir を出す (HEAD を引くため)。親の dir が読めず在るかを確かめられない登録は prunable にせず「判定できない」
 - 区分: `keep` (変更・assume-unchanged / skip-worktree・途中の操作・submodule・lock・プロセス・N 日未満・判定できない) → `ask` (参照の無くなる commit か、無視されたファイルがある。
   `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れて branch / remote に無いもの) があれば `ask`、無ければ `prunable`。
   `.git` のファイルと登録は、登録の dir (`<git dir>/worktrees/<名前>`) を鍵に突き合わせる。`git worktree repair` で戻る形は `keep`: 生きた登録を指すのにその path で一覧に出ない

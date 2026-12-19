@@ -80,20 +80,24 @@ type WorktreeEntry struct {
 	Locked  bool     `json:"locked"`
 	// HasSubmodules は submodule を初期化してある (<git-dir>/modules が在る)。中の変更は数えない。git worktree remove もこの worktree を消さない
 	HasSubmodules bool `json:"has_submodules,omitempty"`
+	// SubmoduleDirs は中身のある gitlink の dir (未初期化の submodule の dir に置いたファイルは status に出ず、git worktree remove は消す)
+	SubmoduleDirs []string `json:"submodule_dirs,omitempty"`
 	// Hidden は assume-unchanged か skip-worktree のファイル (中身を変えても status に出ない)
 	Hidden      int      `json:"hidden,omitempty"`
 	LastTouched string   `json:"last_touched,omitempty"` // <git-dir>/index の mtime (RFC 3339)
 	Procs       []string `json:"procs,omitempty"`        // "<pid> <command>"
 	Bytes       int64    `json:"bytes"`
 	// Target は UNIQUE が 0 でないときに比べた取り込む先 (origin/HEAD・origin/master・origin/main の順)。無ければ空
-	Target      string `json:"target,omitempty"`
-	InTarget    bool   `json:"in_target,omitempty"`   // HEAD が Target の祖先
-	CherryPlus  int    `json:"cherry_plus,omitempty"` // git cherry Target HEAD の + (同じ patch が Target に無い commit)
-	Class       string `json:"class"`
-	Reason      string `json:"reason,omitempty"`
-	lastTouched time.Time
-	reg         string // 登録 (<git dir>/worktrees/<名前>)。分からなければ空
-	prunable    bool
+	Target     string `json:"target,omitempty"`
+	InTarget   bool   `json:"in_target,omitempty"`   // HEAD が Target の祖先
+	CherryPlus int    `json:"cherry_plus,omitempty"` // git cherry Target HEAD の + (同じ patch が Target に無い commit)
+	Class      string `json:"class"`
+	Reason     string `json:"reason,omitempty"`
+	// Registration は実体の無い登録の dir (<git dir>/worktrees/<名前>)。prunable の HEAD は git --git-dir=<registration> rev-parse HEAD で引く
+	Registration string `json:"registration,omitempty"`
+	lastTouched  time.Time
+	reg          string // 登録 (<git dir>/worktrees/<名前>)。分からなければ空
+	prunable     bool
 }
 
 // WorktreeOrphan は登録の無い残骸: `.git` のファイルの gitdir が <git dir>/worktrees/<名前> を指し、その dir が無い。
@@ -501,13 +505,17 @@ func (s *wtScan) measurePrunable(e *WorktreeEntry) {
 	if _, err := os.Lstat(e.Path); err == nil {
 		e.Class, e.Reason = wtKeep, "dir は在るが .git が無い (中のファイルを確かめる。git worktree remove は拒む)"
 		return
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		// 親が読めない (EACCES) と在る dir も見えない。無いと読むと、登録 (index・reflog) を消させる
+		unknown("lstat", err)
+		return
 	}
 	reg, err := registrationDir(e.GitDir, e.Path)
 	if err != nil {
 		unknown("登録を探す", err)
 		return
 	}
-	e.reg = reg
+	e.reg, e.Registration = reg, reg
 	u, _, err := s.git([]int{0}, "--git-dir="+reg, "rev-list", "--count", "HEAD", "--glob=refs/worktree/*", "--not", "--branches", "--remotes")
 	if err != nil {
 		unknown("git rev-list --count", err)
@@ -607,6 +615,11 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 	if fi, err := os.Stat(filepath.Join(gitDir, "modules")); err == nil && fi.IsDir() {
 		e.HasSubmodules = true
 	}
+	if ls, _, err := s.git([]int{0}, append(at, "ls-files", "-s", "-z")...); err == nil {
+		e.SubmoduleDirs = filledGitlinks(wt, ls)
+	} else {
+		note("git ls-files -s", err)
+	}
 	// assume-unchanged (小文字の tag) と skip-worktree (S) のファイルは、中身を変えても status に出ない。worktree remove は黙って消す
 	if lf, _, err := s.git([]int{0}, append(at, "ls-files", "-v", "-z")...); err == nil {
 		e.Hidden = countHiddenZ(lf)
@@ -691,6 +704,24 @@ func countHiddenZ(out string) int {
 	return n
 }
 
+// filledGitlinks は `git ls-files -s -z` の gitlink (mode 160000) のうち、wt の中の dir に何か在るものを返す。
+// linked worktree では submodule を初期化せず空の dir を作るので、そこに置いたファイルは status にも出ない
+func filledGitlinks(wt, out string) []string {
+	var dirs []string
+	for _, f := range strings.Split(out, "\x00") {
+		meta, path, ok := strings.Cut(f, "\t")
+		if !ok || !strings.HasPrefix(meta, "160000 ") {
+			continue
+		}
+		if ents, err := os.ReadDir(filepath.Join(wt, path)); err == nil && len(ents) > 0 {
+			dirs = append(dirs, path)
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			dirs = append(dirs, path) // 読めない dir も中身が無いとは言えない
+		}
+	}
+	return dirs
+}
+
 // countStatusZ は `git status --porcelain=v1 -z --ignored` の件数を、変更 (未追跡を含む) と無視されたファイルに分けて数える。
 // rename・copy は元の名前が次のフィールドに続くので飛ばす。
 func countStatusZ(out string) (dirty, ignored int) {
@@ -729,6 +760,8 @@ func classify(e *WorktreeEntry, now time.Time, days int) {
 		keep(fmt.Sprintf("assume-unchanged / skip-worktree のファイルが %d 件 (変更を status で数えられない)", e.Hidden))
 	case e.HasSubmodules:
 		keep("submodule を初期化してある (中の変更を数えていない。git worktree remove も消さない)")
+	case len(e.SubmoduleDirs) > 0:
+		keep("submodule の dir に中身がある (" + strings.Join(e.SubmoduleDirs, ", ") + "。status に出ず、git worktree remove は消す)")
 	case e.Locked:
 		keep("lock されている")
 	case len(e.Procs) > 0:
@@ -932,7 +965,8 @@ func nestedRepo(wt string) (string, error) {
 			return nil
 		}
 		if strings.EqualFold(d.Name(), ".git") { // 大小を区別しない volume では git は .GIT も読む
-			if filepath.Dir(p) == wt {
+			// 自分のものと読むのは直下のちょうど .git だけ。直下の .GIT は、大小を区別する volume では git status にも出ない別の repo
+			if filepath.Dir(p) == wt && d.Name() == ".git" {
 				// wt 自身の .git (linked worktree ではファイル)。ファイルに SkipDir を返すと同じ dir の残りを飛ばす
 				if d.IsDir() {
 					return fs.SkipDir

@@ -987,3 +987,42 @@ func TestWorktreesKeepsOuterWhenInsideIsHiddenFromGitSearch(t *testing.T) {
 		})
 	}
 }
+
+// 初期化していない submodule の空の dir に置いたファイルは status に出ず、git worktree remove は消すので、その worktree を残す。
+func TestWorktreesKeepsFilesInUnpopulatedSubmoduleDir(t *testing.T) {
+	root, out := wtRoot(t), wtRoot(t)
+	sub := newRepo(t, filepath.Join(out, "sub"))
+	repo := newRepo(t, filepath.Join(root, "R"))
+	gitT(t, repo, "submodule", "add", "-q", sub, "s")
+	gitT(t, repo, "commit", "-q", "-m", "sub")
+	w := filepath.Join(root, "W1")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", w)
+	rep := wtScanT(t, &wtFake{}, root)
+	if e, _ := wtByPath(rep, w); e.Class != wtCandidate {
+		t.Fatalf("空の submodule の dir だけなら候補のはず: %+v", e)
+	}
+	if err := os.WriteFile(filepath.Join(w, "s", "notes.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep = wtScanT(t, &wtFake{}, root)
+	if e, _ := wtByPath(rep, w); e.Class != wtKeep || len(e.SubmoduleDirs) != 1 || e.SubmoduleDirs[0] != "s" {
+		t.Errorf("submodule の dir の中身ごと消せる形に分けた: %+v", e)
+	}
+}
+
+// 親が読めない worktree は、dir が在るのに Lstat が失敗する。無いと読んで prunable にすると、登録 (index・reflog) を消させる。
+func TestWorktreesUnreadableParentIsNotPrunable(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "R"))
+	parent := filepath.Join(root, "locked")
+	w := filepath.Join(parent, "w")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", w)
+	if err := os.Chmod(parent, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
+	rep := wtScanT(t, &wtFake{}, filepath.Join(root, "R"))
+	if e, ok := wtByPath(rep, w); !ok || e.Class != wtKeep {
+		t.Errorf("在るかを確かめられない登録を消させる区分にした: ok=%v %+v", ok, e)
+	}
+}
