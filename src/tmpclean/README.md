@@ -42,7 +42,8 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
   `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れて branch / remote に無いもの) があれば `ask`、無ければ `prunable`。
   `.git` のファイルと登録は、登録の dir (`<git dir>/worktrees/<名前>`) を鍵に突き合わせる。`git worktree repair` で戻る形は `keep`: 生きた登録を指すのにその path で一覧に出ない
   (dir を mv した・登録の `gitdir` のファイルが壊れた)・repo ごと mv して、登録の無い `.git` と名前が同じ実体の無い登録が対になる・dir は在って `.git` だけが無い登録。
-  生きた worktree の写し (同じ登録を指す別の dir) も `keep`。登録の `gitdir` が相対 (`--relative-paths`) なら登録の dir から解く。同一性は symlink を解いて大小をそろえた path で見る
+  生きた worktree の写し (同じ登録を指す別の dir) も `keep`。根の下の全部の `.git` のファイルから repo を辿り終えてから対を作る (歩く順で結果を変えない)。
+  中に別の worktree・repo・残骸を持つ worktree も `keep` (`git worktree remove` は中ごと消す。中が外側の無視された dir にあると、外側の status には `!!` の 1 行しか出ない)。登録の `gitdir` が相対 (`--relative-paths`) なら登録の dir から解く。同一性は symlink を解いて大小をそろえた path で見る
 - `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無い (path に使えない文字を含むものも) か持ち主が git dir でないもの。名前が同じ実体の無い登録があれば対にして `keep` にし、残骸にしない (相対の gitdir は `.git` の dir から解決する)。
   git dir でないものを指す `.git` のファイル (テストの fixture によくある壊れたもの) は repo でも worktree でもないので数えない
 - `complete` が false なら `failures` に失敗した枝 (読めない dir・git の失敗・lsof の失敗) がある。0 件と未完了を分けて読む。無い根は `skipped_roots` に出し、失敗に数えない (根が全部無いときは rc=2 で止める)
@@ -135,6 +136,9 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
 - worktrees: 根の外にある登録の無い残骸 (`~/<repo>-wt-*`・`~/wt-*` など。登録のある worktree は repo から辿るので場所を問わず見える)。
   根から深さ 7 より下の repo・根の下の symlink の dir の先の repo (降りない)・名前が `*.git` でない bare repo。
   cwd が worktree の外にあり、中のファイルを開いているだけのプロセス (`lsof -d cwd` だけを見る)。
+  repo を根の外へ移した worktree (`.git` の指す登録が無く、移った repo も見つからないので残骸に出る。`git -C <移った repo> worktree repair <path>` で戻る)。
+  worktree を根の外・深さ 8 より下・symlink の dir の先へ移したときの登録 (対が見つからないので `prunable` に出る。消すと repair で戻せない)。
+  大小を区別する volume で大小だけが違う 2 つの worktree (片方しか数えず、`failures` に積む)。
   path に lsof が書き換える文字 (ASCII 以外・制御文字・`\`) を含む worktree の中のプロセス (照合できないので「判定できない」で残す)。
   HEAD の reflog にだけ残る commit (commit してから reset した等。worktree を消すと reflog ごと消える)。
   lsof を取ってから結果を読むまでに入ったプロセス
