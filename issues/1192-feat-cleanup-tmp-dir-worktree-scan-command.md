@@ -52,7 +52,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] 受け入れ条件の 4 つと、設計レビューの指摘をテストで固定し、実装をわざと壊してテストが落ちるかを確かめる (下の表)
 - [x] 実装の敵対的レビュー (opus) 1 周目 (下の表)
 - [x] 直した差分へのもう 1 周 (2 周目。下の表)
-- [ ] 2 周目の直しへの 3 周目
+- [x] 2 周目の直しへの 3 周目 (下の表)
+- [ ] 3 周目の直しへの 4 周目
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -133,6 +134,27 @@ fsmonitor・local filter・hook などの設定からコマンドを走らせる
 本物の根で回すと、`.git` のファイルから辿る経路がテストの fixture の壊れた `.git` (`~/dotfiles/tmp` の下) を repo として打ち、failures が 1326 件になった。
 git dir でないものを指す `.git` のファイルは辿らず、登録の形でないもの (`gitdir` のファイルが無い・持ち主が git dir でない・path に使えない文字) は orphan に出すようにした
 (テストを足し、5 本の変異で確かめた)。あわせて、`.git` のファイルから辿り直すと同じ repo の submodule を数え直していた (submodules が 2567 になった) ので、打った git dir は二度数えないようにした。
+
+### 敵対的レビュー 3 周目 (opus、2026-12-20。2 周目の直しを攻めさせた。P1 2・P2 2・P3 4、全部を直した)
+
+2 周目で足した「`.git` のファイルと登録の突き合わせ」が、path の文字列で照合していたのが元だった。登録の dir (`<git dir>/worktrees/<名前>`) を鍵にして組み直した。
+
+| 指摘 | 対応 |
+|---|---|
+| P1 repo ごと mv すると、dirty な worktree が「実体の無い登録 (prunable)」と「残骸 (orphan)」に分かれる。prunable を消すと repair できなくなり、残骸を手で消すと変更を失う (この repo の `.claude/worktrees/` の置き場では repo を mv すると必ずこの形) | 登録の無い `.git` と、名前が同じ prunable の登録を対にして両方 `keep` (repair を案内) |
+| P1 登録の `gitdir` のファイルが無いだけの worktree (中の git は動く) を残骸にする | 生きた登録を指すのにその path で一覧に出ないものは `keep` (repair を案内)。残骸は「登録が無い・持ち主が git dir でない」だけ |
+| P2 生きた worktree を cp すると、元の worktree を「移された」として誤った repair を勧める | 元の登録の worktree が生きていれば、写した dir を「コピー」として `keep`。元は触らない |
+| P2 `--relative-paths` の prunable で登録を引けず、毎回 failure | 登録の相対の gitdir を登録の dir から解く |
+| P3 大小の違う path を「移された」と出す | worktree の同一性を、symlink を解いて大小をそろえた path で見る (`wtKey`) |
+| P3 dir は在って `.git` だけが無いものを「実体の無い登録」と出す | `keep` (git worktree remove は拒み、中のファイルは残っている) |
+| P3 skill / README の orphans と prunable の定義が実装より広い | 直した |
+| P3 登録を名前 (basename) で引く退行を見るテストが無い・コピーと repo の mv のテストが無い | 名前のぶつかる 2 つの worktree・コピー・repo の mv・相対の登録・大小のテストを足した |
+
+壊せなかった (レビュアーの記録): bare repo の linked worktree に `--work-tree` を渡しても数えは変わらない / `.git` だけ無い dir の remove は git が拒む /
+`--relative-paths` の生きた worktree は候補のまま / `lsofEscapes` への置き換えは旧の判定と同じ集合。試さなかった: 非 cone の sparse・symlink の根の下の移された判定。
+
+直した後に、変えた判定ごとに実装を壊して確かめた (7 本。全部狙ったテストが落ちた)。本物の根: repos 942・submodules 7、candidate 19・ask 2・keep 15・orphan 498、failures 1 件 (読めない dir)。
+候補は全部 `~/dotfiles/tmp` の下の実験の残骸。
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
