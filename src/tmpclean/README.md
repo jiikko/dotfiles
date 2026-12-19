@@ -26,18 +26,21 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
 根 (`-root` を渡さないと `~/src` と `~/dotfiles`) の下の repo と submodule の git worktree を数えて 4 つに分ける。**何も動かさない**
 (消すのは skill `cleanup-tmp-dir` が承認を取ってから)。分け方の正本は `worktrees.go` の `classify`。
 
-- 列挙: 根 (symlink なら解いてから) の下を深さ 8 まで歩いて、`.git` の dir を持つ repo と名前が `*.git` の bare repo を探し (刈るのは git dir だけなので入れ子の repo も見つかる)、各 repo の
+- 列挙: 根 (symlink なら解いてから) の下を歩いて (`.git` が深さ 8 まで。repo の dir は深さ 7 まで)、`.git` の dir (か git dir への symlink) を持つ repo と名前が `*.git` の bare repo を探し (刈るのは git dir だけなので入れ子の repo も見つかる)、各 repo の
   `<common-dir>`・`<common-dir>/modules/**`・`<common-dir>/worktrees/*/modules/**` (linked worktree の中の submodule) の git dir ごとに `git worktree list --porcelain -z` を打つ。submodule の checkout から辿らないので、
-  checkout の `.git` が消えた・壊れた submodule の worktree も見える。`worktrees/` を持たない git dir は打たない
+  checkout の `.git` が消えた・壊れた submodule の worktree も見える。`worktrees/` を持たない git dir は打たない。
+  根の下の `.git` のファイル (linked worktree・`--separate-git-dir` の repo・submodule の checkout) からも、まだ打っていない git dir の repo を辿る (repo が根の外にある worktree も見える)
 - 測るもの: 未コミットの変更と無視されたファイル (`status --ignored=matching`)、assume-unchanged / skip-worktree のファイル (`ls-files -v`。status に出ない)、
   参照の無くなる commit (`rev-list HEAD --glob=refs/worktree/* --not --branches --remotes`)、
-  途中の操作 (rebase・merge・cherry-pick・revert・bisect)、lock、最後に触った時刻 (`<git-dir>/index` の mtime)、中で動くプロセス (`lsof -d cwd`。
+  途中の操作 (rebase・merge・cherry-pick・revert・bisect、連続の cherry-pick / revert の `sequencer/`)、lock、最後に触った時刻 (`<git-dir>/index` の mtime)、中で動くプロセス (`lsof -d cwd`。
   path と一致するか path + `/` で始まるもの。大文字小文字は区別しない)、大きさ。参照の無くなる commit があれば origin/HEAD (無ければ origin/master・origin/main) と比べる
+- status・ls-files・rev-list は `--git-dir` と `--work-tree` を明示する (worktree の `config.worktree` の `core.worktree` が別の木を指しても、その worktree の木を読む)。
 - git は全部 `subproc.GitArgs` を通す (`--no-optional-locks` で、status が index を書き戻して最後に触った時刻を今にするのと、他人の worktree に index.lock を作るのを止める。
   数える repo の設定の `core.fsmonitor` なども走らせない)。status はさらに `GitRepoArgs` で repo のローカルの filter を止め、`--ignore-submodules=dirty` で
   submodule の中の git を起こさない。その分 submodule の中の変更は数えないので、submodule を初期化した worktree (`has_submodules`) は `keep`
 - 区分: `keep` (変更・assume-unchanged / skip-worktree・途中の操作・submodule・lock・プロセス・N 日未満・判定できない) → `ask` (参照の無くなる commit か、無視されたファイルがある。
-  `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は `prunable`
+  `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れて branch / remote に無いもの) があれば `ask`、無ければ `prunable`。
+  根の下の `.git` のファイルが生きた登録を指し、登録の path と違う (dir を mv した) worktree は `keep` (`git worktree repair <新しい path>` で直る)
 - `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無いもの (相対の gitdir は `.git` の dir から解決する)
 - `complete` が false なら `failures` に失敗した枝 (読めない dir・git の失敗・lsof の失敗) がある。0 件と未完了を分けて読む。無い根は `skipped_roots` に出し、失敗に数えない (根が全部無いときは rc=2 で止める)
 
@@ -127,8 +130,8 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
   `.keep-directory` を書く書き手は ArgsResolver の作成時の 1 回だけ)。由来の印 (`com.apple.provenance`) は名前だけで許し、値は見ない
   (利用者が任意の値を書ける。そこに中身を置く書き手はいない)
 - worktrees: 根の外にある登録の無い残骸 (`~/<repo>-wt-*`・`~/wt-*` など。登録のある worktree は repo から辿るので場所を問わず見える)。
-  根から深さ 8 より下の repo・根の下の symlink の dir の先の repo (降りない)・名前が `*.git` でない bare repo。
-  repo が根の外にあり worktree だけが根の中にあるもの (登録はあるので残骸にも数えない)。
+  根から深さ 7 より下の repo・根の下の symlink の dir の先の repo (降りない)・名前が `*.git` でない bare repo。
+  cwd が worktree の外にあり、中のファイルを開いているだけのプロセス (`lsof -d cwd` だけを見る)。
   path に lsof が書き換える文字 (ASCII 以外・制御文字・`\`) を含む worktree の中のプロセス (照合できないので「判定できない」で残す)。
   HEAD の reflog にだけ残る commit (commit してから reset した等。worktree を消すと reflog ごと消える)。
   lsof を取ってから結果を読むまでに入ったプロセス

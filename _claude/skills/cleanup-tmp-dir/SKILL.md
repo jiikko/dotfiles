@@ -189,13 +189,14 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
   その枝の worktree は数に入っていないか、`keep` の「判定できない」になっている。0 件と書く前に `failures` が空かを見る。質問と報告には `repos`・`submodules` の数と
   `failures` の件数を添える。rc=2 は根を 1 つも読めなかった (何も数えていない)。無い根は `skipped_roots` に出て、失敗には数えない
 - **`class` で分ける**:
-  - `candidate` (候補): 変更・無視されたファイル・参照の無くなる commit・途中の操作・lock・中で動くプロセスが無く、最後に触ってから `days` 日以上
+  - `candidate` (候補): 変更・assume-unchanged / skip-worktree のファイル・無視されたファイル・参照の無くなる commit・途中の操作・初期化した submodule・lock・中で動くプロセスが無く、最後に触ってから `days` 日以上
   - `ask` (別に聞く): ほかは候補の条件を満たし、参照の無くなる commit (`unique`) か無視されたファイル (`ignored`) を持つ。`git worktree remove` は
     無視されたファイルを `--force` なしでも消すので、`ignored` だけのものも消す前に聞く (中身を見せる: `git -C <path> status --ignored=matching --untracked-files=normal --short`)。
     `unique` (HEAD と `refs/worktree/*` から辿れて、どの branch / remote にも無い commit) が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
     衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
-  - `prunable` (実体の無い登録): 消えるのは登録だけ
-  - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)
+    実体の無い登録でも、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れるもの) があれば `ask` に入る (`reason` が「実体の無い登録。…」。登録を消すと commit は参照を失う。外付けの volume が外れているだけかもしれない)
+  - `prunable` (実体の無い登録): 実体が無く、登録だけが持つ commit も無い。消えるのは登録 (HEAD・index・reflog) で、作業ツリーのファイルは元から無い
+  - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)。dir を mv した worktree も実体の無い登録の代わりに `keep` に入る (`reason` に移った先と `git worktree repair <移った先>` が出る。消さずに repair を勧める)
 - **`orphans`** (登録の無い残骸): `.git` のファイルが無い登録を指している worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
   報告する (消すかはユーザーが決める)。根の外の残骸と、根から深さ 8 より下・symlink の dir の先は見つからない (`src/tmpclean/README.md` の「検出しないもの」)
 - 消すときに使う値: `repo` (根の下で見つけた repo。submodule ならその superproject)・`git_dir` (登録を持つ git dir)・`wt_tool` (repo の直下の `bin/wt`。在れば
