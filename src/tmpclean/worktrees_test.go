@@ -704,12 +704,110 @@ func TestWorktreesBrokenGitFilesAreNotFailures(t *testing.T) {
 	for _, o := range rep.Orphans {
 		got[filepath.Base(o.Path)] = true
 	}
-	for _, name := range []string{"bad-char", "no-gitdir", "fake-wt"} {
+	for _, name := range []string{"bad-char", "fake-wt"} {
 		if !got[name] {
 			t.Errorf("%s を残骸に出さない: %v", name, rep.Orphans)
 		}
 	}
+	// 登録の gitdir のファイルが無いだけなら、中の git は動き repair で戻る。残骸にしない
+	if w, ok := wtByPath(rep, filepath.Join(root, "no-gitdir")); got["no-gitdir"] || !ok || w.Class != wtKeep {
+		t.Errorf("gitdir のファイルが無い登録の worktree を残さない: ok=%v %+v orphans=%v", ok, w, rep.Orphans)
+	}
 	if got["not-git"] || rep.Repos != 1 {
 		t.Errorf("git dir でないものを数えた: repos=%d orphans=%v", rep.Repos, rep.Orphans)
+	}
+}
+
+// 移された・壊れた・写された worktree は、残骸にも候補にもしない (repair で戻るものを消させない)。
+func TestWorktreesRecoverableShapesAreKept(t *testing.T) {
+	root := wtRoot(t)
+
+	// repo ごと mv: worktree の `.git` は古い登録を指し、登録は新しい場所で prunable になる
+	r1 := newRepo(t, filepath.Join(root, "r1"))
+	w1 := filepath.Join(r1, ".claude", "worktrees", "w")
+	gitT(t, r1, "worktree", "add", "-q", "--detach", w1)
+	if err := os.WriteFile(filepath.Join(w1, "a.txt"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r1moved := filepath.Join(root, "r1-moved")
+	if err := os.Rename(r1, r1moved); err != nil {
+		t.Fatal(err)
+	}
+
+	// 写し: 生きた worktree を cp した dir は同じ登録を指す
+	r2 := newRepo(t, filepath.Join(root, "r2"))
+	w2 := filepath.Join(root, "w2")
+	gitT(t, r2, "worktree", "add", "-q", "--detach", w2)
+	w2copy := filepath.Join(root, "w2-copy")
+	if err := os.CopyFS(w2copy, os.DirFS(w2)); err != nil {
+		t.Fatal(err)
+	}
+
+	// --relative-paths の登録が prunable になった
+	r3 := newRepo(t, filepath.Join(root, "r3"))
+	w3 := filepath.Join(root, "w3")
+	gitT(t, r3, "worktree", "add", "-q", "--relative-paths", "--detach", w3)
+	if err := os.RemoveAll(w3); err != nil {
+		t.Fatal(err)
+	}
+
+	// dir は在って `.git` だけが無い
+	r4 := newRepo(t, filepath.Join(root, "r4"))
+	w4 := filepath.Join(root, "w4")
+	gitT(t, r4, "worktree", "add", "-q", "--detach", w4)
+	if err := os.Remove(filepath.Join(w4, ".git")); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := wtScanT(t, &wtFake{}, root)
+	if len(rep.Orphans) != 0 {
+		t.Errorf("repair で戻るものを残骸にした: %v", rep.Orphans)
+	}
+	for _, c := range []struct{ wt, class, reason string }{
+		{filepath.Join(r1moved, ".claude", "worktrees", "w"), wtKeep, "名前が同じ prunable の登録"},
+		{w1, wtKeep, "repair"},
+		{w2, wtCandidate, ""},
+		{w2copy, wtKeep, "コピー"},
+		{w3, wtPrunable, "実体の無い登録"},
+		{w4, wtKeep, ".git が無い"},
+	} {
+		if w, ok := wtByPath(rep, c.wt); !ok || w.Class != c.class || !strings.Contains(w.Reason, c.reason) {
+			t.Errorf("%s: ok=%v class=%q reason=%q, want %q (%q を含む)", c.wt, ok, w.Class, w.Reason, c.class, c.reason)
+		}
+	}
+	if !rep.Complete {
+		t.Errorf("complete=false: %v", rep.Failures)
+	}
+}
+
+// 実体の無い登録は、path で登録を引く。名前 (basename) で引くと、同じ名前の別の worktree の登録の commit を数える。
+func TestWorktreesPrunableFindsRegistrationByPath(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	a, b := filepath.Join(root, "a", "w"), filepath.Join(root, "b", "w")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", a)
+	gitT(t, repo, "worktree", "add", "-q", "--detach", b)
+	gitT(t, b, "commit", "-q", "--allow-empty", "-m", "only in b")
+	if err := os.RemoveAll(b); err != nil {
+		t.Fatal(err)
+	}
+	rep := wtScanT(t, &wtFake{}, root)
+	if w, _ := wtByPath(rep, b); w.Class != wtAsk || w.Unique != 1 {
+		t.Errorf("b の登録の commit を数えない: %+v", w)
+	}
+}
+
+// 歩いた path と登録の path の大小が違っても、同じ worktree として 1 件で数える (移されたと読まない)。
+func TestWorktreesCaseDifferentPathIsSameWorktree(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	if err := os.Mkdir(filepath.Join(root, "WT"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(root, "wt")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
+	rep := wtScanT(t, &wtFake{}, root)
+	if len(rep.Worktrees) != 1 || rep.Worktrees[0].Class != wtCandidate {
+		t.Errorf("大小の違う path を別の worktree に数えた: %+v", rep.Worktrees)
 	}
 }

@@ -92,6 +92,8 @@ type WorktreeEntry struct {
 	Class       string `json:"class"`
 	Reason      string `json:"reason,omitempty"`
 	lastTouched time.Time
+	reg         string // 登録 (<git dir>/worktrees/<名前>)。分からなければ空
+	prunable    bool
 }
 
 // WorktreeOrphan は登録の無い残骸: `.git` のファイルの gitdir が <git dir>/worktrees/<名前> を指し、その dir が無い。
@@ -461,15 +463,11 @@ func (s *wtScan) scanRepo(repo string) {
 			if i == 0 {
 				continue // main (submodule なら .git/modules/<path> の checkout)
 			}
-			key := w.path
-			if !w.prunable {
-				key = realPath(w.path)
-			}
-			if s.seen[key] {
+			if s.seen[wtKey(w.path)] {
 				continue
 			}
-			s.seen[key] = true
-			e := WorktreeEntry{Path: w.path, GitDir: gd, Repo: repo, Branch: w.branch, Locked: w.locked}
+			s.seen[wtKey(w.path)] = true
+			e := WorktreeEntry{Path: w.path, GitDir: gd, Repo: repo, Branch: w.branch, Locked: w.locked, prunable: w.prunable}
 			if gd == dirs[0] {
 				e.WtTool = tool // bin/wt は repo 自身の worktree の道具。submodule の worktree には使わない
 			}
@@ -491,11 +489,17 @@ func (s *wtScan) measurePrunable(e *WorktreeEntry) {
 		s.fail(e.Path, cmd, err)
 		e.Class, e.Reason = wtKeep, "判定できない ("+cmd+": "+err.Error()+")"
 	}
+	// dir は在って `.git` だけが無い。git worktree remove は拒み、中のファイルは残っている
+	if _, err := os.Lstat(e.Path); err == nil {
+		e.Class, e.Reason = wtKeep, "dir は在るが .git が無い (中のファイルを確かめる。git worktree remove は拒む)"
+		return
+	}
 	reg, err := registrationDir(e.GitDir, e.Path)
 	if err != nil {
 		unknown("登録を探す", err)
 		return
 	}
+	e.reg = reg
 	u, _, err := s.git([]int{0}, "--git-dir="+reg, "rev-list", "--count", "HEAD", "--glob=refs/worktree/*", "--not", "--branches", "--remotes")
 	if err != nil {
 		unknown("git rev-list --count", err)
@@ -519,17 +523,42 @@ func registrationDir(gitDir, wt string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// 大小だけが違う登録が 2 つある (大小を区別する volume) ときに別の登録を取らないよう、一致を先に探す
+	var folded string
 	for _, ent := range ents {
-		b, err := os.ReadFile(filepath.Join(base, ent.Name(), "gitdir"))
+		reg := filepath.Join(base, ent.Name())
+		p, err := regWorktree(reg)
 		if err != nil {
 			continue
 		}
-		if filepath.Dir(filepath.Clean(strings.TrimSpace(string(b)))) == filepath.Clean(wt) {
-			return filepath.Join(base, ent.Name()), nil
+		if filepath.Clean(p) == filepath.Clean(wt) || realPath(p) == realPath(wt) {
+			return reg, nil
 		}
+		if folded == "" && wtKey(p) == wtKey(wt) {
+			folded = reg
+		}
+	}
+	if folded != "" {
+		return folded, nil
 	}
 	return "", fmt.Errorf("%s の下に %s の登録が無い", base, wt)
 }
+
+// regWorktree は登録の gitdir のファイルが指す worktree の path。`worktree add --relative-paths` の登録は相対で、登録の dir から解決する。
+func regWorktree(reg string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(reg, "gitdir"))
+	if err != nil {
+		return "", err
+	}
+	p := strings.TrimSpace(string(b))
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(reg, p)
+	}
+	return filepath.Dir(filepath.Clean(p)), nil
+}
+
+// wtKey は worktree の同一性の鍵。symlink を解き、大小をそろえる (APFS は大小を区別しない。歩いた path と登録の path の大小が違うことがある)。
+func wtKey(p string) string { return strings.ToLower(realPath(p)) }
 
 // measure は 1 件の状態を読む。失敗したコマンドは Reason に積み、classify が「判定できない」にする。
 func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
@@ -546,6 +575,7 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 		return
 	}
 	gitDir := strings.TrimSpace(gdOut)
+	e.reg = gitDir
 	// 作業ツリーを名指す。worktree の config.worktree の core.worktree が別の木を指すと、-C だけの status はその木を読む
 	at := []string{"--git-dir=" + gitDir, "--work-tree=" + wt}
 	if fi, err := os.Stat(filepath.Join(gitDir, "index")); err == nil {
@@ -725,8 +755,8 @@ func showPath(p string) string {
 
 // checkFile は根の中の `.git` のファイルを、指す git dir で分ける。相対の gitdir は `.git` のファイルの dir から解決する (cwd から解決すると、
 // 在るものを残骸に数える)。
-//   - <git dir>/worktrees/<名前> が無いか、登録の形でない (gitdir のファイルが無い・持ち主が git dir でない): 登録の無い残骸 (orphan)
-//   - 在るのに worktree として数えていない: repo が根の外にある (その repo を辿り直す) か、dir を mv した worktree (登録の path が違う)
+//   - <git dir>/worktrees/<名前> が無い (名前が同じ prunable の登録も無い) か、持ち主が git dir でない: 登録の無い残骸 (orphan)
+//   - 在るのに worktree として数えていない: repo が根の外にある (その repo を辿り直す)。辿っても出なければ keep (移された・登録が壊れた・コピー)
 //   - worktrees の下でない: --separate-git-dir の repo か submodule の checkout。まだ数えていない git dir なら repo として辿る。
 //     git dir でないものを指すなら repo でも worktree でもないので見ない (テストの fixture の壊れた `.git` を失敗に数えない)
 func (s *wtScan) checkFile(gitFile string) {
@@ -759,35 +789,68 @@ func (s *wtScan) checkFile(gitFile string) {
 		s.fail(gitFile, "stat gitdir", err)
 		return
 	} else if err != nil {
-		orphan()
+		// repo ごと mv すると、worktree の `.git` は古い登録を指したまま、登録は新しい場所で prunable になる。名前が同じ prunable の登録があれば
+		// 対として残す (repair で戻る。片方を消すと、もう片方は二度と戻らない)
+		if !s.pairPrunable(filepath.Base(gd), wt) {
+			orphan()
+		}
 		return
 	}
-	if s.seen[realPath(wt)] {
-		return
-	}
-	reg, err := os.ReadFile(filepath.Join(gd, "gitdir"))
-	if errors.Is(err, fs.ErrNotExist) {
-		orphan()
-		return
-	} else if err != nil {
-		s.fail(gitFile, "read gitdir", err)
+	if s.seen[wtKey(wt)] {
 		return
 	}
 	common := filepath.Dir(filepath.Dir(gd))
 	if !isGitDir(common) {
-		orphan()
+		orphan() // 持ち主の repo が無い登録は git の道具が扱えない
 		return
 	}
 	s.scanRepo(common)
-	if s.seen[realPath(wt)] {
+	if s.seen[wtKey(wt)] {
 		return
 	}
-	old := filepath.Dir(filepath.Clean(strings.TrimSpace(string(reg))))
+	// 登録は在るのに、この path では一覧に出ない: 登録の path が違う (dir を mv した・登録の gitdir のファイルが無い) か、別の worktree のコピー
+	keep := func(reason string, base *WorktreeEntry) {
+		s.seen[wtKey(wt)] = true
+		e := WorktreeEntry{Path: wt, Class: wtKeep, Reason: reason, reg: gd}
+		if base != nil {
+			e.GitDir, e.Repo = base.GitDir, base.Repo
+		}
+		e.Bytes, _ = pathBytes(s.ctx, wt)
+		s.rep.Worktrees = append(s.rep.Worktrees, e)
+	}
 	for i := range s.rep.Worktrees {
-		if w := &s.rep.Worktrees[i]; w.Path == old {
+		w := &s.rep.Worktrees[i]
+		if w.reg == "" || wtKey(w.reg) != wtKey(gd) {
+			continue
+		}
+		if w.prunable {
 			w.Class, w.Reason = wtKeep, "dir が "+wt+" へ移された (git worktree repair "+wt+" で登録を直す)"
+			keep("登録 "+w.Path+" の移った先 (git worktree repair "+wt+" で登録を直す)", w)
 			return
 		}
+		keep(w.Path+" の登録を指すコピー (自分の登録は無い。消す前に中を確かめる)", w)
+		return
 	}
-	s.fail(gitFile, "worktree の列挙", fmt.Errorf("%s の登録 %s が worktree list に出ない", wt, gd))
+	keep("登録 "+gd+" はこの path で worktree list に出ない (git worktree repair "+wt+" で直るか確かめる)", nil)
+}
+
+// pairPrunable は登録の無い worktree と、名前 (<git dir>/worktrees/<名前>) が同じ prunable の登録を対にして両方を残す。
+func (s *wtScan) pairPrunable(name, wt string) bool {
+	found := false
+	for i := range s.rep.Worktrees {
+		w := &s.rep.Worktrees[i]
+		if !w.prunable || w.reg == "" || filepath.Base(w.reg) != name {
+			continue
+		}
+		w.Class, w.Reason = wtKeep, "登録の無い "+wt+" と名前が同じ (repo か worktree が移された。git -C <repo> worktree repair "+wt+" で戻る)"
+		if !found {
+			s.seen[wtKey(wt)] = true
+			e := WorktreeEntry{Path: wt, GitDir: w.GitDir, Repo: w.Repo, Class: wtKeep,
+				Reason: "名前が同じ prunable の登録 " + w.Path + " がある (repo か worktree が移された。repair で戻る)"}
+			e.Bytes, _ = pathBytes(s.ctx, wt)
+			s.rep.Worktrees = append(s.rep.Worktrees, e)
+		}
+		found = true
+	}
+	return found
 }
