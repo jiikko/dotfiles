@@ -195,9 +195,9 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
     `unique` (HEAD と `refs/worktree/*` から辿れて、どの branch / remote にも無い commit) が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
     衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
     実体の無い登録でも、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れるもの) があれば `ask` に入る (`reason` が「実体の無い登録。…」。登録を消すと commit は参照を失う。外付けの volume が外れているだけかもしれない)
-  - `prunable` (実体の無い登録): 実体が無く、登録だけが持つ commit も無い。消えるのは登録 (HEAD・index・reflog) で、作業ツリーのファイルは元から無い
-  - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)。dir を mv した worktree も実体の無い登録の代わりに `keep` に入る (`reason` に移った先と `git worktree repair <移った先>` が出る。消さずに repair を勧める)
-- **`orphans`** (登録の無い残骸): `.git` のファイルが無い登録を指している worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
+  - `prunable` (実体の無い登録): 登録の path に dir が無く、登録だけが持つ commit も無く、根の中に対になる worktree (移された先・名前が同じ登録を指す `.git`) も無い。消えるのは登録 (HEAD・index・reflog) だけ
+  - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)。`git worktree repair` で戻る形も `keep` に入る: dir か repo ごと mv した worktree (移った先の行と元の登録の行の両方)・登録の `gitdir` のファイルが壊れた worktree・dir は在って `.git` だけが無い登録。`reason` に repair の打ち方が出る。消さずに repair を勧める。生きた worktree を写した dir (`コピー`) も `keep`
+- **`orphans`** (登録の無い残骸): `.git` のファイルが指す登録が無く (名前が同じ実体の無い登録もどこにも無い)、または持ち主の repo が git dir でない worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
   報告する (消すかはユーザーが決める)。根の外の残骸と、根から深さ 8 より下・symlink の dir の先は見つからない (`src/tmpclean/README.md` の「検出しないもの」)
 - 消すときに使う値: `repo` (根の下で見つけた repo。submodule ならその superproject)・`git_dir` (登録を持つ git dir)・`wt_tool` (repo の直下の `bin/wt`。在れば
   これで消す)。`last_touched` は `<git-dir>/index` の mtime、`bytes` は容量、`procs` は中で動くプロセス (`<pid> <command>`。見えるのは自分のユーザーのものだけ)

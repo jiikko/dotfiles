@@ -40,8 +40,10 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
   submodule の中の git を起こさない。その分 submodule の中の変更は数えないので、submodule を初期化した worktree (`has_submodules`) は `keep`
 - 区分: `keep` (変更・assume-unchanged / skip-worktree・途中の操作・submodule・lock・プロセス・N 日未満・判定できない) → `ask` (参照の無くなる commit か、無視されたファイルがある。
   `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れて branch / remote に無いもの) があれば `ask`、無ければ `prunable`。
-  根の下の `.git` のファイルが生きた登録を指し、登録の path と違う (dir を mv した) worktree は `keep` (`git worktree repair <新しい path>` で直る)
-- `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無いか登録の形でない (中に `gitdir` のファイルが無い・持ち主が git dir でない・path に使えない文字を含む) もの (相対の gitdir は `.git` の dir から解決する)。
+  `.git` のファイルと登録は、登録の dir (`<git dir>/worktrees/<名前>`) を鍵に突き合わせる。`git worktree repair` で戻る形は `keep`: 生きた登録を指すのにその path で一覧に出ない
+  (dir を mv した・登録の `gitdir` のファイルが壊れた)・repo ごと mv して、登録の無い `.git` と名前が同じ実体の無い登録が対になる・dir は在って `.git` だけが無い登録。
+  生きた worktree の写し (同じ登録を指す別の dir) も `keep`。登録の `gitdir` が相対 (`--relative-paths`) なら登録の dir から解く。同一性は symlink を解いて大小をそろえた path で見る
+- `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無い (path に使えない文字を含むものも) か持ち主が git dir でないもの。名前が同じ実体の無い登録があれば対にして `keep` にし、残骸にしない (相対の gitdir は `.git` の dir から解決する)。
   git dir でないものを指す `.git` のファイル (テストの fixture によくある壊れたもの) は repo でも worktree でもないので数えない
 - `complete` が false なら `failures` に失敗した枝 (読めない dir・git の失敗・lsof の失敗) がある。0 件と未完了を分けて読む。無い根は `skipped_roots` に出し、失敗に数えない (根が全部無いときは rc=2 で止める)
 
