@@ -44,7 +44,8 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
   (dir を mv した・登録の `gitdir` のファイルが壊れた)・repo ごと mv して、登録の無い `.git` と名前が同じ実体の無い登録が対になる・dir は在って `.git` だけが無い登録。
   生きた worktree の写し (同じ登録を指す別の dir) も `keep`。根の下の全部の `.git` のファイルから repo を辿り終えてから対を作る (歩く順で結果を変えない)。
   中に別の worktree・repo・残骸を持つ worktree も `keep` (`git worktree remove` は中ごと消す。中が外側の無視された dir にあると、外側の status には `!!` の 1 行しか出ない)。
-  これは candidate / ask の中を深さの上限なしで歩き直して決める (自分のもの以外の `.git` か bare repo の形があれば残す。読めない所があっても残す)。根の走査が列挙しない repo (深さ 7 より下・外の git dir を持つ・名前が `*.git` でない bare) も見つける。登録の `gitdir` が相対 (`--relative-paths`) なら登録の dir から解く。同一性は symlink を解いて大小をそろえた path で組にし、組の中を実体 (`os.SameFile`) で比べる (大小を区別する volume の、大小だけが違う 2 つの dir を別に数える)
+  これは candidate / ask の中を深さの上限なしで歩き直して決める (自分のもの以外の `.git` (大小を問わない) か bare repo の形があれば残す。読めない所があっても残す)。根の走査が列挙しない repo (深さ 7 より下・外の git dir を持つ・名前が `*.git` でない bare) も見つける。
+  同じ走査が出した行のうち dir が在るもの (`.git` だけが消えた worktree・残骸) が中にあっても残す。worktree の path そのものが symlink なら残す (`git worktree remove` は先の中身を消してから失敗する)。登録の `gitdir` が相対 (`--relative-paths`) なら登録の dir から解く。同一性は symlink を解いて大小をそろえた path で組にし、組の中を実体 (`os.SameFile`) で比べる (大小を区別する volume の、大小だけが違う 2 つの dir を別に数える)
 - `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無い (path に使えない文字を含むものも) か持ち主が git dir でないもの。名前が同じ実体の無い登録があれば対にして `keep` にし、残骸にしない (相対の gitdir は `.git` の dir から解決する)。
   git dir でないものを指す `.git` のファイル (テストの fixture によくある壊れたもの) は repo でも worktree でもないので数えない
 - `complete` が false なら `failures` に失敗した枝 (読めない dir・git の失敗・lsof の失敗) がある。0 件と未完了を分けて読む。無い根は `skipped_roots` に出し、失敗に数えない (根が全部無いときは rc=2 で止める)
