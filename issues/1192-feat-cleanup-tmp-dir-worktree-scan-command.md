@@ -51,7 +51,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] skill `cleanup-tmp-dir` の「worktree の数え方と分け方」を、道具の呼び方と出力の読み方に書き換える (列挙・測り方・区分の規則は道具の側が正本。2.5.0)
 - [x] 受け入れ条件の 4 つと、設計レビューの指摘をテストで固定し、実装をわざと壊してテストが落ちるかを確かめる (下の表)
 - [x] 実装の敵対的レビュー (opus) 1 周目 (下の表)
-- [ ] 直した差分へのもう 1 周
+- [x] 直した差分へのもう 1 周 (2 周目。下の表)
+- [ ] 2 周目の直しへの 3 周目
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -108,8 +109,37 @@ stash は worktree をまたいで共有なので remove で失われない / �
 直した後に、変えた判定ごとに実装を壊して確かめた (18 本。全部狙ったテストが落ちた)。1 本 (`GitRepoArgs` を素の `GitArgs` に戻す) は最初は緑のまま通った:
 テストがファイルの大きさを変えていたので、git は中身を読まずに「変わった」と決め、clean filter を通さなかった。大きさを変えず mtime だけ変える形に直して落ちるのを確かめた。
 
+### 敵対的レビュー 2 周目 (opus、2026-12-20。1 周目の直しを攻めさせた。P1 1・P2 3・P3 6、全部を直したか記録した)
+
+| 指摘 | 対応 |
+|---|---|
+| P1 実体の無い登録 (`prunable`) を「登録だけが消える」として消すと、登録の HEAD・`refs/worktree` だけにある commit が参照を失う。dir を mv しただけの worktree も同じ (再現: mv 後に remove → `fsck --unreachable` に出た) | 登録 (`<git dir>/worktrees/<名前>`) を `--git-dir` にして commit を数え、あれば `ask`。根の中の `.git` のファイルが生きた登録を指し、登録の path と違うなら mv された worktree として `keep` (`git worktree repair` を案内)。skill の「消えるのは登録だけ」を直した |
+| P2 連続の cherry-pick / revert で衝突を解いて commit した後 (`sequencer/` だけが残る) が候補になる | 途中の操作に `sequencer` を足した |
+| P2 `--separate-git-dir` の repo・`.git` が symlink の repo を、失敗を出さずに数えない | `.git` のファイルが git dir を指すなら repo として辿り、`.git` の symlink も repo として数える。repo が根の外で worktree だけが根の中にあるものも、生きた登録から repo を辿るので数える (1 周目で「検出しないもの」にした項は消した) |
+| P2 worktree の `config.worktree` の `core.worktree` が別の木を指すと、status が別の木を読み、無視されたファイルを見落として候補にする | status・ls-files・rev-list に `--git-dir` と `--work-tree` を明示した |
+| P3 中のファイルを開いているだけ (cwd は外) のプロセスを見ない | 直さない。`lsof -d cwd` だけを見る。README の「検出しないもの」に書いた (全体の open を引く `collectOpen` は 30〜60 秒かかる) |
+| P3 skill の `candidate` の定義に hidden・submodule が無い | 足した |
+| P3 `--ignore-submodules=dirty` を外しても緑 | submodule の git dir のローカルの filter が走らないことを見るテストを足した |
+| P3 途中の操作のテストが BISECT_LOG だけ | 7 種 (rebase-merge・rebase-apply・MERGE_HEAD・CHERRY_PICK_HEAD・REVERT_HEAD・BISECT_LOG・sequencer) を見る |
+| P3 `projectKey` に lsof の書き換える文字の判定の写しが残る | `lsofEscapes` を呼ぶ |
+| P3 README の「深さ 8」が曖昧 | 「`.git` が深さ 8 まで (repo の dir は深さ 7 まで)」と書いた |
+
+壊せなかった (レビュアーの記録): pro-con wtclean の within を `safefs.WithinFold` に寄せた変更は旧の式と同じ / 共通の config の `core.worktree` は linked worktree に効かない /
+初期化した submodule の filter は走らない / 1 周目の直し (在る worktree の `refs/worktree`・`showUntrackedFiles=no`・assume-unchanged・大小の違う path) /
+fsmonitor・local filter・hook などの設定からコマンドを走らせる経路。未確認: `bin/wt remove` の挙動 (実物が見つからなかった)。
+
+直した後に、変えた判定ごとに実装を壊して確かめた (9 本。全部狙ったテストが落ちた)。
+
+本物の根で回すと、`.git` のファイルから辿る経路がテストの fixture の壊れた `.git` (`~/dotfiles/tmp` の下) を repo として打ち、failures が 1326 件になった。
+git dir でないものを指す `.git` のファイルは辿らず、登録の形でないもの (`gitdir` のファイルが無い・持ち主が git dir でない・path に使えない文字) は orphan に出すようにした
+(テストを足し、5 本の変異で確かめた)。あわせて、`.git` のファイルから辿り直すと同じ repo の submodule を数え直していた (submodules が 2567 になった) ので、打った git dir は二度数えないようにした。
+
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
 repos 2528・submodules 1763、candidate 10・keep 3・orphan 81、47 秒。failures 1 件は `~/dotfiles/tmp` の下の読めない dir (他の作業の残骸)。
 最初の run では checkout の消えた submodule の git dir (`worktrees/` を持たない) で `worktree list` が失敗して failures に出たので、
 `worktrees/` の無い git dir は打たないようにした。
+
+2 周目の直しの後 (2026-12-20、`tmp/issue-1192-2026-12-19/real4.json`): repos 933・submodules 7、candidate 16・ask 1・keep 11・orphan 496、23 秒、failures 1 件 (同じ読めない dir)。
+前の repos 2528・submodules 1763 は数えすぎだった: `rev-parse` に失敗した repo も repos に数え、同じ submodule を repo ごとに数え直していた
+(`find ~/src ~/dotfiles -maxdepth 9 -path '*/.git/modules/*' -name HEAD` で数えた submodule の git dir は 6 個)。orphan の増加は `~/dotfiles/tmp/yomiyasu-gap-*` の fixture (登録の形でない `.git`)。
