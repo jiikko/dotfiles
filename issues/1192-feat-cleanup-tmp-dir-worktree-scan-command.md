@@ -57,7 +57,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] 4 周目の直しへの 5 周目 (下の表)
 - [x] 5 周目の直しへの 6 周目 (下の表)
 - [x] 6 周目の直しへの 7 周目 (下の表)
-- [ ] 7 周目の直しへの 8 周目
+- [x] 7 周目の直しへの 8 周目 (下の表)
+- [ ] 8 周目の直しへの 9 周目
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -217,6 +218,18 @@ git dir でないものを指す `.git` のファイルは辿らず、登録の�
 未確認リスク (レビュアーが試していない・コードから読んだだけ。再現してから直す): worktree の中の無視された mount point を ask で承認すると、mount した volume の中身まで消えるか /
 `NOTES_MERGE_WORKTREE` (notes の merge の途中) が `wtOps` に無い / 中に書き込めない (0555) dir があると、remove は作業木の削除が途中で失敗しても登録を消すか (skill の「rc≠0 なら消さずに報告」と食い違う)。
 直した後に、実装を壊して確かめた (2 本: 中身のある gitlink を見ない・Lstat の失敗を全部「無い」と読む。2 本目は最初の当て方が同じ字面の別の行に当たって緑のまま通ったので、狙いの行に絞って当て直して赤を見た)。
+
+### 敵対的レビュー 8 周目 (opus、2026-12-20。7 周目の直しを攻めさせた。P1 0・P2 1・P3 3。7 周目で直した 4 点そのものは壊せなかった)
+
+| 指摘 | 対応 |
+|---|---|
+| P2 無視された dir が別の volume の mount point だと、ask を承認すると mount の中身まで消える (`git worktree remove` は中身を消してから mount point の rmdir で EBUSY、rc=255。登録も消える。dmg で再現。7 周目の未確認リスク 1) | 中を歩くときに dev が変わる dir があれば keep。自分で dmg を mount して、前の周のバイナリは ask・直したものは keep を確かめた |
+| P3 notes の merge の途中 (`NOTES_MERGE_WORKTREE`・`NOTES_MERGE_PARTIAL` は登録の dir の下) が candidate になり、解決の途中の notes が rc=0 で消える (再現。未確認リスク 2) | `wtOps` に 2 つを足した |
+| P3 書き込めない dir があると、remove は rc≠0 でも登録を消す (再現。未確認リスク 3。candidate なので commit は失わない) | skill: rc≠0 でも登録が消えうること・残った dir は次の走査で `orphans` に出ることを書き、「消していない」と書かせない |
+| P3 消す直前の量の比較が、無視された dir の中身の増加を見ない (`--ignored=matching` は dir を 1 行で出すので `ignored` が増えない。再現) | skill: 比べる量に `bytes` を足した |
+
+壊せなかった (レビュアーの記録): 同じ path を 2 つの登録が指す形 (`worktree add -f` は古い登録を置き換える) / filledGitlinks の変種 (dotfile だけ・読めない・ファイルに差し替え・symlink・衝突中) / ENOTDIR の Lstat / 自分の `.git` が `.GIT` の名前 (keep に倒れる)。
+直した後に notes の 2 つを `wtOps` から外す変異で赤を見た。mount は Go のテストで dmg を起こさず、手で確かめた (上)。
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
