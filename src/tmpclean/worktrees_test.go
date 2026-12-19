@@ -811,3 +811,81 @@ func TestWorktreesCaseDifferentPathIsSameWorktree(t *testing.T) {
 		t.Errorf("大小の違う path を別の worktree に数えた: %+v", rep.Worktrees)
 	}
 }
+
+// repo だけを mv した worktree (登録はまだ worktree を指す) を、一覧の行と残骸の 2 回に数えない。
+func TestWorktreesRepoMovedWorktreeStaysIsCountedOnce(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "R"))
+	wt := filepath.Join(root, "wt")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
+	if err := os.Rename(repo, filepath.Join(root, "R2")); err != nil {
+		t.Fatal(err)
+	}
+	rep := wtScanT(t, &wtFake{}, root)
+	n := 0
+	for _, w := range rep.Worktrees {
+		if w.Path == wt {
+			n++
+			if w.Class != wtKeep {
+				t.Errorf("候補にした: %+v", w)
+			}
+		}
+	}
+	if n != 1 || len(rep.Orphans) != 0 {
+		t.Errorf("worktree の行 %d 件・残骸 %v (1 件・0 件のはず)", n, rep.Orphans)
+	}
+}
+
+// repo と worktree をどちらも mv したとき、対になるかを `.git` のファイルを歩く順で変えない (根の外の repo は、別の worktree から辿る)。
+func TestWorktreesPairingDoesNotDependOnWalkOrder(t *testing.T) {
+	for _, moved := range []string{"a_wt", "z_wt"} {
+		t.Run(moved, func(t *testing.T) {
+			root, out := wtRoot(t), wtRoot(t)
+			repo := newRepo(t, filepath.Join(out, "Rold"))
+			old := filepath.Join(root, "old")
+			gitT(t, repo, "worktree", "add", "-q", "--detach", old)
+			if err := os.WriteFile(filepath.Join(old, "a.txt"), []byte("dirty\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			repoNew := filepath.Join(out, "Rnew")
+			if err := os.Rename(repo, repoNew); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(old, filepath.Join(root, moved)); err != nil {
+				t.Fatal(err)
+			}
+			gitT(t, repoNew, "worktree", "add", "-q", "--detach", filepath.Join(root, "m_new"))
+			rep := wtScanT(t, &wtFake{}, root)
+			if len(rep.Orphans) != 0 {
+				t.Errorf("移した worktree を残骸にした: %v", rep.Orphans)
+			}
+			for _, p := range []string{old, filepath.Join(root, moved)} {
+				if w, ok := wtByPath(rep, p); !ok || w.Class != wtKeep {
+					t.Errorf("%s を残さない: ok=%v %+v", p, ok, w)
+				}
+			}
+		})
+	}
+}
+
+// 外側の worktree の無視された dir の中に生きた worktree があれば、外側を消させない (git worktree remove は中ごと消す)。
+func TestWorktreesKeepsOuterOfNestedWorktree(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "R"))
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte(".claude/worktrees/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, repo, "add", ".gitignore")
+	gitT(t, repo, "commit", "-q", "-m", "ignore")
+	outer := filepath.Join(root, "A")
+	inner := filepath.Join(outer, ".claude", "worktrees", "B")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", outer)
+	gitT(t, repo, "worktree", "add", "-q", "--detach", inner)
+	rep := wtScanT(t, &wtFake{}, root)
+	if w, _ := wtByPath(rep, outer); w.Class != wtKeep || !strings.Contains(w.Reason, "中に別の worktree") {
+		t.Errorf("入れ子の外側を残さない: %+v", w)
+	}
+	if w, _ := wtByPath(rep, inner); w.Class != wtCandidate {
+		t.Errorf("内側: %+v", w)
+	}
+}
