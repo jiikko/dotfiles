@@ -41,7 +41,7 @@ var wtOps = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_
 const (
 	wtCandidate = "candidate" // 消す候補
 	wtAsk       = "ask"       // 別に聞く (消すと参照の無くなる commit か、無視されたファイルを失う)
-	wtPrunable  = "prunable"  // 実体の無い登録 (git worktree prune で消える)
+	wtPrunable  = "prunable"  // 実体が無く、登録だけが持つ commit も無い登録
 	wtKeep      = "keep"      // 残す (理由つき)
 )
 
@@ -198,7 +198,7 @@ func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (Workt
 		Worktrees: []WorktreeEntry{}, Orphans: []WorktreeOrphan{}}
 	s := &wtScan{ctx: ctx, d: d, rep: &rep, seen: map[string]bool{}, scanned: map[string]bool{}, days: days}
 
-	type found struct{ repos, orphanFiles []string }
+	type found struct{ repos, gitFiles []string }
 	var all found
 	readable := 0
 	for _, root := range roots {
@@ -225,7 +225,7 @@ func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (Workt
 			readable++
 		}
 		all.repos = append(all.repos, repos...)
-		all.orphanFiles = append(all.orphanFiles, files...)
+		all.gitFiles = append(all.gitFiles, files...)
 	}
 	if readable == 0 {
 		// 根が全部無い (打ち間違い) も 0 件にしない
@@ -236,7 +236,7 @@ func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (Workt
 	for _, repo := range all.repos {
 		s.scanRepo(repo)
 	}
-	for _, f := range all.orphanFiles {
+	for _, f := range all.gitFiles {
 		s.checkFile(f)
 	}
 	sort.Slice(rep.Worktrees, func(i, j int) bool { return rep.Worktrees[i].Path < rep.Worktrees[j].Path })
