@@ -326,6 +326,18 @@ _go_autobuild_lock_owner() {  # $1=lock dir
   return 0
 }
 
+# 引数を C の照合順 (バイト順) で並べて reply へ返す。指紋のファイルの並びを locale から切り離す。
+# 🚨 glob の並び (_go_autobuild_inputs) のまま指紋にしない。glob は照合順で並び、LANG と LC_COLLATE が空の zsh 5.9 では
+# 関数の中の local LC_ALL=en_US.UTF-8 (_go_autobuild_embed_files・_go_autobuild_go_glob) が戻った後も照合順を残す。
+# ビルドの経路は stale の判定で先に展開を通るので UTF-8 の並びで記録し、--no-build は新しいプロセスで C の並びで取るので、
+# ビルドした直後でも食い違う。呼び出し側が LANG を持つ (端末・CI) と並びは揃うので、そこでは気づけない。
+# ここの local LC_ALL=C も同じ形で漏れるが、漏れるのは LANG が空のとき (残るのはもともとの C) だけで、LANG があれば戻る (zsh 5.9 で実測)。
+# 外の sort に渡さない (起動のたびの指紋に fork を足さない)。
+_go_autobuild_sort_bytewise() {
+  local LC_ALL=C
+  reply=("${(@o)@}")
+}
+
 # ビルド入力の指紋を REPLY へ返す ("" = 取得不能)。各入力ファイルの パス + mtime + サイズ。
 #
 # 🚨 「ソースの mtime > バイナリの mtime か」という順序比較はしない。順序で見ると、ビルド中に
@@ -340,7 +352,7 @@ _go_autobuild_fingerprint() {  # $1=src_dir (入力集合は _go_autobuild_input
   local i
   local -a files mt sz
   REPLY=
-  _go_autobuild_inputs "$1"; files=("${reply[@]}")
+  _go_autobuild_inputs "$1"; _go_autobuild_sort_bytewise "${reply[@]}"; files=("${reply[@]}")
   (( $#files )) || return 0
   local out=
   # embed の記録も入力 (中身が変われば pattern が変わった)。無ければ無いことを入力にする (_go_autobuild_inputs の doc)

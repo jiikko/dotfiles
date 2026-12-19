@@ -1368,6 +1368,48 @@ done
 [[ -z "$glogx_embeds" ]] || fail "glogx の木に //go:embed が入った。src/glogx/autobuild.go の autobuildSourceFile も embed を見るよう直す: $glogx_embeds"
 ok "glogx の木 (と replace 先) に //go:embed が無い (glogx 側の判定が embed を見ないことの前提)"
 
+printf '\n## 指紋のファイルの並びは locale に依らない (issue 1193)\n'
+# 照合順で並びが変わる名前を置く (C では x.go が先、en_US.UTF-8 では x_y.go が先)。
+# LANG と LC_COLLATE が空の zsh 5.9 では、関数の中の local LC_ALL=en_US.UTF-8 が戻った後も照合順を残す。
+# embed の展開がそれを持つので、ビルドの経路 (先に stale の判定で展開を通る) と --no-build (新しいプロセス) で glob の並びが変わる。
+# 端末と CI は LANG があり並びが変わらないので、locale の変数を外して回す
+LOC_ROOT="$(new_project locale-order)"
+printf 'package main\n' > "$LOC_ROOT/src/tool/x.go"
+printf 'package main\n' > "$LOC_ROOT/src/tool/x_y.go"
+no_locale() { env -u LANG -u LC_ALL -u LC_COLLATE -u LC_CTYPE "$@"; }
+glob_order() {  # $1=呼び出し側で先に打つコマンド → src/tool の x*.go の並び
+  no_locale zsh -c 'eval "$2"; cd "$1" && print -n -- x*.go' zsh "$LOC_ROOT/src/tool" "$1"
+}
+[[ "$(glob_order '')" != "$(glob_order 'leak() { local LC_ALL=en_US.UTF-8; :; }; leak')" ]] \
+  || fail "前提: この zsh では local LC_ALL が照合順を漏らさない ($(zsh --version))。下の 2 つの検査はこの形の退行を見ない。漏れを作る別の手を探す"
+ok "前提: local LC_ALL=en_US.UTF-8 から戻った後も glob の並びが変わる (この zsh で再現する)"
+
+loc_fp() {  # $1=呼び出し側で先に打つコマンド → 指紋
+  no_locale zsh -c 'eval "$3"; source "$1"; _go_autobuild_fingerprint "$2"; print -r -- "$REPLY"' zsh "$LIB" "$LOC_ROOT/src/tool" "$1"
+}
+loc_fp_plain="$(loc_fp '')"
+[[ "$loc_fp_plain" == *"/x.go "* && "$loc_fp_plain" == *"/x_y.go "* ]] || fail "指紋に fixture の x.go と x_y.go が入っていない: $loc_fp_plain"
+[[ "$(loc_fp 'leak() { local LC_ALL=en_US.UTF-8; :; }; leak')" == "$loc_fp_plain" ]] \
+  || fail "照合順を漏らす関数を先に呼ぶと指紋が変わる"
+[[ "$(loc_fp 'export LC_ALL=en_US.UTF-8')" == "$loc_fp_plain" ]] \
+  || fail "呼び出し側の LC_ALL=en_US.UTF-8 で指紋が変わる"
+ok "指紋は、照合順の漏れと呼び出し側の locale で変わらない"
+
+# 本番の形: ビルドした直後に --no-build で起こせる (hook は --no-build で起こし、古いと何もしない)
+no_locale bash -c 'PATH="$1:$PATH" FAKE_GO_CALLS="$2/calls" FAKE_GO_MARK=v1 "$2/bin/tool" >/dev/null 2>>"$2/stderr"' bash "$TMP_DIR/bin" "$LOC_ROOT" \
+  || fail "locale の無い環境で最初のビルドが通らない: $(tail -3 "$LOC_ROOT/stderr")"
+# 2 回目は作り直しの経路 (先に stale の判定で embed の展開を通る) を踏ませる: 記録を消して stale にする
+rm -f "$LOC_ROOT/src/tool/.autobuild.built"
+no_locale bash -c 'PATH="$1:$PATH" FAKE_GO_CALLS="$2/calls" FAKE_GO_MARK=v2 "$2/bin/tool" >/dev/null 2>>"$2/stderr"' bash "$TMP_DIR/bin" "$LOC_ROOT" \
+  || fail "locale の無い環境で作り直しのビルドが通らない: $(tail -3 "$LOC_ROOT/stderr")"
+binary_is "$LOC_ROOT" v2 || fail "作り直しのビルドが入っていない (mark: $(binary_mark "$LOC_ROOT"))"
+loc_before="$(calls "$LOC_ROOT")"
+loc_out="$(no_locale bash -c 'PATH="$1:$PATH" FAKE_GO_CALLS="$2/calls" AUTOBUILD_ARGS=--no-build "$2/bin/tool" 2>>"$2/stderr"' bash "$TMP_DIR/bin" "$LOC_ROOT")" \
+  || fail "locale の無い環境で、作り直した直後の --no-build が起こせない: $(tail -1 "$LOC_ROOT/stderr")"
+[[ "$loc_out" == v2 ]] || fail "--no-build が作り直したバイナリを起こしていない: '$loc_out'"
+[[ "$(calls "$LOC_ROOT")" == "$loc_before" ]] || fail "--no-build がビルドを起こした"
+ok "locale の無い環境で、作り直した直後の --no-build がそのバイナリを起こす"
+
 printf '\n## 作業ファイル / lock を残さない\n'
 # 🚨 「いずれ消える」で判定する。builder は非同期なので、バイナリが入った瞬間にはまだ lock の
 # 解放 (spawn subshell の EXIT trap) が済んでいないことがある。即時判定にすると spawn を使う
