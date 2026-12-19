@@ -113,12 +113,12 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      **volume は選択肢に出さない**。`container volume ls` の名前と `container system df` の容量を見せ、「データを持つことがあるのでこの skill では消さない。
      要らないと確かめたものは `container volume rm <名前>` で 1 つずつ消す」と書く
    - 手順 3 で worktree が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す**。`candidate`・`prunable`・`ask` が全部 0 件なら質問を出さず、手順 7 に
-     残したものを書く。`complete` が false なら、`failures` の枝は数えていないと質問文に書く。表に載せるのは `candidate`・`prunable`・`unique` が 0 の `ask` で、
-     repo・path・最後に触った日・容量の表にして質問文に出し (20 件を超えるなら容量の大きい順に 20 件と残りの件数・合計を出し、全件は `<D>/worktrees-before.json` にあると書く)、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
+     残したものを書く。`complete` が false なら、`failures` の枝は数に入っていないか `keep` の「判定できない」になっていると質問文に書く。表に載せるのは `candidate`・`prunable`・`unique` が 0 の `ask` で、
+     repo・path・最後に触った日・容量の表にして質問文に出し (20 件を超えるなら容量の大きい順に 20 件と残りの件数・合計を出し、全件は `<D>/worktrees-before.json` にあり「全部消す」は表に出ない行にも及ぶと書く)、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
      一部だけ消したいときは Other に path を書いてもらう)。無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) もこの表に入れ、
      件数の列を足す。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
      Xcode の DerivedData も。`ignored` のある行は無視されたファイルの中身も (`git worktree remove` は `--force` なしでも消す)。中身の commit は branch か remote に在る」と書く。残すものは理由ごとの件数を添える。
-     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は表と「全部消す」に含めず、**さらに別の問い**にし、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
+     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は表と「全部消す」に含めず、**さらに別の問い**にし、`ignored` があればその件数と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
      添えて、「`attic/<ディレクトリ名>` の branch に残して消す」と「残す」から選ばせる。branch を作らずに消す選択肢は出さない (branch は容量を取らず、
      `bin/wt remove` は参照の無くなる commit を持つ worktree を `--discard-commits` 無しでは消さない)
 
@@ -138,7 +138,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    「branch に残して消す」が承認されたものは、消す前に `git --git-dir=<git_dir> branch attic/<ディレクトリ名> <HEAD の SHA>` を作る
    (HEAD の SHA は `git -C <path> rev-parse HEAD`。実体の無い登録は `git --git-dir=<registration> rev-parse HEAD` (`registration` は JSON の値)。
    同じ名前の branch が既に在って作れなければ、消さずに報告する)。作った後に `tmpclean worktrees -json > <D>/worktrees-after-attic.json` を取り直し、
-   その行の `unique` が 0 になり、ほかの量 (`dirty`・`ignored`・`hidden`・`bytes`) が承認したときと同じものだけを消す (区分は branch を作ったので `ask` から `candidate` に変わりうる。
+   その行の `unique` が 0 になり、ほかの量 (`dirty`・`ignored`・`hidden`・`bytes`) が承認したときと同じものだけを消す (区分は見ない。
    `unique` は HEAD のほか `refs/worktree/*` からも数える。HEAD の branch だけでは残らない commit があれば 0 にならないので、消さずに残った件数を報告する)。
    消すときは `--force` と `--discard-commits` を付けない。
    `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
