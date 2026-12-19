@@ -1,7 +1,7 @@
 ---
 name: cleanup-tmp-dir
 version: 2.6.0
-description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDIR・dotfiles の tmp/) と、Xcode の DerivedData・~/Library/Preferences の UUID 入りの plist (テストの残骸)・Apple container・使っていない git worktree に溜まったものを数え、どれを対象にするかを聞いてから、消す候補を種類ごとに見せる。ユーザーが承認した plan の古くて使用中でないもの (DerivedData は持ち主の消えたもの、Preferences は選んだ名前の形のもの) だけを bin/tmpclean でゴミ箱へ移す (dotfiles の tmp/ は make clean-tmp、Apple container は container prune、worktree は bin/wt remove か git worktree remove で、それぞれ別の承認を取って消す)。ゴミ箱・開発のキャッシュ (Go・SwiftPM・npm など)・使えない simulator・SPM の .build・Claude Code の transcript は数えて片付け方を見せるだけで、自分からは消さない。「/tmp を掃除して」「一時ファイルを片付けて」「TMPDIR が溜まっていないか見て」「DerivedData を片付けて」「Preferences に溜まったテストの plist を片付けて」「container を掃除して」「使っていない worktree を片付けて」「開発のキャッシュが溜まっていないか見て」「ゴミ箱が大きい」「cleanup-tmp-dir」で発火。消す前に必ず承認を取る。
+description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDIR・dotfiles の tmp/) と、Xcode の DerivedData・~/Library/Preferences の UUID 入りの plist (テストの残骸)・Apple container・使っていない git worktree に溜まったものを数え、どれを対象にするかを聞いてから、消す候補を種類ごとに見せる。ユーザーが承認した plan の古くて使用中でないもの (DerivedData は持ち主の消えたもの、Preferences は選んだ名前の形のもの) だけを bin/tmpclean でゴミ箱へ移す (dotfiles の tmp/ は make clean-tmp、Apple container は container prune、worktree は bin/wt remove か git worktree remove で、それぞれ別の承認を取って消す)。ゴミ箱・開発のキャッシュ (Go・SwiftPM・npm など。bin/diskdoctor が数える)・使えない simulator・SPM の .build・Claude Code と codex のセッションの記録は数えて片付け方を見せるだけで、頼まれても消さない。「/tmp を掃除して」「一時ファイルを片付けて」「TMPDIR が溜まっていないか見て」「DerivedData を片付けて」「Preferences に溜まったテストの plist を片付けて」「container を掃除して」「使っていない worktree を片付けて」「開発のキャッシュが溜まっていないか見て」「ゴミ箱が大きい」「cleanup-tmp-dir」で発火。消す前に必ず承認を取る。
 ---
 
 # cleanup-tmp-dir — 一時領域・DerivedData・Preferences の残骸・Apple container・worktree の掃除
@@ -160,6 +160,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    worktree を消したなら、`tmpclean worktrees -json > <D>/worktrees-after.json` を取り直して消した path が無いことと、作った `attic/` の branch を確かめ、消した件数と
    容量の合計、残した branch を出す (`attic/` の branch は push していない。要らなくなったら消すと添える)。残したもの (`keep` の理由ごとの件数と `orphans` の path・容量) も出す。
    最後に「数えて見せるだけの置き場」を表にする。tmpclean で移したなら、ゴミ箱の全体と tmpclean の分を測り直して前後を並べる。
+   diskdoctor の DerivedData の行は手順 2 の値のままなので、移す前の値だと添える。
    測るのは `bash -c 'du -sh ~/.Trash; du -shc ~/.Trash/tmpclean-* | tail -1' > <D>/others-after.txt 2> <D>/others-after.err`。
    ゴミ箱へ移しても、容量はゴミ箱を空にするまで減らない
 
@@ -219,7 +220,8 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
 ## 数えて見せるだけの置き場
 
 tmpclean の種類の外に溜まるもの。手順 2 で測り、表にして片付け方を添える (手順 3 で終える回はそこで、それ以外は手順 7 で)。
-**Claude は消さない** (手順 3 の選択肢にも出さず、頼まれてもコマンドを見せてユーザーに打ってもらう。mac-healthcheck の手順 7 と同じ扱い)。
+**Claude は消さない** (手順 3 の選択肢にも出さず、頼まれても片付け方を見せてユーザーに任せる。mac-healthcheck の手順 7 と同じ扱い)。
+表は 2 つに分ける: diskdoctor の表 (大きさが 0 でない行だけ) と、下の 5 つの置き場の表。
 キャッシュは消しても次に使うときに作り直すだけだが、作り直す間はビルドが遅い。ゴミ箱は空にすると戻せない。
 
 **開発のキャッシュは `diskdoctor` が数える** (読み取りのみ)。Go・SwiftPM・npm・Playwright・Homebrew・simulator の runtime・使っていない世代の Go の module cache などを持つ。
@@ -229,9 +231,18 @@ tmpclean の種類の外に溜まるもの。手順 2 で測り、表にして�
 diskdoctor -json > <D>/diskdoctor.json 2> <D>/diskdoctor.err; echo rc=$?
 ```
 
-rc 1 は候補あり、2 は走査できなかった entry がある (結果は出る。`status` が `ok` でない entry を表に書く)。
-`results` を `size` の大きい順に並べ、各 entry の `Label`・大きさ・`Risk`・`Recover`・`DeleteVia` (`rm` / `cli:<コマンド>` / `propose` / `trash`) を見せる。DerivedData の行は手順 4 の tmpclean の判定と重なるので、
-大きさを並べるだけにする (DerivedData を Claude は消さない。冒頭の 🚨)。
+rc 1 は候補あり。rc 2 でも結果は出るので表は作り、診断しきれなかった理由を表の下に書く。理由は次の 4 つのどれかで、決め方は `src/doctor/cmd/diskdoctor/exit.go` の `diskExitCode`:
+
+- `partial`
+- `status` が `failed` の entry
+- `failures` のある entry
+- `entry.Unverified` があって `items` が 0 件の entry。これは検出の条件が未実測で、0 件でも「無い」と言えない。
+
+`status` が `blocked` の entry は rc に関わらない。`reason` を添えて「今は対象外」と書く。rc 3 は JSON が出ていないので、`diskdoctor.err` を見せて表を作らない。
+`results` を `size` の大きい順に並べ、各 entry の `Label`・大きさ・`Risk`・`Recover`・`DeleteVia` を見せる。
+片付け方は、glogx の doctor 画面 (`D`) で行を選んで消す (確認を挟み、消した記録を残す。`src/glogx/README.md` の doctor)。
+`DeleteVia` が `cli:<コマンド>` の行は、そのコマンドを見せてもよい。「go のキャッシュ」のように 1 語で複数の行に当たるときは、どの行かを並べて見せる。
+DerivedData の行は手順 4 の tmpclean の判定と重なるので、大きさを並べるだけにする (手で消さない。消すなら手順 3 で DerivedData を選ぶ)。
 
 **diskdoctor が持たない置き場はこちらで測る** (catalog.go の「意図的に載せていないもの」のゴミ箱と `~/src` のビルド成果物、カタログの外の 3 つ):
 
@@ -255,7 +266,7 @@ if [ -d src ]; then find src -maxdepth 10 \( -name node_modules -o -name .git \)
 |---|---|---|---|
 | ゴミ箱 (`~/.Trash`) | 減らない。tmpclean と diskdoctor の `trash` の移し先なので、この skill を回すたびに増える | Finder で空にする。tmpclean の分だけなら、ゴミ箱で `tmpclean-*` を選んで「すぐに削除」 | 中身。戻せない |
 | SPM の `.build` (`~/src` の下) | worktree の中のものは worktree を消すと一緒に消える | その package で `swift package clean` (ビルドの成果物を消す。依存の checkout まで消すなら `swift package reset`) | 次のビルドがやり直し。本体の checkout のものは今のビルドが使っている |
-| 使えない simulator の device (`~/Library/Developer/CoreSimulator/Devices`) | 減らない。今の Xcode が対応しない device が残る | `xcrun simctl delete unavailable` | 使えない device の中身 |
+| 使えない simulator の device (`~/Library/Developer/CoreSimulator/Devices`。大きさは使えるものを含む全体で、測るのは使えない台数) | 減らない。今の Xcode が対応しない device が残る | `xcrun simctl delete unavailable` | 使えない device の中身 |
 | Claude Code の transcript (`~/.claude/projects`) | CLI のセッションは `cleanupPeriodDays` (指定しなければ 30 日) より古いものが消える。デスクトップアプリのセッションは `desktopSessionCleanupPeriodDays` を設定しない限り残る | `claude purge <project の path> --dry-run` で中身を見てから、要らない project だけ。古さでは絞れない | その project のセッションの全部・auto memory・`history.jsonl` の行・`~/.claude.json` の project の設定 (trust・MCP server) |
 | codex の session (`~/.codex/sessions`) | 未確認 | 未確認 | 古いセッションの再開 |
 
@@ -263,7 +274,7 @@ if [ -d src ]; then find src -maxdepth 10 \( -name node_modules -o -name .git \)
 
 - ゴミ箱 130 GB。うち tmpclean の分は 2.2 GB で、残りは人が捨てた動画
 - `~/src` の下の `.build` 28 GB (44 個)。うち 2 つの worktree の中に 6.9 GB
-- simulator の device 9.8 GB。使えない 9 台で 6 GB
+- simulator の device 9.8 GB。うち使えない 9 台 (別に `du` で測って 6 GB)
 - Claude Code の transcript 4.2 GB。35 日より古い `.jsonl` が約 1,800 本残っている (デスクトップアプリのセッションは消えない)
 - diskdoctor の合計 93 GB。大きい順に DerivedData 53 GB・Go の build cache 15 GB・simulator の runtime 8.5 GB
 - 続いて Go の module cache 3.7 GB・使っていない世代の Go の module cache 3.2 GB・Playwright 2.6 GB・SwiftPM 2.5 GB
