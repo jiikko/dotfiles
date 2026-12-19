@@ -86,7 +86,12 @@ func wtRoot(t *testing.T) string {
 // wtScanT は 30 日後の時刻で数える (作ったばかりの worktree を「古い」にする)。
 func wtScanT(t *testing.T, f *wtFake, roots ...string) WorktreeReport {
 	t.Helper()
-	d := deps{run: f.run, now: func() time.Time { return time.Now().Add(30 * 24 * time.Hour) }}
+	return wtScanAt(t, f, time.Now().Add(30*24*time.Hour), roots...)
+}
+
+func wtScanAt(t *testing.T, f *wtFake, now time.Time, roots ...string) WorktreeReport {
+	t.Helper()
+	d := deps{run: f.run, now: func() time.Time { return now }}
 	rep, err := scanWorktrees(context.Background(), d, roots, 7)
 	if err != nil {
 		t.Fatalf("scanWorktrees: %v", err)
@@ -391,5 +396,143 @@ func TestWorktreesKeepsWorktreeWithSubmodules(t *testing.T) {
 	w, ok := wtByPath(rep, wt)
 	if !ok || w.Class != wtKeep || !w.HasSubmodules {
 		t.Fatalf("submodule を持つ worktree を残さない: ok=%v %+v", ok, w)
+	}
+}
+
+// 消すと失うものがある・使っている worktree は候補にしない。どれも git worktree remove (--force なし) が黙って通る形か、使用中の印。
+func TestWorktreesKeepsWhatRemoveWouldLose(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	mk := func(name string) string {
+		p := filepath.Join(root, name)
+		gitT(t, repo, "worktree", "add", "-q", "--detach", p)
+		return p
+	}
+	gitDirOf := func(wt string) string {
+		return strings.TrimSpace(gitT(t, wt, "rev-parse", "--absolute-git-dir"))
+	}
+	assumed, skipped, wtRef, op, locked, nonASCII := mk("assumed"), mk("skipped"), mk("wtref"), mk("op"), mk("locked"), mk("wt-é")
+	for wt, flag := range map[string]string{assumed: "--assume-unchanged", skipped: "--skip-worktree"} {
+		if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte("modified\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitT(t, wt, "update-index", flag, "a.txt")
+	}
+	gitT(t, wtRef, "commit", "-q", "--allow-empty", "-m", "only in refs/worktree")
+	gitT(t, wtRef, "update-ref", "refs/worktree/keep", "HEAD")
+	gitT(t, wtRef, "reset", "-q", "--hard", "master")
+	if err := os.WriteFile(filepath.Join(gitDirOf(op), "BISECT_LOG"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, repo, "worktree", "lock", locked)
+
+	rep := wtScanT(t, &wtFake{}, root)
+	for _, c := range []struct {
+		wt, class, reason string
+	}{
+		{assumed, wtKeep, "assume-unchanged"},
+		{skipped, wtKeep, "skip-worktree"},
+		{wtRef, wtAsk, "参照の無くなる commit が 1 件"},
+		{op, wtKeep, "途中の操作: BISECT_LOG"},
+		{locked, wtKeep, "lock"},
+		{nonASCII, wtKeep, "lsof が書き換える文字"},
+	} {
+		w, ok := wtByPath(rep, c.wt)
+		if !ok || w.Class != c.class || !strings.Contains(w.Reason, c.reason) {
+			t.Errorf("%s: class=%q reason=%q, want %q (%q を含む)", filepath.Base(c.wt), w.Class, w.Reason, c.class, c.reason)
+		}
+	}
+
+	// 最後に触ってから days 日未満のものは残す (使っている途中の worktree を守る主な条件)
+	fresh := mk("fresh")
+	rep = wtScanAt(t, &wtFake{}, time.Now(), root)
+	if w, _ := wtByPath(rep, fresh); w.Class != wtKeep || !strings.Contains(w.Reason, "日未満") {
+		t.Errorf("作ったばかりの worktree を候補にした: %+v", w)
+	}
+}
+
+// 登録した path と lsof の path の大小が違っても (APFS は大小を区別しない)、中で動くプロセスを見落とさない。
+func TestWorktreesProcessMatchIgnoresCase(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	if err := os.Mkdir(filepath.Join(root, "CaseDir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(root, "casedir", "wt")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
+	f := &wtFake{cwd: map[int]string{4242: normalizeLsofPath(filepath.Join(root, "CaseDir", "wt"))}}
+	rep := wtScanT(t, f, root)
+	w, ok := wtByPath(rep, wt)
+	if !ok || w.Class != wtKeep || len(w.Procs) != 1 {
+		t.Errorf("大小の違う path のプロセスを見落とした: ok=%v %+v", ok, w)
+	}
+}
+
+// 列挙が黙って欠けない: symlink の根・深さ 7 の repo・bare repo・入れ子の submodule・status.showUntrackedFiles=no の repo の worktree も数える。
+func TestWorktreesEnumeratesAllShapes(t *testing.T) {
+	real := wtRoot(t)
+	link := filepath.Join(wtRoot(t), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	src := wtRoot(t)
+	var want []string
+	add := func(repo, name string) {
+		p := filepath.Join(real, "wts", name)
+		gitT(t, repo, "worktree", "add", "-q", "--detach", p)
+		want = append(want, p)
+	}
+	deep := newRepo(t, filepath.Join(real, "a", "b", "c", "d", "e", "f", "deep"))
+	add(deep, "deep")
+	bare := filepath.Join(real, "bare.git")
+	gitT(t, real, "clone", "-q", "--bare", deep, bare)
+	add(bare, "bare")
+	inner := newRepo(t, filepath.Join(src, "inner"))
+	mid := newRepo(t, filepath.Join(src, "mid"))
+	gitT(t, mid, "submodule", "add", "-q", inner, "inner")
+	gitT(t, mid, "commit", "-q", "-m", "inner")
+	top := newRepo(t, filepath.Join(real, "top"))
+	gitT(t, top, "submodule", "add", "-q", mid, "mid")
+	gitT(t, top, "commit", "-q", "-m", "mid")
+	gitT(t, top, "submodule", "update", "-q", "--init", "--recursive")
+	add(filepath.Join(top, "mid", "inner"), "nested")
+	// linked worktree の中で初期化した submodule の git dir は <common>/worktrees/<名前>/modules に置かれる
+	topWt := filepath.Join(real, "wts", "top-linked")
+	gitT(t, top, "worktree", "add", "-q", "--detach", topWt)
+	gitT(t, topWt, "submodule", "update", "-q", "--init")
+	add(filepath.Join(topWt, "mid"), "in-linked")
+	// repo の bin/wt は repo 自身の worktree にだけ使う (submodule の worktree には使わない)
+	if err := os.MkdirAll(filepath.Join(top, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, "bin", "wt"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	quiet := newRepo(t, filepath.Join(real, "quiet"))
+	gitT(t, quiet, "config", "status.showUntrackedFiles", "no")
+	add(quiet, "quiet")
+
+	rep := wtScanT(t, &wtFake{}, link)
+	if !rep.Complete {
+		t.Errorf("complete=false: %v", rep.Failures)
+	}
+	for _, p := range want {
+		if w, ok := wtByPath(rep, p); !ok || w.Class != wtCandidate {
+			t.Errorf("%s が候補として数えられない: ok=%v %+v (failures=%v)", filepath.Base(p), ok, w, rep.Failures)
+		}
+	}
+	if w, _ := wtByPath(rep, topWt); w.WtTool != filepath.Join(top, "bin", "wt") {
+		t.Errorf("repo 自身の worktree に bin/wt を使わない: %q", w.WtTool)
+	}
+	if w, _ := wtByPath(rep, filepath.Join(real, "wts", "nested")); w.WtTool != "" {
+		t.Errorf("submodule の worktree に repo の bin/wt を使う: %q", w.WtTool)
+	}
+}
+
+func TestWorktreesAllRootsMissingStops(t *testing.T) {
+	missing := filepath.Join(wtRoot(t), "no-such")
+	d := deps{run: (&wtFake{}).run, now: time.Now}
+	if _, err := scanWorktrees(context.Background(), d, []string{missing}, 7); err == nil {
+		t.Fatal("根が全部無いのに 0 件で走り切った")
 	}
 }
