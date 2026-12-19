@@ -112,12 +112,13 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      `system df` の image の数には入り、`prune --all` はそれも消す (2026-11-05 に 1.5.0 で実測)。数が合わないときは、表に出ていない image として `vminit` を名指しする
      **volume は選択肢に出さない**。`container volume ls` の名前と `container system df` の容量を見せ、「データを持つことがあるのでこの skill では消さない。
      要らないと確かめたものは `container volume rm <名前>` で 1 つずつ消す」と書く
-   - 手順 3 で worktree が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す**。候補 (と実体の無い登録) の一覧は、repo・path・
-     最後に触った日・容量の表にして質問文に出し、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
+   - 手順 3 で worktree が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す**。`candidate`・`prunable`・`ask` が全部 0 件なら質問を出さず、手順 7 に
+     残したものを書く。`complete` が false なら、`failures` の枝は数えていないと質問文に書く。表に載せるのは `candidate`・`prunable`・`unique` が 0 の `ask` で、
+     repo・path・最後に触った日・容量の表にして質問文に出し (20 件を超えるなら容量の大きい順に 20 件と残りの件数・合計を出し、全件は `<D>/worktrees-before.json` にあると書く)、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
      一部だけ消したいときは Other に path を書いてもらう)。無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) もこの表に入れ、
      件数の列を足す。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
      Xcode の DerivedData も。`ignored` のある行は無視されたファイルの中身も (`git worktree remove` は `--force` なしでも消す)。中身の commit は branch か remote に在る」と書く。残すものは理由ごとの件数を添える。
-     どの branch / remote にも無い commit を持つものは**さらに別の問い**にし、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
+     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は表と「全部消す」に含めず、**さらに別の問い**にし、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
      添えて、「`attic/<ディレクトリ名>` の branch に残して消す」と「残す」から選ばせる。branch を作らずに消す選択肢は出さない (branch は容量を取らず、
      `bin/wt remove` は参照の無くなる commit を持つ worktree を `--discard-commits` 無しでは消さない)
 
@@ -137,12 +138,12 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    「branch に残して消す」が承認されたものは、消す前に `git --git-dir=<git_dir> branch attic/<ディレクトリ名> <HEAD の SHA>` を作る
    (HEAD の SHA は `git -C <path> rev-parse HEAD`。実体の無い登録は `git --git-dir=<registration> rev-parse HEAD` (`registration` は JSON の値)。
    同じ名前の branch が既に在って作れなければ、消さずに報告する)。作った後に `tmpclean worktrees -json > <D>/worktrees-after-attic.json` を取り直し、
-   その行の `unique` が 0 になったものだけを消す (ここでは `unique` だけを見る。branch を作ったので区分は `ask` から `candidate` に変わりうる。
+   その行の `unique` が 0 になり、ほかの量 (`dirty`・`ignored`・`hidden`・`bytes`) が承認したときと同じものだけを消す (区分は branch を作ったので `ask` から `candidate` に変わりうる。
    `unique` は HEAD のほか `refs/worktree/*` からも数える。HEAD の branch だけでは残らない commit があれば 0 にならないので、消さずに残った件数を報告する)。
    消すときは `--force` と `--discard-commits` を付けない。
    `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
    `git --git-dir=<git_dir> worktree remove <path>` (`repo`・`git_dir`・`path` は JSON の値。submodule の worktree も `git_dir` で名指しできる)。
-   実体の無い登録も `git --git-dir=<git_dir> worktree remove <path>` で 1 件ずつ消す (`worktree prune` は承認していない登録まで、その git dir の実体の無いものを全部消す。外付けの volume が外れているだけの登録も含む)。rc≠0 (submodule の中身がある・途中の rebase・書き込めない dir 等) なら理由を報告する (`git worktree remove` は作業木の削除が途中で失敗しても登録を消すことがあり、残った dir は次の走査で `orphans` に出る。消していないとは書かない)。出力は `<D>/worktree-remove-<名前>.log`
+   実体の無い登録も `git --git-dir=<git_dir> worktree remove <path>` で 1 件ずつ消す (`path` はその行の値で、dir が無くても登録の path。`worktree prune` は承認していない登録まで、その git dir の実体の無いものを全部消す。外付けの volume が外れているだけの登録も含む)。rc≠0 (submodule の中身がある・途中の rebase・書き込めない dir 等) なら理由を報告する (`git worktree remove` は作業木の削除が途中で失敗しても登録を消すことがあり、残った dir は次の走査で `orphans` に出る。消していないとは書かない)。出力は `<D>/worktree-remove-<名前>.log`
 7. **報告する**: (plan を移したときは) apply の終了コードで読む。0 = 走り切った / 1 = 移せなかったものがある (JSON の `failed`) / 2 = 前提の検査で止めた (何も移していない) /
    3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した。止まった理由は JSON の `stopped`)。3 と 4 は何を移したかを `moved-<ID>.jsonl` で確かめる。
    plan を読む段で止まったとき (古い plan・ID の不一致) は `.json` が空で、理由は `apply-<ID>.err` の `止めた:` の行にある。

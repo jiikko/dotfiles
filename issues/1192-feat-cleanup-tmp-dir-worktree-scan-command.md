@@ -245,6 +245,7 @@ symlink の先の mount・APFS の同じコンテナの別の volume・firmlink 
 
 - 1 本目 (skill の中): 4 件。ignored だけの `ask` を載せる質問が無かった / 手順 6 の文の順が打つ順と逆だった / 区分名・欄名 (`dirty`・`registration`・`orphans`) の呼び方 / repo を引く `find` の深さが 6 で列挙 (8) と違った。全部直した
 - 2 本目 (skill の外): 3 件。checklist の片付けの案内に worktree が無かった (直した) / 実体の無い登録を `--force` なしの `git --git-dir=<git_dir> worktree remove <path>` で消せるか未確認 (git 2.55.0 で rc=0・登録が消えるのを確かめた) / `bin/wt` はこの機械のどの repo にも無く、`-C <repo> remove`・`--discard-commits`・`.wt-teardown` は未確認のまま (`bin/wt` を持つ repo で初めて使うときに確かめる)
+- 3 本目 (使う人の目で辿る): worktree の手順に 5 件。最初の表の範囲 (`unique` のある `ask` を入れない) / branch を作った後の照合で `unique` 以外の量も比べる / 実体の無い登録の `path` の意味 / 消せるものが 0 件・`complete` が false・20 件を超えるときの質問の出し方。直した。今回変えていない一時領域の手順への 4 件 (質問の数の切り方・`<本体>` の導き方・2 問目の選択肢が 1 つになる形・作り直したときの出力の上書き) は扱っていない
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
