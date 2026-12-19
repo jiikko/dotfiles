@@ -1,0 +1,20 @@
+# 1190 (test): tmux agent panel の取り残し lock テストが共有 fixture を先に消す
+
+起票日: 2026-12-19
+
+## 概要
+agent panel の取り残し lock を検査するテストで、ダミーの子を起動直後に終了させると、テストが使っている一時ディレクトリと tmux stub が途中で消える。以降の検査にも連鎖して、dotfiles の `make test` が失敗する。問題はテストの fixture にあり、実際の tmux のロック処理が障害を起こした証拠ではない。
+
+## 詳細
+- 対象: master `f2f8710f56a8c5dd579394fd266da07b6cca13ef`、[テスト本体](../tests/tmux/test_agent_panel.sh) の一時ディレクトリの準備と取り残し lock のケース（18–20行、186行）。
+- macOS 標準の Bash 3.2 と Homebrew Bash 5.3、`TERM=xterm-256color` で該当テストが失敗。監査スキルを変更していない master の展開物でも再現した。発生率は未計測。
+- シェルトレース上、子をバックグラウンドで起動して直ちに `kill` すると、`sleep` へ移る前の子が継承した `EXIT` で `cleanup` を呼ぶ。その後も親のテストは続くが、stub が消え、`follow (取り残し lock)` が失敗し、以降も `error connecting to stub` となる。
+- 別件の PTY ベルテストは端末設定を `TERM=xterm-256color` にして通った。このテストは同じ設定で失敗し、PTY ベルの失敗とは切り分けた。[restartable の時間切れ](waiting/1158-test-restartable-control-disconnect-flaky-on-ci.md)も対象外。
+
+## 対応方針
+取り残し lock に書く PID は、強制終了ではなく正常終了した短命の子から得る。別のシェルを普通に完了させ、戻ってから lock に記録すれば、子からテスト側の終了処理を呼ぶ経路がなくなる。運用スクリプト、ロック回収条件、テストが見る生きた owner と死んだ owner の違いは変えない。
+
+## 進捗・完了条件
+- [x] 変更前の master で再現し、子の終了から fixture が消えるまでをトレースした。
+- [ ] テストだけを直し、標準の端末設定で複数回連続して、使用中の lock は守る、取り残し lock は回収して追従する、最後に fixture を片付ける、を確認する。
+- [ ] 誤って取り残し lock の回収を省略すると検査が落ちることを確認する。全体の `make test` は対象テストの結果と分けて記録する。
