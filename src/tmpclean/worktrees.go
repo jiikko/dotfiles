@@ -765,14 +765,7 @@ func showPath(p string) string {
 	return p
 }
 
-// checkFile は根の中の `.git` のファイルを、指す git dir で分ける。相対の gitdir は `.git` のファイルの dir から解決する (cwd から解決すると、
-// 在るものを残骸に数える)。
-//   - <git dir>/worktrees/<名前> が無い (名前が同じ prunable の登録も無い) か、持ち主が git dir でない: 登録の無い残骸 (orphan)
-//   - 在るのに worktree として数えていない: repo が根の外にある (その repo を辿り直す)。辿っても出なければ keep (移された・登録が壊れた・コピー)
-//   - worktrees の下でない: --separate-git-dir の repo か submodule の checkout。まだ数えていない git dir なら repo として辿る。
-//     git dir でないものを指すなら repo でも worktree でもないので見ない (テストの fixture の壊れた `.git` を失敗に数えない)
-//
-// gitLink は根の中の `.git` のファイル 1 つ。gd はそれが指す git dir (相対なら `.git` のファイルの dir から解く)。
+// gitLink は根の中の `.git` のファイル 1 つ。gd はそれが指す git dir (相対なら `.git` のファイルの dir から解く。cwd から解くと、在るものを残骸に数える)。
 type gitLink struct{ file, gd, wt string }
 
 func (s *wtScan) readGitLink(gitFile string) (gitLink, bool) {
@@ -808,6 +801,10 @@ func (s *wtScan) reachRepo(l gitLink) {
 	}
 }
 
+// checkFile は根の中の `.git` のファイルを、指す登録で分ける (repo は reachRepo で辿り終えている)。
+//   - worktrees の下でない (--separate-git-dir の repo・submodule の checkout) か、一覧で数えた worktree: 見ない
+//   - <git dir>/worktrees/<名前> が無い (名前が同じ prunable の登録も無い) か、持ち主が git dir でない: 登録の無い残骸 (orphan)
+//   - 在るのに一覧で数えていない: keep (移された・登録が壊れた・コピー)
 func (s *wtScan) checkFile(l gitLink) {
 	gitFile, gd, wt := l.file, l.gd, l.wt
 	// 一覧で数えた worktree (登録が別の path を向いて「判定できない」になったものを含む) を、残骸として二度出さない
