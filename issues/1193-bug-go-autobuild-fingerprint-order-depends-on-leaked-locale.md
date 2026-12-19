@@ -1,5 +1,7 @@
 # 1193 (bug): go_autobuild の指紋のファイルの並びが、関数の中の local LC_ALL の後に残る locale で変わり、ビルドの直後でも「古い」になる
 
+> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-19〜）
+
 起票日: 2026-12-19
 
 ## 概要
