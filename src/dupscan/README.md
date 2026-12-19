@@ -36,8 +36,8 @@ bin/dupscan macOS Shared         # 起点を repo の中のディレクトリに
 bin/dupscan -format json .       # 全部の組を JSON で
 bin/dupscan -format xcode .      # Xcode / SwiftLint と同じ `ファイル:行:列: warning:` の形式
 bin/dupscan -limit 0 -v .        # text で全部の組と、読めない構文の単位の一覧
-bin/dupscan -levels L1,L2,L3 .   # 値の位置まで畳んだ一致 (L3) も見る (偶然の一致が多いので既定では見ない)
-bin/dupscan -levels L1,L2,L1m .  # メンバー名 1 語だけが違う写し (L1m) も見る (Swift では SwiftUI の body などで組が倍増するので既定では見ない)
+bin/dupscan -levels L1,L2,L3 .   # 値の位置まで畳んだ一致 (L3) も見る (偶然の一致が多いので、指定しなければ見ない)
+bin/dupscan -levels L1,L2,L1m .  # メンバー名 1 語だけが違う写し (L1m) も見る (Swift では SwiftUI の body などで組が倍増するので、指定しなければ見ない)
 
 bin/dupscan sweep src/foo        # 初めて入る module を 1 回の走査で 6 つの見方から掘る (組 / 下限 12 節 + L1m / 部分木の対 / 名前の束 / 手で展開した helper / 型の写し)
 

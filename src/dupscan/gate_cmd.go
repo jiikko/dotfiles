@@ -35,7 +35,7 @@ func runGate(args []string, stdout, stderr io.Writer) int {
 
 func gateOnce(args []string, stdout, stderr io.Writer) gateOutcome {
 	fs, c := newFlags("dupscan gate", stderr)
-	baseRef := fs.String("base", "", "比べる base (その commit と head の merge-base を使う)。既定は upstream、無ければ origin/HEAD")
+	baseRef := fs.String("base", "", "比べる base (その commit と head の merge-base を使う)。渡さなければ upstream、無ければ origin/HEAD")
 	headRef := fs.String("head", "", "作業ツリーの代わりに比べる commit (過去の commit の流し直し用。checkout しない)")
 	failLevels := fs.String("fail-levels", "L1,L2", "違反を止める (rc=1) 段。それ以外の段は報告だけ")
 	record := fs.String("record", "", "1 回ごとの結果 (違反・除外・許可) を、時刻を添えた 1 行の JSON でこのファイルに追記する")

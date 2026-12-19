@@ -36,11 +36,11 @@ const usage = `usage: dupscan [report] [flags] [dir ...]
        dupscan evidence [flags] <語> [dir ...]
        dupscan capabilities [-format text|json] [-outputs report|gate]
 
-report: dir (既定は .) を起点に、git が追跡しているファイルと ignore されていない untracked のファイルを読み、
+report: dir (渡さなければ .) を起点に、git が追跡しているファイルと ignore されていない untracked のファイルを読み、
 本体が同じ形の単位を段 (L1 / L2 / L3) ごとに組にして出す。
-gate: base (既定は upstream との merge-base) から作業ツリー (か -head の commit) までに新しく増えた重複を出し、
+gate: base (渡さなければ upstream との merge-base) から作業ツリー (か -head の commit) までに新しく増えた重複を出し、
 止める段の違反があれば rc=1。base を決められないときは rc=2。セルフレビューと make test・CI で回す。
-sweep: 重複を掘る 6 つの見方 (既定の report / 下限 12 節と L1m / 部分木の類似 / 名前の束 / 手で展開した helper / 型の写し) を 1 回の走査でまとめて出す。初めて入る module を掘るときの入口。 -v は、節 2 で畳む「1 つの単位の中のクロージャだけの組」(表の行) を畳まずに出す。
+sweep: 重複を掘る 6 つの見方 (flag を付けない report / 下限 12 節と L1m / 部分木の類似 / 名前の束 / 手で展開した helper / 型の写し) を 1 回の走査でまとめて出す。初めて入る module を掘るときの入口。 -v は、節 2 で畳む「1 つの単位の中のクロージャだけの組」(表の行) を畳まずに出す。
 near: 指した単位と同じ形の単位を、一致した最も細かい段で並べる (起点を書かなければそのファイルの repo 全体と比べる)。
 explain: 指した単位を段ごとに潰した形・ハッシュと、比べない理由を出す (なぜ同じ / 違うと判定したか)。
 index: 名前の付いた単位を 1 行 1 件で出す。書く前に、名前・戻り値の型・引数の型・doc の語で同じものが既にないかを引く。-file でそのファイルの一覧。
@@ -74,7 +74,7 @@ func newFlags(name string, stderr io.Writer) (*flag.FlagSet, common) {
 		minClosure: fs.Int("min-closure-nodes", defaultMinClosure, "これより節の少ないクロージャは比べない"),
 		limit:      fs.Int("limit", 20, "text で出す組・違反の上限 (0 は全部)"),
 		verbose:    fs.Bool("v", false, "読めない構文の単位・各組の除外の 1 行とメンバーの違いの確かめ方・効いていない除外 (理由と、釘ごとの今の木との違い)・gate の消えた組と新しく足された除外を 1 つずつ出す"),
-		levels:     fs.String("levels", defaultLevels, "見る段 (カンマ区切り。L3 は値の位置まで畳む一致で、偶然の一致が多いので既定では見ない)"),
+		levels:     fs.String("levels", defaultLevels, "見る段 (カンマ区切り。L3 は値の位置まで畳む一致で、偶然の一致が多いので、指定しなければ見ない)"),
 		noExclude:  fs.Bool("no-exclude", false, "repo の root の "+exclude.FileName+" の除外を外して回す (除外が正しいかを見直すため)"),
 	}
 	return fs, c

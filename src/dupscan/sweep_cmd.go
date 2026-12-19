@@ -137,7 +137,7 @@ func runSweep(args []string, stdout, stderr io.Writer) int {
 	if in != nil {
 		w.printf("注目: %s の単位を 1 つ以上含むものだけを出す (走査と allow-group の人数は起点の全体で数える)\n", *focus)
 	}
-	w.section("1. 同じ形の組 (既定の下限 %d 節・段 %s)", opt.MinNodes, *c.levels)
+	w.section("1. 同じ形の組 (report と同じ下限 %d 節・段 %s)", opt.MinNodes, *c.levels)
 	sweepGroups(w, base, *c.limit)
 	w.section("2. 下限を %d 節に下げ、メンバー名だけ違う写し (L1m) も見て新しく出た組 (小さい単位が多く、雑音も混ざる。allow 印で静かにできる)", sweepDeepMinNodes)
 	deepShown, tables := deep, []sweepTable(nil)

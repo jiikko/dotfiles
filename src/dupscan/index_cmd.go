@@ -23,10 +23,10 @@ func runIndex(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&q.Returns, "returns", "", "戻り値の型の一部")
 	fs.StringVar(&q.ParamType, "param-type", "", "どれかの引数の型の一部")
 	fs.StringVar(&q.Doc, "doc", "", "doc comment の最初の行の語")
-	kinds := fs.String("kind", "", "単位の種類で絞る (カンマ区切り: func / init / property。property は computed property・subscript・deinit)。既定は全部")
+	kinds := fs.String("kind", "", "単位の種類で絞る (カンマ区切り: func / init / property。property は computed property・subscript・deinit)。渡さなければ全部")
 	file := fs.String("file", "", "このファイルの単位を行の順に (outline)")
 	format := fs.String("format", "text", "出力の形式: text / json")
-	limit := fs.Int("limit", 20, "text で出す件数の上限 (0 は全部。-file を指したときの既定は全部)")
+	limit := fs.Int("limit", 20, "text で出す件数の上限 (0 は全部。-file を指したときは、渡さなければ全部)")
 	docBytes := fs.Int("doc-bytes", 100, "text の doc を最初の文まで、この byte 数までに縮める (0 は縮めない。JSON と -doc の絞り込みは全文)")
 	dirs, rc, ok := parseFlags(fs, args)
 	if !ok {
