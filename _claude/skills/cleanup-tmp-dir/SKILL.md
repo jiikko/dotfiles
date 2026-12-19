@@ -1,6 +1,6 @@
 ---
 name: cleanup-tmp-dir
-version: 2.4.0
+version: 2.5.0
 description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDIR・dotfiles の tmp/) と、Xcode の DerivedData・~/Library/Preferences の UUID 入りの plist (テストの残骸)・Apple container・使っていない git worktree に溜まったものを数え、どれを対象にするかを聞いてから、消す候補を種類ごとに見せる。ユーザーが承認した plan の古くて使用中でないもの (DerivedData は持ち主の消えたもの、Preferences は選んだ名前の形のもの) だけを bin/tmpclean でゴミ箱へ移す (dotfiles の tmp/ は make clean-tmp、Apple container は container prune、worktree は bin/wt remove か git worktree remove で、それぞれ別の承認を取って消す)。「/tmp を掃除して」「一時ファイルを片付けて」「TMPDIR が溜まっていないか見て」「DerivedData を片付けて」「Preferences に溜まったテストの plist を片付けて」「container を掃除して」「使っていない worktree を片付けて」「cleanup-tmp-dir」で発火。消す前に必ず承認を取る。
 ---
 
@@ -49,7 +49,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    Apple container は `command -v container` が在るときだけ、`container system status` が running なら `container system df`・`container ls -a`・
    `container image ls`・`container volume ls` を `<D>/container-before.txt` に取る (どれも読み取りのみ)。running でなければ
    「container の service が止まっている」と書いて数えない (数えるために `container system start` を打たない)。
-   worktree は下の「worktree の数え方と分け方」で数え、`<D>/worktrees.txt` に 1 件 1 行で残す
+   worktree は下の「worktree の数え方と分け方」で数え、`<D>/worktrees-before.json` に残す
 3. **何を対象にするかを聞く**: AskUserQuestion (`multiSelect: true`) で、手順 2 の数と容量を添えて対象を選ばせる。選択肢は
    「一時領域 (scratchpad・`$TMPDIR`)」「Xcode の DerivedData (持ち主の消えたもの)」「Apple container (停止中の container・使われていない image)」
    「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」と、dotfiles なら「dotfiles の `tmp/`」。無いもの (DerivedData の dir が無い・container が無い・
@@ -78,7 +78,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `止めた: session の種類は止める: 自分の scratchpad (<ID>) が根 (…) の下に 1 つだけ見つからない (<数> 個。見つかったパス: …)` も `session` だけを止める判定で、
    同じように `session` を外して作り直してよい (同じ session id の dir が 2 つの project の下に在る。デスクトップアプリのセッションで起きた。2026-11-27)。
    質問には、その行の見つかったパスを書く。`session` を外した plan は scratchpad の根を見ない。
-   worktree が選ばれていたら、下の「worktree の数え方と分け方」で、候補・別に聞くもの・実体の無い登録・残すものに分ける (tmpclean は使わない)。
+   worktree が選ばれていたら、下の「worktree の数え方と分け方」の区分 (`class`) で、候補・別に聞くもの・実体の無い登録・残すものに分ける。
    Preferences が選ばれていたら、下の「Preferences の形の分け方」で形を「根拠あり」「根拠なし」に分け、根拠ありの形を `-prefs-shape <形>` で全部並べて
    `tmpclean plan -kinds prefs -prefs-shape <形> … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (空のものだけが候補になる)。
    同じ形に中身あり・判定できないもの (`non_empty` + `unknown`) があれば、`-prefs-nonempty` を足した plan を別に作る (`<D>/plan-prefs-nonempty-out.txt`。空のものも含む)。
@@ -130,12 +130,14 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `make -C <本体> clean-tmp DAYS=30` を打つ (増えていたら、増えた分を見せて承認を取り直す)。
    Apple container は別の質問で承認された操作だけを、打つ直前に `container ls -a` と `container image ls` を取り直して、見せた一覧から
    消える対象が増えていないかを確かめてから打つ (増えていたら、増えた分を見せて承認を取り直す)。出力は `<D>/container-prune.txt` に取り、rc を見る。
-   worktree は承認されたものだけを 1 件ずつ、消す直前に未コミットの変更と中で動くプロセスを取り直してから消す (増えていたら消さずに報告する)。
+   worktree は消す直前に `tmpclean worktrees -json > <D>/worktrees-before-remove.json` を取り直し、承認されたもののうち区分が承認したときと
+   同じもの (`candidate`・承認された `ask`・`prunable`) だけを 1 件ずつ消す (区分が変わった・`complete` が false になった枝のものは消さずに報告する)。
    `--force` と `--discard-commits` は付けない。
-   `bin/wt` が使える repo は `bin/wt -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
-   `git -C <repo> worktree remove <path>` (`<repo>` は手順 2 で `worktree list` を取った repo)。「branch に残して消す」が承認されたものは、先に
-   `git -C <repo> branch attic/<ディレクトリ名> <HEAD の SHA>` を作る (同じ名前の branch が既に在って作れなければ、消さずに報告する)。
-   実体の無い登録は `git -C <repo> worktree prune`。rc≠0 (submodule の中身がある・途中の rebase 等) なら消さずに理由を報告する。出力は `<D>/worktree-remove-<名前>.log`
+   `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
+   `git --git-dir=<git_dir> worktree remove <path>` (`repo`・`git_dir`・`path` は JSON の値。submodule の worktree も `git_dir` で名指しできる)。
+   「branch に残して消す」が承認されたものは、先に `git --git-dir=<git_dir> branch attic/<ディレクトリ名> <HEAD の SHA>` を作る
+   (HEAD の SHA は `git -C <path> rev-parse HEAD`。同じ名前の branch が既に在って作れなければ、消さずに報告する)。
+   実体の無い登録は `git --git-dir=<git_dir> worktree prune`。rc≠0 (submodule の中身がある・途中の rebase 等) なら消さずに理由を報告する。出力は `<D>/worktree-remove-<名前>.log`
 7. **報告する**: (plan を移したときは) apply の終了コードで読む。0 = 走り切った / 1 = 移せなかったものがある (JSON の `failed`) / 2 = 前提の検査で止めた (何も移していない) /
    3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した。止まった理由は JSON の `stopped`)。3 と 4 は何を移したかを `moved-<ID>.jsonl` で確かめる。
    plan を読む段で止まったとき (古い plan・ID の不一致) は `.json` が空で、理由は `apply-<ID>.err` の `止めた:` の行にある。
@@ -147,7 +149,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    戻すときは `moved-<ID>.jsonl` で元の場所を見て、同じ名前が作り直されていたら上書きせずに比べる (tmpclean は Finder の「戻す」の情報を付けない)。
    溜めている元 (テストの helper) が分かっていれば、その repo と helper を 1 行で添える。
    Apple container を消したなら `container system df` を取り直して前後を並べる。
-   worktree を消したなら、消した path が無いこと・`git -C <repo> worktree list` から消えたこと・作った `attic/` の branch を確かめ、消した件数と
+   worktree を消したなら、`tmpclean worktrees -json > <D>/worktrees-after.json` を取り直して消した path が無いことと、作った `attic/` の branch を確かめ、消した件数と
    容量の合計、残した branch を出す (`attic/` の branch は push していない。要らなくなったら消すと添える)
 
 ## Preferences の形の分け方
@@ -160,7 +162,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
   (下の `git log -S`) に、その形を作っていたテストの helper の記録があれば根拠にしてよい。どちらも出典 (repo・パス・行か issue 番号) を表に書く。
   今のコードで 0 件の形は多い (テストが共通の helper に寄せ直されると、型名の接頭辞が消える。2026-12-19 は根拠ありの 18 形のうち 14 形が履歴でだけ見つかった)。
   今のコードに名前を組み立てる箇所が無い形 (出てくるのが文書・helper の記録でない issue・コメント・assert だけのものを含む) は、根拠なしと決める前に履歴を引く。履歴を引く repo は、`rg` がヒットした repo と、接頭辞の型名・bundle id が
-  属する repo。決まらなければ下の「worktree の数え方と分け方」と同じ列挙で、根の下の全 repo と submodule (submodule の履歴は親からは引けないので、その checkout で打つ)。
+  属する repo。決まらなければ根の下の全 repo (`bash -c 'find <根> -maxdepth 6 -name .git -prune'`。`.git` がファイルの submodule の checkout も拾う) で引く (submodule の履歴は親からは引けないので、その checkout で打つ)。
   repo ごとに `git -C <repo> log -S'<接頭辞>' --reverse --format='%h %ad %s' --date=short origin/HEAD` (無ければ `origin/master` か `origin/main`。手元の HEAD と
   submodule の pin は古いことがある) で接頭辞が増減した commit を古い順に出し、`git show <commit>` の `+` の行を全部見る。テストのパスで UUID と連結する箇所があれば
   根拠ありの候補、production のパスでその名前を組み立てていた commit があれば根拠なし (下の根拠なしの定義を履歴にも当てる)。履歴で見つけた形の出典には repo・commit の SHA・パスを書く
@@ -174,38 +176,29 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
 
 ## worktree の数え方と分け方
 
-- **走査は `bash -c` で回す**。zsh で glob を書くと、無マッチが NOMATCH でコマンドごと落ち、0 件と区別できない
-- **見つける**: 根の下の repo を列挙し (`find <根> -maxdepth 6 -name .git -type d -prune`。`.git` が dir のもの)、repo ごとに
-  `git -C <repo> submodule foreach --quiet --recursive 'echo $toplevel/$sm_path'` で submodule の checkout も足す。repo と submodule ごとに
-  `git -C <repo> worktree list --porcelain` を取り、**先頭の `worktree` の行 (main) 以外**を全部拾う。🚨 worktree は根の外にもある
-  (`bin/wt` は `<main の親>/<repo 名>-wt-…` に作るので、dotfiles の worktree は `~/` の直下にできる)。根の下を `.git` ファイルで探す方法では見つからない。
-  submodule の main は `.git/modules/<path>` の path で出るが、先頭の行なので数えない。`prunable` の行は実体の無い登録。
-  🚨 `submodule foreach --recursive` は、入れ子の submodule の 1 つで失敗するとそこで止まり、後ろの submodule を列挙しない (stderr に `fatal: run_command returned non-zero status`)。
-  stderr を捨てずに読み、fatal が出たら `.gitmodules` の path を 1 つずつ回す形 (`git config -f .gitmodules --get-regexp '\.path$'`。入れ子は 1 段ずつ) で数え直す。
-  列挙が途中で止まったまま「0 件」と書かない。見た repo と submodule の数を `<D>/worktrees.txt` の先頭に残す
-- **登録の無い残骸**: 根の下の `.git` が**ファイル**で、`gitdir:` が `/worktrees/` を含み、その dir が無いもの (`find <根> -maxdepth 8 -name .git -type f`。
-  `gitdir:` が相対 path なら `.git` ファイルの dir から解決してから見る。そのまま見ると在るものも残骸に数える)。
-  登録が消えて実体だけ残った worktree で、git の道具では消せない。「残す」に入れて path と容量を報告する (消すかはユーザーが決める)
-- **1 件ごとに数える** (読み取りのみ)。`<D>/worktrees.txt` に 1 件 1 行で、repo・path・DIRTY・UNIQUE・途中の操作・lock・最後に触った時刻・
-  中で動くプロセス・容量・区分 (と、残すなら理由) を残す。`<repo>` は `worktree list` を取った repo (submodule ならその checkout) で、手順 6 でも使う:
-  - 未コミットの変更 (DIRTY): `git -C <wt> status --porcelain | wc -l`
-  - 消すと参照が無くなる commit (UNIQUE): `git -C <wt> rev-list --count HEAD --not --branches --remotes`。branch で作った worktree は、その branch が残るので 0
-  - 途中の操作: `git -C <wt> rev-parse --git-dir` の下の `rebase-merge`・`rebase-apply`・`MERGE_HEAD`・`CHERRY_PICK_HEAD`・`REVERT_HEAD`・`BISECT_LOG`
-  - lock: `worktree list --porcelain` の `locked` の行
-  - 最後に触った時刻: `<git-dir>/index` の mtime。比べるのは epoch (`stat -f '%m'`) で、見せるのは `stat -f '%Sm'`
-  - 中で動くプロセス: `lsof -d cwd -Fpcn` を 1 回取り、`n` の行が worktree の path と一致するか、path + `/` で始まるもの (前方一致だけだと、名前が続く
-    隣の worktree を巻き込む)。見えるのは自分のユーザーのプロセスだけ
-  - 容量: `du -sh <wt>`
-  - UNIQUE が 0 でないものは、HEAD が origin/HEAD が指す branch に入っているか (`merge-base --is-ancestor HEAD origin/HEAD`) と、patch が同じ commit が
-    origin に在るか (`git -C <wt> cherry -v origin/HEAD HEAD`。`-` が同じ patch) も見る。衝突を解いて取り込み直した commit は `+` になるので、
-    issue 番号で `git log origin/HEAD --grep` も引く。`origin/HEAD` が無い checkout では `origin/master` か `origin/main` を名指しする
-    (`git remote set-head` で作らない。repo の設定を書き換える)
-  - repo か superproject の直下に `bin/wt` が在れば `bin/wt -C <repo> list` が同じ DIRTY・UNIQUE を出す (my-products の umbrella の道具)
-- **分ける**:
-  - 候補: DIRTY 0・UNIQUE 0・途中の操作なし・lock なし・中で動くプロセスなし・最後に触ってから 7 日以上
-  - 別に聞く: UNIQUE が 0 でなく、ほかは候補の条件を満たすもの
-  - 実体の無い登録: `git -C <repo> worktree prune --dry-run` に出るもの。消えるのは登録だけ
-  - 残す (理由を見せる): DIRTY が 0 でない (消すには `--force` が要り、変更が消える)・途中の操作・lock・中で動くプロセス・7 日未満・
-    登録の無い残骸・判定できない (コマンドが失敗した・index が無い等。理由に失敗したコマンドを書く)
+数えるのも分けるのも `tmpclean worktrees` が行う (読み取りのみ。何も消さない)。列挙のしかた・測るもの・区分の決め方の正本は `src/tmpclean/README.md` の
+「worktrees」と `worktrees.go` の `classify` で、ここに写さない。
+
+```sh
+tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err; echo rc=$?
+```
+
+- 根は `~/src` と `~/dotfiles` (言われた dir があれば `-root <絶対パス>` を繰り返す)。根の下の repo と submodule に登録された worktree は、
+  根の外にあっても数える (`bin/wt` が `<main の親>/<repo 名>-wt-…` に作るものも)
+- **rc と `complete` を先に読む**。rc=1 / `complete` が false なら `failures` (path・失敗したコマンド・エラー) に、列挙か判定に失敗した枝がある。
+  その枝の worktree は数に入っていないか、`keep` の「判定できない」になっている。0 件と書く前に `failures` が空かを見る。質問と報告には `repos`・`submodules` の数と
+  `failures` の件数を添える。rc=2 は根を 1 つも読めなかった (何も数えていない)。無い根は `skipped_roots` に出て、失敗には数えない
+- **`class` で分ける**:
+  - `candidate` (候補): 変更・無視されたファイル・参照の無くなる commit・途中の操作・lock・中で動くプロセスが無く、最後に触ってから `days` 日以上
+  - `ask` (別に聞く): ほかは候補の条件を満たし、参照の無くなる commit (`unique`) か無視されたファイル (`ignored`) を持つ。`git worktree remove` は
+    無視されたファイルを `--force` なしでも消すので、`ignored` だけのものも消す前に聞く (中身を見せる: `git -C <path> status --ignored=matching --short`)。
+    `unique` が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
+    衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
+  - `prunable` (実体の無い登録): 消えるのは登録だけ
+  - `keep` (残す): `reason` に理由がある (変更・途中の操作・lock・プロセス・`days` 日未満・判定できない)
+- **`orphans`** (登録の無い残骸): `.git` のファイルが無い登録を指している worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
+  報告する (消すかはユーザーが決める)。根の外の残骸は見つからない
+- 消すときに使う値: `repo` (根の下で見つけた repo。submodule ならその superproject)・`git_dir` (登録を持つ git dir)・`wt_tool` (repo の直下の `bin/wt`。在れば
+  これで消す)。`last_touched` は `<git-dir>/index` の mtime、`bytes` は容量、`procs` は中で動くプロセス (`<pid> <command>`。見えるのは自分のユーザーのものだけ)
 - Claude のアプリが作った worktree (`<repo>/.claude/worktrees/<名前>`。branch は `claude/<名前>`) も同じ判定で扱う。消しても branch は残り、
   セッションを再開するとアプリが取り出し直す。30 日以上使っていないセッションのものは、アプリの「Clean up inactive sessions」でも消せる

@@ -12,13 +12,31 @@ tmpclean plan  -kinds session,tmpdir,derived-data,prefs -out <dir> [-session-day
                [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty] [-json]
 tmpclean apply -plan <dir>/plan-<ID>.json -approve <ID> [-json]
 tmpclean sweep [-days 3] [-json]
+tmpclean worktrees [-root <dir>]... [-days 7] [-json]
 ```
 
 - `plan` は何も動かさず、候補を `<dir>/plan-<ID>.json` に書く。ID は中身 (作成時刻・選ぶ条件・候補) の hash
 - `apply` は plan の ID を計算し直して `-approve` と照合し (1 時間を超えた plan は断る)、**plan に載っていて今も候補であるもの**だけを、
   1 件ずつ判定し直してから `~/.Trash/tmpclean-<日時>-<ID>/<kind>/[<project>/]<名前>` へ移す。何をどこへ移したかは `<dir>/moved-<ID>.jsonl` (1 件ごとに fsync)
 - 終了コード (doctor の exitcode とは別の語彙): 0 = 走り切った / 1 = 移せなかったものがある / 2 = 前提の検査で止めた (1 件も移していない) /
-  3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した)
+  3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した)。`worktrees` では 1 = 列挙か判定に失敗した枝がある (出力は書く) / 2 = 根を 1 つも読めない
+
+## worktrees (issue 1192)
+
+根 (`-root` を渡さないと `~/src` と `~/dotfiles`) の下の repo と submodule の git worktree を数えて 4 つに分ける。**何も動かさない**
+(消すのは skill `cleanup-tmp-dir` が承認を取ってから)。分け方の正本は `worktrees.go` の `classify`。
+
+- 列挙: 根の下を歩いて `.git` の dir を持つ repo を探し (深さ 6。刈るのは `.git` だけなので入れ子の repo も見つかる)、各 repo の
+  `<common-dir>` と `<common-dir>/modules/**` の git dir ごとに `git worktree list --porcelain -z` を打つ。submodule の checkout から辿らないので、
+  checkout の `.git` が消えた・壊れた submodule の worktree も見える。`worktrees/` を持たない git dir は打たない
+- 測るもの: 未コミットの変更と無視されたファイル (`status --ignored=matching`)、参照の無くなる commit (`rev-list HEAD --not --branches --remotes`)、
+  途中の操作 (rebase・merge・cherry-pick・revert・bisect)、lock、最後に触った時刻 (`<git-dir>/index` の mtime)、中で動くプロセス (`lsof -d cwd`。
+  path と一致するか path + `/` で始まるもの)、大きさ。参照の無くなる commit があれば origin/HEAD (無ければ origin/master・origin/main) と比べる
+- git は全部 `--no-optional-locks` で打つ (status が index を書き戻すと、最後に触った時刻が今になり、他人の worktree に index.lock を作る)
+- 区分: `keep` (変更・途中の操作・lock・プロセス・N 日未満・判定できない) → `ask` (参照の無くなる commit か、無視されたファイルがある。
+  `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は `prunable`
+- `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無いもの (相対の gitdir は `.git` の dir から解決する)
+- `complete` が false なら `failures` に失敗した枝 (読めない dir・git の失敗・lsof の失敗) がある。0 件と未完了を分けて読む。無い根は `skipped_roots` に出し、失敗に数えない
 
 ## derived-data (issue 1017)
 
@@ -105,6 +123,9 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
   `.keep-directory` を確かめてから消すまでに、その名前を中身のあるファイルへ差し替えられたとき (macOS は名前でしか unlink できない。
   `.keep-directory` を書く書き手は ArgsResolver の作成時の 1 回だけ)。由来の印 (`com.apple.provenance`) は名前だけで許し、値は見ない
   (利用者が任意の値を書ける。そこに中身を置く書き手はいない)
+- worktrees: 根の外にある登録の無い残骸 (`~/<repo>-wt-*`・`~/wt-*` など。登録のある worktree は repo から辿るので場所を問わず見える)。
+  path に ASCII 以外を含む worktree の中のプロセス (lsof が `\xNN` で返すので照合できない。「判定できない」で残す)。
+  lsof を取ってから結果を読むまでに入ったプロセス
 - まだ知らない起動の形の claude (拾い方に足す)。本体の「200 字 + -hash」は実装を読んだだけで、実物の長い名前では未確認
 
 ## 構成
