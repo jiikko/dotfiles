@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -391,6 +392,35 @@ func goModcache(ctx context.Context, run runner.Runner) (string, error) {
 		return "", errors.New("go env GOMODCACHE が / を返した")
 	}
 	return p, nil
+}
+
+// goModcacheInUse は、現行でない module キャッシュの世代 p (`~/go/<版>/pkg/mod` か `~/go/pkg/mod`) を
+// 今も使う go があるかを返す。goenv は版ごとに GOPATH を `~/go/<版>` にするので、`<版>` が
+// goenvRoot の `versions/` に在れば、その版へ切り替えたときに使う。`~/go/pkg/mod` は GOPATH を
+// 設定しない go (goenv の system の版・goenv を通らない go) の置き場で、使う go の有無を決められないので使う側に数える。
+//
+// 🚨 版の名前は glob が当たった生のパスから取る (canonicalPath で symlink を解いた後だと、`~/go` が
+// symlink のとき HOME からの相対が取れない)。stat が「無い」以外で失敗したら error (fail-closed)。
+func goModcacheInUse(env Env, goenvRoot, p string) (bool, error) {
+	rel, err := filepath.Rel(filepath.Join(env.Home, "go"), p)
+	if err != nil {
+		return false, err
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	switch {
+	case len(parts) == 2 && parts[0] == "pkg" && parts[1] == "mod":
+		return true, nil
+	case len(parts) == 3 && parts[1] == "pkg" && parts[2] == "mod" && parts[0] != ".." && parts[0] != ".":
+		fi, err := os.Stat(filepath.Join(goenvRoot, "versions", parts[0]))
+		if err == nil {
+			return fi.IsDir(), nil
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return false, fmt.Errorf("~/go/<版>/pkg/mod の形でない: %s", p)
 }
 
 func brewPrefix(ctx context.Context, run runner.Runner) (string, error) {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -1211,46 +1212,117 @@ func TestConcurrentScansDoNotShareState(t *testing.T) {
 	}
 }
 
-// go-modcache は世代を「現行 (go env GOMODCACHE)」と「それ以外」に分ける。
-//
-// 🚨 分けていないと、`go clean -modcache` は 1 世代しか消さないのに走査は全世代を候補にするため、
-// 削除後の再走査に他の世代が残って **毎回必ず OutcomeIncomplete**「時間をおいて再スキャン」に
-// なる (時間をおいても消えない)。走査の範囲を削除の範囲へ合わせるのが不変条件。
-func TestGoModcacheGuardSplitsGenerations(t *testing.T) {
+// goModcacheFixture は ~/go の下に世代を作り、goenv (anyenv の置き場) に版を入れた HOME を返す。
+// gens の "" は GOPATH を設定しない go の置き場 (~/go/pkg/mod)。
+func goModcacheFixture(t *testing.T, gens, installed []string) Env {
+	t.Helper()
 	env := testEnv(t)
-	gen := func(v string) string { return filepath.Join(env.Home, "go", v, "pkg", "mod") }
-	for _, v := range []string{"1.23.4", "1.26.0"} {
-		if err := os.MkdirAll(filepath.Join(gen(v), "cache"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(gen(v), "cache", "x"), []byte("x"), 0o644); err != nil {
+	for _, v := range gens {
+		mkfile(t, filepath.Join(env.Home, "go", v, "pkg", "mod", "cache", "x"), 1)
+	}
+	for _, v := range installed {
+		if err := os.MkdirAll(filepath.Join(env.Home, ".anyenv", "envs", "goenv", "versions", v), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	paths := []string{filepath.Join(env.Home, "go", "*", "pkg", "mod")}
-	run := &fakeRunner{resp: map[string]fakeResp{"go env GOMODCACHE": {out: gen("1.26.0") + "\n"}}}
+	return env
+}
 
-	cur := scanOne(t, env, run, Entry{ID: "go-modcache", Paths: paths, Guard: GuardGoModcacheCurrent}, okBoot)
-	old := scanOne(t, env, run, Entry{ID: "go-modcache-old", Paths: paths, Guard: GuardGoModcacheOld}, okBoot)
+func goModcacheRunner(env Env, current string) *fakeRunner {
+	return &fakeRunner{resp: map[string]fakeResp{"go env GOMODCACHE": {out: filepath.Join(env.Home, "go", current, "pkg", "mod") + "\n"}}}
+}
 
-	got := func(r Result) []string {
-		out := make([]string, 0, len(r.Items))
+// scanGoModcache はカタログの 3 行を走査し、行ごとに候補の世代 (~/go からの相対。~/go/pkg/mod は "") を返す。
+// 🚨 パスは canonicalPath で正規化される (macOS の /var -> /private/var) ので、生成したパスと文字列で比べず ~/go の下の部分で比べる
+func scanGoModcache(t *testing.T, env Env, run *fakeRunner) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	for _, id := range []string{"go-modcache", "go-modcache-uninstalled", "go-modcache-other"} {
+		e, ok := CatalogEntry(id)
+		if !ok {
+			t.Fatalf("カタログに %s が無い", id)
+		}
+		r := scanOne(t, env, run, e, okBoot)
+		if r.Status != StatusOK {
+			t.Fatalf("%s: status=%s reason=%s", id, r.Status, r.Reason)
+		}
+		gens := []string{}
 		for _, it := range r.Items {
-			out = append(out, it.Path)
+			i := strings.LastIndex(it.Path, "/go/")
+			gens = append(gens, strings.TrimSuffix(strings.TrimSuffix(it.Path[i+len("/go/"):], "pkg/mod"), "/"))
 		}
-		return out
+		slices.Sort(gens)
+		out[id] = gens
 	}
-	// 🚨 パスは canonicalPath で正規化される (macOS の /var -> /private/var)。
-	// 生成したパスと文字列比較すると常に外れるので、世代の部分で比べる
-	if g := got(cur); len(g) != 1 || !strings.HasSuffix(g[0], filepath.Join("go", "1.26.0", "pkg", "mod")) {
-		t.Errorf("現行の世代だけを候補にしていない: %v (status=%s reason=%s)", g, cur.Status, cur.Reason)
+	return out
+}
+
+// Go の module キャッシュの世代は、ちょうど 1 つの行に入る: 現行 (go env GOMODCACHE)・goenv に版が入っていない世代・それ以外
+// (goenv に入っている別の版と、GOPATH を設定しない go の ~/go/pkg/mod)。
+//
+// 🚨 現行とそれ以外の 2 行だけだと、`go clean -modcache` は 1 世代しか消さないのに走査は全世代を候補にする形に戻る
+// (削除後の再走査に他の世代が残り、毎回「未完了」になる)。現行以外を 1 行にすると、使っている世代まで「使っていない」と出る。
+func TestGoModcacheGuardSplitsGenerations(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.23.4", "1.26.0", "1.27.5", ""}, []string{"1.26.0", "1.27.5"})
+	got := scanGoModcache(t, env, goModcacheRunner(env, "1.26.0"))
+	want := map[string][]string{
+		"go-modcache":             {"1.26.0"},
+		"go-modcache-uninstalled": {"1.23.4"},
+		"go-modcache-other":       {"", "1.27.5"},
 	}
-	if g := got(old); len(g) != 1 || !strings.HasSuffix(g[0], filepath.Join("go", "1.23.4", "pkg", "mod")) {
-		t.Errorf("古い世代だけを候補にしていない: %v (status=%s reason=%s)", g, old.Status, old.Reason)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("世代の分け方が違う:\n got  %v\n want %v", got, want)
 	}
-	// 2 つのエントリを足すと元の全世代になる (どちらからも落ちる世代が無い = false green にしない)
-	if len(got(cur))+len(got(old)) != 2 {
-		t.Errorf("世代の総数が合わない: cur=%v old=%v", got(cur), got(old))
+}
+
+// 現行の世代の版が goenv に入っていなくても (GOPATH を手で設定した等)、現行の行だけに入る。
+func TestGoModcacheGuardCurrentWinsOverUninstalled(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.22.0", "1.23.4"}, nil)
+	got := scanGoModcache(t, env, goModcacheRunner(env, "1.22.0"))
+	want := map[string][]string{
+		"go-modcache":             {"1.22.0"},
+		"go-modcache-uninstalled": {"1.23.4"},
+		"go-modcache-other":       {},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("現行の世代が現行の行だけに入っていない:\n got  %v\n want %v", got, want)
+	}
+}
+
+// goenv を使っていない機械 (root の dir が無い) では、版の付いた世代は全部「入っていない」、~/go/pkg/mod は「それ以外」。
+func TestGoModcacheGuardWithoutGoenv(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.23.4", "1.26.0", ""}, nil)
+	got := scanGoModcache(t, env, goModcacheRunner(env, "1.26.0"))
+	want := map[string][]string{
+		"go-modcache":             {"1.26.0"},
+		"go-modcache-uninstalled": {"1.23.4"},
+		"go-modcache-other":       {""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("goenv が無いときの分け方が違う:\n got  %v\n want %v", got, want)
+	}
+}
+
+// goenv の root を決められない (GOENV_ROOT と anyenv の置き場が食い違う) ときは、現行以外の 2 行を診断できずにする。
+// 「決められない = 入っていない」と読むと、使っている世代を「入っていない Go の世代」として出す。現行の行は root を使わないので診断する。
+func TestGoModcacheGuardFailsClosedWhenGoenvRootUnresolvable(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.26.0", "1.27.5"}, []string{"1.26.0", "1.27.5"})
+	other := filepath.Join(env.Home, "elsewhere-goenv")
+	env.Getenv = func(k string) string {
+		if k == "GOENV_ROOT" {
+			return other
+		}
+		return ""
+	}
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := goModcacheRunner(env, "1.26.0")
+	for id, wantStatus := range map[string]Status{"go-modcache": StatusOK, "go-modcache-uninstalled": StatusFailed, "go-modcache-other": StatusFailed} {
+		e, _ := CatalogEntry(id)
+		if r := scanOne(t, env, run, e, okBoot); r.Status != wantStatus {
+			t.Errorf("%s: status=%s (want %s) items=%d reason=%s", id, r.Status, wantStatus, len(r.Items), r.Reason)
+		}
 	}
 }
 
@@ -1273,7 +1345,7 @@ func TestGoModcacheGuardFailsClosedWhenUnresolvable(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := &fakeRunner{resp: map[string]fakeResp{"go env GOMODCACHE": tc.resp}}
-			for _, gd := range []Guard{GuardGoModcacheCurrent, GuardGoModcacheOld} {
+			for _, gd := range []Guard{GuardGoModcacheCurrent, GuardGoModcacheUninstalled, GuardGoModcacheOther} {
 				r := scanOne(t, env, run, Entry{ID: "m", Paths: paths, Guard: gd}, okBoot)
 				if r.Status != StatusFailed {
 					t.Errorf("%s: 解決できないのに診断できずへ倒れない: status=%s items=%d", gd, r.Status, len(r.Items))

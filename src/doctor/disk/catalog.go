@@ -85,10 +85,13 @@ const (
 	GuardBrewCleanup   Guard = "brew-cleanup"   // brew cleanup --dry-run が挙げるものだけ
 	GuardVMRoot        Guard = "vm-root"        // <TOOL>_ROOT の実効値と一致しないものだけ
 	GuardSimRuntime    Guard = "sim-runtime"    // simctl runtime list から取る (走査しない)
-	// go env GOMODCACHE と一致するものだけ / しないものだけ。`go clean -modcache` は
-	// GOMODCACHE の 1 世代しか消さないので、走査の範囲を削除の範囲に合わせる
-	GuardGoModcacheCurrent Guard = "go-modcache-current"
-	GuardGoModcacheOld     Guard = "go-modcache-old"
+	// go env GOMODCACHE と一致するもの / しないもの。`go clean -modcache` は
+	// GOMODCACHE の 1 世代しか消さないので、走査の範囲を削除の範囲に合わせる。
+	// 一致しないものは、goenv に版が入っていない `~/go/<版>` (Uninstalled) とそれ以外 (Other) に分ける
+	// (goenv に入っている版と `~/go/pkg/mod` は今も使う世代なので「使っていない」と言わない)
+	GuardGoModcacheCurrent     Guard = "go-modcache-current"
+	GuardGoModcacheUninstalled Guard = "go-modcache-uninstalled"
+	GuardGoModcacheOther       Guard = "go-modcache-other"
 	// Chromium 由来のキャッシュだけを残し、そのアプリが起動中のものを落とす (guard.go)
 	GuardChromiumCache Guard = "chromium-cache"
 	// 起動中のプロセスが実行ファイル・ライブラリとして掴んでいるものを落とす (lsof の txt。guard.go)
@@ -212,12 +215,19 @@ var catalog = []Entry{
 	{ID: "go-modcache", Label: "Go module キャッシュ (現行)", Tier: 1, Risk: RiskSafe, DeleteVia: "cli:go clean -modcache",
 		Recover: "次回 build で再取得されます", Detail: "read-only で作られるので rm には強制が要る。go env GOMODCACHE の 1 世代だけ",
 		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheCurrent},
-	// 古い世代は **propose** (コマンドを出すだけ)。read-only で作られるので rm には強制が要り、
+	// 現行以外の世代は **propose** (コマンドを出すだけ)。read-only で作られるので rm には強制が要り、
 	// `go clean` は GOMODCACHE しか見ないため道具からは消せない。消さずに見せるのは、
-	// 走査から落とすと「無い」ことになり false green になるため
-	{ID: "go-modcache-old", Label: "Go module キャッシュ (使っていない世代)", Tier: 1, Risk: RiskCaution, DeleteVia: "propose",
-		Recover: "その Go を使うときに再取得されます", Detail: "go clean -modcache では消せない (GOMODCACHE の 1 世代しか見ない)。消すなら chmod -R u+w してから rm -rf",
-		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheOld},
+	// 走査から落とすと「無い」ことになり false green になるため。
+	// 🚨 現行以外を 1 行にまとめて「使っていない」と呼ばない: goenv に入っている版の世代と `~/go/pkg/mod`
+	// (GOPATH を設定しない go の置き場) は今も使う。最後の更新日でも分けない (しばらくぶりに切り替える版もある)。
+	// ID は意味を変えるたびに変える: glogx は時間のかかった行の結果を ID をキーに使い回すので、
+	// 同じ ID のまま意味を狭めると前の計測が新しいラベルで出る (doctorview の doctorReuseFrom)
+	{ID: "go-modcache-uninstalled", Label: "Go module キャッシュ (入っていない Go の世代)", Tier: 1, Risk: RiskCaution, DeleteVia: "propose",
+		Recover: "その Go を入れて使うときに再取得されます", Detail: "goenv に版が入っていない ~/go/<版>。go clean -modcache では消せない (GOMODCACHE の 1 世代しか見ない)。消すなら chmod -R u+w してから rm -rf",
+		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheUninstalled},
+	{ID: "go-modcache-other", Label: "Go module キャッシュ (今の go 以外が使う世代)", Tier: 1, Risk: RiskCaution, DeleteVia: "propose",
+		Recover: "その Go を使うときに再取得されます", Detail: "goenv に入っている別の版と、GOPATH を設定しない go の ~/go/pkg/mod。消すと次の build で取り直す。消すなら chmod -R u+w してから rm -rf",
+		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheOther},
 	{ID: "go-build", Label: "Go build キャッシュ", Tier: 1, Risk: RiskSafe, DeleteVia: "rm",
 		Recover: "次回 build で再生成されます", Paths: []string{"~/Library/Caches/go-build"}},
 	{ID: "headless-chrome-dl", Label: "ヘッドレス Chrome のダウンロード", Tier: 1, Risk: RiskSafe, DeleteVia: "rm",

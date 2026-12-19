@@ -140,6 +140,8 @@ type guards struct {
 	prefixErr   error
 	modcache    string
 	modcacheErr error
+	goenvRoot   string
+	goenvErr    error
 }
 
 func (g *guards) do(key string, f func()) {
@@ -185,7 +187,7 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 	// exhaustive (.golangci.local.yml) がそれを強制する: 新しい Guard をどちらにも書き忘れると
 	// guard が 1 つも適用されないまま候補になる (fail-open)。
 	case GuardNone, GuardBoottime, GuardSimDevice, GuardOrphanApp, GuardBrewOrphan, GuardVMRoot,
-		GuardGoModcacheCurrent, GuardGoModcacheOld, GuardChromiumCache, GuardDerivedDataLive:
+		GuardGoModcacheCurrent, GuardGoModcacheUninstalled, GuardGoModcacheOther, GuardChromiumCache, GuardDerivedDataLive:
 	}
 	// $BREW_PREFIX を使うエントリは brew --prefix を実測してから展開する (直書きしない)。
 	// 取れなければ fail-closed (候補 0 件に畳まない)。
@@ -260,7 +262,7 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 			}
 			return !g.formulae[name]
 		})
-	case GuardGoModcacheCurrent, GuardGoModcacheOld:
+	case GuardGoModcacheCurrent, GuardGoModcacheUninstalled, GuardGoModcacheOther:
 		// 🚨 解決できないなら**候補 0 件ではなく診断できず**へ倒す (GuardVMRoot と同じ理由)。
 		// 「解決できない = 現行でない = 古い世代」と読むと、現役のキャッシュが候補に出る
 		g.do("modcache", func() { g.modcache, g.modcacheErr = goModcache(ctx, opt.Run) })
@@ -277,7 +279,25 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 			if err != nil {
 				return failed(e, "対象パスを正規化できず (世代を分けられない): "+err.Error())
 			}
-			if (got == want) == (e.Guard == GuardGoModcacheCurrent) {
+			// 現行を先に決める。現行の版が goenv に入っていない (GOPATH を手で設定した等) こともあり、
+			// 後で分けると現行の世代が 2 つの行に入る
+			if got == want || e.Guard == GuardGoModcacheCurrent {
+				if got == want && e.Guard == GuardGoModcacheCurrent {
+					kept = append(kept, p)
+				}
+				continue
+			}
+			// 🚨 root を決められないなら診断できずへ倒す。「決められない = 入っていない」と読むと、
+			// 使っている世代を「入っていない Go の世代」として出す
+			g.do("goenvroot", func() { g.goenvRoot, g.goenvErr = effectiveVMRoot(opt.Env, "goenv") })
+			if g.goenvErr != nil {
+				return failed(e, "goenv の root を決められず (入っている版を分けられない): "+g.goenvErr.Error())
+			}
+			inUse, err := goModcacheInUse(opt.Env, g.goenvRoot, p)
+			if err != nil {
+				return failed(e, "世代の版を確かめられず (入っている版を分けられない): "+err.Error())
+			}
+			if inUse == (e.Guard == GuardGoModcacheOther) {
 				kept = append(kept, p)
 			}
 		}
