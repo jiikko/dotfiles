@@ -241,6 +241,11 @@ git dir でないものを指す `.git` のファイルは辿らず、登録の�
 壊せなかった (レビュアーの記録): 無視された dir の深い所の mount point (keep) / worktree の path そのものが mount point (git が空でない dir に作れない) / dev の比較の所要 (60,300 dir で 8 周目の前後とも 4.3〜4.8 秒、差は揺れの内) /
 symlink の先の mount・APFS の同じコンテナの別の volume・firmlink (コードから読んだだけ) / `wtOps` の漏れ (AUTO_MERGE・REBASE_HEAD・BISECT_START は既にある印と同時に在る。読んだだけ) / rc≠0 の remove で承認していないものを失う形。
 
+### skill の整合チェック (2026-12-20、観点を変えて 1 本ずつ。sonnet)
+
+- 1 本目 (skill の中): 4 件。ignored だけの `ask` を載せる質問が無かった / 手順 6 の文の順が打つ順と逆だった / 区分名・欄名 (`dirty`・`registration`・`orphans`) の呼び方 / repo を引く `find` の深さが 6 で列挙 (8) と違った。全部直した
+- 2 本目 (skill の外): 3 件。checklist の片付けの案内に worktree が無かった (直した) / 実体の無い登録を `--force` なしの `git --git-dir=<git_dir> worktree remove <path>` で消せるか未確認 (git 2.55.0 で rc=0・登録が消えるのを確かめた) / `bin/wt` はこの機械のどの repo にも無く、`-C <repo> remove`・`--discard-commits`・`.wt-teardown` は未確認のまま (`bin/wt` を持つ repo で初めて使うときに確かめる)
+
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
 repos 2528・submodules 1763、candidate 10・keep 3・orphan 81、47 秒。failures 1 件は `~/dotfiles/tmp` の下の読めない dir (他の作業の残骸)。
