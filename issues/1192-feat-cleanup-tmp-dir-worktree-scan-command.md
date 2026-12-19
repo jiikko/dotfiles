@@ -46,5 +46,41 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 
 ## 進捗
 
-- [ ] 作るかをユーザーが決める
-- [ ] 作るなら実装・テスト・skill の書き換え
+- [x] 作るかをユーザーが決める (2026-12-19、ユーザーがこの issue を「これをやって」と指示)
+- [x] `tmpclean worktrees [-root <dir>]... [-days 7] [-json]` を足す (`src/tmpclean/worktrees.go`。使い方と出力の読み方は `src/tmpclean/README.md` の「worktrees」)
+- [x] skill `cleanup-tmp-dir` の「worktree の数え方と分け方」を、道具の呼び方と出力の読み方に書き換える (列挙・測り方・区分の規則は道具の側が正本。2.5.0)
+- [x] 受け入れ条件の 4 つと、設計レビューの指摘をテストで固定し、実装をわざと壊してテストが落ちるかを確かめる (下の表)
+- [ ] 実装の敵対的レビュー (opus) と、直した差分へのもう 1 周
+- [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
+
+### 設計で決めたこと
+
+- **数えるのは tmpclean、消すのは repo の道具** (`wt_tool` が在れば `bin/wt remove`、無ければ `git --git-dir=<git_dir> worktree remove`)。
+  `bin/wt` (umbrella の repo の道具) の判定を呼ぶ案は採らない: このマシンに umbrella は checkout されておらず、dotfiles は他の repo に依存しない。
+  `bin/wt list` / `stale` は自分が `wt create` で作った 1 repo の worktree しか見ないので、submodule と他の道具が作った worktree を数える tmpclean と対象が重ならない。
+  判定 (変更・参照の無くなる commit・7 日) は 2 か所に残るが、`bin/wt` 側を変えるなら umbrella の repo の issue で扱う。`src/pro-con/wtclean` は pro-con のカード専用で別の module なので使わない
+- 列挙は submodule の checkout からではなく git dir (`<common-dir>/modules/**`) から辿る。`submodule foreach --recursive` の「途中で止まる」と、checkout の `.git` が消えた・壊れた submodule の取りこぼしを両方なくす
+- git は全部 `--no-optional-locks` で打つ (設計レビュー P1: `git status` が index を書き戻すと、最後に触った時刻が今になり、他人の worktree に index.lock を作る)
+- 無視されたファイル (`git worktree remove` が `--force` なしでも消す) を数え、1 件以上あれば候補でなく「別に聞く」に回す (設計レビューの外で足した)
+- `lsof -d cwd` が 20 件未満しか返さなければ失敗とみなし、全件を「判定できない」で残す (空を「プロセスなし」と読まない)。path に ASCII 以外を含む worktree も、lsof が `\xNN` で返すので「判定できない」
+- 失敗した枝は `failures` に出し、`complete=false`・rc=1 (JSON は書く)。根を 1 つも読めなければ rc=2。無い根は `skipped_roots` で、失敗に数えない
+
+### テストと、実装をわざと壊した確かめ (2026-12-19。全部 `mutate-verify` で、狙ったテストが落ちた)
+
+| テスト | 壊し方 | 落ちたときの出力 |
+|---|---|---|
+| ProcessMatchesOnlyInside | 照合を前方一致だけにする | wt-a に隣の wt-a2 のプロセスを数えた |
+| DoesNotTouchIndex | `--no-optional-locks` を外す | index の mtime が 2 日前 → 今 |
+| RelativeGitdirOrphan | 相対の gitdir を `.git` の dir から解決しない | 在る登録を残骸に数えた |
+| BrokenSubmoduleDoesNotHideOthers | `modules/**` を辿らない | submodule の worktree が見えない |
+| ZeroVersusIncomplete | 読めない dir を failures に積まない | complete=true のまま |
+| Classify | 無視されたファイルの「別に聞く」を外す | ignored の worktree が candidate |
+| Classify | lsof の件数の下限を外す | lsof の失敗で候補にした |
+
+zsh の NOMATCH は、列挙を Go (`filepath.WalkDir`) で行うので起きない (shell を通らない)。
+
+### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
+
+repos 2528・submodules 1763、candidate 10・keep 3・orphan 81、47 秒。failures 1 件は `~/dotfiles/tmp` の下の読めない dir (他の作業の残骸)。
+最初の run では checkout の消えた submodule の git dir (`worktrees/` を持たない) で `worktree list` が失敗して failures に出たので、
+`worktrees/` の無い git dir は打たないようにした。
