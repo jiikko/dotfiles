@@ -444,12 +444,13 @@ func TestWorktreesKeepsWhatRemoveWouldLose(t *testing.T) {
 	// 途中の操作の印。cherry-pick / revert の連続は、衝突を解いて commit した後は sequencer/ だけが残る
 	head := strings.TrimSpace(gitT(t, repo, "rev-parse", "HEAD"))
 	ops := map[string]string{}
-	for _, op := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"} {
+	// notes の merge の途中は、解決を登録の dir の NOTES_MERGE_WORKTREE/ に書く (remove は登録ごと消す)
+	for _, op := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer", "NOTES_MERGE_WORKTREE", "NOTES_MERGE_PARTIAL"} {
 		wt := mk("op-" + op)
 		ops[op] = wt
 		mark := filepath.Join(gitDirOf(wt), op)
 		var err error
-		if strings.HasPrefix(op, "rebase-") || op == "sequencer" {
+		if strings.HasPrefix(op, "rebase-") || op == "sequencer" || op == "NOTES_MERGE_WORKTREE" {
 			err = os.Mkdir(mark, 0o755)
 		} else {
 			err = os.WriteFile(mark, []byte(head+"\n"), 0o644)

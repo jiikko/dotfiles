@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"safefs"
@@ -35,7 +36,7 @@ const (
 )
 
 // wtOps は git dir の下にあると、その worktree で操作が途中になっているもの。
-var wtOps = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer"}
+var wtOps = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer", "NOTES_MERGE_WORKTREE", "NOTES_MERGE_PARTIAL"}
 
 // 区分。skill の「分ける」の 4 つと同じ。
 const (
@@ -954,12 +955,30 @@ func (s *wtScan) rowInside(wt string) string {
 	return ""
 }
 
-// nestedRepo は wt の中を深さの上限なしで歩き、wt 自身の `.git` 以外の `.git` か bare repo の形 (HEAD と objects) を返す。symlink の dir は辿らない (remove は link だけを消す)
+// nestedRepo は wt の中を深さの上限なしで歩き、wt 自身の `.git` 以外の `.git` か bare repo の形 (HEAD と objects) か、
+// 別の volume の mount point (git worktree remove は mount の中身を消してから、mount point の rmdir で失敗する) を返す。symlink の dir は辿らない (remove は link だけを消す)
 func nestedRepo(wt string) (string, error) {
 	found := ""
+	var dev int32
 	err := filepath.WalkDir(wt, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() {
+			fi, err := d.Info()
+			if err != nil {
+				return err
+			}
+			st, ok := fi.Sys().(*syscall.Stat_t)
+			if !ok {
+				return fmt.Errorf("%s: stat の dev を読めない", p)
+			}
+			if p == wt {
+				dev = st.Dev
+			} else if st.Dev != dev {
+				found = p + " (別の volume)"
+				return fs.SkipAll
+			}
 		}
 		if p == wt {
 			return nil

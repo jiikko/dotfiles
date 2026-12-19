@@ -132,7 +132,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    消える対象が増えていないかを確かめてから打つ (増えていたら、増えた分を見せて承認を取り直す)。出力は `<D>/container-prune.txt` に取り、rc を見る。
    worktree は消す直前に `tmpclean worktrees -json > <D>/worktrees-before-remove.json` を取り直し、承認されたもののうち区分が承認したときと
    同じもの (`candidate`・承認された `ask`・`prunable`) だけを 1 件ずつ消す (区分が変わった・`complete` が false になった枝のものは消さずに報告する)。
-   区分が同じでも、失うものの量 (`dirty`・`ignored`・`hidden`・`unique`) が承認したときより増えていたら消さずに、増えた分を見せて承認を取り直す。
+   区分が同じでも、失うものの量 (`dirty`・`ignored`・`hidden`・`unique`・`bytes`) が承認したときより増えていたら消さずに、増えた分を見せて承認を取り直す。
    `--force` と `--discard-commits` は付けない。
    `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
    `git --git-dir=<git_dir> worktree remove <path>` (`repo`・`git_dir`・`path` は JSON の値。submodule の worktree も `git_dir` で名指しできる)。
@@ -141,7 +141,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    同じ名前の branch が既に在って作れなければ、消さずに報告する)。作った後に `tmpclean worktrees -json` を取り直し、その行の `unique` が 0 に
    なったものだけを消す (`unique` は HEAD のほか `refs/worktree/*` からも数える。HEAD の branch だけでは残らない commit があれば 0 にならないので、
    消さずに残った件数を報告する)。
-   実体の無い登録も `git --git-dir=<git_dir> worktree remove <path>` で 1 件ずつ消す (`worktree prune` は承認していない登録まで、その git dir の実体の無いものを全部消す。外付けの volume が外れているだけの登録も含む)。rc≠0 (submodule の中身がある・途中の rebase 等) なら消さずに理由を報告する。出力は `<D>/worktree-remove-<名前>.log`
+   実体の無い登録も `git --git-dir=<git_dir> worktree remove <path>` で 1 件ずつ消す (`worktree prune` は承認していない登録まで、その git dir の実体の無いものを全部消す。外付けの volume が外れているだけの登録も含む)。rc≠0 (submodule の中身がある・途中の rebase・書き込めない dir 等) なら理由を報告する (`git worktree remove` は作業木の削除が途中で失敗しても登録を消すことがあり、残った dir は次の走査で `orphans` に出る。消していないとは書かない)。出力は `<D>/worktree-remove-<名前>.log`
 7. **報告する**: (plan を移したときは) apply の終了コードで読む。0 = 走り切った / 1 = 移せなかったものがある (JSON の `failed`) / 2 = 前提の検査で止めた (何も移していない) /
    3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した。止まった理由は JSON の `stopped`)。3 と 4 は何を移したかを `moved-<ID>.jsonl` で確かめる。
    plan を読む段で止まったとき (古い plan・ID の不一致) は `.json` が空で、理由は `apply-<ID>.err` の `止めた:` の行にある。
