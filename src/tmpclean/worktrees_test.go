@@ -367,8 +367,9 @@ func TestWorktreesDoesNotRunRepoConfigCommands(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wt, ".gitattributes"), []byte("*.txt filter=evil\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// 中身を変えて clean filter が要る形にする
-	if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte("changed\n"), 0o644); err != nil {
+	// 大きさは同じで mtime だけ変える。大きさが違えば git は中身を読まずに「変わった」と決め、clean filter を通さない
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(wt, "a.txt"), future, future); err != nil {
 		t.Fatal(err)
 	}
 	rep := wtScanT(t, &wtFake{}, root)
