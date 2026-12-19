@@ -30,3 +30,5 @@
 - `tests/tmux/test_agent_panel.sh`: `all ok`
 
 ja-textlint と ja-writing の hook の 3 本は、issue 1168 (textlint を 16.1.4 に上げ、hook の行の数え方を合わせた) の後で通るようになった見込み。このマシンには今 textlint が入っている (`~/.nodenv/shims/textlint`)。pro-con の e2e と tmux の agent panel の赤がどの変更で消えたかは切り分けていない (未確認)。どちらかが再び赤くなったら、この issue を open に戻して切り分けから始める。`src/restartable` の flaky は issue 1158 の担当で、ここでは回していない。
+
+→ 1193 で原因が分かった: ja-writing の 3 本の赤 (「3 回ビルドしても…」) と pro-con の「building...」の混入は、LANG と LC_COLLATE が空の環境で go_autobuild の指紋の並びが経路ごとに変わり、ビルドした直後でも「古い」と判定されていたため。12-17 の緑は LANG のある環境だったと見られる (未確認)。1193 で指紋の並びをバイト順に固定した。

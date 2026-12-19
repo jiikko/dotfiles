@@ -1,7 +1,5 @@
 # 1193 (bug): go_autobuild の指紋のファイルの並びが、関数の中の local LC_ALL の後に残る locale で変わり、ビルドの直後でも「古い」になる
 
-> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-19〜）
-
 起票日: 2026-12-19
 
 ## 概要
@@ -75,5 +73,20 @@ zsh -c 'f() { local LC_ALL=en_US.UTF-8; :; }; print -l check/hook*.go(N) | head 
 
 ## 進捗
 
-- [ ] 方針を決める
-- [ ] 実装とテスト
+- [x] 方針を決める: 案 A。`bin/lib/go_autobuild.zsh` に `_go_autobuild_sort_bytewise` (`local LC_ALL=C` の下で `(@o)`) を足し、`_go_autobuild_fingerprint` が入力の一覧をそれに通してから指紋を作る
+  - `local LC_ALL=C` も漏れるが、漏れて残るのは LC_* も LANG も空の区分だけで、そこはもともと C。LANG や LC_* があれば戻る (zsh 5.9 で実測。反証レビューも同じ結論)
+  - 案 B (サブシェルに閉じ込める) は採らない。glob を書く他の場所を守らない
+- [x] 実装とテスト (commit「fix(go_autobuild): 指紋のファイルの並びを C の照合順に固定し、漏れた locale で変わらないようにする (1193)」と「test(go_autobuild): 指紋がバイト順であることと、呼び出し側の LC_ALL=C でも変わらないことを見る (1193)」)
+  - `tests/bin/test_go_autobuild.sh` の節「指紋のファイルの並びは locale に依らない」。locale の変数を外して回し、fixture に x.go と x_y.go を置く。
+    前提 (この zsh で照合順が漏れる)・指紋がバイト順・漏れの前後と呼び出し側の LC_ALL (en_US.UTF-8・C) で指紋が同じ・作り直した直後の `--no-build` がそのバイナリを起こす、を見る
+  - 変異 (bin/mutate-verify と使い捨ての worktree): 並べ直しを消す → 「照合順を漏らす関数を先に呼ぶと指紋が変わる」が赤。指紋の検査を外した上で並べ直しを消す → E2E の「--no-build が起こせない」が赤。
+    `local LC_ALL=C` を外す → 「指紋の並びがバイト順でない」が赤
+  - `make test` は LANG の無い環境で rc=0。前は赤だった `tests/claude/test_ja_writing_hook.sh`・`tests/claude/test_ja_textlint_on_edit.sh`・`tests/bin/test_ja_textlint.sh` が緑
+- [x] 他に glob の並びに頼る判定: `bin/lib/go_autobuild.zsh` の中には無い (`.autobuild.embeds` は go list の出力の順、`_go_autobuild_sources_newer_than` の `-nt` は並びに依らない)。
+  `scripts/tree_fingerprint.sh` は git status の順 (git がバイト順で並べる) で、locale に依らない。`src/` の Go に同じ指紋を計算して比べる実装は無い。関数の中で LC_ALL を変える箇所は go_autobuild の 2 つだけ
+- 移行: 入れた後の最初の 1 回は、既存の `.autobuild.built` が全部「古い」と判定される (並びが変わる)。同期の道具は 1 回作り直し、`--async` の道具は裏で 1 回作り直す。
+  `--no-build` で起こす hook (`ja-writing-hook.sh`・`ja-textlint-on-edit.sh`・`suggest-dupscan-for-symbol-grep.sh`) は、各マシンで `bin/ja-writing lint </dev/null` と `bin/dupscan --help` を 1 回打つまで何もしない。
+  記録を並べ直して比べる互換の処理は足さない (1 回の作り直しで済むことに恒久の分岐を足さない)
+- 反証レビュー (opus 2 本): 壊す・回帰の観点では、指紋を食い違わせる手順は見つからなかった (module 4・locale 6 通り・事前の状態 3 通りで指紋が一致)。素通りの観点の P1 (`local LC_ALL=C` を外しても 3 つの検査が緑) は、バイト順と LC_ALL=C の検査を足して直した。
+  P3「前提の確認が漏れを直した zsh で常に赤になる」は採らない (前提が崩れたらテストを見直す合図として落とす。理由はテストのコメント)
+- 残り (範囲の外): 冒頭のコメントの「実測 0.66ms」に対し、反証レビューの計測では指紋 1 回が 60〜88ms だった (この修正の前からの値。並べ直しの分は 1〜1.5ms)。未実測で直していない
