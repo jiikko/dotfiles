@@ -383,7 +383,7 @@ func usedElsewhere(all []worktree, w worktree) bool {
 // (🚨 APFS は既定で大文字小文字を区別しないので、session の cwd が PC-C-001 と書かれていても同じ dir。区別する volume では
 // 別の dir も「その下」と読むが、消さない側に倒れるだけ)。
 func within(p, dir string) bool {
-	return safefs.Within(strings.ToLower(resolve(p)), strings.ToLower(resolve(dir)))
+	return safefs.WithinFold(resolve(p), resolve(dir))
 }
 
 func samePath(a, b string) bool {

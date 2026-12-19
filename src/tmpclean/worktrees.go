@@ -526,11 +526,10 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 		e.LastTouched = e.lastTouched.Format(time.RFC3339)
 	}
 	if procsOK {
-		// 大文字小文字を区別しない volume (APFS の既定) では、登録した path と lsof が返す path の大小が違うことがある。小文字にそろえて比べる
-		// (区別する volume では別の dir も中と読むが、残す側に倒れるだけ)
-		root := strings.ToLower(realPath(wt))
+		// 登録した path と lsof が返す path は大小が違うことがある。区別する volume で別の dir も中と読んでも、残す側に倒れるだけ
+		root := realPath(wt)
 		for _, p := range procs {
-			if safefs.Within(strings.ToLower(p.path), root) {
+			if safefs.WithinFold(p.path, root) {
 				e.Procs = append(e.Procs, fmt.Sprintf("%d %s", p.pid, p.cmd))
 			}
 		}
@@ -572,9 +571,6 @@ func (s *wtScan) target(e *WorktreeEntry) {
 		return
 	}
 }
-
-// lsofEscapes は lsof -F が path の中で書き換えて返す文字 (ASCII 以外は \xNN、制御文字は \t など、\ は \\)。
-func lsofEscapes(r rune) bool { return r > 0x7e || r < 0x20 || r == '\\' }
 
 // countHiddenZ は `git ls-files -v -z` のうち、assume-unchanged (tag が小文字) か skip-worktree (S) のファイルを数える。
 func countHiddenZ(out string) int {

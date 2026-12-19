@@ -59,6 +59,10 @@ func NormalizeSystemLinks(p string) string {
 // どちらも同じ形 (Clean 済み・symlink の扱いを揃えたもの) で渡す。
 func Within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }
 
+// WithinFold は Within を大文字小文字を区別せずに比べる。APFS (既定は区別しない) では、同じ dir が別の大小の path で書かれていることがある
+// (人が打った path・lsof が返す実の大小)。区別する volume では別の dir も中と読む。呼び出し側は、それで判定が安全な側に倒れるかを確かめて使う。
+func WithinFold(p, root string) bool { return Within(strings.ToLower(p), strings.ToLower(root)) }
+
 // NoSymlinkInPath は経路の全要素が symlink でないことを確かめる (/var /tmp /etc は先に畳む)。
 // 最終要素だけを見る Lstat / O_NOFOLLOW では足りない (HOME 自体が symlink の構成で実測)。
 func NoSymlinkInPath(p string) error {

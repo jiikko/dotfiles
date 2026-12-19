@@ -137,7 +137,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `git --git-dir=<git_dir> worktree remove <path>` (`repo`・`git_dir`・`path` は JSON の値。submodule の worktree も `git_dir` で名指しできる)。
    「branch に残して消す」が承認されたものは、先に `git --git-dir=<git_dir> branch attic/<ディレクトリ名> <HEAD の SHA>` を作る
    (HEAD の SHA は `git -C <path> rev-parse HEAD`。同じ名前の branch が既に在って作れなければ、消さずに報告する)。
-   実体の無い登録は `git --git-dir=<git_dir> worktree prune`。rc≠0 (submodule の中身がある・途中の rebase 等) なら消さずに理由を報告する。出力は `<D>/worktree-remove-<名前>.log`
+   実体の無い登録も `git --git-dir=<git_dir> worktree remove <path>` で 1 件ずつ消す (`worktree prune` は承認していない登録まで、その git dir の実体の無いものを全部消す。外付けの volume が外れているだけの登録も含む)。rc≠0 (submodule の中身がある・途中の rebase 等) なら消さずに理由を報告する。出力は `<D>/worktree-remove-<名前>.log`
 7. **報告する**: (plan を移したときは) apply の終了コードで読む。0 = 走り切った / 1 = 移せなかったものがある (JSON の `failed`) / 2 = 前提の検査で止めた (何も移していない) /
    3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した。止まった理由は JSON の `stopped`)。3 と 4 は何を移したかを `moved-<ID>.jsonl` で確かめる。
    plan を読む段で止まったとき (古い plan・ID の不一致) は `.json` が空で、理由は `apply-<ID>.err` の `止めた:` の行にある。
@@ -191,13 +191,13 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
 - **`class` で分ける**:
   - `candidate` (候補): 変更・無視されたファイル・参照の無くなる commit・途中の操作・lock・中で動くプロセスが無く、最後に触ってから `days` 日以上
   - `ask` (別に聞く): ほかは候補の条件を満たし、参照の無くなる commit (`unique`) か無視されたファイル (`ignored`) を持つ。`git worktree remove` は
-    無視されたファイルを `--force` なしでも消すので、`ignored` だけのものも消す前に聞く (中身を見せる: `git -C <path> status --ignored=matching --short`)。
-    `unique` が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
+    無視されたファイルを `--force` なしでも消すので、`ignored` だけのものも消す前に聞く (中身を見せる: `git -C <path> status --ignored=matching --untracked-files=normal --short`)。
+    `unique` (HEAD と `refs/worktree/*` から辿れて、どの branch / remote にも無い commit) が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
     衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
   - `prunable` (実体の無い登録): 消えるのは登録だけ
-  - `keep` (残す): `reason` に理由がある (変更・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)
+  - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)
 - **`orphans`** (登録の無い残骸): `.git` のファイルが無い登録を指している worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
-  報告する (消すかはユーザーが決める)。根の外の残骸は見つからない
+  報告する (消すかはユーザーが決める)。根の外の残骸と、根から深さ 8 より下・symlink の dir の先は見つからない (`src/tmpclean/README.md` の「検出しないもの」)
 - 消すときに使う値: `repo` (根の下で見つけた repo。submodule ならその superproject)・`git_dir` (登録を持つ git dir)・`wt_tool` (repo の直下の `bin/wt`。在れば
   これで消す)。`last_touched` は `<git-dir>/index` の mtime、`bytes` は容量、`procs` は中で動くプロセス (`<pid> <command>`。見えるのは自分のユーザーのものだけ)
 - Claude のアプリが作った worktree (`<repo>/.claude/worktrees/<名前>`。branch は `claude/<名前>`) も同じ判定で扱う。消しても branch は残り、

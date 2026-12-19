@@ -371,3 +371,24 @@ func TestResolveUnder(t *testing.T) {
 		}
 	}
 }
+
+func TestWithinDoesNotTakeNeighborAndFoldIgnoresCase(t *testing.T) {
+	for _, c := range []struct {
+		p, root      string
+		within, fold bool
+	}{
+		{"/a/wt", "/a/wt", true, true},
+		{"/a/wt/sub", "/a/wt", true, true},
+		{"/a/wt2", "/a/wt", false, false},
+		{"/a/wt2/sub", "/a/wt", false, false},
+		{"/A/Wt/sub", "/a/wt", false, true},
+		{"/A/Wt2", "/a/wt", false, false},
+	} {
+		if got := safefs.Within(c.p, c.root); got != c.within {
+			t.Errorf("Within(%q, %q) = %v", c.p, c.root, got)
+		}
+		if got := safefs.WithinFold(c.p, c.root); got != c.fold {
+			t.Errorf("WithinFold(%q, %q) = %v", c.p, c.root, got)
+		}
+	}
+}

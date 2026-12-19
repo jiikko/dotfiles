@@ -330,6 +330,9 @@ func normalizeLsofPath(p string) string {
 	return p
 }
 
+// lsofEscapes は lsof -F が path の中で書き換えて返す文字 (ASCII 以外は \xNN、制御文字は \t など、\ は \\)。
+func lsofEscapes(r rune) bool { return r > 0x7e || r < 0x20 || r == '\\' }
+
 func collectOpen(ctx context.Context, d deps) (openSet, error) {
 	out, _, err := runOK(ctx, d, []int{0, 1}, "lsof", "+c", "0", "-b", "-w", "-Fn")
 	if err != nil {
