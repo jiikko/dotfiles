@@ -1327,7 +1327,7 @@ func TestGoModcacheGuardFailsClosedWhenGoenvRootUnresolvable(t *testing.T) {
 }
 
 // GOMODCACHE を解決できないときは **候補 0 件ではなく「診断できず」** へ倒す (fail-closed)。
-// 「解決できない = 現行でない = 古い世代」と読むと、現役のキャッシュが削除候補に出る。
+// 「解決できない = 現行でない」と読むと、現役のキャッシュが削除候補に出る。
 func TestGoModcacheGuardFailsClosedWhenUnresolvable(t *testing.T) {
 	env := testEnv(t)
 	if err := os.MkdirAll(filepath.Join(env.Home, "go", "1.26.0", "pkg", "mod"), 0o755); err != nil {

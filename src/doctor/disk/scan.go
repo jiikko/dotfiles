@@ -264,7 +264,7 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 		})
 	case GuardGoModcacheCurrent, GuardGoModcacheUninstalled, GuardGoModcacheOther:
 		// 🚨 解決できないなら**候補 0 件ではなく診断できず**へ倒す (GuardVMRoot と同じ理由)。
-		// 「解決できない = 現行でない = 古い世代」と読むと、現役のキャッシュが候補に出る
+		// 「解決できない = 現行でない」と読むと、現役のキャッシュが候補に出る
 		g.do("modcache", func() { g.modcache, g.modcacheErr = goModcache(ctx, opt.Run) })
 		if g.modcacheErr != nil {
 			return failed(e, "go env GOMODCACHE を解決できず (世代を分けられない): "+g.modcacheErr.Error())

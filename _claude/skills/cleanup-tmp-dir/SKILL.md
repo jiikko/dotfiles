@@ -224,7 +224,7 @@ tmpclean の種類の外に溜まるもの。手順 2 で測り、表にして�
 表は 2 つに分ける: diskdoctor の表 (大きさが 0 でない行だけ) と、下の 5 つの置き場の表。
 キャッシュは消しても次に使うときに作り直すだけだが、作り直す間はビルドが遅い。ゴミ箱は空にすると戻せない。
 
-**開発のキャッシュは `diskdoctor` が数える** (読み取りのみ)。Go・SwiftPM・npm・Playwright・Homebrew・simulator の runtime・使っていない世代の Go の module cache などを持つ。
+**開発のキャッシュは `diskdoctor` が数える** (読み取りのみ)。Go・SwiftPM・npm・Playwright・Homebrew・simulator の runtime・今の go 以外の Go の module cache (入っていない版の世代と、ほかの go が使う世代) などを持つ。
 置き場・リスク・片付け方の正本は `src/doctor/disk/catalog.go` で、ここに写さない:
 
 ```sh
@@ -278,5 +278,5 @@ if [ -d src ]; then find src -maxdepth 10 \( -name node_modules -o -name .git \)
 - simulator の device 9.8 GB。うち使えない 9 台 (別に `du` で測って 6 GB)
 - Claude Code の transcript 4.2 GB。35 日より古い `.jsonl` が約 1,800 本残っている (デスクトップアプリのセッションは消えない)
 - diskdoctor の合計 93 GB。大きい順に DerivedData 53 GB・Go の build cache 15 GB・simulator の runtime 8.5 GB
-- 続いて Go の module cache 3.7 GB・使っていない世代の Go の module cache 3.2 GB・Playwright 2.6 GB・SwiftPM 2.5 GB
-- 「使っていない世代」の 3.2 GB は、goenv に入っている 1.27.5 の分と、goenv を通らない go が前日に書いた `~/go/pkg/mod` の分も数えている。消したバージョン (1.23.4・1.23.12) の分は 1.4 GB
+- 続いて Go の module cache 3.7 GB・今の go 以外の Go の module cache 3.2 GB・Playwright 2.6 GB・SwiftPM 2.5 GB
+- 今の go 以外の 3.2 GB のうち、goenv から消したバージョン (1.23.4・1.23.12) の分は 1.4 GB。残りは goenv に入っている 1.27.5 と、GOPATH を設定しない go が前日に書いた `~/go/pkg/mod` の分で、diskdoctor は別の行 (今の go 以外が使う世代) に出す

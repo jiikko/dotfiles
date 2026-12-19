@@ -208,7 +208,7 @@ var catalog = []Entry{
 	{ID: "simulator-runtimes", Label: "シミュレータランタイム", Tier: 1, Risk: RiskCaution, DeleteVia: "cli:xcrun simctl runtime delete <id>",
 		Recover: "Xcode か `simctl runtime add` で再取得 (数GB/個)", Detail: "SIP 配下なので rm できない。削除後は `xcrun simctl delete unavailable` で孤児デバイスも掃除する",
 		Guard: GuardSimRuntime},
-	// 🚨 **2 エントリに分けてある**。`go clean -modcache` が消すのは
+	// 🚨 **現行とそれ以外を別エントリに分けてある**。`go clean -modcache` が消すのは
 	// `go env GOMODCACHE` の 1 世代だけなのに、`~/go/*/pkg/mod` は複数世代 (goenv / asdf 等) に
 	// 当たる。1 エントリのままだと削除後の再走査に他の世代が残り、**毎回必ず「未完了」**になって
 	// 時間をおいても消えなかった。走査の範囲を削除の範囲へ合わせ、残りは別エントリで見せる。

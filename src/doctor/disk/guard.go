@@ -372,7 +372,7 @@ func brewFormulae(ctx context.Context, run runner.Runner) (map[string]bool, erro
 // 🚨 **`go clean -modcache` が消せるのはここだけ**。カタログの `~/go/*/pkg/mod` は複数世代に
 // 当たるので、削除の範囲と走査の範囲を一致させるためにこの値で分ける。
 // brewPrefix と同じ作法で、解決できない / 絶対パスでない / "/" は**エラーにして fail-closed**
-// (解決できないまま「一致しない = 古い世代」と読むと、現役のキャッシュが削除候補に出る)。
+// (解決できないまま「一致しない = 現行でない世代」と読むと、現役のキャッシュが削除候補に出る)。
 func goModcache(ctx context.Context, run runner.Runner) (string, error) {
 	out, stderr, rc, err := runner.WithTimeout(ctx, run, cmdTimeout, "go", "env", "GOMODCACHE")
 	if err != nil {
