@@ -1,5 +1,7 @@
 # 1192 (feat): cleanup-tmp-dir の worktree の数え方を 1 つのコマンドにする
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-19〜）
+
 起票日: 2026-12-19
 
 ## 概要
