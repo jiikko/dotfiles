@@ -565,7 +565,8 @@ func regWorktree(reg string) (string, error) {
 	return filepath.Dir(filepath.Clean(p)), nil
 }
 
-// wtKey は worktree の同一性の鍵。symlink を解き、大小をそろえる (APFS は大小を区別しない。歩いた path と登録の path の大小が違うことがある)。
+// wtKey は同じ worktree でありうる path の組の鍵。symlink を解き、大小をそろえる (APFS は大小を区別しない。歩いた path と登録の path の大小が違うことがある)。
+// 大小を区別する volume では別の dir も同じ組に入るので、同一性は組の中を sameDir で決める。
 func wtKey(p string) string { return strings.ToLower(realPath(p)) }
 
 // measure は 1 件の状態を読む。失敗したコマンドは Reason に積み、classify が「判定できない」にする。
