@@ -50,7 +50,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `container image ls`・`container volume ls` を `<D>/container-before.txt` に取る (どれも読み取りのみ)。running でなければ
    「container の service が止まっている」と書いて数えない (数えるために `container system start` を打たない)。
    worktree は下の「worktree の数え方と分け方」で数え、`<D>/worktrees-before.json` に残す。
-   下の「数えて見せるだけの置き場」のコマンドで、tmpclean の種類の外に溜まるものを `<D>/others-before.txt` に測る
+   tmpclean の種類の外に溜まるもの (開発のキャッシュ・ゴミ箱など) は、下の「数えて見せるだけの置き場」の 2 本のコマンドで `<D>/diskdoctor.json` と `<D>/others-before.txt` に測る
 3. **何を対象にするかを聞く**: AskUserQuestion (`multiSelect: true`) で、手順 2 の数と容量を添えて対象を選ばせる。選択肢は
    「一時領域 (scratchpad・`$TMPDIR`)」「Xcode の DerivedData (持ち主の消えたもの)」「Apple container (停止中の container・使われていない image)」
    「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」と、dotfiles なら「dotfiles の `tmp/`」。無いもの (DerivedData の dir が無い・container が無い・
@@ -58,7 +58,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    (`questions` の 2 つ目。「次も対象にするか」、`multiSelect: true`、選択肢は「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」の
    うち手順 2 で在ったもの) に分ける。1 問目と 2 問目は 1 回の呼び出しで一緒に聞く。
    ここで選ばれたものだけを以降で扱う。何も選ばれない・回答が無いなら、何も消さずに、数えた結果と「数えて見せるだけの置き場」の表を報告して終える。
-   「数えて見せるだけの置き場」は選択肢に入れず、手順 7 の表で見せる
+   「数えて見せるだけの置き場」は選択肢に入れず、表で見せるだけにする
 4. **候補を作る**: plan は作ってから 1 時間で使えなくなるので、時間のかかる分類 (Preferences の形・worktree) を先に済ませ、plan は手順 5 の質問の直前に作る。
    一時領域か DerivedData が選ばれていたら `tmpclean plan -kinds <種類> -out <D> > <D>/plan-out.txt 2>&1; echo rc=$?` (何も動かさない)。
    種類は一時領域なら `session,tmpdir`、DerivedData なら `derived-data` (両方なら `session,tmpdir,derived-data`)。どちらも選ばれていなければ plan は作らない。候補は 1 件 1 行で出るので
@@ -160,7 +160,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    worktree を消したなら、`tmpclean worktrees -json > <D>/worktrees-after.json` を取り直して消した path が無いことと、作った `attic/` の branch を確かめ、消した件数と
    容量の合計、残した branch を出す (`attic/` の branch は push していない。要らなくなったら消すと添える)。残したもの (`keep` の理由ごとの件数と `orphans` の path・容量) も出す。
    最後に「数えて見せるだけの置き場」を表にする。tmpclean で移したなら、ゴミ箱の全体と tmpclean の分を測り直して前後を並べる。
-   測るのは `bash -c 'du -sh ~/.Trash; du -shc ~/.Trash/tmpclean-* | tail -1' > <D>/others-after.txt 2>&1`。
+   測るのは `bash -c 'du -sh ~/.Trash; du -shc ~/.Trash/tmpclean-* | tail -1' > <D>/others-after.txt 2> <D>/others-after.err`。
    ゴミ箱へ移しても、容量はゴミ箱を空にするまで減らない
 
 ## Preferences の形の分け方
@@ -218,53 +218,53 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
 
 ## 数えて見せるだけの置き場
 
-開発で溜まるが、tmpclean の種類に無い置き場。手順 2 で測り、手順 7 で表にして片付け方を添える。
-**Claude が自分から消すことはしない** (手順 3 の選択肢にも出さない)。キャッシュは消しても次に使うときに作り直すだけだが、作り直す間はビルドが遅い。
-ユーザーが表のどれかを名指しで「消して」と頼んだら、対象と失うものを見せて承認を取り、表の「片付け方」の道具だけを打つ (`rm` で消さない)。
-ゴミ箱を空にすることと simulator の操作は、頼まれてもユーザーに渡す (ゴミ箱は空にすると戻せない)。
+tmpclean の種類の外に溜まるもの。手順 2 で測り、表にして片付け方を添える (手順 3 で終える回はそこで、それ以外は手順 7 で)。
+**Claude は消さない** (手順 3 の選択肢にも出さず、頼まれてもコマンドを見せてユーザーに打ってもらう。mac-healthcheck の手順 7 と同じ扱い)。
+キャッシュは消しても次に使うときに作り直すだけだが、作り直す間はビルドが遅い。ゴミ箱は空にすると戻せない。
+
+**開発のキャッシュは `diskdoctor` が数える** (読み取りのみ)。Go・SwiftPM・npm・Playwright・Homebrew・simulator の runtime・使っていない世代の Go の module cache などを持つ。
+置き場・リスク・片付け方の正本は `src/doctor/disk/catalog.go` で、ここに写さない:
+
+```sh
+diskdoctor -json > <D>/diskdoctor.json 2> <D>/diskdoctor.err; echo rc=$?
+```
+
+rc 1 は候補あり、2 は走査できなかった entry がある (結果は出る。`status` が `ok` でない entry を表に書く)。
+`results` を `size` の大きい順に並べ、各 entry の `Label`・大きさ・`Risk`・`Recover`・`DeleteVia` (`rm` / `cli:<コマンド>` / `propose` / `trash`) を見せる。DerivedData の行は手順 4 の tmpclean の判定と重なるので、
+大きさを並べるだけにする (DerivedData を Claude は消さない。冒頭の 🚨)。
+
+**diskdoctor が持たない置き場はこちらで測る** (catalog.go の「意図的に載せていないもの」のゴミ箱と `~/src` のビルド成果物、カタログの外の 3 つ):
 
 ```sh
 bash -c '
 cd ~ || exit 2
 size() { if [ -e "$1" ]; then printf "%s\t%s\n" "$(du -sh "$1" | cut -f1)" "$1"; else printf "無い\t%s\n" "$1"; fi; }
-for p in .Trash Library/Caches/org.swift.swiftpm Library/Caches/ms-playwright .npm/_cacache Library/Caches/Homebrew Library/Developer/CoreSimulator/Devices .claude/projects .codex/sessions go/pkg/mod go/*/pkg/mod; do size "$p"; done
-printf "%s\tうち tmpclean が移した分 (.Trash/tmpclean-*)\n" "$(du -shc .Trash/tmpclean-* 2>/dev/null | tail -1 | cut -f1)"
-if command -v go >/dev/null; then size "$(go env GOCACHE)"; printf "%s\t今の GOMODCACHE\n" "$(go env GOMODCACHE)"; else printf "測れない\tgo が無い\n"; fi
-for r in "${GOENV_ROOT:-}" .anyenv/envs/goenv .goenv; do [ -n "$r" ] && [ -d "$r/versions" ] && { printf "%s\tgoenv に入っている Go のバージョン (%s)\n" "$(ls "$r/versions" | tr "\n" " ")" "$r"; break; }; done
-if command -v xcrun >/dev/null; then printf "%s 台\t使えない simulator (一覧を読むだけ)\n" "$(xcrun simctl list devices unavailable | grep -cE "\([0-9A-F-]{36}\)")"; else printf "測れない\txcrun が無い\n"; fi
-[ -d src ] && find src -maxdepth 10 \( -name node_modules -o -name .git \) -prune -o -name .build -type d -prune -exec du -sk {} + | sort -rn | awk "{s+=\$1} NR<=5{printf \"%d MB\t%s\n\",\$1/1024,\$2} END{printf \"%d MB\t~/src の下の .build の合計 (%d 個)\n\",s/1024,NR}"
+for p in .Trash .claude/projects .codex/sessions Library/Developer/CoreSimulator/Devices; do size "$p"; done
+set -- .Trash/tmpclean-*; if [ -e "$1" ]; then printf "%s\tうち tmpclean が移した分 (%d 個)\n" "$(du -shc "$@" | tail -1 | cut -f1)" "$#"; else printf "無い\tうち tmpclean が移した分\n"; fi
+if command -v xcrun >/dev/null; then printf "%s 台\t使えない simulator の device (一覧を読むだけ)\n" "$(xcrun simctl list devices unavailable | grep -cE "\([0-9A-F-]{36}\)")"; else printf "測れない\txcrun が無い\n"; fi
+if [ -d src ]; then find src -maxdepth 10 \( -name node_modules -o -name .git \) -prune -o -name .build -type d -prune -exec du -sk {} + | sort -rn | awk "{s+=\$1} NR<=5{printf \"%d MB\t%s\n\",\$1/1024,\$2} END{printf \"%d MB\t~/src の下の .build の合計 (%d 個)\n\",s/1024,NR}"; else printf "無い\t~/src\n"; fi
 ' > <D>/others-before.txt 2> <D>/others-before.err
 ```
 
 - 1 分ほどかかる。表の大きさの列は `others-before.txt` の行から取る
-- `others-before.err` に `Permission denied` があれば、その置き場は読めた分だけを数えていて小さく出る (端末にフルディスクアクセスが無いとゴミ箱が読めない)。表にそう書く
-- goenv は Go のバージョンごとに GOPATH を `~/go/<バージョン>` にする。`~/go/<バージョン>/pkg/mod` のうち、今の GOMODCACHE でも「goenv に入っている Go のバージョン」でもないものが、消したバージョンの残り
-- `~/go/pkg/mod` は GOPATH を指定しないで動いた go (goenv を通らないもの) の module cache で、消したバージョンの残りではない。中の更新日が新しければ使われている
+- `others-before.err` に `Permission denied` があれば、その置き場は読めた分だけを数えていて小さく出る (端末にフルディスクアクセスが無いとゴミ箱が読めない)。表にそう書く。
+  測っている間に消えた worktree の `No such file or directory` は無視してよい
 - ゴミ箱は全体と tmpclean の分を分けて表に出す
 
-| 置き場 | 自分で減るか | 片付け方 | 消すと失うもの |
+| 置き場 | 自分で減るか | 片付け方 (ユーザーが打つ) | 消すと失うもの |
 |---|---|---|---|
-| ゴミ箱 (`~/.Trash`) | 減らない。tmpclean の移し先なので、この skill を回すたびに増える | ユーザーが Finder で空にする。tmpclean の分だけなら、ゴミ箱で `tmpclean-*` を選んで「すぐに削除」 | 中身。戻せない |
-| Go の build cache (`go env GOCACHE`) | go が使っていないものを自分で消す | 要らない (`go clean -cache` で全部消せる) | 次のビルドがやり直し |
-| Go の module cache (`go env GOMODCACHE`・`~/go/pkg/mod`) | 減らない | `go clean -modcache` (`~/go/pkg/mod` は `GOMODCACHE=$HOME/go/pkg/mod go clean -modcache`) | 依存を取り直す |
-| goenv で消したバージョンの module cache (`~/go/<バージョン>/pkg/mod`) | 減らない。バージョンを消しても module cache は残る | `GOMODCACHE=<その dir> go clean -modcache` (中のファイルは読み取り専用で、`rm` では消えない) | 無い (そのバージョンを入れ直したときに取り直す) |
-| SwiftPM のキャッシュ (`~/Library/Caches/org.swift.swiftpm`) | 減らない | `swift package purge-cache` (repository のキャッシュを消す。ほかの dir まで消すかは未確認) | 依存を取り直す |
+| ゴミ箱 (`~/.Trash`) | 減らない。tmpclean と diskdoctor の `trash` の移し先なので、この skill を回すたびに増える | Finder で空にする。tmpclean の分だけなら、ゴミ箱で `tmpclean-*` を選んで「すぐに削除」 | 中身。戻せない |
 | SPM の `.build` (`~/src` の下) | worktree の中のものは worktree を消すと一緒に消える | その package で `swift package clean` (ビルドの成果物を消す。依存の checkout まで消すなら `swift package reset`) | 次のビルドがやり直し。本体の checkout のものは今のビルドが使っている |
-| 使えない simulator (`~/Library/Developer/CoreSimulator/Devices`) | 減らない。今の Xcode が対応しない device が残る | ユーザーが `xcrun simctl delete unavailable` を打つ | 使えない device の中身 |
-| Playwright の browser (`~/Library/Caches/ms-playwright`) | 次の install で、どの project も使わないバージョンを消す (`PLAYWRIGHT_SKIP_BROWSER_GC` で止まる) | 要らない | — |
-| npm のキャッシュ (`~/.npm/_cacache`) | 減らない | `npm cache clean --force` | 取り直す |
-| Homebrew のキャッシュ | `brew install`・`upgrade` を打ったとき、30 日ごとに古いものを消す (`HOMEBREW_NO_INSTALL_CLEANUP` で止まる) | 要らない (`brew cleanup` で今すぐ消せる) | 古い bottle |
-| Claude Code の transcript (`~/.claude/projects`) | CLI のセッションは `cleanupPeriodDays` (指定しなければ 30 日) より古いものが消える。デスクトップアプリのセッションは `desktopSessionCleanupPeriodDays` を設定しない限り残る | `claude purge <project の path> --dry-run` で中身を見てから、ユーザーが選んだ project だけ | その project の古いセッションの再開 |
-| codex の session (`~/.codex/sessions`) | 未確認 | Claude は触らない (片付ける道具は未確認) | 古いセッションの再開 |
+| 使えない simulator の device (`~/Library/Developer/CoreSimulator/Devices`) | 減らない。今の Xcode が対応しない device が残る | `xcrun simctl delete unavailable` | 使えない device の中身 |
+| Claude Code の transcript (`~/.claude/projects`) | CLI のセッションは `cleanupPeriodDays` (指定しなければ 30 日) より古いものが消える。デスクトップアプリのセッションは `desktopSessionCleanupPeriodDays` を設定しない限り残る | `claude purge <project の path> --dry-run` で中身を見てから、要らない project だけ。古さでは絞れない | その project のセッションの全部・auto memory・`history.jsonl` の行・`~/.claude.json` の project の設定 (trust・MCP server) |
+| codex の session (`~/.codex/sessions`) | 未確認 | 未確認 | 古いセッションの再開 |
 
 2026-12-20 にこの機械で測った値:
 
 - ゴミ箱 130 GB。うち tmpclean の分は 2.2 GB で、残りは人が捨てた動画
 - `~/src` の下の `.build` 28 GB (44 個)。うち 2 つの worktree の中に 6.9 GB
-- Go の build cache 14 GB。30 日より古いファイルは 8.6 万件のうち 1 件
-- simulator 9.8 GB。使えない 9 台で 6 GB
-- Claude Code の transcript 4.1 GB。35 日より古い `.jsonl` が約 1,800 本残っている (デスクトップアプリのセッションは消えない)
-- Playwright 2.5 GB・SwiftPM 2.3 GB
-- goenv で消したバージョン (1.23.4・1.23.12) の module cache 1.3 GB。`~/go/pkg/mod` の 1.3 GB は前日に書かれていて、使われている
-
-DerivedData の `CompilationCache.noindex` (約 40 GB) は、この表でなく手順 4 の `kept_detail` で見る
+- simulator の device 9.8 GB。使えない 9 台で 6 GB
+- Claude Code の transcript 4.2 GB。35 日より古い `.jsonl` が約 1,800 本残っている (デスクトップアプリのセッションは消えない)
+- diskdoctor の合計 93 GB。大きい順に DerivedData 53 GB・Go の build cache 15 GB・simulator の runtime 8.5 GB
+- 続いて Go の module cache 3.7 GB・使っていない世代の Go の module cache 3.2 GB・Playwright 2.6 GB・SwiftPM 2.5 GB
+- 「使っていない世代」の 3.2 GB は、goenv に入っている 1.27.5 の分と、goenv を通らない go が前日に書いた `~/go/pkg/mod` の分も数えている。消したバージョン (1.23.4・1.23.12) の分は 1.4 GB
