@@ -61,14 +61,16 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    一時領域か DerivedData が選ばれていたら `tmpclean plan -kinds <種類> -out <D> > <D>/plan-out.txt 2>&1; echo rc=$?` (何も動かさない)。
    種類は一時領域なら `session,tmpdir`、DerivedData なら `derived-data` (両方なら `session,tmpdir,derived-data`)。どちらも選ばれていなければ plan は作らない。候補は 1 件 1 行で出るので
    ファイルに落とし、`id:` と `plan:` の行、`candidates.<種類>:` の件数、`kept (<理由>): <件数>` を読む。`lsof` の全体を取るので 30〜60 秒かかる。
-   DerivedData が大きいのに候補が少ない (0 件を含む) ときは、`-kept-detail` を足して作り直すと、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
+   DerivedData の候補が少ない (0 件を含む) ときは、`-kept-detail` を足して作り直すと、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
    (持ち主が「在る」か「分からない」かも理由で分かれる)。残したものを全部歩くので、DerivedData が大きいと数分かかり、その間も plan の 1 時間の期限は進む。
    内訳を見るための plan と、質問の直前に作る apply 用の plan は分けてよい。
    DerivedData の候補が 0 件なら、その分は「移す / 移さない」を聞かず (手順 5)、`kept_detail` の容量の大きい理由と上位のパスを、手順 5 のほかの質問か、
    質問が無ければ手順 7 の報告に書いて、tmpclean は移さないと添える。`DerivedData の entry の形でない` は `<名前>-<28 字の hash>` の形でない dir 全部に付く
    (Xcode のキャッシュの `CompilationCache.noindex`・`ModuleCache.noindex` のほか、人が置いた dir も入る)。持ち主が分からないものは、info.plist の有無で
-   理由の行が分かれるので、`持ち主が分からない` を含む行をまとめて数える (2026-12-19: DerivedData の 51 GB に対し候補 0 件で、`CompilationCache.noindex` だけで約 40 GB だった)。
-   ユーザーが消したいと言っても Claude は消さない (冒頭の 🚨)。どの dir かと、消すと次のビルドがやり直しになることを伝えてユーザーに渡す。
+   理由が分かれるので、`kept_detail (` で始まり `持ち主が分からない` を含む行をまとめて数える (`kept (` の行と足すと重なる)。
+   `kept_detail` の bytes はファイルの大きさの合計で、ハードリンク・clone を重ねて数えるので、手順 2 の `du -sh` と比べたり足したりしない
+   (2026-12-19: du で 51 GB の DerivedData で候補 0 件、`kept_detail` では `CompilationCache.noindex` だけで約 40 GB だった)。
+   ユーザーが消したいと言っても Claude は消さない (冒頭の 🚨)。どの dir かと、消したときの代償 (Xcode のキャッシュなら作り直す間ビルドが遅くなる。人が置いた dir は中身による) を伝えてユーザーに渡す。
    rc≠0 なら止まった理由が出力の `止めた:` の行にある (rc=2 = 生きている claude を見分けられない等、rc=3 = 実行環境の失敗)。理由を伝えて先へ進まない。
    ただし `止めた:` が claude の cwd・project の行 (`session` を止める判定。`src/tmpclean/README.md` の「判定不能で止める」) なら、
    止まるのは `session` だけなので、`-kinds` から `session` を外して作り直してよい。手順 5 の質問に、`session` を外した理由 (止めた claude の pid と cwd) を書く。
@@ -156,11 +158,11 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
   (`"test.favorites.\(UUID().uuidString)"`・`"SyncLogStoreTests-" + UUID().uuidString` の形)。今のコードに無くても、repo の issue か git の履歴
   (`git log -S '<接頭辞>'`) に、その形を作っていたテストの helper の記録があれば根拠にしてよい。どちらも出典 (repo・パス・行か issue 番号) を表に書く。
   今のコードで 0 件の形は多い (テストが共通の helper に寄せ直されると、型名の接頭辞が消える。2026-12-19 は根拠ありの 18 形のうち 14 形が履歴でだけ見つかった)。
-  名前が出てくるのが文書 (`docs/` の調査の tsv・helper の記録でない issue) だけの形も 0 件として扱う。履歴を引く repo は、`rg` がヒットした repo と、接頭辞の型名・bundle id が
+  今のコードに名前を組み立てる箇所が無い形 (出てくるのが文書・helper の記録でない issue・コメント・assert だけのものを含む) は、根拠なしと決める前に履歴を引く。履歴を引く repo は、`rg` がヒットした repo と、接頭辞の型名・bundle id が
   属する repo。決まらなければ下の「worktree の数え方と分け方」と同じ列挙で、根の下の全 repo と submodule (submodule の履歴は親からは引けないので、その checkout で打つ)。
-  repo ごとに `git -C <repo> log -S'<接頭辞>' --reverse --format='%h %ad %s' --date=short HEAD` で接頭辞が増減した commit を古い順に出し、`git show <commit>` の
-  `+` の行に、テストのパスで UUID と連結する箇所が見つかるまで見る (最初の commit が文書・production のこともある。production のパスの行は根拠にしない)。
-  履歴で見つけた形の出典には repo・commit の SHA・パスを書く
+  repo ごとに `git -C <repo> log -S'<接頭辞>' --reverse --format='%h %ad %s' --date=short origin/HEAD` (無ければ `origin/master` か `origin/main`。手元の HEAD と
+  submodule の pin は古いことがある) で接頭辞が増減した commit を古い順に出し、`git show <commit>` の `+` の行を全部見る。テストのパスで UUID と連結する箇所があれば
+  根拠あり、production のパスでその名前を組み立てていた commit があれば (テストの行があっても) 根拠なしにする。履歴で見つけた形の出典には repo・commit の SHA・パスを書く
 - **根拠なし**: 接頭辞が出てくるだけのもの (掃除の対象から断る assert・コメント・文書)・production のコードが同じ接頭辞の名前を組み立てているもの
   (アプリの profile の suite など。テストも同じ接頭辞を使っていても根拠なしにする)・どこにも出てこないもの
 - helper が名前を組み立てる形 (`<接頭辞>.<テストの関数名>.<UUID>` など。完全な名前はどこにも書かれていない) は、次の 2 つが揃えば根拠ありにしてよい:
