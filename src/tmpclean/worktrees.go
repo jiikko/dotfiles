@@ -816,6 +816,7 @@ func (s *wtScan) readGitLink(gitFile string) (gitLink, bool) {
 }
 
 // isRegistration は gd が linked worktree の登録 (<git dir>/worktrees/<名前>) の形か。
+// dupscan:allow intentional git が登録を置く dir の名前の規約。pro-con の isShim (shim の置き場の規約) とは別に変わる
 func isRegistration(gd string) bool { return filepath.Base(filepath.Dir(gd)) == "worktrees" }
 
 // reachRepo は `.git` のファイルが指す先の repo を辿る (--separate-git-dir の repo・submodule の checkout・根の外の repo の linked worktree)。
