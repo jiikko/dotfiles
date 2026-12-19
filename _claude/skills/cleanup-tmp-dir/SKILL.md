@@ -239,8 +239,9 @@ rc 1 は候補あり。rc 2 でも結果は出るので表は作り、診断し�
 - `entry.Unverified` があって `items` が 0 件の entry。これは検出の条件が未実測で、0 件でも「無い」と言えない。
 
 `status` が `blocked` の entry は rc に関わらない。`reason` を添えて「今は対象外」と書く。rc 3 は JSON が出ていないので、`diskdoctor.err` を見せて表を作らない。
-`results` を `size` の大きい順に並べ、各 entry の `Label`・大きさ・`Risk`・`Recover`・`DeleteVia` を見せる。
+`results` のうち `size` が 0 でない entry を大きい順に並べ、各 entry の `Label`・大きさ・`Risk`・`Recover`・`DeleteVia` を見せる。
 片付け方は、glogx の doctor 画面 (`D`) で行を選んで消す (確認を挟み、消した記録を残す。`src/glogx/README.md` の doctor)。
+`DeleteVia` が `propose` の行は、画面でもコマンドを表示するだけで消せない。
 `DeleteVia` が `cli:<コマンド>` の行は、そのコマンドを見せてもよい。「go のキャッシュ」のように 1 語で複数の行に当たるときは、どの行かを並べて見せる。
 DerivedData の行は手順 4 の tmpclean の判定と重なるので、大きさを並べるだけにする (手で消さない。消すなら手順 3 で DerivedData を選ぶ)。
 
