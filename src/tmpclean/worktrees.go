@@ -113,7 +113,7 @@ type wtScan struct {
 	ctx  context.Context
 	d    deps
 	rep  *WorktreeReport
-	seen map[string]bool // 数えた worktree (実体の path)
+	seen map[string]bool // 数えた worktree (wtKey)
 	// scanned は worktree list を打った git dir (実体の path)。`.git` のファイルから辿り直す repo を二度数えない
 	scanned map[string]bool
 	procs   []cwdProc
