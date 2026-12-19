@@ -12,9 +12,11 @@ agent panel の取り残し lock を検査するテストで、ダミーの子�
 - 別件の PTY ベルテストは端末設定を `TERM=xterm-256color` にして通った。このテストは同じ設定で失敗し、PTY ベルの失敗とは切り分けた。[restartable の時間切れ](waiting/1158-test-restartable-control-disconnect-flaky-on-ci.md)も対象外。
 
 ## 対応方針
-取り残し lock に書く PID は、強制終了ではなく正常終了した短命の子から得る。別のシェルを普通に完了させ、戻ってから lock に記録すれば、子からテスト側の終了処理を呼ぶ経路がなくなる。運用スクリプト、ロック回収条件、テストが見る生きた owner と死んだ owner の違いは変えない。
+取り残し lock に書く PID は [共通 fixture](../tests/tmux/lib/stub_env.sh) の `tt_free_pid` で、子を起動・終了せずに得る。運用スクリプト、ロック回収条件、テストが見る生きた owner と死んだ owner の違いは変えない。
 
 ## 進捗・完了条件
 - [x] 変更前の master で再現し、子の終了から fixture が消えるまでをトレースした。
-- [ ] テストだけを直し、標準の端末設定で複数回連続して、使用中の lock は守る、取り残し lock は回収して追従する、最後に fixture を片付ける、を確認する。
-- [ ] 誤って取り残し lock の回収を省略すると検査が落ちることを確認する。全体の `make test` は対象テストの結果と分けて記録する。
+- [x] 「test(tmux): agent panel の取り残し lock fixture に共通の未使用 PID を使う」でテストのみを変更。
+  macOS で `TERM=xterm-256color make test-dir DIR=tests/tmux/test_agent_panel.sh` を10回連続で通し、専用 TMPDIR に残留ファイルがないことも確認した。
+- [x] 隔離コピーで取り残し lock の回収を省略した負対照は、追従／解放の2判定で失敗した（runner rc=2、stub は正常）。
+- [ ] 最終ツリーの `make test` を実行し、対象テストと分けて結果を記録する。

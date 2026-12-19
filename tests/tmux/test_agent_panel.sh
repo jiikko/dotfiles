@@ -19,6 +19,9 @@ TMP_DIR="$(mktemp -d)"
 cleanup() { rm -rf "$TMP_DIR"; }
 trap cleanup EXIT
 
+# shellcheck source=tests/tmux/lib/stub_env.sh
+. "$ROOT_DIR/tests/tmux/lib/stub_env.sh"
+
 [[ -x "$SCRIPT" ]] || { printf '✗ スクリプトが存在しない/実行不可: %s\n' "$SCRIPT"; exit 1; }
 
 CALLS="$TMP_DIR/calls.log"
@@ -183,7 +186,7 @@ grep -Eq 'new-pane|kill-pane' "$CALLS" && ng "follow (lock 使用中): 生きて
 [ -d "$TT_AGENT_PANEL_LOCK" ] || ng "follow (lock 使用中): 他人の lock を消した"
 rm -rf "$TT_AGENT_PANEL_LOCK"
 # 死んだ owner の取り残しは回収して追従する
-sleep 100 & dead_pid=$!; kill "$dead_pid"; wait "$dead_pid" 2>/dev/null || true  # sleep-ok: dummy: kill して死んだ pid を得るための常駐プロセス
+tt_free_pid; dead_pid=$REPLY_PID
 mkdir -p "$TT_AGENT_PANEL_LOCK"; printf '%s\tX\n' "$dead_pid" > "$TT_AGENT_PANEL_LOCK/pid"
 : > "$CALLS"
 STUB_PANEL_ON=1 STUB_PANEL_PANE='%9' STUB_RENDER_PANES='%9' STUB_PANE_WINDOW='@1' "$SCRIPT" follow '@2' || ng "follow (取り残し lock) が非 0"
