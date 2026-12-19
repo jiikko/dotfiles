@@ -59,7 +59,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] 6 周目の直しへの 7 周目 (下の表)
 - [x] 7 周目の直しへの 8 周目 (下の表)
 - [x] 8 周目の直しへの 9 周目 (下の表。P1・P2 0 件で、敵対的レビューの周はここで閉じた)
-- [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
+- [x] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir` (整合チェックは下の節。直した後に 1 本で再確認し、unique のある ask の問いに無視されたファイルを書き足した。skill-eval は `COST-CAP cleanup-tmp-dir score=1 delta=1 cases=3/3` で rc=2: 3 ケースとも通ったが費用の上限の印が付いた)
+- [x] root の `make test` (2026-12-20): 落ちたのは dupscan gate の 1 件 (`isRegistration` と pro-con の `isShim` が同じ形)。別の規約なので `dupscan:allow intentional` で除外し、gate を単独で回して rc=0
 
 ### 設計で決めたこと
 
