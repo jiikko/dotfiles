@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"safefs"
 	"subproc"
 )
 
@@ -306,11 +307,6 @@ func (s *wtScan) cwdProcs() ([]cwdProc, bool) {
 	return ps, true
 }
 
-// pathUnder は p が root そのものか、その中か (前方一致だけだと、名前の続く隣の dir を巻き込む)。
-func pathUnder(p, root string) bool {
-	return p == root || strings.HasPrefix(p, root+"/")
-}
-
 // realPath は lsof の path と比べられる形 (symlink を解いて /private を付ける)。解けなければ元の path。
 func realPath(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
@@ -485,7 +481,7 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 	if procsOK {
 		root := realPath(wt)
 		for _, p := range procs {
-			if pathUnder(p.path, root) {
+			if safefs.Within(p.path, root) {
 				e.Procs = append(e.Procs, fmt.Sprintf("%d %s", p.pid, p.cmd))
 			}
 		}
@@ -571,8 +567,12 @@ func classify(e *WorktreeEntry, now time.Time, days int) {
 		keep(fmt.Sprintf("最後に触ってから %d 日未満", days))
 	case e.Unique > 0:
 		e.Class = wtAsk
+		target := e.Target
+		if target == "" {
+			target = "無し"
+		}
 		e.Reason = fmt.Sprintf("消すと参照の無くなる commit が %d 件 (取り込む先: %s / 祖先: %v / cherry の +: %d)",
-			e.Unique, orNone(e.Target), e.InTarget, e.CherryPlus)
+			e.Unique, target, e.InTarget, e.CherryPlus)
 		if e.Ignored > 0 {
 			e.Reason += fmt.Sprintf("・無視されたファイルが %d 件", e.Ignored)
 		}
@@ -590,13 +590,6 @@ func showPath(p string) string {
 		return strconv.Quote(p)
 	}
 	return p
-}
-
-func orNone(s string) string {
-	if s == "" {
-		return "無し"
-	}
-	return s
 }
 
 // checkOrphan は `.git` のファイルが、無い <git dir>/worktrees/<名前> を指すかを見る。相対の gitdir は `.git` のファイルの dir から解決する

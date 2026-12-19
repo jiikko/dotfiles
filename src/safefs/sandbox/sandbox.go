@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"safefs"
@@ -40,7 +39,7 @@ func (s *Sandbox) Allow(t TB, root string) {
 	r := resolve(root)
 	tmp := resolve(filepath.Join(os.TempDir(), "x"))
 	tmp = filepath.Dir(tmp)
-	if !within(r, tmp) || r == tmp {
+	if !safefs.Within(r, tmp) || r == tmp {
 		t.Fatal(fmt.Sprintf("sandbox: os.TempDir() (%s) の配下でない場所は登録できません: %s", tmp, r))
 		return
 	}
@@ -65,7 +64,7 @@ func (s *Sandbox) Guard(op, path string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, root := range s.roots {
-		if within(r, root) {
+		if safefs.Within(r, root) {
 			return nil
 		}
 	}
@@ -106,5 +105,3 @@ func resolve(p string) string {
 		dir = parent
 	}
 }
-
-func within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }

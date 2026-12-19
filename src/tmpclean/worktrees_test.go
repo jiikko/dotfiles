@@ -72,9 +72,10 @@ func newRepo(t *testing.T, dir string) string {
 	return dir
 }
 
-// tempRoot は symlink を解いた使い捨ての dir (macOS の /var は /private/var への symlink)。
-func tempRoot(t *testing.T) string {
+// wtRoot は wtEnv を張り、symlink を解いた使い捨ての dir を返す (macOS の /var は /private/var への symlink)。
+func wtRoot(t *testing.T) string {
 	t.Helper()
+	wtEnv(t)
 	r, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -104,8 +105,7 @@ func wtByPath(rep WorktreeReport, p string) (WorktreeEntry, bool) {
 
 // 0 件と未完了を分ける: repo の無い根は complete で 0 件、無い根は skipped で complete、根の中の読めない dir は complete=false。
 func TestWorktreesZeroVersusIncomplete(t *testing.T) {
-	wtEnv(t)
-	empty := tempRoot(t)
+	empty := wtRoot(t)
 	missing := filepath.Join(empty, "no-such")
 	rep := wtScanT(t, &wtFake{}, empty, missing)
 	if !rep.Complete || len(rep.Worktrees) != 0 || rep.Repos != 0 {
@@ -115,7 +115,7 @@ func TestWorktreesZeroVersusIncomplete(t *testing.T) {
 		t.Fatalf("無い根は skipped に出す: %v", rep.Skipped)
 	}
 
-	root := tempRoot(t)
+	root := wtRoot(t)
 	locked := filepath.Join(root, "locked")
 	if err := os.Mkdir(locked, 0o000); err != nil {
 		t.Fatal(err)
@@ -128,8 +128,7 @@ func TestWorktreesZeroVersusIncomplete(t *testing.T) {
 }
 
 func TestWorktreesUnreadableRootStops(t *testing.T) {
-	wtEnv(t)
-	root := filepath.Join(tempRoot(t), "r")
+	root := filepath.Join(wtRoot(t), "r")
 	if err := os.Mkdir(root, 0o000); err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +143,8 @@ func TestWorktreesUnreadableRootStops(t *testing.T) {
 // submodule の 1 つが壊れていても (checkout の .git ファイルが消えた・gitdir が無い所を指す)、git dir から辿るので
 // 両方の submodule の worktree が見える (submodule foreach / .gitmodules の checkout から辿ると後ろか壊れた方を落とす)。
 func TestWorktreesBrokenSubmoduleDoesNotHideOthers(t *testing.T) {
-	wtEnv(t)
-	root := tempRoot(t)
-	src := tempRoot(t)
+	root := wtRoot(t)
+	src := wtRoot(t)
 	subA := newRepo(t, filepath.Join(src, "a"))
 	subB := newRepo(t, filepath.Join(src, "b"))
 	sup := newRepo(t, filepath.Join(root, "sup"))
@@ -220,8 +218,7 @@ func TestWorktreesProcessMatchesOnlyInside(t *testing.T) {
 
 // 相対の gitdir は `.git` のファイルの dir から解決する。在る登録を指す相対の gitdir を残骸に数えない。無い登録を指すものは残骸。
 func TestWorktreesRelativeGitdirOrphan(t *testing.T) {
-	wtEnv(t)
-	root := tempRoot(t)
+	root := wtRoot(t)
 	repo := newRepo(t, filepath.Join(root, "repo"))
 	wt := filepath.Join(root, "wt")
 	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
@@ -248,8 +245,7 @@ func TestWorktreesRelativeGitdirOrphan(t *testing.T) {
 // 数えるのは読み取りだけ: git status が stat の古い index を書き戻すと、最後に触った時刻 (index の mtime) が今に変わり、
 // 他人の worktree に index.lock も作る。--no-optional-locks で打つので index は変わらない。
 func TestWorktreesDoesNotTouchIndex(t *testing.T) {
-	wtEnv(t)
-	root := tempRoot(t)
+	root := wtRoot(t)
 	repo := newRepo(t, filepath.Join(root, "repo"))
 	wt := filepath.Join(root, "wt")
 	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
@@ -279,8 +275,7 @@ func TestWorktreesDoesNotTouchIndex(t *testing.T) {
 // 分け方: 変更 → keep、無視されたファイル (git worktree remove が黙って消す) → ask、参照の無くなる commit → ask、何も無い → candidate、
 // 消えた worktree → prunable。lsof が失敗したら全件「判定できない」で残し、complete=false。
 func TestWorktreesClassify(t *testing.T) {
-	wtEnv(t)
-	root := tempRoot(t)
+	root := wtRoot(t)
 	repo := newRepo(t, filepath.Join(root, "repo"))
 	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("out/\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -334,8 +329,7 @@ func TestWorktreesClassify(t *testing.T) {
 
 // JSON の出力は complete=false でも書き、rc は 1。
 func TestWorktreesJSONAndRC(t *testing.T) {
-	wtEnv(t)
-	root := tempRoot(t)
+	root := wtRoot(t)
 	locked := filepath.Join(root, "locked")
 	if err := os.Mkdir(locked, 0o000); err != nil {
 		t.Fatal(err)

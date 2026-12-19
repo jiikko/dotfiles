@@ -55,6 +55,10 @@ func NormalizeSystemLinks(p string) string {
 	return p
 }
 
+// Within は p が root そのものか、その中か (文字列の前方一致だけだと、名前の続く隣の dir (root2) を中と読む)。
+// どちらも同じ形 (Clean 済み・symlink の扱いを揃えたもの) で渡す。
+func Within(p, root string) bool { return p == root || strings.HasPrefix(p, root+"/") }
+
 // NoSymlinkInPath は経路の全要素が symlink でないことを確かめる (/var /tmp /etc は先に畳む)。
 // 最終要素だけを見る Lstat / O_NOFOLLOW では足りない (HOME 自体が symlink の構成で実測)。
 func NoSymlinkInPath(p string) error {
