@@ -53,7 +53,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] 実装の敵対的レビュー (opus) 1 周目 (下の表)
 - [x] 直した差分へのもう 1 周 (2 周目。下の表)
 - [x] 2 周目の直しへの 3 周目 (下の表)
-- [ ] 3 周目の直しへの 4 周目
+- [x] 3 周目の直しへの 4 周目 (下の表)
+- [ ] 4 周目の直しへの 5 周目
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -155,6 +156,23 @@ git dir でないものを指す `.git` のファイルは辿らず、登録の�
 
 直した後に、変えた判定ごとに実装を壊して確かめた (7 本。全部狙ったテストが落ちた)。本物の根: repos 942・submodules 7、candidate 19・ask 2・keep 15・orphan 498、failures 1 件 (読めない dir)。
 候補は全部 `~/dotfiles/tmp` の下の実験の残骸。
+
+### 敵対的レビュー 4 周目 (opus、2026-12-20。3 周目の直しを攻めさせた。P1 3・P2 1・P3 2)
+
+| 指摘 | 対応 |
+|---|---|
+| P1 repo だけを mv した worktree (登録はまだ worktree を指す) を、一覧の行 (判定できない) と残骸の 2 回に出す | 一覧で数えた path は残骸にしない |
+| P1 repo と worktree を両方 mv したとき、`.git` のファイルを歩く順で、対になるか (keep) 分かれるか (prunable と残骸) が変わる | 全部の `.git` のファイルから repo を辿り終えてから対を作る (2 段)。歩く順の両方をテストで見る |
+| P1 外側の worktree の無視された dir (`.claude/worktrees/`) の中に生きた worktree があると、外側の ask を承認すると中ごと消える (外側の status には `!!` の 1 行しか出ない) | 中に別の worktree・repo・残骸を持つ worktree は `keep` |
+| P2 大小を区別する volume で、大小だけが違う 2 つの worktree の片方を、失敗にも数えずに落とす | 片方しか数えないのは同じだが、`failures` に積む (complete が false)。大小を区別する volume を作っての実測はしていない |
+| P3 対やコピーで足す keep の行の reason に `git -C <repo>` の仮置きが残る・repo が空 | 対の行は登録の repo を出す。根の外へ移した repo の残骸・根の外へ移した worktree の登録 (prunable に出る) は README の「検出しないもの」と skill の注意に書いた |
+
+壊せなかった (レビュアーの記録): 別の repo の同じ名前の登録との対は keep に寄せるだけで候補は作らない / 移した worktree のコピー・生きた worktree のコピー /
+大小違いの別の登録を取る (一致を先に探す) / `/var` と `/private/var` / 無視されていない入れ子 (外側が dirty になる) / 内側で動くプロセス (外側にも数える)。
+
+直した後に、変えた判定ごとに実装を壊して確かめた (3 本。全部狙ったテストが落ちた)。変異の baseline で `TestWorktreesBrokenGitFilesAreNotFailures` が 20 回に 2 回落ちた:
+失敗した回では、テストで作った「gitdir のファイルが無い登録」が走査の途中で消えていた (一時の出力で `stat` が no such file を返すのを見た)。fixture の `git commit` が背景で起こす自動メンテナンスが prune したと読む。
+テストの git で `maintenance.auto=false` にすると 60 回とも緑 (前は 50 回に 4 回が赤)。消したのが自動メンテナンスであることは直接は見ていない (止めると消えなくなる、まで)。
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
