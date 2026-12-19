@@ -50,7 +50,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] `tmpclean worktrees [-root <dir>]... [-days 7] [-json]` を足す (`src/tmpclean/worktrees.go`。使い方と出力の読み方は `src/tmpclean/README.md` の「worktrees」)
 - [x] skill `cleanup-tmp-dir` の「worktree の数え方と分け方」を、道具の呼び方と出力の読み方に書き換える (列挙・測り方・区分の規則は道具の側が正本。2.5.0)
 - [x] 受け入れ条件の 4 つと、設計レビューの指摘をテストで固定し、実装をわざと壊してテストが落ちるかを確かめる (下の表)
-- [ ] 実装の敵対的レビュー (opus) と、直した差分へのもう 1 周
+- [x] 実装の敵対的レビュー (opus) 1 周目 (下の表)
+- [ ] 直した差分へのもう 1 周
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -78,6 +79,34 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 | Classify | lsof の件数の下限を外す | lsof の失敗で候補にした |
 
 zsh の NOMATCH は、列挙を Go (`filepath.WalkDir`) で行うので起きない (shell を通らない)。
+
+### 敵対的レビュー 1 周目 (opus、2026-12-19。P1 5・P2 4・P3 6、全部を直したか記録した)
+
+自分で見つけた 1 件 (git を `subproc.GitArgs` を通さずに起こしていた。`test_git_calls_hardened.sh` は「コマンド名を受け取る helper に "git" を渡す形」を検出しない) と合わせて直した。
+
+| 指摘 | 対応 |
+|---|---|
+| P1 assume-unchanged / skip-worktree の変更が status に出ず候補になる (remove で消えるのを再現) | `ls-files -v` で数えて残す (`hidden`) |
+| P1 `refs/worktree/*` だけが指す commit が数えられず候補になる | rev-list の起点に `--glob=refs/worktree/*` を足す |
+| P1 大小の違う path で登録した worktree の中のプロセスを見落とす | `safefs.WithinFold` で比べる |
+| P1 symlink の根で、失敗を出さずに 0 件 (rc=0) | 根の symlink を解いてから歩く |
+| P1 深さ 7〜8 の repo・bare repo を失敗に数えずに落とす | 深さの上限を 8 にそろえ、名前が `*.git` の bare repo を数える。それより深い・symlink の先・別名の bare は README の「検出しないもの」 |
+| P2 repo の `core.fsmonitor` が走る | 上の GitArgs で止める。status は `GitRepoArgs` (filter) と `--ignore-submodules=dirty`。submodule を初期化した worktree は中を数えないので残す |
+| P2 lsof が書き換える文字 (タブ・`\`) で照合できない | 制御文字・`\`・ASCII 以外を含む path は「判定できない」で残す |
+| P2 skill の `worktree prune` が承認外の登録も消す | 実体の無い登録も `worktree remove <path>` で 1 件ずつ消す |
+| P2 分け方の条件の半分にテストが無い | 途中の操作・lock・7 日未満・書き換える文字・入れ子の submodule・linked worktree の中の submodule・`wt_tool` のテストを足した |
+| P3 根が全部無いと rc=0 の 0 件 | rc=2 で止める |
+| P3 `status.showUntrackedFiles=no` で status が rc=128 | `--untracked-files=normal` を明示する |
+| P3 orphan の stat の権限のエラーを捨てる | failures に積む |
+| P3 linked worktree の中の submodule の git dir を辿らない | `<common>/worktrees/*/modules` も辿る |
+| P3 submodule の worktree にも `bin/wt` を使わせる | `wt_tool` は repo 自身の worktree にだけ出す |
+| P3 repo が根の外で worktree だけが根の中 | 直さない。登録はあるので残骸でもない。README の「検出しないもの」に書いた |
+
+壊せなかった (レビュアーの記録): `--no-optional-locks` で index の mtime は変わらない / 無視されたファイルだけの worktree は ask / `Within` は隣の worktree を巻き込まない /
+stash は worktree をまたいで共有なので remove で失われない / 壊れた submodule が後ろを隠す形 / lsof の失敗で全件 keep / rc・JSON と文書の食い違い。
+
+直した後に、変えた判定ごとに実装を壊して確かめた (18 本。全部狙ったテストが落ちた)。1 本 (`GitRepoArgs` を素の `GitArgs` に戻す) は最初は緑のまま通った:
+テストがファイルの大きさを変えていたので、git は中身を読まずに「変わった」と決め、clean filter を通さなかった。大きさを変えず mtime だけ変える形に直して落ちるのを確かめた。
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
