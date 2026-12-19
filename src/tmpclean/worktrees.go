@@ -346,6 +346,9 @@ func (s *wtScan) gitDirs(repo string) []string {
 		return nil
 	}
 	common := strings.TrimSpace(out)
+	if s.scanned[realPath(common)] {
+		return nil // `.git` のファイルから辿り直した repo・壊れた `.git` から親を見つけた repo を二度数えない
+	}
 	dirs := []string{common}
 	s.moduleGitDirs(filepath.Join(common, "modules"), &dirs)
 	// linked worktree の中で初期化した submodule は <common>/worktrees/<名前>/modules に置かれる
@@ -430,7 +433,7 @@ func parseWorktreeList(out string) []porcelainWT {
 
 func (s *wtScan) scanRepo(repo string) {
 	dirs := s.gitDirs(repo)
-	if len(dirs) > 0 && s.scanned[realPath(dirs[0])] {
+	if len(dirs) == 0 {
 		return
 	}
 	s.rep.Repos++
@@ -722,9 +725,10 @@ func showPath(p string) string {
 
 // checkFile は根の中の `.git` のファイルを、指す git dir で分ける。相対の gitdir は `.git` のファイルの dir から解決する (cwd から解決すると、
 // 在るものを残骸に数える)。
-//   - <git dir>/worktrees/<名前> が無い: 登録の無い残骸 (orphan)
+//   - <git dir>/worktrees/<名前> が無いか、登録の形でない (gitdir のファイルが無い・持ち主が git dir でない): 登録の無い残骸 (orphan)
 //   - 在るのに worktree として数えていない: repo が根の外にある (その repo を辿り直す) か、dir を mv した worktree (登録の path が違う)
-//   - worktrees の下でない: --separate-git-dir の repo か submodule の checkout。まだ数えていない git dir なら repo として辿る
+//   - worktrees の下でない: --separate-git-dir の repo か submodule の checkout。まだ数えていない git dir なら repo として辿る。
+//     git dir でないものを指すなら repo でも worktree でもないので見ない (テストの fixture の壊れた `.git` を失敗に数えない)
 func (s *wtScan) checkFile(gitFile string) {
 	b, err := os.ReadFile(gitFile)
 	if err != nil {
@@ -741,29 +745,41 @@ func (s *wtScan) checkFile(gitFile string) {
 	gd = filepath.Clean(gd)
 	wt := filepath.Dir(gitFile)
 	if filepath.Base(filepath.Dir(gd)) != "worktrees" {
-		if !s.scanned[realPath(gd)] {
+		if isGitDir(gd) && !s.scanned[realPath(gd)] {
 			s.scanRepo(wt)
 		}
 		return
 	}
-	if _, err := os.Stat(gd); errors.Is(err, fs.ErrNotExist) {
+	orphan := func() {
 		n, _ := pathBytes(s.ctx, wt)
 		s.rep.Orphans = append(s.rep.Orphans, WorktreeOrphan{Path: wt, GitDir: gd, Bytes: n})
-		return
-	} else if err != nil {
+	}
+	// 読めないのは権限のときだけ。ほかの失敗 (無い・path に使えない文字で EINVAL・途中がファイル) は、その path に登録が無い
+	if _, err := os.Stat(gd); errors.Is(err, fs.ErrPermission) {
 		s.fail(gitFile, "stat gitdir", err)
 		return
-	}
-	if s.seen[realPath(wt)] {
+	} else if err != nil {
+		orphan()
 		return
 	}
-	s.scanRepo(filepath.Dir(filepath.Dir(gd)))
 	if s.seen[realPath(wt)] {
 		return
 	}
 	reg, err := os.ReadFile(filepath.Join(gd, "gitdir"))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
+		orphan()
+		return
+	} else if err != nil {
 		s.fail(gitFile, "read gitdir", err)
+		return
+	}
+	common := filepath.Dir(filepath.Dir(gd))
+	if !isGitDir(common) {
+		orphan()
+		return
+	}
+	s.scanRepo(common)
+	if s.seen[realPath(wt)] {
 		return
 	}
 	old := filepath.Dir(filepath.Clean(strings.TrimSpace(string(reg))))

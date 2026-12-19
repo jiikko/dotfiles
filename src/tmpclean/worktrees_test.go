@@ -607,8 +607,9 @@ func TestWorktreesPrunableKeepsWhatRegistrationHolds(t *testing.T) {
 			t.Errorf("%s: ok=%v class=%q reason=%q, want %q (%q を含む)", filepath.Base(c.wt), ok, w.Class, w.Reason, c.class, c.reason)
 		}
 	}
-	if !rep.Complete || len(rep.Orphans) != 0 {
-		t.Errorf("complete=%v failures=%v orphans=%v", rep.Complete, rep.Failures, rep.Orphans)
+	// 移された worktree から repo を辿り直しても、同じ repo を二度数えない
+	if !rep.Complete || len(rep.Orphans) != 0 || rep.Repos != 1 {
+		t.Errorf("complete=%v failures=%v orphans=%v repos=%d", rep.Complete, rep.Failures, rep.Orphans, rep.Repos)
 	}
 }
 
@@ -664,5 +665,51 @@ func TestWorktreesReadsItsOwnTreeDespiteCoreWorktree(t *testing.T) {
 	rep := wtScanT(t, &wtFake{}, root)
 	if w, _ := wtByPath(rep, w1); w.Ignored != 1 || w.Class != wtAsk {
 		t.Errorf("w1 の無視されたファイルを数えない: %+v", w)
+	}
+}
+
+// 壊れた `.git` のファイル (テストの fixture によくある) を失敗に数えない。git dir でないものを指すものは見ず、登録の形でないものは残骸に出す。
+func TestWorktreesBrokenGitFilesAreNotFailures(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	write := func(dir, line string) {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".git"), []byte(line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "not-git"), "gitdir: "+filepath.Join(root, "repo", "a.txt"))
+	write(filepath.Join(root, "bad-char"), "gitdir: "+filepath.Join(repo, ".git", "worktrees", "x\x00y"))
+	noGitdir := filepath.Join(repo, ".git", "worktrees", "no-gitdir")
+	if err := os.MkdirAll(noGitdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(root, "no-gitdir"), "gitdir: "+noGitdir)
+	fakeCommon := filepath.Join(root, "fake", "worktrees", "w")
+	if err := os.MkdirAll(fakeCommon, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeCommon, "gitdir"), []byte(filepath.Join(root, "fake-wt", ".git")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(root, "fake-wt"), "gitdir: "+fakeCommon)
+
+	rep := wtScanT(t, &wtFake{}, root)
+	if !rep.Complete {
+		t.Errorf("壊れた .git を失敗に数えた: %v", rep.Failures)
+	}
+	got := map[string]bool{}
+	for _, o := range rep.Orphans {
+		got[filepath.Base(o.Path)] = true
+	}
+	for _, name := range []string{"bad-char", "no-gitdir", "fake-wt"} {
+		if !got[name] {
+			t.Errorf("%s を残骸に出さない: %v", name, rep.Orphans)
+		}
+	}
+	if got["not-git"] || rep.Repos != 1 {
+		t.Errorf("git dir でないものを数えた: repos=%d orphans=%v", rep.Repos, rep.Orphans)
 	}
 }
