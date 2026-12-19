@@ -912,7 +912,7 @@ func sameDir(a, b string) bool {
 }
 
 // keepOuterWorktrees は、git worktree remove が自分の外のものまで消す candidate / ask を残す: path が symlink (先の中身を消す)・
-// 中に同じ走査の別の行がある・中に自分のもの以外の `.git` (dir・ファイル・symlink) か bare repo の形がある。
+// 中に同じ走査の別の行がある・中に自分のもの以外の `.git` (dir・ファイル・symlink) か bare repo の形か、別の volume の mount point がある。
 // git worktree remove は中を丸ごと消し、中のものが外側の無視された dir (.claude/worktrees/ など) にあると、外側の status には `!!` の 1 行しか出ない。
 // 根の走査の一覧 (深さの上限・bare の名前の形・.git のファイルの repo を含まない) で代えない。一覧に無いことは中に無いことを示さない
 func (s *wtScan) keepOuterWorktrees() {
@@ -927,10 +927,10 @@ func (s *wtScan) keepOuterWorktrees() {
 		} else if inner := s.rowInside(w.Path); inner != "" {
 			// 同じ走査が別に分けた行 (.git の無い worktree の dir・残骸) は、中の .git を探しても見つからない
 			w.Class, w.Reason = wtKeep, "中に別の worktree・repo か残骸がある ("+inner+")。git worktree remove はそれごと消す"
-		} else if inner, err := nestedRepo(w.Path); err != nil {
+		} else if why, err := nestedLoss(w.Path); err != nil {
 			w.Class, w.Reason = wtKeep, "中を読めない ("+err.Error()+")。git worktree remove は中ごと消す"
-		} else if inner != "" {
-			w.Class, w.Reason = wtKeep, "中に別の worktree・repo か残骸がある ("+inner+")。git worktree remove はそれごと消す"
+		} else if why != "" {
+			w.Class, w.Reason = wtKeep, why
 		}
 	}
 }
@@ -955,9 +955,9 @@ func (s *wtScan) rowInside(wt string) string {
 	return ""
 }
 
-// nestedRepo は wt の中を深さの上限なしで歩き、wt 自身の `.git` 以外の `.git` か bare repo の形 (HEAD と objects) か、
-// 別の volume の mount point (git worktree remove は mount の中身を消してから、mount point の rmdir で失敗する) を返す。symlink の dir は辿らない (remove は link だけを消す)
-func nestedRepo(wt string) (string, error) {
+// nestedLoss は wt の中を深さの上限なしで歩き、git worktree remove が一緒に消すもの (wt 自身の `.git` 以外の `.git`・bare repo の形 (HEAD と objects)・
+// 別の volume の mount point (mount の中身を消してから、mount point の rmdir で失敗する)) を見つけたら、残す理由を返す。symlink の dir は辿らない (remove は link だけを消す)
+func nestedLoss(wt string) (string, error) {
 	found := ""
 	var dev int32
 	err := filepath.WalkDir(wt, func(p string, d fs.DirEntry, err error) error {
@@ -976,7 +976,7 @@ func nestedRepo(wt string) (string, error) {
 			if p == wt {
 				dev = st.Dev
 			} else if st.Dev != dev {
-				found = p + " (別の volume)"
+				found = "中に別の volume の mount point がある (" + p + ")。git worktree remove は mount の中身を消す"
 				return fs.SkipAll
 			}
 		}
@@ -992,11 +992,11 @@ func nestedRepo(wt string) (string, error) {
 				}
 				return nil
 			}
-			found = p
+			found = "中に別の worktree・repo か残骸がある (" + p + ")。git worktree remove はそれごと消す"
 			return fs.SkipAll
 		}
 		if d.IsDir() && isGitDir(p) {
-			found = p
+			found = "中に別の worktree・repo か残骸がある (" + p + ")。git worktree remove はそれごと消す"
 			return fs.SkipAll
 		}
 		return nil
