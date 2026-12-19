@@ -886,12 +886,38 @@ func (s *wtScan) keepOuterWorktrees() {
 		if (w.Class != wtCandidate && w.Class != wtAsk) || w.prunable {
 			continue // prunable の登録は dir が無い (消すのは登録だけ)
 		}
-		if inner, err := nestedRepo(w.Path); err != nil {
+		if fi, err := os.Lstat(w.Path); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
+			// git worktree remove は link の先の中身を消してから、link の rmdir で失敗する。先の中は歩いていない
+			w.Class, w.Reason = wtKeep, "worktree の path が symlink (git worktree remove は先の中身を消してから失敗する)"
+		} else if inner := s.rowInside(w.Path); inner != "" {
+			// 同じ走査が別に分けた行 (.git の無い worktree の dir・残骸) は、中の .git を探しても見つからない
+			w.Class, w.Reason = wtKeep, "中に別の worktree・repo か残骸がある ("+inner+")。git worktree remove はそれごと消す"
+		} else if inner, err := nestedRepo(w.Path); err != nil {
 			w.Class, w.Reason = wtKeep, "中を読めない ("+err.Error()+")。git worktree remove は中ごと消す"
 		} else if inner != "" {
-			w.Class, w.Reason = wtKeep, "中に別の worktree か repo がある ("+inner+")。git worktree remove はそれごと消す"
+			w.Class, w.Reason = wtKeep, "中に別の worktree・repo か残骸がある ("+inner+")。git worktree remove はそれごと消す"
 		}
 	}
+}
+
+// rowInside は、この走査が出した行のうち dir が在るもの (worktree の行・残骸) で、wt の中にあるものを返す。
+func (s *wtScan) rowInside(wt string) string {
+	var rows []string
+	for _, o := range s.rep.Worktrees {
+		rows = append(rows, o.Path) // prunable でも dir が在ることがある (.git だけが消えた worktree)
+	}
+	for _, o := range s.rep.Orphans {
+		rows = append(rows, o.Path)
+	}
+	for _, p := range rows {
+		if _, err := os.Lstat(p); err != nil {
+			continue
+		}
+		if !sameDir(p, wt) && safefs.WithinFold(realPath(p), realPath(wt)) {
+			return p
+		}
+	}
+	return ""
 }
 
 // nestedRepo は wt の中を深さの上限なしで歩き、wt 自身の `.git` 以外の `.git` か bare repo の形 (HEAD と objects) を返す。symlink の dir は辿らない (remove は link だけを消す)
@@ -904,7 +930,7 @@ func nestedRepo(wt string) (string, error) {
 		if p == wt {
 			return nil
 		}
-		if d.Name() == ".git" {
+		if strings.EqualFold(d.Name(), ".git") { // 大小を区別しない volume では git は .GIT も読む
 			if filepath.Dir(p) == wt {
 				// wt 自身の .git (linked worktree ではファイル)。ファイルに SkipDir を返すと同じ dir の残りを飛ばす
 				if d.IsDir() {

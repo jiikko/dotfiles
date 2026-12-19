@@ -886,7 +886,7 @@ func TestWorktreesKeepsOuterOfNestedWorktree(t *testing.T) {
 	gitT(t, repo, "worktree", "add", "-q", "--detach", outer)
 	gitT(t, repo, "worktree", "add", "-q", "--detach", inner)
 	rep := wtScanT(t, &wtFake{}, root)
-	if w, _ := wtByPath(rep, outer); w.Class != wtKeep || !strings.Contains(w.Reason, "中に別の worktree") {
+	if w, _ := wtByPath(rep, outer); w.Class != wtKeep || !strings.Contains(w.Reason, "中に別の worktree・repo か残骸") {
 		t.Errorf("入れ子の外側を残さない: %+v", w)
 	}
 	if w, _ := wtByPath(rep, inner); w.Class != wtCandidate {
@@ -925,8 +925,64 @@ func TestWorktreesKeepsOuterOfReposTheWalkDoesNotList(t *testing.T) {
 			}
 			plant(t, ign, out)
 			rep := wtScanT(t, &wtFake{}, root)
-			if e, ok := wtByPath(rep, w); !ok || e.Class != wtKeep || !strings.Contains(e.Reason, "中に別の worktree か repo") {
+			if e, ok := wtByPath(rep, w); !ok || e.Class != wtKeep || !strings.Contains(e.Reason, "中に別の worktree・repo か残骸") {
 				t.Errorf("中の repo ごと消せる形に分けた: ok=%v %+v", ok, e)
+			}
+		})
+	}
+}
+
+// 外側の worktree の中に、中の `.git` を探しても見えない「戻せないもの」がある形でも、外側を消させない。
+func TestWorktreesKeepsOuterWhenInsideIsHiddenFromGitSearch(t *testing.T) {
+	cases := map[string]func(t *testing.T, repo, root, w string) string{
+		// path そのものが symlink: git worktree remove は先の中身を消してから失敗する
+		"symlink-path": func(t *testing.T, repo, root, w string) string {
+			real := filepath.Join(root, "real")
+			if err := os.Rename(w, real); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(real, w); err != nil {
+				t.Fatal(err)
+			}
+			return "symlink"
+		},
+		// 中の worktree の .git が消えている (同じ走査が別の行で「中のファイルを確かめる」と出す)
+		"inner-without-dot-git": func(t *testing.T, repo, root, w string) string {
+			inner := filepath.Join(w, "ign", "inner")
+			gitT(t, repo, "worktree", "add", "-q", "--detach", inner)
+			if err := os.Remove(filepath.Join(inner, ".git")); err != nil {
+				t.Fatal(err)
+			}
+			return "中に別の worktree・repo か残骸"
+		},
+		// 大小を区別しない volume では git は .GIT も gitlink として読む
+		"upper-case-gitlink": func(t *testing.T, repo, root, w string) string {
+			inner := filepath.Join(w, "ign", "inner")
+			gitT(t, filepath.Join(w, "ign"), "init", "-q", "--separate-git-dir="+filepath.Join(root, "sep.git"), "inner")
+			if err := os.Rename(filepath.Join(inner, ".git"), filepath.Join(inner, ".GIT")); err != nil {
+				t.Fatal(err)
+			}
+			return "中に別の worktree・repo か残骸"
+		},
+	}
+	for name, plant := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := wtRoot(t)
+			repo := newRepo(t, filepath.Join(root, "R"))
+			if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("ign/\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gitT(t, repo, "add", ".gitignore")
+			gitT(t, repo, "commit", "-q", "-m", "ignore")
+			w := filepath.Join(root, "W1")
+			gitT(t, repo, "worktree", "add", "-q", "--detach", w)
+			if err := os.MkdirAll(filepath.Join(w, "ign"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			want := plant(t, repo, root, w)
+			rep := wtScanT(t, &wtFake{}, root)
+			if e, ok := wtByPath(rep, w); !ok || e.Class != wtKeep || !strings.Contains(e.Reason, want) {
+				t.Errorf("中ごと消せる形に分けた (%q を含む keep のはず): ok=%v %+v", want, ok, e)
 			}
 		})
 	}
