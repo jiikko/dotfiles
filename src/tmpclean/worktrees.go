@@ -68,19 +68,21 @@ type WorktreeFailure struct {
 
 // WorktreeEntry は worktree 1 件。GitDir は登録を持つ git dir で、消すときは `git --git-dir=<GitDir> worktree remove <Path>`。
 type WorktreeEntry struct {
-	Path        string   `json:"path"`
-	GitDir      string   `json:"git_dir"`
-	Repo        string   `json:"repo"`              // 根の下で見つけた repo (submodule ならその superproject)
-	WtTool      string   `json:"wt_tool,omitempty"` // Repo の直下の bin/wt (在れば skill はこれで消す)
-	Branch      string   `json:"branch,omitempty"`
-	Dirty       int      `json:"dirty"`
-	Ignored     int      `json:"ignored"` // 無視されたファイル。git worktree remove は --force なしでも黙って消す
-	Unique      int      `json:"unique"`
-	Ops         []string `json:"ops,omitempty"`
-	Locked      bool     `json:"locked"`
-	LastTouched string   `json:"last_touched,omitempty"` // <git-dir>/index の mtime (RFC 3339)
-	Procs       []string `json:"procs,omitempty"`        // "<pid> <command>"
-	Bytes       int64    `json:"bytes"`
+	Path    string   `json:"path"`
+	GitDir  string   `json:"git_dir"`
+	Repo    string   `json:"repo"`              // 根の下で見つけた repo (submodule ならその superproject)
+	WtTool  string   `json:"wt_tool,omitempty"` // Repo の直下の bin/wt (在れば skill はこれで消す)
+	Branch  string   `json:"branch,omitempty"`
+	Dirty   int      `json:"dirty"`
+	Ignored int      `json:"ignored"` // 無視されたファイル。git worktree remove は --force なしでも黙って消す
+	Unique  int      `json:"unique"`
+	Ops     []string `json:"ops,omitempty"`
+	Locked  bool     `json:"locked"`
+	// HasSubmodules は submodule を初期化してある (<git-dir>/modules が在る)。中の変更は数えない。git worktree remove もこの worktree を消さない
+	HasSubmodules bool     `json:"has_submodules,omitempty"`
+	LastTouched   string   `json:"last_touched,omitempty"` // <git-dir>/index の mtime (RFC 3339)
+	Procs         []string `json:"procs,omitempty"`        // "<pid> <command>"
+	Bytes         int64    `json:"bytes"`
 	// Target は UNIQUE が 0 でないときに比べた取り込む先 (origin/HEAD・origin/master・origin/main の順)。無ければ空
 	Target      string `json:"target,omitempty"`
 	InTarget    bool   `json:"in_target,omitempty"`   // HEAD が Target の祖先
@@ -114,9 +116,10 @@ func (s *wtScan) fail(path, cmd string, err error) {
 	s.rep.Failures = append(s.rep.Failures, WorktreeFailure{Path: path, Cmd: cmd, Err: err.Error()})
 }
 
-// git は git dir か worktree を名指して打つ。rc≠0 は err (stderr つき)。
+// git は git dir か worktree を名指して打つ。rc≠0 は err (stderr つき)。数える repo は他人のもの (tmp の下の展開物を含む) なので、
+// 開いた repo の設定からコマンド (core.fsmonitor など) を走らせない subproc.GitArgs を通す (--no-optional-locks もそこで付く)。
 func (s *wtScan) git(okRC []int, args ...string) (string, int, error) {
-	return runOK(s.ctx, s.d, okRC, "git", append([]string{"--no-optional-locks"}, args...)...)
+	return runOK(s.ctx, s.d, okRC, "git", subproc.GitArgs(args...)...)
 }
 
 func runWorktrees(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) int {
@@ -457,10 +460,18 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 	} else {
 		note("stat index", err)
 	}
-	if st, _, err := s.git([]int{0}, "-C", wt, "status", "--porcelain=v1", "-z", "--ignored=matching"); err == nil {
-		e.Dirty, e.Ignored = countStatusZ(st)
-	} else {
+	// status は作業ツリーを読むので、repo のローカルの filter (clean / process) も止める (GitRepoArgs)。submodule の中では子の git が
+	// submodule 自身の filter を読むので子を起こさない (--ignore-submodules=dirty)。その分 submodule の中の変更は数えないので、
+	// 初期化された submodule を持つ worktree は classify が残す
+	if a, err := subproc.GitRepoArgs(s.ctx, wt, "status", "--porcelain=v1", "-z", "--ignored=matching", "--ignore-submodules=dirty"); err != nil {
+		note("git config (filter)", err)
+	} else if st, _, err := runOK(s.ctx, s.d, []int{0}, "git", a...); err != nil {
 		note("git status", err)
+	} else {
+		e.Dirty, e.Ignored = countStatusZ(st)
+	}
+	if fi, err := os.Stat(filepath.Join(gitDir, "modules")); err == nil && fi.IsDir() {
+		e.HasSubmodules = true
 	}
 	if u, _, err := s.git([]int{0}, "-C", wt, "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes"); err == nil {
 		e.Unique, err = strconv.Atoi(strings.TrimSpace(u))
@@ -559,6 +570,8 @@ func classify(e *WorktreeEntry, now time.Time, days int) {
 		keep(fmt.Sprintf("未コミットの変更が %d 件", e.Dirty))
 	case len(e.Ops) > 0:
 		keep("途中の操作: " + strings.Join(e.Ops, ","))
+	case e.HasSubmodules:
+		keep("submodule を初期化してある (中の変更を数えていない。git worktree remove も消さない)")
 	case e.Locked:
 		keep("lock されている")
 	case len(e.Procs) > 0:

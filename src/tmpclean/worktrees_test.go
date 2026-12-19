@@ -349,3 +349,47 @@ func TestWorktreesJSONAndRC(t *testing.T) {
 		t.Errorf("complete=%v failures=%v", rep.Complete, rep.Failures)
 	}
 }
+
+// 数える repo は他人のもの。repo の設定に書かれたコマンド (fsmonitor・filter の clean) を走らせない。
+func TestWorktreesDoesNotRunRepoConfigCommands(t *testing.T) {
+	root := wtRoot(t)
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	wt := filepath.Join(root, "wt")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
+	marker := filepath.Join(root, "ran")
+	gitT(t, repo, "config", "core.fsmonitor", "touch "+marker+"-fsmonitor; false")
+	gitT(t, repo, "config", "filter.evil.clean", "touch "+marker+"-clean; cat")
+	if err := os.WriteFile(filepath.Join(wt, ".gitattributes"), []byte("*.txt filter=evil\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 中身を変えて clean filter が要る形にする
+	if err := os.WriteFile(filepath.Join(wt, "a.txt"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep := wtScanT(t, &wtFake{}, root)
+	if _, ok := wtByPath(rep, wt); !ok {
+		t.Fatalf("wt が無い: %+v failures=%v", rep.Worktrees, rep.Failures)
+	}
+	for _, sfx := range []string{"-fsmonitor", "-clean"} {
+		if _, err := os.Stat(marker + sfx); err == nil {
+			t.Errorf("repo の設定のコマンドが走った: %s", sfx)
+		}
+	}
+}
+
+// submodule を初期化した worktree は、中の変更を数えないので残す (git worktree remove もこの形を消さない)。
+func TestWorktreesKeepsWorktreeWithSubmodules(t *testing.T) {
+	root := wtRoot(t)
+	sub := newRepo(t, filepath.Join(wtRoot(t), "sub"))
+	repo := newRepo(t, filepath.Join(root, "repo"))
+	gitT(t, repo, "submodule", "add", "-q", sub, "s")
+	gitT(t, repo, "commit", "-q", "-m", "sub")
+	wt := filepath.Join(root, "wt")
+	gitT(t, repo, "worktree", "add", "-q", "--detach", wt)
+	gitT(t, wt, "submodule", "update", "-q", "--init")
+	rep := wtScanT(t, &wtFake{}, root)
+	w, ok := wtByPath(rep, wt)
+	if !ok || w.Class != wtKeep || !w.HasSubmodules {
+		t.Fatalf("submodule を持つ worktree を残さない: ok=%v %+v", ok, w)
+	}
+}
