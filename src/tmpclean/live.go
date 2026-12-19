@@ -46,14 +46,11 @@ func (l liveInfo) projectLive(project string) bool {
 // ok=false は判定不能: lsof はロケールによって ASCII 以外や制御文字を \xNN・\t の形で返す (\ を含む)。ASCII 以外は本体
 // (UTF-16 の単位で置き換える) とバイト単位の置き換えで結果がずれうる。どちらも導いた名前が本物と食い違うので、守れない。
 func projectKey(cwd string) (key string, prefix, ok bool) {
-	if cwd == "" || strings.ContainsRune(cwd, '\\') {
+	if cwd == "" || strings.ContainsFunc(cwd, lsofEscapes) {
 		return "", false, false
 	}
 	b := []byte(cwd)
 	for i, c := range b {
-		if c < 0x20 || c >= 0x7f {
-			return "", false, false
-		}
 		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
 			b[i] = '-'
 		}

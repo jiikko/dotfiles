@@ -35,7 +35,7 @@ const (
 )
 
 // wtOps は git dir の下にあると、その worktree で操作が途中になっているもの。
-var wtOps = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"}
+var wtOps = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer"}
 
 // 区分。skill の「分ける」の 4 つと同じ。
 const (
@@ -112,6 +112,11 @@ type wtScan struct {
 	d    deps
 	rep  *WorktreeReport
 	seen map[string]bool // 数えた worktree (実体の path)
+	// scanned は worktree list を打った git dir (実体の path)。`.git` のファイルから辿り直す repo を二度数えない
+	scanned map[string]bool
+	procs   []cwdProc
+	procsOK bool
+	days    int
 }
 
 func (s *wtScan) fail(path, cmd string, err error) {
@@ -191,7 +196,7 @@ func runWorktrees(ctx context.Context, d deps, args []string, stdout, stderr io.
 func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (WorktreeReport, error) {
 	rep := WorktreeReport{Roots: roots, Days: days, Counts: map[string]int{}, Failures: []WorktreeFailure{},
 		Worktrees: []WorktreeEntry{}, Orphans: []WorktreeOrphan{}}
-	s := &wtScan{ctx: ctx, d: d, rep: &rep, seen: map[string]bool{}}
+	s := &wtScan{ctx: ctx, d: d, rep: &rep, seen: map[string]bool{}, scanned: map[string]bool{}, days: days}
 
 	type found struct{ repos, orphanFiles []string }
 	var all found
@@ -227,12 +232,12 @@ func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (Workt
 		return rep, stopf("根を 1 つも読めない (無い根: %v / 失敗: %v)", rep.Skipped, rep.Failures)
 	}
 
-	procs, procsOK := s.cwdProcs()
+	s.procs, s.procsOK = s.cwdProcs()
 	for _, repo := range all.repos {
-		s.scanRepo(repo, procs, procsOK, days)
+		s.scanRepo(repo)
 	}
 	for _, f := range all.orphanFiles {
-		s.checkOrphan(f)
+		s.checkFile(f)
 	}
 	sort.Slice(rep.Worktrees, func(i, j int) bool { return rep.Worktrees[i].Path < rep.Worktrees[j].Path })
 	for _, w := range rep.Worktrees {
@@ -265,6 +270,8 @@ func (s *wtScan) walkRoot(root string) (repos, gitFiles []string, ok bool) {
 			}
 			if de.Type().IsRegular() {
 				gitFiles = append(gitFiles, p)
+			} else if de.Type()&fs.ModeSymlink != 0 && isGitDir(p) {
+				repos = append(repos, filepath.Dir(p)) // `.git` が git dir への symlink の repo
 			}
 			return nil
 		}
@@ -421,14 +428,21 @@ func parseWorktreeList(out string) []porcelainWT {
 	return wts
 }
 
-func (s *wtScan) scanRepo(repo string, procs []cwdProc, procsOK bool, days int) {
+func (s *wtScan) scanRepo(repo string) {
+	dirs := s.gitDirs(repo)
+	if len(dirs) > 0 && s.scanned[realPath(dirs[0])] {
+		return
+	}
 	s.rep.Repos++
 	tool := ""
 	if fi, err := os.Stat(filepath.Join(repo, "bin", "wt")); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
 		tool = filepath.Join(repo, "bin", "wt")
 	}
-	dirs := s.gitDirs(repo)
 	for _, gd := range dirs {
+		if s.scanned[realPath(gd)] {
+			continue
+		}
+		s.scanned[realPath(gd)] = true
 		// linked worktree の登録は <git dir>/worktrees/ にしか無い。無ければ list を打たない (checkout の消えた submodule の git dir では、
 		// core.worktree の先が無く list が失敗する。登録が無いのに失敗に数えると complete が落ち続ける)
 		if _, err := os.Lstat(filepath.Join(gd, "worktrees")); errors.Is(err, fs.ErrNotExist) {
@@ -457,14 +471,61 @@ func (s *wtScan) scanRepo(repo string, procs []cwdProc, procsOK bool, days int) 
 				e.WtTool = tool // bin/wt は repo 自身の worktree の道具。submodule の worktree には使わない
 			}
 			if w.prunable {
-				e.Class, e.Reason = wtPrunable, "実体の無い登録"
+				s.measurePrunable(&e)
 			} else {
-				s.measure(&e, procs, procsOK)
-				classify(&e, s.d.now(), days)
+				s.measure(&e, s.procs, s.procsOK)
+				classify(&e, s.d.now(), s.days)
 			}
 			s.rep.Worktrees = append(s.rep.Worktrees, e)
 		}
 	}
+}
+
+// measurePrunable は実体の無い登録から辿れる commit を数える。登録は HEAD・refs/worktree・reflog を持ち、消すとそこからしか辿れない
+// commit は参照を失う (外付けの volume が外れた・dir を mv した worktree は、作業中の commit を持ったまま prunable になる)。
+func (s *wtScan) measurePrunable(e *WorktreeEntry) {
+	unknown := func(cmd string, err error) {
+		s.fail(e.Path, cmd, err)
+		e.Class, e.Reason = wtKeep, "判定できない ("+cmd+": "+err.Error()+")"
+	}
+	reg, err := registrationDir(e.GitDir, e.Path)
+	if err != nil {
+		unknown("登録を探す", err)
+		return
+	}
+	u, _, err := s.git([]int{0}, "--git-dir="+reg, "rev-list", "--count", "HEAD", "--glob=refs/worktree/*", "--not", "--branches", "--remotes")
+	if err != nil {
+		unknown("git rev-list --count", err)
+		return
+	}
+	if e.Unique, err = strconv.Atoi(strings.TrimSpace(u)); err != nil {
+		unknown("git rev-list --count", err)
+		return
+	}
+	if e.Unique > 0 {
+		e.Class, e.Reason = wtAsk, fmt.Sprintf("実体の無い登録。参照の無くなる commit が %d 件 (登録を消すと失う)", e.Unique)
+		return
+	}
+	e.Class, e.Reason = wtPrunable, "実体の無い登録"
+}
+
+// registrationDir は worktree の path の登録 (<git dir>/worktrees/<名前>) を、登録の gitdir のファイルから探す。
+func registrationDir(gitDir, wt string) (string, error) {
+	base := filepath.Join(gitDir, "worktrees")
+	ents, err := os.ReadDir(base)
+	if err != nil {
+		return "", err
+	}
+	for _, ent := range ents {
+		b, err := os.ReadFile(filepath.Join(base, ent.Name(), "gitdir"))
+		if err != nil {
+			continue
+		}
+		if filepath.Dir(filepath.Clean(strings.TrimSpace(string(b)))) == filepath.Clean(wt) {
+			return filepath.Join(base, ent.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("%s の下に %s の登録が無い", base, wt)
 }
 
 // measure は 1 件の状態を読む。失敗したコマンドは Reason に積み、classify が「判定できない」にする。
@@ -482,6 +543,8 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 		return
 	}
 	gitDir := strings.TrimSpace(gdOut)
+	// 作業ツリーを名指す。worktree の config.worktree の core.worktree が別の木を指すと、-C だけの status はその木を読む
+	at := []string{"--git-dir=" + gitDir, "--work-tree=" + wt}
 	if fi, err := os.Stat(filepath.Join(gitDir, "index")); err == nil {
 		e.lastTouched = fi.ModTime()
 	} else {
@@ -491,8 +554,8 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 	// submodule 自身の filter を読むので子を起こさない (--ignore-submodules=dirty)。その分 submodule の中の変更は数えないので、
 	// 初期化された submodule を持つ worktree は classify が残す
 	// --untracked-files=normal を明示する (status.showUntrackedFiles=no の repo では --ignored と組めずに rc=128 で落ちる)
-	if a, err := subproc.GitRepoArgs(s.ctx, wt, "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal",
-		"--ignore-submodules=dirty"); err != nil {
+	if a, err := subproc.GitRepoArgs(s.ctx, wt, append(at, "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal",
+		"--ignore-submodules=dirty")...); err != nil {
 		note("git config (filter)", err)
 	} else if st, _, err := runOK(s.ctx, s.d, []int{0}, "git", a...); err != nil {
 		note("git status", err)
@@ -503,13 +566,13 @@ func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
 		e.HasSubmodules = true
 	}
 	// assume-unchanged (小文字の tag) と skip-worktree (S) のファイルは、中身を変えても status に出ない。worktree remove は黙って消す
-	if lf, _, err := s.git([]int{0}, "-C", wt, "ls-files", "-v", "-z"); err == nil {
+	if lf, _, err := s.git([]int{0}, append(at, "ls-files", "-v", "-z")...); err == nil {
 		e.Hidden = countHiddenZ(lf)
 	} else {
 		note("git ls-files -v", err)
 	}
 	// 起点に refs/worktree/* (その worktree だけの ref。worktree remove で消える) も入れる
-	if u, _, err := s.git([]int{0}, "-C", wt, "rev-list", "--count", "HEAD", "--glob=refs/worktree/*", "--not", "--branches", "--remotes"); err == nil {
+	if u, _, err := s.git([]int{0}, append(at, "rev-list", "--count", "HEAD", "--glob=refs/worktree/*", "--not", "--branches", "--remotes")...); err == nil {
 		e.Unique, err = strconv.Atoi(strings.TrimSpace(u))
 		if err != nil {
 			note("git rev-list --count", err)
@@ -657,16 +720,18 @@ func showPath(p string) string {
 	return p
 }
 
-// checkOrphan は `.git` のファイルが、無い <git dir>/worktrees/<名前> を指すかを見る。相対の gitdir は `.git` のファイルの dir から解決する
-// (cwd から解決すると、在るものを残骸に数える)。<wt>/modules/<sm> (linked worktree の中の submodule) は worktree の登録ではないので見ない。
-func (s *wtScan) checkOrphan(gitFile string) {
+// checkFile は根の中の `.git` のファイルを、指す git dir で分ける。相対の gitdir は `.git` のファイルの dir から解決する (cwd から解決すると、
+// 在るものを残骸に数える)。
+//   - <git dir>/worktrees/<名前> が無い: 登録の無い残骸 (orphan)
+//   - 在るのに worktree として数えていない: repo が根の外にある (その repo を辿り直す) か、dir を mv した worktree (登録の path が違う)
+//   - worktrees の下でない: --separate-git-dir の repo か submodule の checkout。まだ数えていない git dir なら repo として辿る
+func (s *wtScan) checkFile(gitFile string) {
 	b, err := os.ReadFile(gitFile)
 	if err != nil {
 		s.fail(gitFile, "read .git", err)
 		return
 	}
-	line := strings.TrimSpace(string(b))
-	gd, ok := strings.CutPrefix(line, "gitdir: ")
+	gd, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
 	if !ok {
 		return
 	}
@@ -674,16 +739,39 @@ func (s *wtScan) checkOrphan(gitFile string) {
 		gd = filepath.Join(filepath.Dir(gitFile), gd)
 	}
 	gd = filepath.Clean(gd)
+	wt := filepath.Dir(gitFile)
 	if filepath.Base(filepath.Dir(gd)) != "worktrees" {
+		if !s.scanned[realPath(gd)] {
+			s.scanRepo(wt)
+		}
 		return
 	}
-	if _, err := os.Stat(gd); err == nil {
+	if _, err := os.Stat(gd); errors.Is(err, fs.ErrNotExist) {
+		n, _ := pathBytes(s.ctx, wt)
+		s.rep.Orphans = append(s.rep.Orphans, WorktreeOrphan{Path: wt, GitDir: gd, Bytes: n})
 		return
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	} else if err != nil {
 		s.fail(gitFile, "stat gitdir", err)
 		return
 	}
-	wt := filepath.Dir(gitFile)
-	n, _ := pathBytes(s.ctx, wt)
-	s.rep.Orphans = append(s.rep.Orphans, WorktreeOrphan{Path: wt, GitDir: gd, Bytes: n})
+	if s.seen[realPath(wt)] {
+		return
+	}
+	s.scanRepo(filepath.Dir(filepath.Dir(gd)))
+	if s.seen[realPath(wt)] {
+		return
+	}
+	reg, err := os.ReadFile(filepath.Join(gd, "gitdir"))
+	if err != nil {
+		s.fail(gitFile, "read gitdir", err)
+		return
+	}
+	old := filepath.Dir(filepath.Clean(strings.TrimSpace(string(reg))))
+	for i := range s.rep.Worktrees {
+		if w := &s.rep.Worktrees[i]; w.Path == old {
+			w.Class, w.Reason = wtKeep, "dir が "+wt+" へ移された (git worktree repair "+wt+" で登録を直す)"
+			return
+		}
+	}
+	s.fail(gitFile, "worktree の列挙", fmt.Errorf("%s の登録 %s が worktree list に出ない", wt, gd))
 }
