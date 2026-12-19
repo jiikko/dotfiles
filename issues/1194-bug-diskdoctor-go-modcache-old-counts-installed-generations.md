@@ -75,7 +75,13 @@ goenv が版ごとの GOPATH を決める規則: `goenv-exec` は、版が syste
 
 ## 進捗
 
-- [ ] 3 つの行に分ける
-- [ ] テスト (入っている版・入っていない版・`~/go/pkg/mod`・現行の版が入っていない・root が無い・root を決められない。`TestGoModcacheGuardFailsClosedWhenUnresolvable` の Guard の列挙にも足す) と変異
-- [ ] cleanup-tmp-dir の文言と実測の行を直す
-- [ ] この Mac の `diskdoctor -json` で、1.27.5 と `~/go/pkg/mod` が `go-modcache-other` に移ったことを見る
+- [x] 3 つの行に分ける (fix(doctor): Go の module キャッシュの「使っていない世代」を、入っていない版の世代と今の go 以外が使う世代に分ける)
+- [x] テスト (`TestGoModcacheGuardSplitsGenerations` / `CurrentWinsOverUninstalled` / `WithoutGoenv` / `FailsClosedWhenGoenvRootUnresolvable`、`FailsClosedWhenUnresolvable` の Guard の列挙) と変異。
+  `mutate-verify` で 4 本を当て、全部が赤になった:
+  - 判定を元の形に戻す (現行以外を全部「入っていない」へ)。`SplitsGenerations`・`WithoutGoenv` が赤
+  - 現行を先に決めない。`CurrentWinsOverUninstalled` が赤
+  - root を決められないときに `~/.goenv` として続ける (fail-open)。`FailsClosedWhenGoenvRootUnresolvable` が赤
+  - `~/go/pkg/mod` を使っていない側に入れる。`SplitsGenerations`・`WithoutGoenv` が赤
+- [x] cleanup-tmp-dir の文言と実測の行を直す (docs(doctor): Go の module キャッシュを 3 行に分けたのに合わせて…)
+- [x] この Mac で worktree の `go run ./cmd/diskdoctor -json` (2026-12-20、rc=1):
+  `go-modcache` = 1.26.0 (3.75 GB)、`go-modcache-other` = 1.27.5 と `~/go/pkg/mod` (1.85 GB)、`go-modcache-uninstalled` = 1.23.4 と 1.23.12 (1.36 GB)
