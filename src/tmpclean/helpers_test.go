@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"safefs/sandbox"
+	"subproc"
 )
 
 // sb はこのパッケージのテスト全体の検査点。根とゴミ箱の使い捨て dir だけを Allow し、TestMain の最後に違反を見る
@@ -19,6 +20,11 @@ import (
 var sb sandbox.Sandbox
 
 func TestMain(m *testing.M) {
+	// worktrees のテストは本物の git を起こす。継承した GIT_DIR などは `git -C <一時dir>` の先でなく別の repo を書かせる
+	if err := subproc.UnsetGitLocationEnv(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	if v := sb.Violations(); len(v) > 0 {
 		fmt.Fprintf(os.Stderr, "sandbox が拒否した操作があった:\n  %s\n", strings.Join(v, "\n  "))

@@ -43,7 +43,14 @@ const usage = `使い方:
       $TMPDIR の直下の空の TemporaryDirectory.* (Swift のツールチェーンが残す) を承認なしで消す (ゴミ箱を経由しない)。
       消すのは空か空の .keep-directory だけのもので、N 日より古く、開かれておらず、動いている Swift のツールの起動より前に作られたもの
 
-終了コード: 0 = 走り切った / 1 = 移せなかったものがある / 2 = 前提の検査で止めた (1 件も移していない) /
+  tmpclean worktrees [-root <dir>]... [-days 7] [-json]
+      根 (省くと ~/src と ~/dotfiles) の下の repo と submodule の git worktree を数え、candidate (消す候補) / ask (別に聞く) /
+      prunable (実体の無い登録) / keep (残す。理由つき) に分ける。登録の無い残骸 (orphans) も出す。何も動かさない
+      (消すのは skill cleanup-tmp-dir が承認を取ってから、wt_tool か git --git-dir=<git_dir> worktree remove <path> で)。
+      complete が false なら、列挙か判定に失敗した枝がある (failures)。0 件と未完了を分けて読む
+
+終了コード: 0 = 走り切った / 1 = 移せなかったものがある (worktrees では、列挙か判定に失敗した枝がある) /
+            2 = 前提の検査で止めた (1 件も移していない。worktrees では、根を 1 つも読めない) /
             3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した)
 `
 
@@ -68,6 +75,8 @@ func run(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) i
 		return runApply(ctx, d, args[1:], stdout, stderr)
 	case "sweep":
 		return runSweep(ctx, d, args[1:], stdout, stderr)
+	case "worktrees":
+		return runWorktrees(ctx, d, args[1:], stdout, stderr)
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(stdout, usage)
 		return exitOK

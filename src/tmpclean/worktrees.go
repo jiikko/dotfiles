@@ -1,0 +1,628 @@
+package tmpclean
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"subproc"
+)
+
+// worktrees は skill cleanup-tmp-dir の「worktree の数え方と分け方」の正本。何も動かさない (消すのは skill が承認を取って
+// bin/wt remove / git worktree remove で行う)。
+//
+// 列挙は .gitmodules の checkout からではなく git dir (<common-dir>/modules/**) から辿る。checkout から辿ると、.git ファイルが消えた
+// submodule・deinit した submodule の worktree が見えず、失敗にも数えずに 0 件になる。`git submodule foreach --recursive` も使わない
+// (入れ子の 1 つで失敗すると後ろを列挙しない)。
+//
+// git は全部 --no-optional-locks で打つ。git status は stat の古い index を書き戻し (他人の worktree に index.lock を作る)、
+// 最後に触った時刻に使う index の mtime も今に変える。mtime は status より前にも読む (git のバージョンで書き戻しの条件が変わるため)。
+const (
+	worktreeRepoDepth   = 6 // 根から `.git` の dir までの深さの上限 (find -maxdepth 6 -name .git -type d)
+	worktreeOrphanDepth = 8 // 登録の無い残骸 (`.git` のファイル) を探す深さの上限
+	// lsofCwdMin は `lsof -d cwd` の n 行の下限。本物の macOS で cwd を持つプロセスが 20 に満たないことは無い (2026-12-19 に 888 行)。
+	// 少なければ lsof が途中で失敗したとみなし、全件を「判定できない」で残す (空を「プロセスなし」と読まない)
+	lsofCwdMin = 20
+)
+
+// wtOps は git dir の下にあると、その worktree で操作が途中になっているもの。
+var wtOps = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"}
+
+// 区分。skill の「分ける」の 4 つと同じ。
+const (
+	wtCandidate = "candidate" // 消す候補
+	wtAsk       = "ask"       // 別に聞く (消すと参照の無くなる commit か、無視されたファイルを失う)
+	wtPrunable  = "prunable"  // 実体の無い登録 (git worktree prune で消える)
+	wtKeep      = "keep"      // 残す (理由つき)
+)
+
+// WorktreeReport は `tmpclean worktrees` の出力。
+type WorktreeReport struct {
+	Roots      []string          `json:"roots"`
+	Skipped    []string          `json:"skipped_roots,omitempty"` // 無い根 (そのマシンに無い。失敗には数えない)
+	Repos      int               `json:"repos"`
+	Submodules int               `json:"submodules"`
+	Complete   bool              `json:"complete"` // 列挙と判定に失敗した枝が無い (0 件と未完了を分ける)
+	Failures   []WorktreeFailure `json:"failures"`
+	Counts     map[string]int    `json:"counts"`
+	Worktrees  []WorktreeEntry   `json:"worktrees"`
+	Orphans    []WorktreeOrphan  `json:"orphans"`
+	Days       int               `json:"days"`
+}
+
+// WorktreeFailure は列挙・判定に失敗した枝。
+type WorktreeFailure struct {
+	Path string `json:"path"`
+	Cmd  string `json:"cmd"`
+	Err  string `json:"err"`
+}
+
+// WorktreeEntry は worktree 1 件。GitDir は登録を持つ git dir で、消すときは `git --git-dir=<GitDir> worktree remove <Path>`。
+type WorktreeEntry struct {
+	Path        string   `json:"path"`
+	GitDir      string   `json:"git_dir"`
+	Repo        string   `json:"repo"`              // 根の下で見つけた repo (submodule ならその superproject)
+	WtTool      string   `json:"wt_tool,omitempty"` // Repo の直下の bin/wt (在れば skill はこれで消す)
+	Branch      string   `json:"branch,omitempty"`
+	Dirty       int      `json:"dirty"`
+	Ignored     int      `json:"ignored"` // 無視されたファイル。git worktree remove は --force なしでも黙って消す
+	Unique      int      `json:"unique"`
+	Ops         []string `json:"ops,omitempty"`
+	Locked      bool     `json:"locked"`
+	LastTouched string   `json:"last_touched,omitempty"` // <git-dir>/index の mtime (RFC 3339)
+	Procs       []string `json:"procs,omitempty"`        // "<pid> <command>"
+	Bytes       int64    `json:"bytes"`
+	// Target は UNIQUE が 0 でないときに比べた取り込む先 (origin/HEAD・origin/master・origin/main の順)。無ければ空
+	Target      string `json:"target,omitempty"`
+	InTarget    bool   `json:"in_target,omitempty"`   // HEAD が Target の祖先
+	CherryPlus  int    `json:"cherry_plus,omitempty"` // git cherry Target HEAD の + (同じ patch が Target に無い commit)
+	Class       string `json:"class"`
+	Reason      string `json:"reason,omitempty"`
+	lastTouched time.Time
+}
+
+// WorktreeOrphan は登録の無い残骸: `.git` のファイルの gitdir が <git dir>/worktrees/<名前> を指し、その dir が無い。
+type WorktreeOrphan struct {
+	Path   string `json:"path"`
+	GitDir string `json:"gitdir"`
+	Bytes  int64  `json:"bytes"`
+}
+
+type cwdProc struct {
+	pid  int
+	cmd  string
+	path string
+}
+
+type wtScan struct {
+	ctx  context.Context
+	d    deps
+	rep  *WorktreeReport
+	seen map[string]bool // 数えた worktree (実体の path)
+}
+
+func (s *wtScan) fail(path, cmd string, err error) {
+	s.rep.Failures = append(s.rep.Failures, WorktreeFailure{Path: path, Cmd: cmd, Err: err.Error()})
+}
+
+// git は git dir か worktree を名指して打つ。rc≠0 は err (stderr つき)。
+func (s *wtScan) git(okRC []int, args ...string) (string, int, error) {
+	return runOK(s.ctx, s.d, okRC, "git", append([]string{"--no-optional-locks"}, args...)...)
+}
+
+func runWorktrees(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("worktrees", stderr)
+	var roots []string
+	fs.Func("root", "走査する根 (繰り返せる)", func(v string) error {
+		if !filepath.IsAbs(v) {
+			return fmt.Errorf("-root は絶対パスで: %s", v)
+		}
+		roots = append(roots, filepath.Clean(v))
+		return nil
+	})
+	days := fs.Int("days", 7, "")
+	asJSON := fs.Bool("json", false, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		return exitStopped
+	}
+	if *days < 1 || *days > 3650 {
+		fmt.Fprintf(stderr, "-days は 1〜3650: %d\n", *days)
+		return exitStopped
+	}
+	if len(roots) == 0 {
+		roots = d.worktreeRoots
+	}
+	if len(roots) == 0 {
+		fmt.Fprintln(stderr, "根が無い ($HOME を読めない。-root で指定する)")
+		return exitStopped
+	}
+	// 継承した GIT_DIR などは `git -C <dir>` の先ではなく別の repo を読ませる (hook・git rebase -x から起動されたとき)
+	if err := subproc.UnsetGitLocationEnv(); err != nil {
+		fmt.Fprintf(stderr, "git の環境変数を外せない: %v\n", err)
+		return exitEnv
+	}
+	rep, err := scanWorktrees(ctx, d, roots, *days)
+	if err != nil {
+		return stopped(stderr, err, false)
+	}
+	rc := exitOK
+	if !rep.Complete {
+		rc = exitFailed
+	}
+	if *asJSON {
+		if r := writeJSON(stdout, stderr, rep); r != exitOK {
+			return r
+		}
+		return rc
+	}
+	fmt.Fprintf(stdout, "repos: %d / submodules: %d / complete: %v / candidate %d・ask %d・prunable %d・keep %d・orphan %d (%d 日)\n",
+		rep.Repos, rep.Submodules, rep.Complete, rep.Counts[wtCandidate], rep.Counts[wtAsk], rep.Counts[wtPrunable], rep.Counts[wtKeep],
+		rep.Counts["orphan"], rep.Days)
+	for _, r := range rep.Skipped {
+		fmt.Fprintf(stdout, "skipped_root (無い)\t%s\n", showPath(r))
+	}
+	for _, f := range rep.Failures {
+		fmt.Fprintf(stdout, "failure\t%s\t%s\t%s\n", showPath(f.Path), f.Cmd, showPath(f.Err))
+	}
+	for _, w := range rep.Worktrees {
+		fmt.Fprintf(stdout, "%s\t%s\tdirty=%d ignored=%d unique=%d last=%s bytes=%d\t%s\n",
+			w.Class, showPath(w.Path), w.Dirty, w.Ignored, w.Unique, w.LastTouched, w.Bytes, w.Reason)
+	}
+	for _, o := range rep.Orphans {
+		fmt.Fprintf(stdout, "orphan\t%s\tgitdir=%s bytes=%d\t登録の無い残骸 (git の道具では消せない)\n", showPath(o.Path), showPath(o.GitDir), o.Bytes)
+	}
+	return rc
+}
+
+func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (WorktreeReport, error) {
+	rep := WorktreeReport{Roots: roots, Days: days, Counts: map[string]int{}, Failures: []WorktreeFailure{},
+		Worktrees: []WorktreeEntry{}, Orphans: []WorktreeOrphan{}}
+	s := &wtScan{ctx: ctx, d: d, rep: &rep, seen: map[string]bool{}}
+
+	type found struct{ repos, orphanFiles []string }
+	var all found
+	readable := 0
+	for _, root := range roots {
+		fi, err := os.Stat(root)
+		if errors.Is(err, fs.ErrNotExist) {
+			rep.Skipped = append(rep.Skipped, root)
+			continue
+		}
+		if err != nil || !fi.IsDir() {
+			if err == nil {
+				err = errors.New("dir でない")
+			}
+			s.fail(root, "stat", err)
+			continue
+		}
+		repos, files, ok := s.walkRoot(root)
+		if ok {
+			readable++
+		}
+		all.repos = append(all.repos, repos...)
+		all.orphanFiles = append(all.orphanFiles, files...)
+	}
+	if readable == 0 && len(rep.Skipped) < len(roots) {
+		return rep, stopf("根を 1 つも読めない: %v", rep.Failures)
+	}
+
+	procs, procsOK := s.cwdProcs()
+	for _, repo := range all.repos {
+		s.scanRepo(repo, procs, procsOK, days)
+	}
+	for _, f := range all.orphanFiles {
+		s.checkOrphan(f)
+	}
+	sort.Slice(rep.Worktrees, func(i, j int) bool { return rep.Worktrees[i].Path < rep.Worktrees[j].Path })
+	for _, w := range rep.Worktrees {
+		rep.Counts[w.Class]++
+	}
+	rep.Counts["orphan"] = len(rep.Orphans)
+	rep.Complete = len(rep.Failures) == 0
+	return rep, nil
+}
+
+// walkRoot は根の下の repo (`.git` が dir) と `.git` のファイルを集める。刈るのは `.git` の dir だけで、repo の作業木の中は歩き続ける
+// (入れ子の独立した repo も数える。find -name .git -prune と同じ)。読めない dir は失敗に積む。
+func (s *wtScan) walkRoot(root string) (repos, gitFiles []string, ok bool) {
+	ok = true
+	err := filepath.WalkDir(root, func(p string, de fs.DirEntry, err error) error {
+		if err != nil {
+			if p == root {
+				ok = false
+			}
+			s.fail(p, "readdir", err)
+			return nil
+		}
+		depth := pathDepth(root, p)
+		if de.Name() == ".git" && p != root {
+			if de.IsDir() {
+				if depth <= worktreeRepoDepth {
+					repos = append(repos, filepath.Dir(p))
+				}
+				return fs.SkipDir
+			}
+			if de.Type().IsRegular() && depth <= worktreeOrphanDepth {
+				gitFiles = append(gitFiles, p)
+			}
+			return nil
+		}
+		if de.IsDir() && depth >= worktreeOrphanDepth {
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		s.fail(root, "walk", err)
+		ok = false
+	}
+	return repos, gitFiles, ok
+}
+
+func pathDepth(root, p string) int {
+	rel, err := filepath.Rel(root, p)
+	if err != nil || rel == "." {
+		return 0
+	}
+	return strings.Count(rel, string(filepath.Separator)) + 1
+}
+
+// cwdProcs は `lsof -d cwd` を 1 回取る。少なすぎれば失敗とみなす (ok=false)。
+func (s *wtScan) cwdProcs() ([]cwdProc, bool) {
+	out, _, err := runOK(s.ctx, s.d, []int{0, 1}, "lsof", "-w", "-d", "cwd", "-Fpcn")
+	if err != nil {
+		s.fail("", "lsof -d cwd", err)
+		return nil, false
+	}
+	var ps []cwdProc
+	var cur cwdProc
+	for _, line := range strings.Split(out, "\n") {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case 'p':
+			cur = cwdProc{}
+			cur.pid, _ = strconv.Atoi(line[1:])
+		case 'c':
+			cur.cmd = line[1:]
+		case 'n':
+			cur.path = normalizeLsofPath(line[1:])
+			ps = append(ps, cur)
+		}
+	}
+	if len(ps) < lsofCwdMin {
+		s.fail("", "lsof -d cwd", fmt.Errorf("cwd を %d 件しか返さない (失敗とみなす)", len(ps)))
+		return nil, false
+	}
+	return ps, true
+}
+
+// pathUnder は p が root そのものか、その中か (前方一致だけだと、名前の続く隣の dir を巻き込む)。
+func pathUnder(p, root string) bool {
+	return p == root || strings.HasPrefix(p, root+"/")
+}
+
+// realPath は lsof の path と比べられる形 (symlink を解いて /private を付ける)。解けなければ元の path。
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return normalizeLsofPath(p)
+}
+
+// gitDirs は repo の common dir と、その modules/** の下の git dir (入れ子の submodule も)。
+func (s *wtScan) gitDirs(repo string) []string {
+	out, _, err := s.git([]int{0}, "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		s.fail(repo, "git rev-parse --git-common-dir", err)
+		return nil
+	}
+	common := strings.TrimSpace(out)
+	dirs := []string{common}
+	s.moduleGitDirs(filepath.Join(common, "modules"), &dirs)
+	return dirs
+}
+
+// moduleGitDirs は modules の下の git dir を集める。名前に / を含む submodule は modules/<a>/<b> になるので、git dir でない dir は潜って探し、
+// 見つけた git dir の modules (入れ子の submodule) も辿る。読めない dir は失敗に積む (0 件にしない)。
+func (s *wtScan) moduleGitDirs(dir string, dirs *[]string) {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		s.fail(dir, "readdir", err)
+		return
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if isGitDir(p) {
+			s.rep.Submodules++
+			*dirs = append(*dirs, p)
+			s.moduleGitDirs(filepath.Join(p, "modules"), dirs)
+		} else {
+			s.moduleGitDirs(p, dirs)
+		}
+	}
+}
+
+func isGitDir(p string) bool {
+	if fi, err := os.Stat(filepath.Join(p, "HEAD")); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(p, "objects"))
+	return err == nil && fi.IsDir()
+}
+
+type porcelainWT struct {
+	path, branch     string
+	locked, prunable bool
+	bare             bool
+}
+
+// parseWorktreeList は `git worktree list --porcelain -z` を 1 件ずつに分ける (先頭は main)。
+func parseWorktreeList(out string) []porcelainWT {
+	var wts []porcelainWT
+	for _, f := range strings.Split(out, "\x00") {
+		k, v, _ := strings.Cut(f, " ")
+		if k == "worktree" {
+			wts = append(wts, porcelainWT{path: v})
+			continue
+		}
+		if len(wts) == 0 {
+			continue
+		}
+		cur := &wts[len(wts)-1]
+		switch k {
+		case "branch":
+			cur.branch = strings.TrimPrefix(v, "refs/heads/")
+		case "locked":
+			cur.locked = true
+		case "prunable":
+			cur.prunable = true
+		case "bare":
+			cur.bare = true
+		}
+	}
+	return wts
+}
+
+func (s *wtScan) scanRepo(repo string, procs []cwdProc, procsOK bool, days int) {
+	s.rep.Repos++
+	tool := ""
+	if fi, err := os.Stat(filepath.Join(repo, "bin", "wt")); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+		tool = filepath.Join(repo, "bin", "wt")
+	}
+	for _, gd := range s.gitDirs(repo) {
+		// linked worktree の登録は <git dir>/worktrees/ にしか無い。無ければ list を打たない (checkout の消えた submodule の git dir では、
+		// core.worktree の先が無く list が失敗する。登録が無いのに失敗に数えると complete が落ち続ける)
+		if _, err := os.Lstat(filepath.Join(gd, "worktrees")); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		out, _, err := s.git([]int{0}, "--git-dir="+gd, "worktree", "list", "--porcelain", "-z")
+		if err != nil {
+			s.fail(gd, "git worktree list", err)
+			continue
+		}
+		wts := parseWorktreeList(out)
+		for i, w := range wts {
+			if i == 0 {
+				continue // main (submodule なら .git/modules/<path> の checkout)
+			}
+			key := w.path
+			if !w.prunable {
+				key = realPath(w.path)
+			}
+			if s.seen[key] {
+				continue
+			}
+			s.seen[key] = true
+			e := WorktreeEntry{Path: w.path, GitDir: gd, Repo: repo, WtTool: tool, Branch: w.branch, Locked: w.locked}
+			if w.prunable {
+				e.Class, e.Reason = wtPrunable, "実体の無い登録"
+			} else {
+				s.measure(&e, procs, procsOK)
+				classify(&e, s.d.now(), days)
+			}
+			s.rep.Worktrees = append(s.rep.Worktrees, e)
+		}
+	}
+}
+
+// measure は 1 件の状態を読む。失敗したコマンドは Reason に積み、classify が「判定できない」にする。
+func (s *wtScan) measure(e *WorktreeEntry, procs []cwdProc, procsOK bool) {
+	var errs []string
+	note := func(cmd string, err error) {
+		errs = append(errs, cmd+": "+err.Error())
+		s.fail(e.Path, cmd, err)
+	}
+	wt := e.Path
+	gdOut, _, err := s.git([]int{0}, "-C", wt, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		note("git rev-parse --absolute-git-dir", err)
+		e.Reason = "判定できない (" + strings.Join(errs, " / ") + ")"
+		return
+	}
+	gitDir := strings.TrimSpace(gdOut)
+	if fi, err := os.Stat(filepath.Join(gitDir, "index")); err == nil {
+		e.lastTouched = fi.ModTime()
+	} else {
+		note("stat index", err)
+	}
+	if st, _, err := s.git([]int{0}, "-C", wt, "status", "--porcelain=v1", "-z", "--ignored=matching"); err == nil {
+		e.Dirty, e.Ignored = countStatusZ(st)
+	} else {
+		note("git status", err)
+	}
+	if u, _, err := s.git([]int{0}, "-C", wt, "rev-list", "--count", "HEAD", "--not", "--branches", "--remotes"); err == nil {
+		e.Unique, err = strconv.Atoi(strings.TrimSpace(u))
+		if err != nil {
+			note("git rev-list --count", err)
+		}
+	} else {
+		note("git rev-list --count", err)
+	}
+	for _, op := range wtOps {
+		if _, err := os.Lstat(filepath.Join(gitDir, op)); err == nil {
+			e.Ops = append(e.Ops, op)
+		}
+	}
+	if !e.lastTouched.IsZero() {
+		e.LastTouched = e.lastTouched.Format(time.RFC3339)
+	}
+	if procsOK {
+		root := realPath(wt)
+		for _, p := range procs {
+			if pathUnder(p.path, root) {
+				e.Procs = append(e.Procs, fmt.Sprintf("%d %s", p.pid, p.cmd))
+			}
+		}
+	} else {
+		errs = append(errs, "lsof -d cwd が失敗した")
+	}
+	if strings.ContainsFunc(wt, func(r rune) bool { return r > 0x7f }) {
+		// lsof は ASCII 以外を \xNN で返すので、中で動くプロセスを照合できない
+		errs = append(errs, "path に ASCII 以外を含む (lsof の path と照合できない)")
+	}
+	n, ok := pathBytes(s.ctx, realPath(wt))
+	e.Bytes = n
+	if !ok {
+		errs = append(errs, "容量の一部を読めない")
+	}
+	if e.Unique > 0 {
+		s.target(e)
+	}
+	if len(errs) > 0 {
+		e.Reason = "判定できない (" + strings.Join(errs, " / ") + ")"
+	}
+}
+
+// target は UNIQUE が 0 でない worktree を取り込む先と比べる。
+func (s *wtScan) target(e *WorktreeEntry) {
+	for _, ref := range []string{"origin/HEAD", "origin/master", "origin/main"} {
+		if _, _, err := s.git([]int{0}, "-C", e.Path, "rev-parse", "--verify", "-q", ref); err != nil {
+			continue
+		}
+		e.Target = ref
+		_, rc, err := s.git([]int{0, 1}, "-C", e.Path, "merge-base", "--is-ancestor", "HEAD", ref)
+		e.InTarget = err == nil && rc == 0
+		if out, _, err := s.git([]int{0}, "-C", e.Path, "cherry", ref, "HEAD"); err == nil {
+			for _, l := range strings.Split(out, "\n") {
+				if strings.HasPrefix(l, "+") {
+					e.CherryPlus++
+				}
+			}
+		}
+		return
+	}
+}
+
+// countStatusZ は `git status --porcelain=v1 -z --ignored` の件数を、変更 (未追跡を含む) と無視されたファイルに分けて数える。
+// rename・copy は元の名前が次のフィールドに続くので飛ばす。
+func countStatusZ(out string) (dirty, ignored int) {
+	fields := strings.Split(out, "\x00")
+	for i := 0; i < len(fields); i++ {
+		f := fields[i]
+		if len(f) < 3 {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(f, "!!"):
+			ignored++
+		default:
+			dirty++
+			if f[0] == 'R' || f[0] == 'C' {
+				i++
+			}
+		}
+	}
+	return dirty, ignored
+}
+
+// classify は skill の「分ける」。順は「残す」の理由が先 (消すと失うものがある・使用中)、次に「別に聞く」、最後に候補。
+func classify(e *WorktreeEntry, now time.Time, days int) {
+	if e.Reason != "" {
+		e.Class = wtKeep
+		return
+	}
+	keep := func(why string) { e.Class, e.Reason = wtKeep, why }
+	switch {
+	case e.Dirty > 0:
+		keep(fmt.Sprintf("未コミットの変更が %d 件", e.Dirty))
+	case len(e.Ops) > 0:
+		keep("途中の操作: " + strings.Join(e.Ops, ","))
+	case e.Locked:
+		keep("lock されている")
+	case len(e.Procs) > 0:
+		keep("中で動くプロセス: " + strings.Join(e.Procs, ", "))
+	case now.Sub(e.lastTouched) < time.Duration(days)*24*time.Hour:
+		keep(fmt.Sprintf("最後に触ってから %d 日未満", days))
+	case e.Unique > 0:
+		e.Class = wtAsk
+		e.Reason = fmt.Sprintf("消すと参照の無くなる commit が %d 件 (取り込む先: %s / 祖先: %v / cherry の +: %d)",
+			e.Unique, orNone(e.Target), e.InTarget, e.CherryPlus)
+		if e.Ignored > 0 {
+			e.Reason += fmt.Sprintf("・無視されたファイルが %d 件", e.Ignored)
+		}
+	case e.Ignored > 0:
+		e.Class = wtAsk
+		e.Reason = fmt.Sprintf("無視されたファイルが %d 件 (git worktree remove は --force なしでも消す)", e.Ignored)
+	default:
+		e.Class = wtCandidate
+	}
+}
+
+// showPath は文字の出力の 1 件 1 行を崩さない形 (タブ・改行・制御文字を含むなら引用する)。JSON は元のまま出す。
+func showPath(p string) string {
+	if strings.ContainsFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return strconv.Quote(p)
+	}
+	return p
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "無し"
+	}
+	return s
+}
+
+// checkOrphan は `.git` のファイルが、無い <git dir>/worktrees/<名前> を指すかを見る。相対の gitdir は `.git` のファイルの dir から解決する
+// (cwd から解決すると、在るものを残骸に数える)。<wt>/modules/<sm> (linked worktree の中の submodule) は worktree の登録ではないので見ない。
+func (s *wtScan) checkOrphan(gitFile string) {
+	b, err := os.ReadFile(gitFile)
+	if err != nil {
+		s.fail(gitFile, "read .git", err)
+		return
+	}
+	line := strings.TrimSpace(string(b))
+	gd, ok := strings.CutPrefix(line, "gitdir: ")
+	if !ok {
+		return
+	}
+	if !filepath.IsAbs(gd) {
+		gd = filepath.Join(filepath.Dir(gitFile), gd)
+	}
+	gd = filepath.Clean(gd)
+	if filepath.Base(filepath.Dir(gd)) != "worktrees" {
+		return
+	}
+	if _, err := os.Stat(gd); err == nil || !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	wt := filepath.Dir(gitFile)
+	n, _ := pathBytes(s.ctx, wt)
+	s.rep.Orphans = append(s.rep.Orphans, WorktreeOrphan{Path: wt, GitDir: gd, Bytes: n})
+}
