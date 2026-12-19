@@ -893,3 +893,41 @@ func TestWorktreesKeepsOuterOfNestedWorktree(t *testing.T) {
 		t.Errorf("内側: %+v", w)
 	}
 }
+
+// 外側の worktree の無視された dir にある repo は、根の走査の一覧に出ない形 (外の git dir・深さの上限の下・名前が *.git でない bare) でも、外側を消させない。
+func TestWorktreesKeepsOuterOfReposTheWalkDoesNotList(t *testing.T) {
+	cases := map[string]func(t *testing.T, ign, out string){
+		"separate-git-dir": func(t *testing.T, ign, out string) {
+			gitT(t, ign, "init", "-q", "--separate-git-dir="+filepath.Join(out, "sep.git"), "inner")
+		},
+		"deeper-than-walk": func(t *testing.T, ign, out string) {
+			newRepo(t, filepath.Join(ign, "a", "b", "c", "d", "e", "f", "g", "inner"))
+		},
+		"bare-not-dot-git": func(t *testing.T, ign, out string) {
+			src := newRepo(t, filepath.Join(out, "src"))
+			gitT(t, ign, "clone", "-q", "--bare", src, "backup")
+		},
+	}
+	for name, plant := range cases {
+		t.Run(name, func(t *testing.T) {
+			root, out := wtRoot(t), wtRoot(t)
+			repo := newRepo(t, filepath.Join(root, "R"))
+			if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("ign/\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			gitT(t, repo, "add", ".gitignore")
+			gitT(t, repo, "commit", "-q", "-m", "ignore")
+			w := filepath.Join(root, "W1")
+			gitT(t, repo, "worktree", "add", "-q", "--detach", w)
+			ign := filepath.Join(w, "ign")
+			if err := os.MkdirAll(ign, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			plant(t, ign, out)
+			rep := wtScanT(t, &wtFake{}, root)
+			if e, ok := wtByPath(rep, w); !ok || e.Class != wtKeep || !strings.Contains(e.Reason, "中に別の worktree か repo") {
+				t.Errorf("中の repo ごと消せる形に分けた: ok=%v %+v", ok, e)
+			}
+		})
+	}
+}

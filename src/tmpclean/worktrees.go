@@ -113,7 +113,7 @@ type wtScan struct {
 	ctx  context.Context
 	d    deps
 	rep  *WorktreeReport
-	seen map[string]string // 数えた worktree。鍵は wtKey、値は実体の path (大小だけが違う別の worktree を見分ける)
+	seen map[string][]string // 数えた worktree の path。鍵は wtKey (大小と symlink をそろえた組)。組の中は実体で比べる
 	// scanned は worktree list を打った git dir (実体の path)。`.git` のファイルから辿り直す repo を二度数えない
 	scanned map[string]bool
 	procs   []cwdProc
@@ -198,7 +198,7 @@ func runWorktrees(ctx context.Context, d deps, args []string, stdout, stderr io.
 func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (WorktreeReport, error) {
 	rep := WorktreeReport{Roots: roots, Days: days, Counts: map[string]int{}, Failures: []WorktreeFailure{},
 		Worktrees: []WorktreeEntry{}, Orphans: []WorktreeOrphan{}}
-	s := &wtScan{ctx: ctx, d: d, rep: &rep, seen: map[string]string{}, scanned: map[string]bool{}, days: days}
+	s := &wtScan{ctx: ctx, d: d, rep: &rep, seen: map[string][]string{}, scanned: map[string]bool{}, days: days}
 
 	type found struct{ repos, gitFiles []string }
 	var all found
@@ -248,7 +248,7 @@ func scanWorktrees(ctx context.Context, d deps, roots []string, days int) (Workt
 	for _, l := range links {
 		s.checkFile(l)
 	}
-	s.keepOuterWorktrees(all.repos)
+	s.keepOuterWorktrees()
 	sort.Slice(rep.Worktrees, func(i, j int) bool { return rep.Worktrees[i].Path < rep.Worktrees[j].Path })
 	for _, w := range rep.Worktrees {
 		rep.Counts[w.Class]++
@@ -471,11 +471,7 @@ func (s *wtScan) scanRepo(repo string) {
 			if i == 0 {
 				continue // main (submodule なら .git/modules/<path> の checkout)
 			}
-			if prev, ok := s.seen[wtKey(w.path)]; ok {
-				// 大小を区別する volume では大小だけが違う別の worktree がありうる。片方を黙って落とさない
-				if prev != realPath(w.path) {
-					s.fail(w.path, "worktree の同一性", fmt.Errorf("%s と大小だけが違う (同じ worktree として 1 件しか数えていない)", prev))
-				}
+			if s.counted(w.path) {
 				continue
 			}
 			s.markCounted(w.path)
@@ -858,33 +854,73 @@ func (s *wtScan) checkFile(l gitLink) {
 	keep("登録 "+gd+" はこの path で worktree list に出ない (git worktree repair "+wt+" で直るか確かめる)", nil)
 }
 
-func (s *wtScan) counted(p string) bool { _, ok := s.seen[wtKey(p)]; return ok }
-func (s *wtScan) markCounted(p string)  { s.seen[wtKey(p)] = realPath(p) }
-
-// keepOuterWorktrees は、中に別の worktree・repo・残骸を持つ worktree を残す。git worktree remove は中を丸ごと消し、
-// 中のものが外側の無視されたファイル (.claude/worktrees/ など) に入っていると、外側の status には `!!` の 1 行しか出ない。
-func (s *wtScan) keepOuterWorktrees(repos []string) {
-	inner := append([]string(nil), repos...)
-	for _, w := range s.rep.Worktrees {
-		if !w.prunable {
-			inner = append(inner, w.Path)
+// counted は p を worktree として数えたか。大小を区別しない volume では大小だけが違う path が同じ dir を指し、
+// 区別する volume では別の dir を指すので、文字列でなく実体で比べる (無い path は文字列で比べる)。
+func (s *wtScan) counted(p string) bool {
+	for _, q := range s.seen[wtKey(p)] {
+		if sameDir(p, q) {
+			return true
 		}
 	}
-	for _, o := range s.rep.Orphans {
-		inner = append(inner, o.Path)
+	return false
+}
+
+func (s *wtScan) markCounted(p string) { s.seen[wtKey(p)] = append(s.seen[wtKey(p)], realPath(p)) }
+
+func sameDir(a, b string) bool {
+	fa, errA := os.Stat(a)
+	fb, errB := os.Stat(b)
+	if errA != nil || errB != nil {
+		return realPath(a) == realPath(b)
 	}
+	return os.SameFile(fa, fb)
+}
+
+// keepOuterWorktrees は、中に自分のもの以外の `.git` (dir・ファイル・symlink) か bare repo の形を持つ worktree を残す。
+// git worktree remove は中を丸ごと消し、中のものが外側の無視された dir (.claude/worktrees/ など) にあると、外側の status には `!!` の 1 行しか出ない。
+// 根の走査の一覧 (深さの上限・bare の名前の形・.git のファイルの repo を含まない) で代えない。一覧に無いことは中に無いことを示さない
+func (s *wtScan) keepOuterWorktrees() {
 	for i := range s.rep.Worktrees {
 		w := &s.rep.Worktrees[i]
-		if w.Class != wtCandidate && w.Class != wtAsk {
-			continue
+		if (w.Class != wtCandidate && w.Class != wtAsk) || w.prunable {
+			continue // prunable の登録は dir が無い (消すのは登録だけ)
 		}
-		for _, p := range inner {
-			if wtKey(p) != wtKey(w.Path) && safefs.WithinFold(realPath(p), realPath(w.Path)) {
-				w.Class, w.Reason = wtKeep, "中に別の worktree か repo がある ("+p+"。git worktree remove はそれごと消す)"
-				break
-			}
+		if inner, err := nestedRepo(w.Path); err != nil {
+			w.Class, w.Reason = wtKeep, "中を読めない ("+err.Error()+")。git worktree remove は中ごと消す"
+		} else if inner != "" {
+			w.Class, w.Reason = wtKeep, "中に別の worktree か repo がある ("+inner+")。git worktree remove はそれごと消す"
 		}
 	}
+}
+
+// nestedRepo は wt の中を深さの上限なしで歩き、wt 自身の `.git` 以外の `.git` か bare repo の形 (HEAD と objects) を返す。symlink の dir は辿らない (remove は link だけを消す)
+func nestedRepo(wt string) (string, error) {
+	found := ""
+	err := filepath.WalkDir(wt, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == wt {
+			return nil
+		}
+		if d.Name() == ".git" {
+			if filepath.Dir(p) == wt {
+				// wt 自身の .git (linked worktree ではファイル)。ファイルに SkipDir を返すと同じ dir の残りを飛ばす
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			found = p
+			return fs.SkipAll
+		}
+		if d.IsDir() && isGitDir(p) {
+			found = p
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found, err
 }
 
 // pairPrunable は登録の無い worktree と、名前 (<git dir>/worktrees/<名前>) が同じ prunable の登録を対にして両方を残す。
