@@ -132,7 +132,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    消える対象が増えていないかを確かめてから打つ (増えていたら、増えた分を見せて承認を取り直す)。出力は `<D>/container-prune.txt` に取り、rc を見る。
    worktree は消す直前に `tmpclean worktrees -json > <D>/worktrees-before-remove.json` を取り直し、承認されたもののうち区分が承認したときと
    同じもの (`candidate`・承認された `ask`・`prunable`) だけを 1 件ずつ消す (区分が変わった・`complete` が false になった枝のものは消さずに報告する)。
-   区分が同じでも、失うものの量 (`dirty`・`ignored`・`hidden`・`unique`・`bytes`) が承認したときより増えていたら消さずに、増えた分を見せて承認を取り直す。
+   区分が同じでも、失うものの量 (`dirty`・`ignored`・`hidden`・`unique`・`bytes`) が承認したときと違っていたら (減っていても。無視された dir の中身を入れ替えると `ignored` は同じまま `bytes` だけが変わる) 消さずに、違いを見せて承認を取り直す。
    `--force` と `--discard-commits` は付けない。
    `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
    `git --git-dir=<git_dir> worktree remove <path>` (`repo`・`git_dir`・`path` は JSON の値。submodule の worktree も `git_dir` で名指しできる)。

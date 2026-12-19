@@ -58,7 +58,7 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] 5 周目の直しへの 6 周目 (下の表)
 - [x] 6 周目の直しへの 7 周目 (下の表)
 - [x] 7 周目の直しへの 8 周目 (下の表)
-- [ ] 8 周目の直しへの 9 周目
+- [x] 8 周目の直しへの 9 周目 (下の表。P1・P2 0 件で、敵対的レビューの周はここで閉じた)
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -230,6 +230,16 @@ git dir でないものを指す `.git` のファイルは辿らず、登録の�
 
 壊せなかった (レビュアーの記録): 同じ path を 2 つの登録が指す形 (`worktree add -f` は古い登録を置き換える) / filledGitlinks の変種 (dotfile だけ・読めない・ファイルに差し替え・symlink・衝突中) / ENOTDIR の Lstat / 自分の `.git` が `.GIT` の名前 (keep に倒れる)。
 直した後に notes の 2 つを `wtOps` から外す変異で赤を見た。mount は Go のテストで dmg を起こさず、手で確かめた (上)。
+
+### 敵対的レビュー 9 周目 (opus、2026-12-20。8 周目の直しを攻めさせた。P1 0・P2 0・P3 2。8 周目の 3 点は壊せなかった)
+
+| 指摘 | 対応 |
+|---|---|
+| P3 消す直前の取り直しは量が「増えていたら」しか見ない。承認の後に無視された dir の中身を入れ替えると (`build/cache.bin` を消して `build/precious-notes.txt` を置く)、`ignored` は 1 のまま・`bytes` は減り、承認していないファイルが消える (再現。確度は低い) | skill 手順 6: 量が承認したときと「違っていたら」(減っていても) 承認を取り直す。1 語の直しなのでもう 1 周は回していない |
+| P3 `git worktree remove` は登録の dir (`<git dir>/worktrees/<名前>`) も再帰で消すので、そこに mount した volume の中身が消える (再現。作為的) | 直さない。登録の dir に mount する理由が無く、実害の見込みがほぼ無い。再提起するなら、登録の dir に mount が置かれる実際の経路を添える |
+
+壊せなかった (レビュアーの記録): 無視された dir の深い所の mount point (keep) / worktree の path そのものが mount point (git が空でない dir に作れない) / dev の比較の所要 (60,300 dir で 8 周目の前後とも 4.3〜4.8 秒、差は揺れの内) /
+symlink の先の mount・APFS の同じコンテナの別の volume・firmlink (コードから読んだだけ) / `wtOps` の漏れ (AUTO_MERGE・REBASE_HEAD・BISECT_START は既にある印と同時に在る。読んだだけ) / rc≠0 の remove で承認していないものを失う形。
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
