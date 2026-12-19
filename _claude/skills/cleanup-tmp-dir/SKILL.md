@@ -195,7 +195,7 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
     `unique` が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
     衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
   - `prunable` (実体の無い登録): 消えるのは登録だけ
-  - `keep` (残す): `reason` に理由がある (変更・途中の操作・lock・プロセス・`days` 日未満・判定できない)
+  - `keep` (残す): `reason` に理由がある (変更・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・lock・プロセス・`days` 日未満・判定できない)
 - **`orphans`** (登録の無い残骸): `.git` のファイルが無い登録を指している worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
   報告する (消すかはユーザーが決める)。根の外の残骸は見つからない
 - 消すときに使う値: `repo` (根の下で見つけた repo。submodule ならその superproject)・`git_dir` (登録を持つ git dir)・`wt_tool` (repo の直下の `bin/wt`。在れば

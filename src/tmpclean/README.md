@@ -32,8 +32,10 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
 - 測るもの: 未コミットの変更と無視されたファイル (`status --ignored=matching`)、参照の無くなる commit (`rev-list HEAD --not --branches --remotes`)、
   途中の操作 (rebase・merge・cherry-pick・revert・bisect)、lock、最後に触った時刻 (`<git-dir>/index` の mtime)、中で動くプロセス (`lsof -d cwd`。
   path と一致するか path + `/` で始まるもの)、大きさ。参照の無くなる commit があれば origin/HEAD (無ければ origin/master・origin/main) と比べる
-- git は全部 `--no-optional-locks` で打つ (status が index を書き戻すと、最後に触った時刻が今になり、他人の worktree に index.lock を作る)
-- 区分: `keep` (変更・途中の操作・lock・プロセス・N 日未満・判定できない) → `ask` (参照の無くなる commit か、無視されたファイルがある。
+- git は全部 `subproc.GitArgs` を通す (`--no-optional-locks` で、status が index を書き戻して最後に触った時刻を今にするのと、他人の worktree に index.lock を作るのを止める。
+  数える repo の設定の `core.fsmonitor` なども走らせない)。status はさらに `GitRepoArgs` で repo のローカルの filter を止め、`--ignore-submodules=dirty` で
+  submodule の中の git を起こさない。その分 submodule の中の変更は数えないので、submodule を初期化した worktree (`has_submodules`) は `keep`
+- 区分: `keep` (変更・途中の操作・submodule・lock・プロセス・N 日未満・判定できない) → `ask` (参照の無くなる commit か、無視されたファイルがある。
   `git worktree remove` は無視されたファイルを `--force` なしでも消す) → `candidate`。実体の無い登録は `prunable`
 - `orphans`: 根の下 (深さ 8) の `.git` ファイルのうち、gitdir が `<git dir>/worktrees/<名前>` を指し、その dir が無いもの (相対の gitdir は `.git` の dir から解決する)
 - `complete` が false なら `failures` に失敗した枝 (読めない dir・git の失敗・lsof の失敗) がある。0 件と未完了を分けて読む。無い根は `skipped_roots` に出し、失敗に数えない
