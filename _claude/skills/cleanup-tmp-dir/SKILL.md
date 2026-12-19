@@ -68,8 +68,9 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    質問が無ければ手順 7 の報告に書いて、tmpclean は移さないと添える。`DerivedData の entry の形でない` は `<名前>-<28 字の hash>` の形でない dir 全部に付く
    (Xcode のキャッシュの `CompilationCache.noindex`・`ModuleCache.noindex` のほか、人が置いた dir も入る)。持ち主が分からないものは、info.plist の有無で
    理由が分かれるので、`kept_detail (` で始まり `持ち主が分からない` を含む行をまとめて数える (`kept (` の行と足すと重なる)。
-   `kept_detail` の bytes はファイルの大きさの合計で、ハードリンク・clone を重ねて数えるので、手順 2 の `du -sh` と比べたり足したりしない
-   (2026-12-19: du で 51 GB の DerivedData で候補 0 件、`kept_detail` では `CompilationCache.noindex` だけで約 40 GB だった)。
+   `kept_detail` の bytes はファイルの大きさの合計で、空く容量ではない (ハードリンク・圧縮・sparse のファイルで `du` と違い、理由ごとに足すと du の合計を超える)。
+   上位のパスは見せる前に `du -sh <path>` で測り、その値を出す (2026-12-19: du で 51 GB の DerivedData で候補 0 件、`kept_detail` の bytes では
+   `CompilationCache.noindex` が約 40 GB、持ち主が分からない分が約 29 GB だった)。
    ユーザーが消したいと言っても Claude は消さない (冒頭の 🚨)。どの dir かと、消したときの代償 (Xcode のキャッシュなら作り直す間ビルドが遅くなる。人が置いた dir は中身による) を伝えてユーザーに渡す。
    rc≠0 なら止まった理由が出力の `止めた:` の行にある (rc=2 = 生きている claude を見分けられない等、rc=3 = 実行環境の失敗)。理由を伝えて先へ進まない。
    ただし `止めた:` が claude の cwd・project の行 (`session` を止める判定。`src/tmpclean/README.md` の「判定不能で止める」) なら、
@@ -156,20 +157,20 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
 
 - **根拠あり**: テストのコード (`*Tests*`・`*_test.go`・`test/`・`tests/` の下) に、その形の完全な名前を UUID と連結して suite・domain を作る箇所がある
   (`"test.favorites.\(UUID().uuidString)"`・`"SyncLogStoreTests-" + UUID().uuidString` の形)。今のコードに無くても、repo の issue か git の履歴
-  (`git log -S '<接頭辞>'`) に、その形を作っていたテストの helper の記録があれば根拠にしてよい。どちらも出典 (repo・パス・行か issue 番号) を表に書く。
+  (下の `git log -S`) に、その形を作っていたテストの helper の記録があれば根拠にしてよい。どちらも出典 (repo・パス・行か issue 番号) を表に書く。
   今のコードで 0 件の形は多い (テストが共通の helper に寄せ直されると、型名の接頭辞が消える。2026-12-19 は根拠ありの 18 形のうち 14 形が履歴でだけ見つかった)。
   今のコードに名前を組み立てる箇所が無い形 (出てくるのが文書・helper の記録でない issue・コメント・assert だけのものを含む) は、根拠なしと決める前に履歴を引く。履歴を引く repo は、`rg` がヒットした repo と、接頭辞の型名・bundle id が
   属する repo。決まらなければ下の「worktree の数え方と分け方」と同じ列挙で、根の下の全 repo と submodule (submodule の履歴は親からは引けないので、その checkout で打つ)。
   repo ごとに `git -C <repo> log -S'<接頭辞>' --reverse --format='%h %ad %s' --date=short origin/HEAD` (無ければ `origin/master` か `origin/main`。手元の HEAD と
   submodule の pin は古いことがある) で接頭辞が増減した commit を古い順に出し、`git show <commit>` の `+` の行を全部見る。テストのパスで UUID と連結する箇所があれば
-  根拠あり、production のパスでその名前を組み立てていた commit があれば (テストの行があっても) 根拠なしにする。履歴で見つけた形の出典には repo・commit の SHA・パスを書く
-- **根拠なし**: 接頭辞が出てくるだけのもの (掃除の対象から断る assert・コメント・文書)・production のコードが同じ接頭辞の名前を組み立てているもの
+  根拠ありの候補、production のパスでその名前を組み立てていた commit があれば根拠なし (下の根拠なしの定義を履歴にも当てる)。履歴で見つけた形の出典には repo・commit の SHA・パスを書く
+- **根拠なし**: 接頭辞が出てくるだけのもの (掃除の対象から断る assert・コメント・文書)・production のコードが同じ接頭辞の名前を組み立てているもの (履歴を引いて、組み立てていた commit を見つけたものを含む。どの repo の production でも同じ)
   (アプリの profile の suite など。テストも同じ接頭辞を使っていても根拠なしにする)・どこにも出てこないもの
 - helper が名前を組み立てる形 (`<接頭辞>.<テストの関数名>.<UUID>` など。完全な名前はどこにも書かれていない) は、次の 2 つが揃えば根拠ありにしてよい:
   helper の生成規則がコードか issue に記録されている / その接頭辞を production のコードが 1 か所も使っていない (テスト以外を `rg --fixed-strings` で引いて 0 件)。
   表の出典に両方を書く。接頭辞が一致するだけ (生成規則の記録が無い) の形は根拠なしのまま
 - 形が数十を超えるなら、形ごとの検索を 1 本のスクリプトにまとめ、形・区分・出典を `<D>/prefs-evidence.tsv` に残す (質問の表と、後から区分を確かめ直すときの出典になる)
-- 1 つの形を両方の repo が作っていてもよい (根拠はどちらか 1 つで足りる)。根拠なしの形は候補にしない
+- 1 つの形を両方の repo が作っていてもよい (根拠はどちらか 1 つで足りる。ただし、どれかの repo の production が組み立てている・組み立てていたなら根拠なし)。根拠なしの形は候補にしない
 
 ## worktree の数え方と分け方
 
