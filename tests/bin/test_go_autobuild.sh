@@ -1380,6 +1380,7 @@ no_locale() { env -u LANG -u LC_ALL -u LC_COLLATE -u LC_CTYPE "$@"; }
 glob_order() {  # $1=呼び出し側で先に打つコマンド → src/tool の x*.go の並び
   no_locale zsh -c 'eval "$2"; cd "$1" && print -n -- x*.go' zsh "$LOC_ROOT/src/tool" "$1"
 }
+# 前提が崩れたら (漏れを直した zsh) 黙って通さずに落とす: 下の E2E がこの退行を見なくなるので、テストの作りを見直す合図にする
 [[ "$(glob_order '')" != "$(glob_order 'leak() { local LC_ALL=en_US.UTF-8; :; }; leak')" ]] \
   || fail "前提: この zsh では local LC_ALL が照合順を漏らさない ($(zsh --version))。下の 2 つの検査はこの形の退行を見ない。漏れを作る別の手を探す"
 ok "前提: local LC_ALL=en_US.UTF-8 から戻った後も glob の並びが変わる (この zsh で再現する)"
@@ -1389,10 +1390,14 @@ loc_fp() {  # $1=呼び出し側で先に打つコマンド → 指紋
 }
 loc_fp_plain="$(loc_fp '')"
 [[ "$loc_fp_plain" == *"/x.go "* && "$loc_fp_plain" == *"/x_y.go "* ]] || fail "指紋に fixture の x.go と x_y.go が入っていない: $loc_fp_plain"
+# バイト順であることも見る: 並べ直しが漏れた後の locale で走ると、どの呼び方でも同じ (UTF-8 の) 並びになり、下の一致だけでは区別できない
+[[ "$loc_fp_plain" == *"/x.go "*"/x_y.go "* ]] || fail "指紋の並びがバイト順でない (x.go が x_y.go より後): $loc_fp_plain"
 [[ "$(loc_fp 'leak() { local LC_ALL=en_US.UTF-8; :; }; leak')" == "$loc_fp_plain" ]] \
   || fail "照合順を漏らす関数を先に呼ぶと指紋が変わる"
 [[ "$(loc_fp 'export LC_ALL=en_US.UTF-8')" == "$loc_fp_plain" ]] \
   || fail "呼び出し側の LC_ALL=en_US.UTF-8 で指紋が変わる"
+[[ "$(loc_fp 'export LC_ALL=C')" == "$loc_fp_plain" ]] \
+  || fail "呼び出し側の LC_ALL=C で指紋が変わる"
 ok "指紋は、照合順の漏れと呼び出し側の locale で変わらない"
 
 # 本番の形: ビルドした直後に --no-build で起こせる (hook は --no-build で起こし、古いと何もしない)
