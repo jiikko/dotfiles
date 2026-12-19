@@ -877,7 +877,8 @@ func sameDir(a, b string) bool {
 	return os.SameFile(fa, fb)
 }
 
-// keepOuterWorktrees は、中に自分のもの以外の `.git` (dir・ファイル・symlink) か bare repo の形を持つ worktree を残す。
+// keepOuterWorktrees は、git worktree remove が自分の外のものまで消す candidate / ask を残す: path が symlink (先の中身を消す)・
+// 中に同じ走査の別の行がある・中に自分のもの以外の `.git` (dir・ファイル・symlink) か bare repo の形がある。
 // git worktree remove は中を丸ごと消し、中のものが外側の無視された dir (.claude/worktrees/ など) にあると、外側の status には `!!` の 1 行しか出ない。
 // 根の走査の一覧 (深さの上限・bare の名前の形・.git のファイルの repo を含まない) で代えない。一覧に無いことは中に無いことを示さない
 func (s *wtScan) keepOuterWorktrees() {
