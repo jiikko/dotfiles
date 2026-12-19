@@ -36,6 +36,7 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/sync v0.22.0 // indirect
 	ratelimit v0.0.0
+	safefs v0.0.0
 	subproc v0.0.0
 )
 

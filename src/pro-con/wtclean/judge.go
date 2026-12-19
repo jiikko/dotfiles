@@ -42,6 +42,7 @@ import (
 	"pro-con/card"
 	"pro-con/gitx"
 	"pro-con/store"
+	"safefs"
 )
 
 // Action は 1 個の worktree をどうするか。
@@ -382,8 +383,7 @@ func usedElsewhere(all []worktree, w worktree) bool {
 // (🚨 APFS は既定で大文字小文字を区別しないので、session の cwd が PC-C-001 と書かれていても同じ dir。区別する volume では
 // 別の dir も「その下」と読むが、消さない側に倒れるだけ)。
 func within(p, dir string) bool {
-	p, dir = strings.ToLower(resolve(p)), strings.ToLower(resolve(dir))
-	return p == dir || strings.HasPrefix(p, dir+string(filepath.Separator))
+	return safefs.Within(strings.ToLower(resolve(p)), strings.ToLower(resolve(dir)))
 }
 
 func samePath(a, b string) bool {
