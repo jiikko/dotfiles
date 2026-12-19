@@ -56,7 +56,8 @@ skill の手順をそのまま写した bash で、次を 1 件 1 行の TSV に
 - [x] 3 周目の直しへの 4 周目 (下の表)
 - [x] 4 周目の直しへの 5 周目 (下の表)
 - [x] 5 周目の直しへの 6 周目 (下の表)
-- [ ] 6 周目の直しへの 7 周目
+- [x] 6 周目の直しへの 7 周目 (下の表)
+- [ ] 7 周目の直しへの 8 周目
 - [ ] skill の整合チェック 3 観点と `bin/skill-eval cleanup-tmp-dir`
 
 ### 設計で決めたこと
@@ -200,6 +201,22 @@ git dir でないものを指す `.git` のファイルは辿らず、登録の�
 壊せなかった (レビュアーの記録): 中の symlink の dir の先にある repo (remove は link だけを消す) / 中の読めない dir (この再現では measure が先に keep にしたので、nestedRepo の読めない所の扱いはコードから読んだだけ) / WalkDir の SkipDir・SkipAll の誤用 / counted・sameDir (コードから読んだだけ)。
 所要 (レビュアーの実測): 無視された dir に 90,301 個の dir を置いた worktree で、5 周目の前 4.3〜4.5 秒・後 6.5 秒 (交互に 2 回ずつ)。dir の数に比例して増え、止まる形は無かった。
 直した後に、変えた判定ごとに実装を壊して確かめた (4 本: symlink の判定を外す・行の判定を外す・prunable の行を除く・`.git` を完全一致で比べる。全部狙ったテストが落ちた)。
+
+### 敵対的レビュー 7 周目 (opus、2026-12-20。6 周目の直しを攻めさせた。P1 1・P2 1・P3 4)
+
+| 指摘 | 対応 |
+|---|---|
+| P1 linked worktree では submodule を初期化せず空の dir を作る。そこに置いたファイルは `git status` (`--ignored` でも) に出ず、`git worktree remove` は rc=0 で消す (再現。前からある穴) | index の gitlink (mode 160000) の dir に中身があれば keep (`submodule_dirs`) |
+| P2 ask の「branch に残して消す」で、`refs/worktree/*` にだけある commit を失う (attic は HEAD の 1 点で作り、作った後に数え直さない。再現) | skill の手順 6: attic を作った後に取り直し、その行の `unique` が 0 になったものだけを消す |
+| P3 6 周目の `.git` の大小の比べ方が、直下の `.GIT` (大小を区別する volume の上の別の repo) も自分の `.git` と読む退行を入れた (再現) | 自分のものと読むのは直下のちょうど `.git` だけ。repo は大小を区別しない volume・worktree は dmg の上、の形で keep を確かめた |
+| P3 親の dir が読めない (EACCES) worktree を、dir が在るのに prunable にする (登録を消すと index・reflog を失う。再現) | Lstat が「無い」以外で失敗したら「判定できない」(keep・failures) |
+| P3 prunable の ask では attic の HEAD を引けない (`git -C <無い path>` が落ちる。branch を作れずに止まるので失うものは無い) | JSON に `registration` (登録の dir) を出し、skill は `git --git-dir=<registration> rev-parse HEAD` で引く |
+| P3 消す直前の取り直しが区分しか比べない (ask の `ignored`・`unique` が承認の後に増えても消える。コードから読んだだけ) | skill の手順 6: 区分が同じでも、`dirty`・`ignored`・`hidden`・`unique` が承認したときより増えていたら消さずに承認を取り直す |
+
+壊せなかった (レビュアーの記録): `refs/worktree/a/b` の入れ子の名前 (unique に数える) / dir が無く lock された登録 (keep) / 別の登録を指す `.git` (git の validate_worktree が拒む) / 大小を区別しない volume の `.GIT` / sparse-checkout (hidden で keep)。
+未確認リスク (レビュアーが試していない・コードから読んだだけ。再現してから直す): worktree の中の無視された mount point を ask で承認すると、mount した volume の中身まで消えるか /
+`NOTES_MERGE_WORKTREE` (notes の merge の途中) が `wtOps` に無い / 中に書き込めない (0555) dir があると、remove は作業木の削除が途中で失敗しても登録を消すか (skill の「rc≠0 なら消さずに報告」と食い違う)。
+直した後に、実装を壊して確かめた (2 本: 中身のある gitlink を見ない・Lstat の失敗を全部「無い」と読む。2 本目は最初の当て方が同じ字面の別の行に当たって緑のまま通ったので、狙いの行に絞って当て直して赤を見た)。
 
 ### 本物の根で回した結果 (2026-12-19、`~/src`・`~/dotfiles`)
 
