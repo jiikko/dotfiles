@@ -378,7 +378,7 @@ func (fl file) hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]boo
 	return unguarded
 }
 
-// zeroValue は値の無い宣言 (`var a []string`) の値。守られた値とも守られていない値とも数えない (後の代入で決める)。
+// zeroValue は値の無い宣言 (`var a []string`) の値。扱いはパッケージの doc の変数の判定。
 var zeroValue ast.Expr = &ast.Ident{Name: "zero value"}
 
 // isStringSlice は複合リテラルの型が []string か (コマンドの引数の slice。map・構造体のリテラルは起動の引数と見ない)。
@@ -391,7 +391,7 @@ func isStringSlice(t ast.Expr) bool {
 	return ok && id.Name == "string"
 }
 
-// assignedValues は scopes の中で name に入る値。多値の代入 (`a, err := f()`) の右辺 1 つは、先頭の変数への代入だけを f() とみなす。
+// assignedValues は scope の中で name に入る値。多値の代入 (`a, err := f()`) の右辺 1 つは、先頭の変数への代入だけを f() とみなす。
 // 値を決められないもの (多値の 2 つ目以降・range・引数・名前付きの返り値・受け手) は nil で返す (呼び出し側が「通していない」と数える)。
 func assignedValues(scope ast.Node, name string) []ast.Expr {
 	var vals []ast.Expr
