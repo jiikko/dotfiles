@@ -122,4 +122,7 @@ zoom 中に作った floating pane だけが、消えるときにサーバを落
   - r6-1 (toast の stub は `$` の escape の退行を見ない) → 採らない。escape は test_float_new_pane.sh が本物の tmux で見ている (`$` の escape を外す変異で赤)
   - 直しへの変異 4 本は全部赤: 改行の escape を外す → 「引数が変わった」/ conf の unzoom を外す → 「prefix * が zoom を解いてから new-pane する形になっていない」/
     float-guard: の印を消す → 「zoom の判定を通さずに new-pane を呼んでいる」/ toast で作らなかったときに exit する → 「fallback へ回っていない」
-- [ ] make test: 直した木の 1 回目は test_tmux.sh を含めて tmux のテストは緑、lint の 2 つ (sleep の印・コメントの issue 番号) が赤 → 直した
+- [x] make test: 直した後の木 (c1c10957d 以降) で全体の run を 7 回回し、test_tmux.sh は 7 回とも緑 (直す前は 11 回中 3 回赤)。
+  赤だった 3 回はどれも lint だけで、その場で直した (sleep の印・コメントの issue 番号・pipefail の下の `| grep -q`)。最後の 5 回の間、
+  `~/Library/Logs/DiagnosticReports/tmux-*.ips` は 17 件のまま増えなかった (2026-12-20〜21)
+- 残すもの: tmux を 3.7c 以上 (Homebrew は 3.8a) に上げるかは決めていない。上げたら lib の判定と _tmux.conf の prefix * の上書きを外せる (lib のコメントに手順)
