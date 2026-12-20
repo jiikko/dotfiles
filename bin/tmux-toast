@@ -129,12 +129,14 @@ if grep -q -- '-X x-position' <<< "$(tmux list-commands new-pane 2>/dev/null)"; 
   # 積まれる (end-to-end で実測 2026-08-21。発火因子は終了コードで、stderr 単独では積まれない)。
   # 下の fallback 経路は「非 0 や stderr を返さないこと」と自ら明記しており、ここだけ非対称だった。
   # zoom 中の window には作らない (tt_float_new_pane が空を返す)。zoom 中に作った floating pane は消えるときに tmux 3.7b の
-  # サーバを落とす (lib の 🚨)。通知は装飾なので、zoom 中は出さない
+  # サーバを落とす (lib の 🚨)。作らなかったときは下の fallback (クライアント tty へ直接描画) で出す。黙って捨てると、
+  # zoom 中のペーストの通知 (-F) も消える
   pane_id=$(tt_float_new_pane -- -d -P -F '#{pane_id}' -x "$box_w" -y "$box_h" -X "$x" -Y "$y" \
     -s "fg=colour${fg},bg=colour${bg}" \
     -R "fg=colour${fg},bg=colour${bg}" \
     -- sh -c 'printf "\n  %s" "$1"; sleep "$2"' tmux-toast "$msg" "$duration" 2>/dev/null) || exit 0
-  [ -n "$pane_id" ] || exit 0
+fi
+if [ -n "${pane_id:-}" ]; then
   # -e 除外用に toast pane の id を記録 (この pane の pane-exited は通知しない)
   # 🚨 **追記は -a (append) で tmux 側にやらせる**。読んで書き戻す形は競合する:
   # 2 本同時に走ると両方が同じ値を読み、後勝ちで片方の id が消えて除外を抜ける
@@ -153,7 +155,7 @@ if grep -q -- '-X x-position' <<< "$(tmux list-commands new-pane 2>/dev/null)"; 
   exit 0
 fi
 
-# --- fallback: クライアント tty へ直接描画 (floating panes 非対応 tmux) -----
+# --- fallback: クライアント tty へ直接描画 (floating panes 非対応 tmux・zoom 中の window) -----
 # 表示先クライアントが無い (detached サーバ / headless テスト等) なら黙って exit 0 する。
 # 🚨 ここで非 0 や stderr を返さないこと: after-split-window / pane-exited hook の
 # run-shell はエラー出力をアクティブ pane の view-mode として積み、tmux 3.4 では

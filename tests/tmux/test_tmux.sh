@@ -336,6 +336,21 @@ if ! grep -qF -- "-e $tf_env=f " <<< "$tf_bind"; then
 fi
 print "[test-tmux:zsh] ok: treefiler の popup は閉じるキー f を $tf_env で渡す"
 
+# prefix * (tmux の既定は素の new-pane) は、zoom 中なら先に unzoom してから作る。zoom 中に作った floating pane が消えると
+# tmux 3.7b のサーバが落ちる。conf の bind は if-shell のジョブが非同期で置くので、置かれるのを待つ。new-pane の無い tmux では bind しない
+if "${TMUX_CMD[@]}" list-commands new-pane >/dev/null 2>&1; then
+  print "[test-tmux:zsh] checking prefix * unzooms before creating a floating pane"
+  star_bind() { "${TMUX_CMD[@]}" list-keys -T prefix 2>/dev/null | grep -E -- '-T prefix +\* ' }
+  star_bound() { star_bind >/dev/null }
+  star=""
+  if tt_wait_until star_bound; then star=$(star_bind); fi
+  if [[ "$star" != *'if-shell -F "#{window_zoomed_flag}" "resize-pane -Z" \; new-pane'* ]]; then
+    print -u2 -r -- "[test-tmux:zsh] prefix * が zoom を解いてから new-pane する形になっていない: ${star:-(bind なし)}"
+    exit 1
+  fi
+  print "[test-tmux:zsh] ok: prefix * は zoom を解いてから new-pane する"
+fi
+
 # 新しいサーバを見るだけでは、以前の conf で bind -n C-f を読んだ稼働中のサーバ (他のマシン) に残る形を検出できない。
 # 残った状態を作ってから reload し、外れることを見る。
 print "[test-tmux:zsh] checking conf reload removes a stale root C-f bind"

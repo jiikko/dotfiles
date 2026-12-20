@@ -9,7 +9,7 @@
 #     (記録をやめると、この toast pane 生成が呼ぶ hook 側の抑止が外れて無限増殖に戻る)
 #   - floating pane 経路: new-pane に -d (フォーカス非奪取) と、メッセージの表示セル幅
 #     (東アジア文字=2セル) から計算した右下座標が渡ること
-#   - zoom 中の window には floating pane を作らず、pane id も記録しない (作ると消えるときに tmux 3.7b のサーバが落ちる)
+#   - zoom 中の window には floating pane を作らず、pane id も記録せず、fallback の描画で出す (作ると消えるときに tmux 3.7b のサーバが落ちる)
 #   - fallback 経路 (floating 非対応 tmux): クライアント tty へ直接描画し、
 #     表示終了後に refresh-client で消すこと
 #   - tmux 外では非 0 で終わる / メッセージ無しは usage (exit 2)
@@ -240,6 +240,12 @@ if [ "$rc" = 0 ] && grep -q "^tmux if-shell -F #{window_zoomed_flag}" "$CALLS" &
   ok "zoom 中: new-pane を呼ばずに exit 0"
 else
   ng "zoom 中: rc=$rc / 呼び出し: $(grep -E 'if-shell|new-pane' "$CALLS" || echo '(なし)')"
+fi
+# 作らなかった通知は捨てずに fallback (クライアント tty への直接描画) へ回す (zoom 中のペーストの通知を消さない)
+if sed -n '/^tmux if-shell -F #{window_zoomed_flag}/,$p' "$CALLS" | grep -q 'display-message -p #{client_tty}'; then
+  ok "zoom 中: fallback の描画へ回す"
+else
+  ng "zoom 中: fallback へ回っていない (通知が黙って消える): $(cat "$CALLS")"
 fi
 if grep -q -- 'set-option -ag @tmux_toast_pane' "$CALLS"; then
   ng "zoom 中: 作っていない pane の id を記録した"

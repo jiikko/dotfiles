@@ -159,7 +159,9 @@ create_panel() {
     -s 'fg=colour252,bg=colour233' -R 'fg=colour240' \
     -- "$SELF" render)" || return 1
   # zoom 中の window には作らない (空の出力)。zoom 中に作った floating pane は、window の切り替えで消すときに
-  # tmux 3.7b のサーバを落とす (lib の 🚨)。on の状態は残し、次の window の切り替えの follow が作る
+  # tmux 3.7b のサーバを落とす (lib の 🚨)。on の状態は残し、次の follow (window・session の切り替え・attach) が作る。
+  # 作らなかったときも上の mark_busy は書いたままで、その 3 秒の間の toast が抑止される。mark_busy を作るかどうかが
+  # 決まった後へ動かさない: 判定は作成と同じ tmux の呼び出しの中にあり、hook は new-pane の実行中に発火するので間に合わない
   [ -n "$pid" ] || return 0
   tmux set-option -g @agent_panel_pane "$pid"
   # 入力を無効化 (select-pane -d = input off)。M-hjkl の方向移動でパネルに乗っても

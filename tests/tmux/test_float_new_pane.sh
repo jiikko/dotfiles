@@ -17,20 +17,33 @@ fails=0
 ok() { printf '✓ %s\n' "$1"; }
 ng() { printf '✗ %s\n' "$1"; fails=$((fails + 1)); }
 
-# (0) floating pane を作る呼び出しは lib の tt_float_new_pane だけにある (tmux が無い環境でも見る)。
-# lib を通らずに new-pane を呼ぶと、zoom の判定を飛ばして同じ形でサーバを落とす。
+# (0) floating pane を作る呼び出しは lib の tt_float_new_pane か、直前の行に `float-guard:` の印のある行だけにある
+# (tmux が無い環境でも見る)。zoom の判定を飛ばして new-pane を呼ぶと、同じ形でサーバを落とす。印は、同じコマンド列の中で
+# zoom を解いてから作る形 (_tmux.conf の prefix *) に付ける。
 # 検出しない形: new-pane を変数・別名 (alias / command-alias) で組む呼び出し、bin・scripts・_tmux.conf の外のファイル
 LIB_REL="scripts/lib/tmux_float_geometry.sh"
 newpane_re='(^|[[:space:]"'"'"'(;=])(new-pane|newp)([[:space:]"]|$)'
 hits=$(git -C "$ROOT_DIR" grep -nE "$newpane_re" -- bin scripts _tmux.conf \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -v 'list-commands new-pane') || :
+outside=""
+guarded=0
+while IFS=: read -r f n _; do
+  [ -n "$f" ] && [ "$f" != "$LIB_REL" ] || continue
+  if [ "$n" -gt 1 ] && sed -n "$((n - 1))p" "$ROOT_DIR/$f" | grep -q 'float-guard:'; then
+    guarded=$((guarded + 1))
+  else
+    outside+="$f:$n"$'\n'
+  fi
+done <<< "$hits"
 if ! grep -q "^$LIB_REL:" <<< "$hits"; then
   ng "前提: lib の new-pane の行を検出できない (検出の形が壊れている)"
-elif outside=$(grep -v "^$LIB_REL:" <<< "$hits"); then
-  ng "lib の外で new-pane を呼んでいる (tt_float_new_pane を通す):
+elif [ -n "$outside" ]; then
+  ng "lib の外で、zoom の判定を通さずに new-pane を呼んでいる (tt_float_new_pane を通すか、zoom を解いてから作って float-guard: の印を付ける):
 $outside"
+elif [ "$guarded" -lt 1 ]; then
+  ng "前提: _tmux.conf の prefix * の float-guard: の行を検出できない (検出の形が壊れている)"
 else
-  ok "new-pane を呼ぶのは lib の tt_float_new_pane だけ"
+  ok "new-pane を呼ぶのは lib の tt_float_new_pane と float-guard: の印のある $guarded 行だけ"
 fi
 
 command -v "$TMUX_BIN_PATH" >/dev/null 2>&1 || {
@@ -69,9 +82,9 @@ GEOM=(-x 60 -y 3 -X 100 -Y 40)
 "${T[@]}" new-session -d -s s -x 200 -y 50 'sleep 600' || { ng "隔離サーバを起こせない"; exit 1; }
 
 # (1) zoom していない window には作り、引数は 1 byte も変わらずに届く
-# 先頭の ~ (ホームのパスへの展開)・改行・二重引用符・$ (環境変数の展開)・\ を含める
+# 先頭の ~ (ホームのパスへの展開)・改行 (後ろの空白は落ち、後ろの # はコメントになる)・二重引用符・$ (環境変数の展開)・\ を含める
 # shellcheck disable=SC2016 # $HOME を展開させずに渡し、届いた後も展開されていないことを見る
-msg='~root/x a"b $HOME \c '"'"'d; e #{pane_id} ~x'$'\n''2 行目'
+msg='~root/x a"b $HOME \c '"'"'d; e #{pane_id} ~x'$'\n''   2 行目'$'\n''#3 行目'
 out="$WORK/msg"
 before=$(pane_count)
 # shellcheck disable=SC2016 # $1 / $2 は pane の中の sh が展開する
@@ -124,6 +137,19 @@ if [ "$rc" -eq 0 ] && [ -z "$pid3" ] && [ "$(pane_count)" -eq "$before" ]; then
   ok "zoom 中の window には作らず、何も出さずに rc=0"
 else
   ng "zoom 中の window: rc=$rc pane=[$pid3] pane の数 $before → $(pane_count)"
+fi
+# (4) 対象を渡さない形 (toast の呼び方) でも、zoom 中の window には作らない
+if [ -x /bin/bash ]; then
+  before=$(pane_count)
+  pid4=$(REAL_TMUX="$REAL_TMUX" SOCK="$SOCK" LIB="$LIB" /bin/bash -uc '
+    tmux() { "$REAL_TMUX" -L "$SOCK" -f /dev/null "$@"; }
+    . "$LIB"
+    tt_float_new_pane -- -d -P -F "#{pane_id}" -x 60 -y 3 -X 100 -Y 40 -- true' 2>&1); rc=$?
+  if [ "$rc" -eq 0 ] && [ -z "$pid4" ] && [ "$(pane_count)" -eq "$before" ]; then
+    ok "対象を渡さない形でも zoom 中の window には作らない"
+  else
+    ng "対象を渡さない形の zoom 中: rc=$rc 出力 [$pid4] pane の数 $before → $(pane_count)"
+  fi
 fi
 # sleep-ok: negative: 作っていれば pane が抜けてサーバが落ちる。落ちないことは待つ条件が無いので時間で見る
 sleep 1
