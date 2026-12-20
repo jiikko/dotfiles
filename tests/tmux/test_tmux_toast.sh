@@ -242,7 +242,7 @@ else
   ng "zoom 中: rc=$rc / 呼び出し: $(grep -E 'if-shell|new-pane' "$CALLS" || echo '(なし)')"
 fi
 # 作らなかった通知は捨てずに fallback (クライアント tty への直接描画) へ回す (zoom 中のペーストの通知を消さない)
-if sed -n '/^tmux if-shell -F #{window_zoomed_flag}/,$p' "$CALLS" | grep -q 'display-message -p #{client_tty}'; then
+if grep -q 'display-message -p #{client_tty}' <<< "$(sed -n '/^tmux if-shell -F #{window_zoomed_flag}/,$p' "$CALLS")"; then
   ok "zoom 中: fallback の描画へ回す"
 else
   ng "zoom 中: fallback へ回っていない (通知が黙って消える): $(cat "$CALLS")"

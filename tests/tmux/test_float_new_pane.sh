@@ -29,7 +29,7 @@ outside=""
 guarded=0
 while IFS=: read -r f n _; do
   [ -n "$f" ] && [ "$f" != "$LIB_REL" ] || continue
-  if [ "$n" -gt 1 ] && sed -n "$((n - 1))p" "$ROOT_DIR/$f" | grep -q 'float-guard:'; then
+  if [ "$n" -gt 1 ] && grep -q 'float-guard:' <<< "$(sed -n "$((n - 1))p" "$ROOT_DIR/$f")"; then
     guarded=$((guarded + 1))
   else
     outside+="$f:$n"$'\n'
