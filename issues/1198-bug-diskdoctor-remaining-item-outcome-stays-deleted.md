@@ -70,3 +70,12 @@ diskdoctor の CLI は `disk.Delete` を呼ばない (呼び出し元は glogx �
 - [x] 本文の反証レビュー (codex luna-max): P2 2 件 (パスだけの照合で作り直しを残りと読む・確かめられない経路が範囲の外)・P3 1 件 (読み手とテストの一覧) を全部入れた。中心の不具合と呼び出し元の記述は反証できなかった
 - [x] worktree の `make test`: 1 回目は `tests/tmux/test_tmux.sh` が「terminal-features does not grow on conf reload」の検査でメッセージを出さずに落ちた (rc=2)。
   この変更は Go の doctor のコードだけで `_tmux.conf` に触れない。単独で 2 回 (zsh) は緑、`make test` の 2 回目も緑 (2026-12-20)。既知の issue は無い (`terminal-features` で issues/ を探した)
+- [x] codex-review (luna-max。検出 1 周 + 反証 5 周 + 集約。対象は 49b05365d..8581844b8)。台帳は 5 件 (P2 1・P3 4)、却下 0。全部を直した
+  (fix(doctor): codex-review の指摘どおり、カタログが引けない経路でも項目を「削除した」のまま残さず、確かめの書き換えをテストで守る / test(glogx): コピー用のログのテストに消えた項目を混ぜ、項目の結末を Entry の結末で塗る退行を捕まえる):
+  - r1-1 (P2) カタログに無い ID で走査し直せない経路で項目が `Deleted` のまま → 実行した項目に「確かめられなかった」印を付ける (Entry は今までどおり `Failed`)
+  - r3-1 走査し直しが途中で終わった経路の印をテストが守らない → ok でない経路と `markUnverifiable` にまとめ、片方だけ印を落とす形をなくした (テストは ok でない経路の `TestDeleteBlockedRescanIsIncomplete`)
+  - r3-2 削除の記録の JSON に書き換えた後の項目が残ることを確かめていない → `TestDeleteCLIDoesNotRemovePath` で記録を読んで確かめる
+  - r6-1 glogx のコピー用のログの未完了の項目の行 → `TestDeleteResultCopiesIncompleteItemWithReason` (同じ Entry に消えた項目を混ぜ、項目の結末を Entry の結末で塗る退行を捕まえる)
+  - r6-2 `(dev, ino)` を持たない行の照合 → `TestSameOrUnknownIdentity`
+  - 変異 4 本 (カタログの経路の印を外す・`markUnverifiable` の印を外す・照合できない側を「違う」に倒す・コピー用のログで項目の結末の代わりに Entry の結末を出す) は全部が狙ったテストで赤。
+    最後の変異は、テストの Entry と項目がどちらも未完了だった最初の形では緑のまま通ったので、テストに消えた項目を混ぜて直した
