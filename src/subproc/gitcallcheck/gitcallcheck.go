@@ -10,18 +10,23 @@
 //
 // 脅威モデル: うっかりの通し忘れを止める。意図的な迂回は対象外。
 //
-// 変数の判定は保守的な側に倒す: 外側の関数 (FuncDecl か、package の変数の宣言。中の関数リテラルも含む) の中の、同じ名前への代入・
-// 引数・名前付きの返り値と、同じ名前の package の変数の初期値を、スコープを区別せずに全部集め、全部が守られた値か自分自身 (`b = append(b, x)`) で、守られた値が 1 つ以上あるときだけ通す。
+// 変数の判定は保守的な側に倒す: 外側の関数 (FuncDecl か、関数リテラルを入れた package の変数の宣言 1 つ。中の関数リテラルも含む) の中の、
+// 同じ名前への代入・引数・名前付きの返り値を、スコープを区別せずに全部集め、全部が守られた値か自分自身 (`b = append(b, x)`) で、守られた値が 1 つ以上あるときだけ通す。
 // 引数・名前付きの返り値は値を決められないので「通していない」に数える (条件つきで GitArgs に通した引数を通さないため)。
+// 値の無い宣言 (`var a []string`) は後の代入で決めるが、自分自身への append と組むと素の値を積めるので「通していない」に数える。
+// 同じ package の変数と同じ名前は「通していない」に数える (代入が別の関数・別のファイルにありうる)。
 //
 // 通しているのに赤になる形 (書き換えて通す):
 //   - GitArgs の結果の前に足す (`append([]string{"-C", dir}, a...)`) → 足す引数を GitArgs に渡す (`GitArgs("-C", dir, ...)`)
 //   - GitArgs を自前の関数で包む → 呼び出しの側で subproc.GitArgs を通す
 //   - 別の関数・別の goroutine の引数で受けた値を使う、または同じ外側の関数の別の場所に同じ名前の素の値がある
 //   - subproc を dot import する (呼び出し先を import の path で照合するため)
+//   - GitArgs の結果を package の変数に入れて使う、または局所変数の名前が同じ package の変数と同じ → 局所変数に別の名前を付ける
+//   - `var a []string` の後に `a = append(a, …)` を挟む → GitArgs に渡す引数を先に組み、最後に 1 回 GitArgs を通す
 //
-// git を起こさないのに赤になる形: "git" で始まり、後ろに変数の値が続く呼び出し (`fs.String("git", def, …)`・`wrapErr("git", err)`)。
-// 引数の名前を変えるか、"git" を変数に入れて渡す
+// git を起こさないのに赤になる形: "git" で始まり、後ろに変数の値か `[]string` のリテラルが続く呼び出し
+// (`fs.String("git", def, …)`・`wrapErr("git", err)`・`allow("git", []string{"status"})`)。slice で引数を受ける runner と字面で区別できない。
+// "git" を変数に入れて渡す
 //
 // 検出しない形 (字面で決まらない。review で見る):
 //   - コマンド名を変数・定数で渡す (`exec.Command(gitBin, ...)`・ja-writing の oracle の LookPath で取った絶対パス)
@@ -89,6 +94,8 @@ var notLaunch = map[string]bool{
 func Scan(root string, skip ...string) (Result, error) {
 	var res Result
 	fset := token.NewFileSet()
+	byDir := map[string][]*ast.File{}
+	var dirs []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -109,9 +116,19 @@ func Scan(root string, skip ...string) (Result, error) {
 			return err
 		}
 		res.Files++
-		checkFile(fset, f, &res)
+		dir := filepath.Dir(p)
+		if _, ok := byDir[dir]; !ok {
+			dirs = append(dirs, dir)
+		}
+		byDir[dir] = append(byDir[dir], f)
 		return nil
 	})
+	for _, dir := range dirs {
+		vars := packageVars(byDir[dir])
+		for _, f := range byDir[dir] {
+			checkFile(fset, f, vars, &res)
+		}
+	}
 	sort.Slice(res.Violations, func(i, j int) bool {
 		a, b := res.Violations[i].Pos, res.Violations[j].Pos
 		if a.Filename != b.Filename {
@@ -131,15 +148,34 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// file は 1 ファイルの import の名前 (別名を含む) → import path。
+// packageVars は同じ dir の .go が宣言する package の変数の名前 (同じ package。_test.go は走査しないので含まない)。
+func packageVars(files []*ast.File) map[string]bool {
+	vars := map[string]bool{}
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.VAR {
+				continue
+			}
+			for _, sp := range gd.Specs {
+				for _, id := range sp.(*ast.ValueSpec).Names {
+					vars[id.Name] = true
+				}
+			}
+		}
+	}
+	return vars
+}
+
+// file は 1 ファイルの import の名前 (別名を含む) → import path と、同じ package の変数の名前。
 type file struct {
 	fset    *token.FileSet
 	imports map[string]string
-	pkgVars []ast.Decl // package の変数の宣言 (関数の中の同じ名前の値と一緒に集める)
+	pkgVars map[string]bool
 }
 
-func checkFile(fset *token.FileSet, f *ast.File, res *Result) {
-	fl := file{fset: fset, imports: map[string]string{}}
+func checkFile(fset *token.FileSet, f *ast.File, pkgVars map[string]bool, res *Result) {
+	fl := file{fset: fset, imports: map[string]string{}, pkgVars: pkgVars}
 	for _, im := range f.Imports {
 		p, err := strconv.Unquote(im.Path.Value)
 		if err != nil {
@@ -152,12 +188,23 @@ func checkFile(fset *token.FileSet, f *ast.File, res *Result) {
 		fl.imports[name] = p
 	}
 	for _, decl := range f.Decls {
-		if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.VAR {
-			fl.pkgVars = append(fl.pkgVars, gd)
+		// 変数を集める範囲: 関数はその FuncDecl。package の変数に入れた関数リテラルは、その変数の宣言 (ValueSpec) だけ
+		scopes := []ast.Node{decl}
+		if gd, ok := decl.(*ast.GenDecl); ok {
+			scopes = scopes[:0]
+			for _, sp := range gd.Specs {
+				scopes = append(scopes, sp)
+			}
+		}
+		for _, scope := range scopes {
+			fl.inspectCalls(scope, res)
 		}
 	}
-	for _, decl := range f.Decls {
-		ast.Inspect(decl, func(n ast.Node) bool {
+}
+
+func (fl file) inspectCalls(scope ast.Node, res *Result) {
+	{
+		ast.Inspect(scope, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
 				return true
@@ -169,7 +216,7 @@ func checkFile(fset *token.FileSet, f *ast.File, res *Result) {
 			case pkg == subprocPath && hardenedFuncs[name]:
 				// 直下の引数 (pathspec の "git" など) は git の引数で、起動ではない。引数の中の呼び出しは見る
 			default:
-				fl.checkCall(decl, call, pkg, name, res)
+				fl.checkCall(scope, call, pkg, name, res)
 			}
 			return true
 		})
@@ -297,11 +344,17 @@ func (fl file) hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]boo
 		resolving[e.Name] = true
 		defer delete(resolving, e.Name)
 		sawGuarded := false
-		for _, v := range assignedValues(append([]ast.Node{scope}, declNodes(fl.pkgVars)...), e.Name) {
+		if fl.pkgVars[e.Name] {
+			return unguarded // package の変数への代入は別の関数・別のファイルにもありうるので追わない
+		}
+		vals := assignedValues(scope, e.Name)
+		sawZero, sawSelf := false, false
+		for _, v := range vals {
 			if v == nil {
 				return unguarded
 			}
 			if v == zeroValue {
+				sawZero = true
 				continue
 			}
 			switch fl.hardenedExpr(scope, v, resolving) {
@@ -310,7 +363,13 @@ func (fl file) hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]boo
 			case guarded:
 				sawGuarded = true
 			case self:
+				sawSelf = true
 			}
+		}
+		// 値の無い宣言に自分自身への append で素の値を積める (`var a []string; a = append(a, "-C", dir)`)。守った代入が
+		// 条件つきかは流れを見ないと決まらないので、この組は通さない
+		if sawZero && sawSelf {
+			return unguarded
 		}
 		if sawGuarded {
 			return guarded
@@ -321,14 +380,6 @@ func (fl file) hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]boo
 
 // zeroValue は値の無い宣言 (`var a []string`) の値。守られた値とも守られていない値とも数えない (後の代入で決める)。
 var zeroValue ast.Expr = &ast.Ident{Name: "zero value"}
-
-func declNodes(ds []ast.Decl) []ast.Node {
-	out := make([]ast.Node, len(ds))
-	for i, d := range ds {
-		out[i] = d
-	}
-	return out
-}
 
 // isStringSlice は複合リテラルの型が []string か (コマンドの引数の slice。map・構造体のリテラルは起動の引数と見ない)。
 func isStringSlice(t ast.Expr) bool {
@@ -342,7 +393,7 @@ func isStringSlice(t ast.Expr) bool {
 
 // assignedValues は scopes の中で name に入る値。多値の代入 (`a, err := f()`) の右辺 1 つは、先頭の変数への代入だけを f() とみなす。
 // 値を決められないもの (多値の 2 つ目以降・range・引数・名前付きの返り値・受け手) は nil で返す (呼び出し側が「通していない」と数える)。
-func assignedValues(scopes []ast.Node, name string) []ast.Expr {
+func assignedValues(scope ast.Node, name string) []ast.Expr {
 	var vals []ast.Expr
 	add := func(lhs []ast.Expr, rhs []ast.Expr) {
 		for k, l := range lhs {
@@ -394,13 +445,7 @@ func assignedValues(scopes []ast.Node, name string) []ast.Expr {
 		}
 		return true
 	}
-	seen := map[ast.Node]bool{}
-	for _, sc := range scopes {
-		if !seen[sc] {
-			seen[sc] = true
-			ast.Inspect(sc, visit)
-		}
-	}
+	ast.Inspect(scope, visit)
 	return vals
 }
 

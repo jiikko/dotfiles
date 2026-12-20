@@ -21,17 +21,20 @@ func TestScanReportsExactlyTheWantLines(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s:%d", v.Pos.Filename, v.Pos.Line))
 	}
 	var want []string
-	for _, f := range []string{filepath.Join(root, "a", "a.go"), filepath.Join(root, "rv", "rv.go")} {
+	for _, f := range []string{
+		filepath.Join(root, "a", "a.go"), filepath.Join(root, "rv", "rv.go"),
+		filepath.Join(root, "rv3", "a.go"), filepath.Join(root, "rv3", "b.go"),
+	} {
 		want = append(want, wantLines(t, f)...)
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("違反の行が fixture の want と違う\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if res.Files != 2 {
-		t.Errorf("走査したファイルが %d 件 (a.go と rv.go の 2 件のはず。_test.go と subproc/ は外す)", res.Files)
+	if res.Files != 4 {
+		t.Errorf("走査したファイルが %d 件 (4 件のはず。_test.go と subproc/ は外す)", res.Files)
 	}
-	// 起動と数えるのは want の行と、通している起動 (GitCommand を含む。a.go に 9 件、rv.go に 6 件)
-	if wantCalls := len(want) + 15; res.Calls != wantCalls {
+	// 起動と数えるのは want の行と、通している起動 (GitCommand を含む。a.go に 9 件、rv.go に 6 件、rv3 に 2 件)
+	if wantCalls := len(want) + 17; res.Calls != wantCalls {
 		t.Errorf("git の起動を %d 件と数えた (%d 件のはず)", res.Calls, wantCalls)
 	}
 }
