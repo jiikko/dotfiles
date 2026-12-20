@@ -68,3 +68,5 @@ diskdoctor の CLI は `disk.Delete` を呼ばない (呼び出し元は glogx �
   - 実行の時の Incomplete の理由も上書きする (`TestMarkUnconfirmedRewritesOnlyClaimedItems`・`TestDeleteCLICancelledIsIncompleteNotFailed`)
 - 変異を当てていないもの: 走査し直しが途中で終わった (`rep.Partial`) 経路の印 (ok でない経路と同じ 1 行で、作り分けるテストが無い)
 - [x] 本文の反証レビュー (codex luna-max): P2 2 件 (パスだけの照合で作り直しを残りと読む・確かめられない経路が範囲の外)・P3 1 件 (読み手とテストの一覧) を全部入れた。中心の不具合と呼び出し元の記述は反証できなかった
+- [x] worktree の `make test`: 1 回目は `tests/tmux/test_tmux.sh` が「terminal-features does not grow on conf reload」の検査でメッセージを出さずに落ちた (rc=2)。
+  この変更は Go の doctor のコードだけで `_tmux.conf` に触れない。単独で 2 回 (zsh) は緑、`make test` の 2 回目も緑 (2026-12-20)。既知の issue は無い (`terminal-features` で issues/ を探した)
