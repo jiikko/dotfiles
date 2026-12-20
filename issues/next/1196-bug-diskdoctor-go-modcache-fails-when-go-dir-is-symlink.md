@@ -1,1 +1,0 @@
-../1196-bug-diskdoctor-go-modcache-fails-when-go-dir-is-symlink.md
