@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1676,15 +1677,95 @@ func TestDeleteVerifyMeasuresSurvivingItemNow(t *testing.T) {
 	}
 }
 
-// 元のパスに在るのが別の実体 (消えた後に作り直されたもの) なら、同意した対象は消えたと数える。
+// 元のパスに在るのが別の実体 (消えた後に作り直されたもの) なら、同意した対象は消えたと数える。ただし作り直された分が
+// 取っている場所は、解放した量から引く。
 func TestDeleteVerifyCountsReplacedItemAsGone(t *testing.T) {
 	got, _ := deleteGoModcacheWithSwap(t, func(consented string) {
 		rmFixture(t, consented)
 		mkfile(t, filepath.Join(consented, "cache", "z"), 4)
 	})
-	if got.Outcome != OutcomeDeleted || got.Freed != got.BeforeSize || len(got.Remaining) != 0 {
-		t.Errorf("outcome=%s freed=%d (走査の時 %d) remaining=%v (作り直された別の実体を、同意した対象の残りと数えている)",
-			got.Outcome, got.Freed, got.BeforeSize, got.Remaining)
+	if got.Outcome != OutcomeDeleted || len(got.Remaining) != 0 {
+		t.Errorf("outcome=%s remaining=%v (作り直された別の実体を、同意した対象の残りと数えている)", got.Outcome, got.Remaining)
+	}
+	if got.AfterSize <= 0 || got.Freed != got.BeforeSize-got.AfterSize {
+		t.Errorf("after=%d freed=%d (走査の時 %d。作り直された分の大きさを解放した量に数えている)", got.AfterSize, got.Freed, got.BeforeSize)
+	}
+}
+
+// 残った対象の今の大きさを測れなければ (中に読めない dir がある)、残っていると数え、解放した量は出さない
+// (走査の時の大きさで代わりに数えると、走査の後に増えていた分を解放した量に数える)。
+func TestDeleteVerifyReportsNoFreedWhenSurvivorUnmeasurable(t *testing.T) {
+	got, consented := deleteGoModcacheWithSwap(t, func(consented string) {
+		locked := filepath.Join(consented, "cache", "locked")
+		mkfile(t, filepath.Join(locked, "f"), 4)
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	})
+	if got.Freed != 0 || got.Outcome != OutcomeIncomplete || !slices.Contains(got.Remaining, consented) {
+		t.Errorf("freed=%d outcome=%s remaining=%v (測れない残りを抱えたまま解放した量を出している)", got.Freed, got.Outcome, got.Remaining)
+	}
+}
+
+// survivorItem は dir を走査した形の実行済みの対象にする (dev, ino は今の dir のもの)。
+func survivorItem(t *testing.T, dir string) ItemOutcome {
+	t.Helper()
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, ino, _ := statIdentity(fi)
+	return ItemOutcome{Path: dir, Outcome: OutcomeDeleted, dev: dev, ino: ino}
+}
+
+// hard link を共有する 2 つの対象が残っていたら、共有するブロックは 1 回だけ数える (du と同じ)。
+func TestVerifyUnlistedCountsSharedHardLinkOnce(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	mkfile(t, filepath.Join(a, "f"), 64)
+	if err := os.MkdirAll(b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(a, "f"), filepath.Join(b, "f")); err != nil {
+		t.Fatal(err)
+	}
+	one, err := duSize(context.Background(), a, map[[2]uint64]struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := EntryOutcome{Method: methodRM, Items: []ItemOutcome{survivorItem(t, a), survivorItem(t, b)}}
+	verifyUnlisted(context.Background(), &out, nil)
+	if out.AfterSize >= 2*one.Size || len(out.Remaining) != 2 {
+		t.Errorf("after=%d (a だけで %d。共有するファイルを 2 回数えている) remaining=%v", out.AfterSize, one.Size, out.Remaining)
+	}
+}
+
+// rm は一時名へ改名してから消すので、RemoveAll が途中で失敗した残りは一時名に在る。元のパスに無いだけで消えたと数えない。
+func TestVerifyUnlistedFindsRemainsUnderStagedName(t *testing.T) {
+	parent := t.TempDir()
+	staged := filepath.Join(parent, ".glogx-delete-0123456789abcdef")
+	mkfile(t, filepath.Join(staged, "left"), 16)
+	it := survivorItem(t, staged)
+	it.Path, it.Staged, it.Outcome = filepath.Join(parent, "cache"), filepath.Base(staged), OutcomeIncomplete
+	out := EntryOutcome{Method: methodRM, Items: []ItemOutcome{it}}
+	verifyUnlisted(context.Background(), &out, nil)
+	if out.AfterSize <= 0 || !slices.Contains(out.Remaining, staged) {
+		t.Errorf("after=%d remaining=%v (一時名に残ったものを数えていない)", out.AfterSize, out.Remaining)
+	}
+}
+
+// 測り直しは渡された ctx の期限で打ち切り、打ち切ったら「測れない」と返す (確認の上限を越えて全部を歩かない)。
+func TestVerifyUnlistedStopsAtContextDeadline(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 300 { // duSize は 256 件ごとに ctx を見る
+		mkfile(t, filepath.Join(dir, fmt.Sprintf("f%03d", i)), 1)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := EntryOutcome{Method: methodRM, Items: []ItemOutcome{survivorItem(t, dir)}}
+	if !verifyUnlisted(ctx, &out, nil) {
+		t.Errorf("期限の切れた ctx で最後まで測った: after=%d", out.AfterSize)
 	}
 }
 

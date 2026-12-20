@@ -889,6 +889,9 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 		out.Outcome, out.Reason = OutcomeFailed, "再走査できません (カタログにない ID)"
 		return
 	}
+	// 走査し直しと、それに出なかった対象の測り直し (verifyUnlisted) を合わせて VerifyTimeout に収める
+	ctx, cancel := context.WithTimeout(ctx, opt.VerifyTimeout)
+	defer cancel()
 	// 🚨 Reuse は渡さない (前回値を再利用したら「再走査で確認した」にならない)
 	rep := Scan(ctx, Options{Env: opt.Env, Run: opt.Run, BootTime: opt.BootTime,
 		Catalog: []Entry{e}, Concurrency: 1, PerEntry: opt.VerifyTimeout})
@@ -933,43 +936,24 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 		out.AfterSize += it.Size
 		out.Remaining = append(out.Remaining, it.Path)
 	}
-	// 🚨 走査し直しに出なかった対象を、それだけで「消えた」と読まない。glob の展開 (symlink の付け替え)・guard の判定が
-	// 実行の前と後で変わると、実体が残っていても候補に出てこない (確認の後に ~/go を付け替えると、go clean -modcache は
-	// 付け替えた先を消し、同意した方が残るのに全額を解放したと数えていた)。走査の時の (dev, ino) を持つ対象は、同じ実体が
-	// 元のパスにまだ在るかを確かめる。(dev, ino) を持たない対象 (simctl のランタイム) は ref で照合済みなので触らない
-	for _, it := range out.Items {
-		if !executedOutcome(it.Outcome) || (it.dev == 0 && it.ino == 0) {
-			continue
-		}
-		if _, ok := listed[itemKey(out.Method, Item{Path: it.Path, Ref: it.Ref})]; ok {
-			continue
-		}
-		if size, present := survivingSize(ctx, it); present {
-			out.AfterSize += size
-			out.Remaining = append(out.Remaining, it.Path)
-		}
-	}
+	sizeUnknown := verifyUnlisted(ctx, out, listed)
 
 	var trashed, failed, partial, touched int
 	var touchedSize int64
 	for _, it := range out.Items {
+		if executedOutcome(it.Outcome) {
+			touched++
+			touchedSize += it.Size
+		}
 		switch it.Outcome {
 		case OutcomeTrashed:
 			trashed++
-			touched++
-			touchedSize += it.Size
 			out.Trashed += it.Size
-		case OutcomeDeleted:
-			touched++
-			touchedSize += it.Size
 		case OutcomeIncomplete:
 			partial++
-			touched++
-			touchedSize += it.Size
 		case OutcomeFailed:
 			failed++
-		case OutcomePlanned, OutcomeProposed, OutcomeSkipped:
-			// 触っていない (解放量にも失敗にも数えない)
+		case OutcomeDeleted, OutcomePlanned, OutcomeProposed, OutcomeSkipped:
 		}
 	}
 	// 🚨 解放量は **①再走査の引き算** と **②実際に触った Item の合計** の小さい方。
@@ -977,7 +961,8 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 	// (BeforeSize は走査時の全 Item の合計なので、他人が消した量が混ざる)。
 	// ②だけだと「コマンドが成功したから消えたはず」になり、このファイルの不変条件に反する。
 	// 両方を要求すると「自分が触って、かつ実際に減った」ぶんだけが残る。
-	if freed := min(out.BeforeSize-out.AfterSize, touchedSize); freed > 0 && trashed == 0 {
+	// 残っている対象の今の大きさが分からなければ、引き算の右辺が分からないので解放量を出さない
+	if freed := min(out.BeforeSize-out.AfterSize, touchedSize); freed > 0 && trashed == 0 && !sizeUnknown {
 		out.Freed = freed
 	}
 	switch {
@@ -1014,8 +999,7 @@ func statIdentity(fi os.FileInfo) (dev, ino uint64, ok bool) {
 	return uint64(st.Dev), st.Ino, true
 }
 
-// executedOutcome は、その対象に削除を実行した (消えたかを確かめる) 結末か。verifyEntry の集計の
-// touched (trashed・deleted・incomplete) と同じ集合。
+// executedOutcome は、その対象に削除を実行した (消えたかを確かめ、解放量に数える) 結末か。
 func executedOutcome(o Outcome) bool {
 	switch o {
 	case OutcomeDeleted, OutcomeTrashed, OutcomeIncomplete:
@@ -1025,29 +1009,49 @@ func executedOutcome(o Outcome) bool {
 	return false
 }
 
-// survivingSize は、実行した対象と同じ実体 (走査の時の dev, ino) が元のパスにまだ在れば、その今の大きさと true を返す。
-// 中身の一部だけが消えた dir を走査の時の大きさで数えると、解放した量を少なく報告するので測り直す。
-// 確かめられない (Lstat が「無い」以外で失敗した・測れない) ときは、消えたと言えないので走査の時の大きさで残っている側に数える。
-func survivingSize(ctx context.Context, it ItemOutcome) (int64, bool) {
-	fi, err := os.Lstat(it.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return 0, false
+// verifyUnlisted は、実行したのに走査し直しに出なかった対象を、元のパス (rm なら一時名も) で測り直して AfterSize と
+// Remaining に足す。残っている対象の今の大きさを測れなかったら true を返す (呼び出し側は解放量を出さない)。
+//
+// 🚨 走査し直しに出なかった対象を、それだけで「消えた」と読まない。glob の展開 (symlink の付け替え)・guard の判定が
+// 実行の前と後で変わると、実体が残っていても候補に出てこない (確認の後に ~/go を付け替えると、go clean -modcache は
+// 付け替えた先を消し、同意した方が残るのに全額を解放したと数えていた)。rm は一時名へ改名してから消すので、
+// RemoveAll が途中で失敗すると残りは元のパスに無く一時名に在る。
+// (dev, ino) を持たない対象 (simctl のランタイム) は ref で照合済みなので触らない。
+func verifyUnlisted(ctx context.Context, out *EntryOutcome, listed map[string]struct{}) (sizeUnknown bool) {
+	// 対象をまたいで (dev, ino) で数える。hard link を共有する対象どうしで同じブロックを 2 回数えない
+	seen := map[[2]uint64]struct{}{}
+	for _, it := range out.Items {
+		if !executedOutcome(it.Outcome) || (it.dev == 0 && it.ino == 0) {
+			continue
+		}
+		if _, ok := listed[itemKey(out.Method, Item{Path: it.Path, Ref: it.Ref})]; ok {
+			continue
+		}
+		paths := []string{it.Path}
+		if it.Staged != "" {
+			paths = append(paths, filepath.Join(filepath.Dir(it.Path), it.Staged))
+		}
+		for _, p := range paths {
+			// 🚨 同一性は測った duSize 自身の Lstat で照合する (先に別の Lstat で確かめると、測るまでの間の差し替えを見ない)
+			cur, err := duSize(ctx, p, seen)
+			switch {
+			case cur.Dev == 0 && cur.Ino == 0 && errors.Is(err, fs.ErrNotExist):
+				// 無い
+			case err != nil:
+				// 在るかもしれないが測れない (権限・時間切れ)。消えたとは言えない
+				sizeUnknown = true
+				out.Remaining = append(out.Remaining, p)
+			case cur.Dev == it.dev && cur.Ino == it.ino:
+				out.AfterSize += cur.Size
+				out.Remaining = append(out.Remaining, p)
+			default:
+				// 別の実体 (消えた後に作り直されたもの)。同意した対象は消えているが、場所を取っている分は
+				// 「再走査の引き算」の右辺に入れる (入れないと、作り直された分まで解放した量に数える)
+				out.AfterSize += cur.Size
+			}
+		}
 	}
-	if err != nil {
-		return it.Size, true
-	}
-	dev, ino, ok := statIdentity(fi)
-	if !ok {
-		return it.Size, true
-	}
-	if dev != it.dev || ino != it.ino {
-		return 0, false // 別の実体に変わった = 元のものは消えている
-	}
-	cur, err := duSize(ctx, it.Path, map[[2]uint64]struct{}{})
-	if err != nil {
-		return it.Size, true
-	}
-	return cur.Size, true
+	return sizeUnknown
 }
 
 // ---- 作法の解釈 ----
