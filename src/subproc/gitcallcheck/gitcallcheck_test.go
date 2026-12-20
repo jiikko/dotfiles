@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -25,15 +24,14 @@ func TestScanReportsExactlyTheWantLines(t *testing.T) {
 	for _, f := range []string{filepath.Join(root, "a", "a.go"), filepath.Join(root, "rv", "rv.go")} {
 		want = append(want, wantLines(t, f)...)
 	}
-	sort.Strings(want)
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("違反の行が fixture の want と違う\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if res.Files != 2 {
 		t.Errorf("走査したファイルが %d 件 (a.go と rv.go の 2 件のはず。_test.go と subproc/ は外す)", res.Files)
 	}
-	// 起動と数えるのは want の行と、通している起動 (GitCommand を含む。a.go に 9 件、rv.go に 3 件)
-	if wantCalls := len(want) + 12; res.Calls != wantCalls {
+	// 起動と数えるのは want の行と、通している起動 (GitCommand を含む。a.go に 9 件、rv.go に 6 件)
+	if wantCalls := len(want) + 15; res.Calls != wantCalls {
 		t.Errorf("git の起動を %d 件と数えた (%d 件のはず)", res.Calls, wantCalls)
 	}
 }
@@ -64,6 +62,5 @@ func wantLines(t *testing.T, path string) []string {
 	if len(out) == 0 {
 		t.Fatal("fixture に want が 1 件も無い")
 	}
-	sort.Strings(out)
 	return out
 }

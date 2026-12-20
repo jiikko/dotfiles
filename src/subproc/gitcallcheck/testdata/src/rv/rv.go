@@ -67,6 +67,26 @@ func conversion(ctx context.Context, args []string) {
 	_ = exec.CommandContext(ctx, "git", argv(args)...) // want
 }
 
+func sliceLiteralToRunner(ctx context.Context, r runner, dir string) {
+	_, _ = r.Run(ctx, dir, "git", []string{"status", "-z"}) // want
+}
+
+var statusArgs = []string{"status", "-z"}
+
+func shadowPkgVar(ctx context.Context, verbose bool) {
+	if verbose {
+		statusArgs := subproc.GitArgs(statusArgs...)
+		_ = statusArgs
+	}
+	_ = exec.CommandContext(ctx, "git", statusArgs...) // want
+}
+
+func insideGitArgs(ctx context.Context) {
+	_ = subproc.GitCommand(ctx, "-C", top(exec.Command("git", "rev-parse")), "status") // want
+}
+
+func top(c *exec.Cmd) string { return "" }
+
 // 通しているのに赤になる形 (パッケージの doc の書き換え方で通す)
 func prependToGuarded(ctx context.Context, dir string) {
 	a := subproc.GitArgs("status")
@@ -100,6 +120,25 @@ func notLaunches(ctx context.Context, logger *slog.Logger, r runner, dir string,
 	setKV(nil, "vcs", "git", "hg")
 	_ = errorf("%s %s: %s", "git", "status", dir)
 }
+
+func declaredThenBranches(ctx context.Context, dir string, repo bool) error {
+	var a []string
+	var err error
+	if repo {
+		a, err = subproc.GitRepoArgs(ctx, dir, "status")
+	} else {
+		a = subproc.GitArgs("status")
+	}
+	_ = err
+	return exec.CommandContext(ctx, "git", a...).Run()
+}
+
+var gitStatus = func(ctx context.Context, dir string) ([]byte, error) {
+	args := subproc.GitArgs("-C", dir, "status")
+	return exec.CommandContext(ctx, "git", args...).Output()
+}
+
+func other(args ...string) {}
 
 func setKV(m map[string]string, k string, vs ...string) {}
 
