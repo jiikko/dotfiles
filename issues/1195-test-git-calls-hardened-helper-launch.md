@@ -103,5 +103,20 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
 
   通しているのに赤になる形に 2 つ足した (package の変数に入れた GitArgs の結果・局所変数の名前が package の変数と同じ / 値の無い宣言の後に自分自身への append)。今の src に該当は無い (26 件で緑)。
   実装をわざと壊して確かめた (どれも `TestScanReportsExactlyTheWantLines` が赤): package の変数の名前で倒すのを外す・値の無い宣言と append の組を通す
-- [ ] 敵対レビュー 4 周目 (3 周目で直した差分)
+- [x] 敵対レビュー 4 周目 (opus、f2f2c5885 を対象)。P1 は 0 件。前の 3 周の指摘は戻っていなかった。新しい項目は 9 (直したもの 3 / doc に書いたもの 6)。
+  脅威モデル (うっかりの通し忘れ) の中で素通りがもう出ず、残りは保守的な側の赤と、意図して回り道をした形だけなので、ここで区切った。commit「WIP: 敵対レビュー 4 周目の指摘を直す。…」
+
+  | 指摘 | 形 | 扱い |
+  |---|---|---|
+  | P2 N1 | `tmp := append(args, …)` で別の変数を経由し、条件つきで GitArgs に通してから `args = tmp` | doc の「検出しない形」に書いた: 値の無い宣言と自分自身への append の組は同じ変数の上でだけ見る。流れを追わないと決まらない |
+  | P2 N4 | `addRepo(&args, dir)` で、ポインタを受けた関数の中で書く | doc の「検出しない形」に書いた (ポインタ越しの置き換え) |
+  | P2 F1 | 条件で GitArgsLazyFetch と GitArgs を選んだ後に `args = append(args, "--", path)` が赤 | doc の「通しているのに赤になる形」を、GitArgs の結果に後から足す形も読み取れる文面にした。直し方は宣言を GitArgs 系の呼び出しで初期化すること |
+  | P2 F4 | `var a []string` に GitRepoArgs を入れた後で `-z` を append すると赤 (tmpclean の形を、先に宣言した変数で書いたもの) | F1 と同じ。今の tmpclean は `:=` で初期化しているので緑 |
+  | P2 F2 | 同じ関数の別のブロックで `var out []string; out = append(out, n)` と積むと、`out := GitArgs(…)` の起動が赤 | doc の「同じ外側の関数の別の場所で同じ名前を素の値に使う」に、この積み上げの例と直し方 (別の名前を付ける) を書いた |
+  | P3 G1 | 同じ dir の `//go:build ignore` の package main の `var args` を package の変数に数える | 直した: package の変数は同じ dir の同じ package 名のファイルからだけ集める。fixture `rv3/gen.go` |
+  | P3 範囲 | 範囲を ValueSpec から GenDecl に戻しても go test が緑だった | 直した: 同じ `var (…)` の中の 2 つの関数リテラルが局所変数 `out` を持つ形を `rv3/a.go` に足した |
+  | P3 N2・N3 | 括弧つきの左辺 `(args) = raw`・`p := &args; *p = raw` | doc の「検出しない形」に書いた (意図して回り道をした形で、脅威モデルの外) |
+  | P3 | `inspectCalls` の意味の無い `{ }` のブロック | 直した |
+
+  実装をわざと壊して確かめた (どれも `TestScanReportsExactlyTheWantLines` が赤): 範囲を GenDecl に戻す・package の変数を dir だけで分ける (package 名を見ない)
 - [ ] root の `make test`
