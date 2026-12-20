@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# scripts/lib/tmux_float_geometry.sh の tt_float_new_pane を本物の tmux (隔離したサーバ) で確かめる。
+#   - zoom していない window には floating pane を作り、pane id を返す
+#   - zoom 中の window には作らず、何も出さずに rc=0 を返す (作ると、その pane が消えるときに tmux 3.7b のサーバが落ちる)
+#   - new-pane の引数は if-shell の文字列を通っても 1 byte も変わらない
+#   - 対象を渡さない形が /bin/bash (3.2) の set -u で走る (bin/tmux-toast は /bin/bash で走る)
+# 🚨 socket 隔離: $TMUX は TMUX_TMPDIR より優先されるため必ず unset し、-L に一意名を付ける。
+set -uo pipefail
+unset CDPATH
+unset TMUX TMUX_PANE
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+LIB="$ROOT_DIR/scripts/lib/tmux_float_geometry.sh"
+TMUX_BIN_PATH="${TMUX_BIN:-tmux}"
+fails=0
+ok() { printf '✓ %s\n' "$1"; }
+ng() { printf '✗ %s\n' "$1"; fails=$((fails + 1)); }
+
+command -v "$TMUX_BIN_PATH" >/dev/null 2>&1 || {
+  printf 'SKIP: tmux が無い環境なので実行系の検査は落とした\n'
+  exit 77
+}
+REAL_TMUX="$(command -v "$TMUX_BIN_PATH")"
+if ! grep -q -- '-X x-position' <<< "$("$REAL_TMUX" list-commands new-pane 2>/dev/null)"; then
+  printf 'SKIP: この tmux (%s) は floating pane (new-pane -X) を持たない\n' "$("$REAL_TMUX" -V)"
+  exit 77
+fi
+
+# shellcheck source=tests/lib/wait_until.sh
+. "$ROOT_DIR/tests/lib/wait_until.sh"
+# shellcheck source=tests/tmux/lib/stop_server.sh
+. "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
+# shellcheck source=scripts/lib/tmux_float_geometry.sh
+. "$LIB"
+
+# socket のパスは macOS の上限 (sun_path 104 byte) に収めるため、短い mktemp -d の dir を TMUX_TMPDIR にそのまま使う
+WORK="$(mktemp -d)"
+TMUX_TMPDIR="$WORK"
+export TMUX_TMPDIR
+SOCK="dffloat-$$"
+T=("$REAL_TMUX" -L "$SOCK" -f /dev/null)
+cleanup() { tt_tmux_stop_server "${T[@]}" >/dev/null 2>&1; rm -rf "$WORK"; }
+trap cleanup EXIT
+# lib は素の tmux を呼ぶので、隔離したサーバへ向ける
+tmux() { "${T[@]}" "$@"; }
+pane_count() { "${T[@]}" list-panes -t s 2>/dev/null | grep -c . || :; }
+GEOM=(-x 60 -y 3 -X 100 -Y 40)
+
+# sleep-ok: dummy: テストの間だけ居ればよいセッションの中身
+"${T[@]}" new-session -d -s s -x 200 -y 50 'sleep 600' || { ng "隔離サーバを起こせない"; exit 1; }
+
+# (1) zoom していない window には作り、引数は 1 byte も変わらずに届く
+# shellcheck disable=SC2016 # $HOME を展開させずに渡し、届いた後も展開されていないことを見る
+msg='a"b $HOME \c '"'"'d; e #{pane_id} ~x'
+out="$WORK/msg"
+before=$(pane_count)
+# sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
+# shellcheck disable=SC2016 # $1 / $2 は pane の中の sh が展開する
+pid=$(tt_float_new_pane -t s -- -d -P -F '#{pane_id}' "${GEOM[@]}" -- sh -c 'printf "%s" "$1" > "$2"; sleep 600' x "$msg" "$out"); rc=$?
+if [ "$rc" -eq 0 ] && [ -n "$pid" ] && [ "$(pane_count)" -eq $((before + 1)) ]; then
+  ok "zoom していない window には作って pane id を返す"
+else
+  ng "zoom していない window: rc=$rc pane=[$pid] pane の数 $before → $(pane_count)"
+fi
+if tt_wait_until test -s "$out" && [ "$(cat "$out")" = "$msg" ]; then
+  ok "引数が if-shell の文字列を通っても変わらない"
+else
+  ng "引数が変わった: 期待 [$msg] / 届いた [$(cat "$out" 2>/dev/null)]"
+fi
+[ -n "$pid" ] && "${T[@]}" kill-pane -t "$pid"
+
+# (2) 対象を渡さない形が /bin/bash (3.2) の set -u で走る (空の配列の展開で落ちない)
+if [ -x /bin/bash ]; then
+  # sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
+  pid2=$(REAL_TMUX="$REAL_TMUX" SOCK="$SOCK" LIB="$LIB" /bin/bash -uc '
+    tmux() { "$REAL_TMUX" -L "$SOCK" -f /dev/null "$@"; }
+    . "$LIB"
+    tt_float_new_pane -- -d -P -F "#{pane_id}" -x 60 -y 3 -X 100 -Y 40 -- sleep 600' 2>&1); rc=$?
+  if [ "$rc" -eq 0 ] && [[ "$pid2" == %* ]]; then
+    ok "対象を渡さない形が /bin/bash ($(/bin/bash -c 'echo $BASH_VERSION')) の set -u で走る"
+    "${T[@]}" kill-pane -t "$pid2"
+  else
+    ng "対象を渡さない形 (/bin/bash の set -u): rc=$rc 出力 [$pid2]"
+  fi
+else
+  ok "対象を渡さない形: /bin/bash が無いので飛ばした"
+fi
+
+# (3) zoom 中の window には作らず、何も出さずに rc=0
+# sleep-ok: dummy: zoom するために足す 2 つ目の pane の中身
+"${T[@]}" split-window -d -t s 'sleep 600'
+"${T[@]}" resize-pane -t s -Z
+[ "$("${T[@]}" display -p -t s '#{window_zoomed_flag}')" = 1 ] || ng "前提: window を zoom できていない"
+before=$(pane_count)
+# 作ってしまったら、pane がすぐ抜けてサーバが落ちる中身にする (true)
+pid3=$(tt_float_new_pane -t s -- -d -P -F '#{pane_id}' "${GEOM[@]}" -- true); rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$pid3" ] && [ "$(pane_count)" -eq "$before" ]; then
+  ok "zoom 中の window には作らず、何も出さずに rc=0"
+else
+  ng "zoom 中の window: rc=$rc pane=[$pid3] pane の数 $before → $(pane_count)"
+fi
+# sleep-ok: negative: 作っていれば pane が抜けてサーバが落ちる。落ちないことは待つ条件が無いので時間で見る
+sleep 1
+if "${T[@]}" list-sessions >/dev/null 2>&1; then
+  ok "zoom 中に作ろうとした後もサーバが生きている"
+else
+  ng "zoom 中に作ろうとした後にサーバが落ちた"
+fi
+
+if [ "$fails" -gt 0 ]; then
+  printf '✗ %d 件失敗\n' "$fails"
+  exit 1
+fi
+printf 'OK: tt_float_new_pane\n'

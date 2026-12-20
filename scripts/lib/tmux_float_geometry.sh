@@ -3,7 +3,8 @@
 #   読む出力変数。このファイル自身では使わないので、ファイル単位で宣言する
 #   (行内 `;` 区切りの代入には、直前行の disable が最初の 1 つにしか効かないため)
 # tmux_float_geometry.sh — floating pane (tmux 3.7+ の new-pane -x/-y/-X/-Y) の
-# ジオメトリを決める共通ロジック。bin/tmux-toast と scripts/tmux_agent_panel.sh が使う。
+# ジオメトリを決める共通ロジックと、作るときの共通の入口 (tt_float_new_pane)。bin/tmux-toast と
+# scripts/tmux_agent_panel.sh が使う。
 #
 # 🚨 tmux は「幅 == window 幅」も「高さ == window 高さ」も受理しない
 #    (rc=1 / "size or position too large"。幅は 2026-08-21、高さは 2026-09-15 に実測)。
@@ -40,4 +41,31 @@ tt_float_geom() {
   [ "$y" -lt 0 ] && y=0
   TT_FLOAT_W="$w"; TT_FLOAT_H="$h"; TT_FLOAT_X="$x"; TT_FLOAT_Y="$y"
   return 0   # 🚨 直前の [ ] の rc を関数の rc にしないこと (呼び出し側は || で縮退する)
+}
+
+# tt_float_new_pane [-t <target>] -- <new-pane の引数...>
+#   zoom していない window にだけ floating pane を作る。new-pane の出力 (-P の pane id) をそのまま出す。
+#   zoom 中なら何も作らず、何も出さずに rc=0 を返す (呼び出し側は空の出力を「作らなかった」と読む)。
+#
+# 🚨 tmux 3.7b は、zoom 中の window に作った floating pane が消えると (sleep が抜ける・kill-pane・unzoom してから抜ける)
+#    サーバごと落ちる (layout_close_pane / layout_destroy_cell の SIGSEGV・SIGABRT。2026-12-20 に隔離したサーバで
+#    毎回再現。zoom の前に作った pane は、後から zoom しても落ちない)。
+# 🚨 判定と作成を別の tmux の呼び出しに分けないこと。分けると、その間に zoom された window に作って同じ形で落ちる
+#    (toast は hook の run-shell -b から遅れて走るので、split の直後の zoom と前後する)。if-shell -F は条件の評価と
+#    中のコマンドを 1 つのコマンド列で続けて実行するので、間に他の zoom が入らない。
+#    tmux を上げたら、zoom した window に new-pane -X で sleep 1 の pane を作り、抜けた後もサーバが生きていれば
+#    この判定を外してよい。
+tt_float_new_pane() {
+  local target=() cmd="new-pane" a
+  if [ "${1:-}" = "-t" ]; then target=(-t "$2"); shift 2; fi
+  [ "${1:-}" = "--" ] && shift
+  # if-shell は中のコマンドを文字列で受けて tmux の構文で読み直すので、引数を 1 つずつ二重引用符の語にする。
+  # 二重引用符の中で tmux が特別に読むのは \ " $ (環境変数の展開) だけなので、その 3 つを \ で escape する
+  for a in "$@"; do
+    a=${a//\\/\\\\}; a=${a//\"/\\\"}; a=${a//\$/\\\$}
+    cmd+=" \"$a\""
+  done
+  # 🚨 空の配列を "${target[@]}" で展開しない。bin/tmux-toast は /bin/bash (3.2) の set -u で走り、空の配列の展開が
+  #    unbound variable で落ちる (呼び出し側が 2>/dev/null || exit 0 で飲むので、toast が出なくなるだけで気づけない)
+  tmux if-shell -F ${target[@]+"${target[@]}"} '#{window_zoomed_flag}' '' "$cmd"
 }

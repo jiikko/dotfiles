@@ -154,10 +154,13 @@ create_panel() {
   read -r win_w win_h < <(tmux display-message -p -t "$win" '#{window_width} #{window_height}' 2>/dev/null) || return 1
   tt_float_geom "$win_w" "$win_h" "$PANEL_W" "$h" top-right || return 1
   mark_busy
-  pid="$(tmux new-pane -d -P -F '#{pane_id}' -t "$win" \
+  pid="$(tt_float_new_pane -t "$win" -- -d -P -F '#{pane_id}' -t "$win" \
     -x "$TT_FLOAT_W" -y "$TT_FLOAT_H" -X "$TT_FLOAT_X" -Y "$TT_FLOAT_Y" \
     -s 'fg=colour252,bg=colour233' -R 'fg=colour240' \
     -- "$SELF" render)" || return 1
+  # zoom 中の window には作らない (空の出力)。zoom 中に作った floating pane は、window の切り替えで消すときに
+  # tmux 3.7b のサーバを落とす (lib の 🚨)。on の状態は残し、次の window の切り替えの follow が作る
+  [ -n "$pid" ] || return 0
   tmux set-option -g @agent_panel_pane "$pid"
   # 入力を無効化 (select-pane -d = input off)。M-hjkl の方向移動でパネルに乗っても
   # 誤タイプ・C-d での誤 kill が起きない置物にする (表示は render プロセスが続ける)

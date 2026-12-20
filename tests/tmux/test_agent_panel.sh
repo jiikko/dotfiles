@@ -76,6 +76,15 @@ case "$1" in
       *pane_id*) # unfocus の弾き先候補列挙
         printf '%s\n' "${STUB_PANEL_PANE:-%9}" '%50' ;;
     esac ;;
+  if-shell)
+    # tt_float_new_pane (scripts/lib/tmux_float_geometry.sh) は new-pane を
+    # if-shell -F [-t T] '#{window_zoomed_flag}' '' "new-pane \"-d\" ..." で包んで呼ぶ。
+    # STUB_ZOOMED=1 で zoom 中 (何も作らず何も出さない) を再現し、それ以外は中のコマンドを解いて自分で受け直す
+    # (tmux の二重引用符の escape \\ \" \$ は sh と同じなので eval で解ける)
+    [ "${STUB_ZOOMED:-0}" = 1 ] && exit 0
+    for last; do :; done
+    eval "set -- $last"
+    exec "$0" "$@" ;;
   new-pane) echo '%42' ;;
 esac
 exit 0
@@ -115,6 +124,19 @@ else
   ng "toggle on: busy epoch が new-pane より後"
 fi
 ok "toggle on: 一式 (上の ✗ が無ければ)"
+
+# --- toggle on (zoom 中の window) -------------------------------------------------
+# zoom 中に作った floating pane は、window の切り替えで消すときに tmux 3.7b のサーバを落とす (issue 1199)。
+# 作らずに on の状態だけ残し、rc=0 で返す (非 0 だと run-shell の呼び出し元に view-mode が積まれる)
+: > "$CALLS"
+rc=0; STUB_ZOOMED=1 STUB_PANEL_ON='' STUB_PANEL_PANE='' "$SCRIPT" toggle '@1' || rc=$?
+if [ "$rc" = 0 ] && grep -q 'set-option -g @agent_panel_on 1' "$CALLS" \
+   && grep -q "^tmux if-shell -F -t @1 #{window_zoomed_flag}" "$CALLS" \
+   && ! grep -q '^tmux new-pane' "$CALLS" && ! grep -q 'set-option -g @agent_panel_pane' "$CALLS"; then
+  ok "toggle on (zoom 中): 作らずに on だけ立てて rc=0"
+else
+  ng "toggle on (zoom 中): rc=$rc / 呼び出し: $(grep -E 'if-shell|new-pane|@agent_panel_(on|pane)' "$CALLS" || echo '(なし)')"
+fi
 
 # --- toggle off -----------------------------------------------------------------
 : > "$CALLS"

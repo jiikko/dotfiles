@@ -359,16 +359,45 @@ print "[test-tmux:zsh] ok: reload で root の C-f が外れる"
 # conf 外の手動 set 1 件)。件数を pin するのではなく「reload しても増えない」を pin する
 # (tmux の既定エントリ数は版で変わりうるため)。
 print "[test-tmux:zsh] checking terminal-features does not grow on conf reload"
-tf_count() { "${TMUX_CMD[@]}" show -s terminal-features 2>/dev/null | grep -c . }
-tf_before=$(tf_count)
-if (( tf_before < 1 )); then
-  print -u2 "[test-tmux:zsh] terminal-features を読めない (前提が崩れた)"
-  exit 1
-fi
-"${TMUX_CMD[@]}" source-file "$CONF_FILE" >/dev/null 2>&1
-tf_after1=$(tf_count)
-"${TMUX_CMD[@]}" source-file "$CONF_FILE" >/dev/null 2>&1
-tf_after2=$(tf_count)
+# 🚨 件数を `show … 2>/dev/null | grep -c .` で数えない。読めないと grep -c が 0 件で rc=1 を返し、
+# set -euo pipefail の下でコマンド置換の代入ごと理由を出さずに抜ける。show の rc・stderr・サーバの状態を出して落とす。
+tf_server_state() {
+  local out rc
+  print "  --- サーバの状態 ---"
+  out=$("${TMUX_CMD[@]}" list-sessions 2>&1) && rc=0 || rc=$?
+  print -r -- "  list-sessions rc=$rc: $out"
+  print -r -- "  socket dir: $(ls -la "$TMUX_TMPDIR/tmux-$(id -u)" 2>&1)"
+}
+# 件数を REPLY に入れる。$1 はどの時点の読み取りか (失敗の文に出す)
+tf_count() {
+  local out rc
+  out=$("${TMUX_CMD[@]}" show -s terminal-features 2>&1) && rc=0 || rc=$?
+  if (( rc != 0 )); then
+    print -u2 -r -- "[test-tmux:zsh] terminal-features を読めない ($1): show -s が rc=$rc: $out"
+    tf_server_state >&2
+    exit 1
+  fi
+  REPLY=${#${(f)out}}
+  if (( REPLY < 1 )); then
+    print -u2 "[test-tmux:zsh] terminal-features が空 ($1。前提が崩れた)"
+    tf_server_state >&2
+    exit 1
+  fi
+}
+tf_reload() {
+  local out rc
+  out=$("${TMUX_CMD[@]}" source-file "$CONF_FILE" 2>&1) && rc=0 || rc=$?
+  if (( rc != 0 )); then
+    print -u2 -r -- "[test-tmux:zsh] conf の reload ($1) が rc=$rc: $out"
+    tf_server_state >&2
+    exit 1
+  fi
+}
+tf_count "reload の前"; tf_before=$REPLY
+tf_reload "1 回目"
+tf_count "1 回目の reload の後"; tf_after1=$REPLY
+tf_reload "2 回目"
+tf_count "2 回目の reload の後"; tf_after2=$REPLY
 if (( tf_after1 != tf_before || tf_after2 != tf_before )); then
   print -u2 "[test-tmux:zsh] terminal-features が reload で増えた: ${tf_before} → ${tf_after1} → ${tf_after2}"
   print -u2 '  set -as の前に `set -u terminal-features` が必要 (_tmux.conf の該当コメント参照)'
