@@ -14,7 +14,7 @@ md だけの commit も見直す。ただし rule-harvest は促さない: rule 
 CLAUDE_DOMAIN_REVIEW=off でこの段だけを外す。手順の番号は有効な段だけで振る (段が 1 つなら番号を付けない)。
 実装の commit では、最初の段で skill codex-review を背景で起こす (2026-12-13 ユーザー要望。issue 1184: codex の枠が余っているので luna を使う機会を増やす)。
 最初に置くのは、検出と 5 周の反証で長くかかる run を先に走らせ、その間に後の段を進めるため。後の段が同じ tree を編集するので、読ませるのは対象の commit で切った
-読み取り用の worktree (skill の手順 2)。段を出すのは bin/codex-allowed が許可と答えたときだけ (値の読み方と判定はそちらの冒頭。
+読み取り用の worktree (skill の手順 2)。ラベルだけの変更は 1 周の簡易で済ませる (2026-12-21 ユーザー指示。条件は skill の手順 1.5)。段を出すのは bin/codex-allowed が許可と答えたときだけ (値の読み方と判定はそちらの冒頭。
 codex をユーザーの指示があるときだけ使うマシンは ~/.claude/settings.local.json の env に CLAUDE_CODEX=on-request を置く。マシンごとの設定なので dotfiles の settings.json には書かない)。
 
 数える commit: このセッションの transcript で、Bash の tool_use の入力が `git commit` を含み、失敗しなかったもの。sha は 2 通りで取る:
@@ -185,6 +185,7 @@ def block_reason(lines, docs, refresh, domain, codex):
             "続く段が同じ tree を編集するので、skill の手順 2 の読み取り用の worktree を切って読ませる。commit を作った worktree が統合されて既に消えていれば、本体の checkout を対象の tree にする)。"
             "各周は背景で起こし、結果を待たずに次の段へ進む。"
             "周の完了の通知のたびに skill の手順 5 の 1〜3 で rc と本文の有無だけを見て次の周を起こし (周の本文は読まない)、R6 の後の集約の run と ID の照合 (手順 5 の 4) まで終えてから、台帳の指摘を裏取りして報告する。"
+            "対象の差分が画面のラベル・文言だけなら、skill の手順 1.5 の簡易 (1 周だけ) で回す。"
             "このセッションで codex-review が既に走っていれば新しく起こさず、それが終わった後に、まだ見ていない commit を対象に起こす。"
             "codex-review の指摘を直しただけの commit では起こさない (直した差分は、その報告の中で確かめる)。"
             "codex の枠 (skill の冒頭) か疎通確認が通らなければ、ユーザーの答えを待たずにこの段を飛ばし、飛ばした理由を報告に書いて次の段へ進む。"
