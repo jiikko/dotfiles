@@ -119,4 +119,4 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
   | P3 | `inspectCalls` の意味の無い `{ }` のブロック | 直した |
 
   実装をわざと壊して確かめた (どれも `TestScanReportsExactlyTheWantLines` が赤): 範囲を GenDecl に戻す・package の変数を dir だけで分ける (package 名を見ない)
-- [ ] root の `make test`
+- [x] root の `make test` (rc=0。1 回目は新しい package の PACKAGES.md の載せ忘れと、rv.go と rv3/b.go の同じ形の fixture で赤。生成し直し、rv.go の方を外して通した)
