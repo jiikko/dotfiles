@@ -54,8 +54,8 @@ GEOM=(-x 60 -y 3 -X 100 -Y 40)
 msg='a"b $HOME \c '"'"'d; e #{pane_id} ~x'
 out="$WORK/msg"
 before=$(pane_count)
-# sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
 # shellcheck disable=SC2016 # $1 / $2 は pane の中の sh が展開する
+# sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
 pid=$(tt_float_new_pane -t s -- -d -P -F '#{pane_id}' "${GEOM[@]}" -- sh -c 'printf "%s" "$1" > "$2"; sleep 600' x "$msg" "$out"); rc=$?
 if [ "$rc" -eq 0 ] && [ -n "$pid" ] && [ "$(pane_count)" -eq $((before + 1)) ]; then
   ok "zoom していない window には作って pane id を返す"
@@ -71,10 +71,10 @@ fi
 
 # (2) 対象を渡さない形が /bin/bash (3.2) の set -u で走る (空の配列の展開で落ちない)
 if [ -x /bin/bash ]; then
-  # sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
   pid2=$(REAL_TMUX="$REAL_TMUX" SOCK="$SOCK" LIB="$LIB" /bin/bash -uc '
     tmux() { "$REAL_TMUX" -L "$SOCK" -f /dev/null "$@"; }
     . "$LIB"
+    # sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
     tt_float_new_pane -- -d -P -F "#{pane_id}" -x 60 -y 3 -X 100 -Y 40 -- sleep 600' 2>&1); rc=$?
   if [ "$rc" -eq 0 ] && [[ "$pid2" == %* ]]; then
     ok "対象を渡さない形が /bin/bash ($(/bin/bash -c 'echo $BASH_VERSION')) の set -u で走る"

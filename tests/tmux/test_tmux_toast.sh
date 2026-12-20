@@ -232,7 +232,7 @@ else
 fi
 
 # --- zoom 中の window には floating pane を作らない ---------------------------
-# (zoom 中に作った floating pane は消えるときに tmux 3.7b のサーバを落とす。issue 1199)
+# (zoom 中に作った floating pane は消えるときに tmux 3.7b のサーバを落とす)
 reset_calls
 rc=0; STUB_ZOOMED=1 run_toast "zoom 中" || rc=$?
 if [ "$rc" = 0 ] && grep -q "^tmux if-shell -F #{window_zoomed_flag}" "$CALLS" && ! grep -q '^tmux new-pane' "$CALLS"; then

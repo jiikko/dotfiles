@@ -126,7 +126,7 @@ fi
 ok "toggle on: 一式 (上の ✗ が無ければ)"
 
 # --- toggle on (zoom 中の window) -------------------------------------------------
-# zoom 中に作った floating pane は、window の切り替えで消すときに tmux 3.7b のサーバを落とす (issue 1199)。
+# zoom 中に作った floating pane は、window の切り替えで消すときに tmux 3.7b のサーバを落とす。
 # 作らずに on の状態だけ残し、rc=0 で返す (非 0 だと run-shell の呼び出し元に view-mode が積まれる)
 : > "$CALLS"
 rc=0; STUB_ZOOMED=1 STUB_PANEL_ON='' STUB_PANEL_PANE='' "$SCRIPT" toggle '@1' || rc=$?
