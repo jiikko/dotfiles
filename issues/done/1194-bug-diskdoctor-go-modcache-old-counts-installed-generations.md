@@ -1,7 +1,5 @@
 # 1194 (bug): diskdoctor の「Go module キャッシュ (使っていない世代)」が、入っている Go と goenv を通らない go の世代も数える
 
-> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-20〜）
-
 起票日: 2026-12-20
 
 ## 概要
