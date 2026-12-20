@@ -92,7 +92,11 @@ SSD の状態のように、何気なく開いた画面で毎回調べるので�
   アプリを再起動すれば止まる。Chrome はこの状態で新しいタブが開けなくなる (補助プロセスの古いバージョンのファイルが消えるため)
 - **`WebThumbnailExtension-*.ips`**: Finder / Spotlight の HTML のサムネイル生成が WebKit の assert で落ちる。OS 側の不具合
 - **`tmux-*.ips` (寿命 約 3 秒・親は launchd)**: tmux 3.7b のサーバが pane を閉じるときのレイアウト処理 (`layout_close_pane`) で落ちる。
-  普段使いのサーバではなく短命のサーバで起きていた。どこが立てたサーバかは未特定
+  zoom 中の window に作った floating pane が消えると落ちる形 (2026-12-20 に隔離したサーバで毎回再現)。dotfiles のテスト
+  (`tests/tmux/test_tmux.sh`) のサーバで、split の toast が zoom の後に作られて起きていた (失敗した時刻とレポートの時刻が一致)。
+  toast と agent panel は zoom 中に作らないようにした (`scripts/lib/tmux_float_geometry.sh` の `tt_float_new_pane`)。
+  これより後に寿命の長い (普段使いの) サーバで出たら、zoom 中に手で floating pane を作った (tmux の既定の `prefix *` など) 形を疑う。
+  tmux 3.7c 以上では上流が直している
 
 ### 2. 落ちる前兆
 

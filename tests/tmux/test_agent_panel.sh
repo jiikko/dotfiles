@@ -6,6 +6,7 @@
 #   - kill/create の直前に @agent_panel_busy へ epoch が書かれる (toast / debounce の
 #     ノイズ抑止ガードの供給側。読み手は bin/tmux-toast と
 #     scripts/tmux_resurrect_debounced_save.sh)
+#   - toggle on (zoom 中の window): panel を作らず、@agent_panel_on だけ立てて rc=0 (作ると消すときに tmux 3.7b のサーバが落ちる)
 #   - toggle off: panel pane を kill し @agent_panel_on / @agent_panel_pane を unset
 #   - follow: panel off なら tmux を一切呼ばず即 exit 0 (window 切替ごとの hook なので
 #     軽量パスが必須) / 同一 window なら no-op / 別 window なら kill + create

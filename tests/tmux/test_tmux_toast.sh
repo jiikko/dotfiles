@@ -9,6 +9,7 @@
 #     (記録をやめると、この toast pane 生成が呼ぶ hook 側の抑止が外れて無限増殖に戻る)
 #   - floating pane 経路: new-pane に -d (フォーカス非奪取) と、メッセージの表示セル幅
 #     (東アジア文字=2セル) から計算した右下座標が渡ること
+#   - zoom 中の window には floating pane を作らず、pane id も記録しない (作ると消えるときに tmux 3.7b のサーバが落ちる)
 #   - fallback 経路 (floating 非対応 tmux): クライアント tty へ直接描画し、
 #     表示終了後に refresh-client で消すこと
 #   - tmux 外では非 0 で終わる / メッセージ無しは usage (exit 2)

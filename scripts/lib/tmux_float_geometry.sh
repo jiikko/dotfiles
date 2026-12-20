@@ -51,18 +51,21 @@ tt_float_geom() {
 #    サーバごと落ちる (layout_close_pane / layout_destroy_cell の SIGSEGV・SIGABRT。2026-12-20 に隔離したサーバで
 #    毎回再現。zoom の前に作った pane は、後から zoom しても落ちない)。
 # 🚨 判定と作成を別の tmux の呼び出しに分けないこと。分けると、その間に zoom された window に作って同じ形で落ちる
-#    (toast は hook の run-shell -b から遅れて走るので、split の直後の zoom と前後する)。if-shell -F は条件の評価と
-#    中のコマンドを 1 つのコマンド列で続けて実行するので、間に他の zoom が入らない。
-#    tmux を上げたら、zoom した window に new-pane -X で sleep 1 の pane を作り、抜けた後もサーバが生きていれば
-#    この判定を外してよい。
+#    (toast は hook の run-shell -b から遅れて走るので、split の直後の zoom と前後する)。if-shell -F は条件を評価した後、
+#    選んだコマンドを同じ client の command queue の直後に入れて続けて実行する。別の client の zoom が間に入らないことは
+#    tmux のソースで確かめていない (分けるより窓が狭いことまでは言える)。
+#    tmux の CHANGES では 3.7c で「floating pane を作る前に unzoom する (クラッシュの回避)」、3.8 で「zoom 中の pane を
+#    消すときのクラッシュ」が直っている。3.7c 以上に上げたら、zoom した window に new-pane -X で sleep 1 の pane を作り、
+#    抜けた後もサーバが生きていることを確かめて、この判定を外してよい。
 tt_float_new_pane() {
   local target=() cmd="new-pane" a
   if [ "${1:-}" = "-t" ]; then target=(-t "$2"); shift 2; fi
   [ "${1:-}" = "--" ] && shift
   # if-shell は中のコマンドを文字列で受けて tmux の構文で読み直すので、引数を 1 つずつ二重引用符の語にする。
-  # 二重引用符の中で tmux が特別に読むのは \ " $ (環境変数の展開) だけなので、その 3 つを \ で escape する
+  # 二重引用符の中で tmux が読み替えるのは \ " $ (環境変数の展開)・~ (ホームのパスへの展開)・改行なので、どれも \ で
+  # escape する (改行は \n にする。2026-12-20 に tmux 3.7b で、escape した 5 つが 1 byte も変わらずに届くことを実測)
   for a in "$@"; do
-    a=${a//\\/\\\\}; a=${a//\"/\\\"}; a=${a//\$/\\\$}
+    a=${a//\\/\\\\}; a=${a//\"/\\\"}; a=${a//\$/\\\$}; a=${a//\~/\\~}; a=${a//$'\n'/\\n}
     cmd+=" \"$a\""
   done
   # 🚨 空の配列を "${target[@]}" で展開しない。bin/tmux-toast は /bin/bash (3.2) の set -u で走り、空の配列の展開が

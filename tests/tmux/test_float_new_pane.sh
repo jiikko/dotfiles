@@ -4,6 +4,7 @@
 #   - zoom 中の window には作らず、何も出さずに rc=0 を返す (作ると、その pane が消えるときに tmux 3.7b のサーバが落ちる)
 #   - new-pane の引数は if-shell の文字列を通っても 1 byte も変わらない
 #   - 対象を渡さない形が /bin/bash (3.2) の set -u で走る (bin/tmux-toast は /bin/bash で走る)
+#   - floating pane を作る呼び出し (new-pane) は lib の外に無い
 # 🚨 socket 隔離: $TMUX は TMUX_TMPDIR より優先されるため必ず unset し、-L に一意名を付ける。
 set -uo pipefail
 unset CDPATH
@@ -16,12 +17,30 @@ fails=0
 ok() { printf '✓ %s\n' "$1"; }
 ng() { printf '✗ %s\n' "$1"; fails=$((fails + 1)); }
 
+# (0) floating pane を作る呼び出しは lib の tt_float_new_pane だけにある (tmux が無い環境でも見る)。
+# lib を通らずに new-pane を呼ぶと、zoom の判定を飛ばして同じ形でサーバを落とす。
+# 検出しない形: new-pane を変数・別名 (alias / command-alias) で組む呼び出し、bin・scripts・_tmux.conf の外のファイル
+LIB_REL="scripts/lib/tmux_float_geometry.sh"
+newpane_re='(^|[[:space:]"'"'"'(;=])(new-pane|newp)([[:space:]"]|$)'
+hits=$(git -C "$ROOT_DIR" grep -nE "$newpane_re" -- bin scripts _tmux.conf \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -v 'list-commands new-pane') || :
+if ! grep -q "^$LIB_REL:" <<< "$hits"; then
+  ng "前提: lib の new-pane の行を検出できない (検出の形が壊れている)"
+elif outside=$(grep -v "^$LIB_REL:" <<< "$hits"); then
+  ng "lib の外で new-pane を呼んでいる (tt_float_new_pane を通す):
+$outside"
+else
+  ok "new-pane を呼ぶのは lib の tt_float_new_pane だけ"
+fi
+
 command -v "$TMUX_BIN_PATH" >/dev/null 2>&1 || {
+  [ "$fails" -gt 0 ] && exit 1
   printf 'SKIP: tmux が無い環境なので実行系の検査は落とした\n'
   exit 77
 }
 REAL_TMUX="$(command -v "$TMUX_BIN_PATH")"
 if ! grep -q -- '-X x-position' <<< "$("$REAL_TMUX" list-commands new-pane 2>/dev/null)"; then
+  [ "$fails" -gt 0 ] && exit 1
   printf 'SKIP: この tmux (%s) は floating pane (new-pane -X) を持たない\n' "$("$REAL_TMUX" -V)"
   exit 77
 fi
@@ -50,8 +69,9 @@ GEOM=(-x 60 -y 3 -X 100 -Y 40)
 "${T[@]}" new-session -d -s s -x 200 -y 50 'sleep 600' || { ng "隔離サーバを起こせない"; exit 1; }
 
 # (1) zoom していない window には作り、引数は 1 byte も変わらずに届く
+# 先頭の ~ (ホームのパスへの展開)・改行・二重引用符・$ (環境変数の展開)・\ を含める
 # shellcheck disable=SC2016 # $HOME を展開させずに渡し、届いた後も展開されていないことを見る
-msg='a"b $HOME \c '"'"'d; e #{pane_id} ~x'
+msg='~root/x a"b $HOME \c '"'"'d; e #{pane_id} ~x'$'\n''2 行目'
 out="$WORK/msg"
 before=$(pane_count)
 # shellcheck disable=SC2016 # $1 / $2 は pane の中の sh が展開する
@@ -69,19 +89,25 @@ else
 fi
 [ -n "$pid" ] && "${T[@]}" kill-pane -t "$pid"
 
-# (2) 対象を渡さない形が /bin/bash (3.2) の set -u で走る (空の配列の展開で落ちない)
+# (2) 対象を渡さない形が /bin/bash (3.2) の set -u で走り (空の配列の展開で落ちない)、escape も同じに働く
 if [ -x /bin/bash ]; then
-  pid2=$(REAL_TMUX="$REAL_TMUX" SOCK="$SOCK" LIB="$LIB" /bin/bash -uc '
+  out2="$WORK/msg2"
+  pid2=$(REAL_TMUX="$REAL_TMUX" SOCK="$SOCK" LIB="$LIB" MSG="$msg" OUT="$out2" /bin/bash -uc '
     tmux() { "$REAL_TMUX" -L "$SOCK" -f /dev/null "$@"; }
     . "$LIB"
     # sleep-ok: dummy: 作った pane が数えられる間だけ居ればよい中身
-    tt_float_new_pane -- -d -P -F "#{pane_id}" -x 60 -y 3 -X 100 -Y 40 -- sleep 600' 2>&1); rc=$?
+    tt_float_new_pane -- -d -P -F "#{pane_id}" -x 60 -y 3 -X 100 -Y 40 -- sh -c "printf \"%s\" \"\$1\" > \"\$2\"; sleep 600" x "$MSG" "$OUT"' 2>&1); rc=$?
   if [ "$rc" -eq 0 ] && [[ "$pid2" == %* ]]; then
     ok "対象を渡さない形が /bin/bash ($(/bin/bash -c 'echo $BASH_VERSION')) の set -u で走る"
-    "${T[@]}" kill-pane -t "$pid2"
   else
     ng "対象を渡さない形 (/bin/bash の set -u): rc=$rc 出力 [$pid2]"
   fi
+  if tt_wait_until test -s "$out2" && [ "$(cat "$out2")" = "$msg" ]; then
+    ok "/bin/bash でも引数が変わらない"
+  else
+    ng "/bin/bash で引数が変わった: 期待 [$msg] / 届いた [$(cat "$out2" 2>/dev/null)]"
+  fi
+  [[ "$pid2" == %* ]] && "${T[@]}" kill-pane -t "$pid2"
 else
   ok "対象を渡さない形: /bin/bash が無いので飛ばした"
 fi
