@@ -9,7 +9,7 @@
 `tests/tmux/test_tmux.sh` が `make test` の全体の run でだけ、terminal-features の検査で理由を出さずに落ちる (2026-12-20 に `make test` 11 回のうち 3 回)。
 原因はテストの書き方ではなく、テストが起こした tmux のサーバが落ちていたこと。tmux 3.7b は、**zoom 中の window に作った floating pane が消えると
 サーバごと落ちる**。テストの split が起こす toast (after-split-window の hook) が、テストの zoom の後に floating pane を作っていた。
-同じ形は普段使いのサーバでも起きうる (toast と agent panel が zoom を見ずに floating pane を作る)。
+同じ形は普段使いのサーバでも起きえた (直す前の toast と agent panel は zoom を見ずに floating pane を作っていた)。
 
 ## 詳細
 
@@ -47,24 +47,37 @@ zoom 中に作った floating pane だけが、消えるときにサーバを落
 ### テストで起きていた順
 
 `split-window -d` が after-split-window の hook で `run-shell -b tmux-toast` を起こす。toast は非同期で、オプションを読み、幅を測ってから
-`new-pane` で floating pane (2 秒で抜ける) を作る。テストは split の直後に `resize-pane -Z` で zoom・unzoom する。負荷で toast が遅れて zoom の間に作ると、
-2 秒後にその pane が抜けてサーバが落ちる。落ちる時刻が後の段 (reload・terminal-features) に重なると、そこで止まる。
+`new-pane` で floating pane (2 秒で抜ける) を作る。テストは split の後に `show-options` を 2 回呼んでから `resize-pane -Z` で zoom し、
+その後は zoom したまま進む。負荷で toast が遅れて zoom の後に作ると、2 秒後にその pane が抜けてサーバが落ちる。落ちる時刻が後の段
+(reload・terminal-features) に重なると、そこで止まる。
 
-### 普段使いのサーバへの影響
+この順は推定で、toast の pane を作った時刻は記録していない。推定の根拠は次の 3 つ:
+最小の再現 (zoom の後に作った floating pane だけが落ちる)・3 回の失敗とクラッシュレポートの時刻の一致 (21:34 は診断を出した run の中で、
+`server exited unexpectedly` と同じ時刻)・lib の判定を外す変異で test_float_new_pane.sh がサーバの落ちる形を再現したこと。
+クラッシュレポートには socket の名前が無いので、レポートから落ちたサーバを名指しすることはできない。
+
+### 普段使いのサーバへの影響 (直す前)
 
 - toast: zoom 中の window で、別の pane が抜ける (pane-exited の hook) と toast が floating pane を作り、2 秒後に抜けて落ちる
 - agent panel (`scripts/tmux_agent_panel.sh`): zoom 中の window へ切り替えると panel を作り、次の切り替えで kill-pane して落ちる
 - 普段使いのサーバで実際に落ちたかは確かめていない (今日のクラッシュレポートはどれもテストのサーバの寿命 約 3 秒の形)
+- 直した後も残る経路: tmux の既定のキー (`prefix *` など。issue 377 に記録) で、zoom 中に手で floating pane を作る形。lib を通らないので防げない
+- 上流: tmux の CHANGES では 3.7c で「floating pane を作る前に unzoom する (クラッシュの回避)」、3.8 で「zoom 中の pane を消すときのクラッシュ」が
+  直っている。Homebrew には 3.8a がある (2026-12-20 の `brew info tmux`)。手元は 3.7b
 
 ## 対応方針
 
 1. 検査を、読めないときに理由 (show・reload の rc と stderr、サーバの状態) を出して落ちる形にする
 2. floating pane を作る入口を lib (`scripts/lib/tmux_float_geometry.sh`) の `tt_float_new_pane` 1 つに寄せ、zoom 中の window には作らない。
    判定と作成は `if-shell -F '#{window_zoomed_flag}' '' "new-pane …"` で 1 回の tmux の呼び出しにする (分けると間の zoom で同じ形になる)。
-   引数は tmux の二重引用符の語に escape する (`\` `"` `$`)
+   引数は tmux の二重引用符の語に escape する (`\` `"` `$` `~` と改行。`~` は先頭にあるとホームのパスに展開され、改行は `\n` にする)。
+   if-shell -F は、条件を評価した後に選んだコマンドを同じ client の command queue の直後に入れて続けて実行する。別の client の zoom が
+   間に入らないことは tmux のソースで確かめていない (分けるより窓が狭いことまでは言える)
    - toast は zoom 中なら出さない (装飾の通知なので)
-   - panel は作らずに on の状態を残し rc=0 で返す。zoom を解いても、次の window の切り替えまでは出ない
-3. tmux を上げたら最小の再現を回し、落ちなくなっていれば判定を外す (lib のコメントに手順を書いた)
+   - panel は作らずに on の状態を残し rc=0 で返す。zoom を解いても、次の follow (window の切り替え・session の切り替え・attach) までは出ない
+3. tmux を 3.7c 以上に上げたら最小の再現を回し、落ちなくなっていれば判定を外す (lib のコメントに手順を書いた)。上げるかは別に決める
+   (`brew upgrade tmux` の後、普段使いのサーバは kill-server で起こし直すまで古いまま)
+4. lib の外で new-pane を呼ぶ形は test_float_new_pane.sh の静的な検査が落とす
 
 採らなかった案: テストの conf で toast を止める (テストは緑になるが、普段使いのサーバが落ちる形が残り、検出する手段も消える)。
 
@@ -77,7 +90,12 @@ zoom 中に作った floating pane だけが、消えるときにサーバを落
 
 ## 進捗
 
-- [ ] 本文の反証レビュー (codex。push を先にする指示があったので、本文を commit してから回している。訂正は別の commit にする)
+- [x] 本文の反証レビュー (codex luna-max。push を先にする指示があったので、本文を commit してから回した。訂正はこの後の commit):
+  - P1 直す前の状態を現在形で書いていた (toast と panel が zoom を見ずに作る) → 過去形にし、影響の節に「(直す前)」を付けた
+  - P2 テストの順の因果はコードだけでは確定しない・テストは zoom を 1 回だけ (unzoom しない) → 推定と根拠 3 つ、レポートから落ちたサーバを名指しできないことを書いた
+  - P2 lib を通らない経路 (tmux の既定のキーで手で作る) と、上流の修正 (3.7c・3.8) → 「直した後も残る経路」「上流」を書いた
+  - P2 if-shell -F の「間に zoom が入らない」は言い過ぎ・escape が先頭の `~` と改行を扱わない → 言い回しを弱め、escape に `~` と改行を足した (実測で、先頭の `~` はホームのパスに展開されていた)
+  - P3 panel は window の切り替えだけでなく session の切り替え・attach の follow でも作り直す → 本文を直した
 - [x] 実装 (fix(tmux): zoom 中の window に floating pane を作らず、tmux 3.7b のサーバが落ちる形を断つ)
 - [x] テストと変異。変異 6 本は全部が狙ったケースで赤:
   - lib の判定の条件を常に偽にする → test_float_new_pane.sh の「zoom 中の window」(サーバが落ちることもテストが再現した)
