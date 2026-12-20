@@ -70,7 +70,7 @@ zoom 中に作った floating pane だけが、消えるときにサーバを落
 1. 検査を、読めないときに理由 (show・reload の rc と stderr、サーバの状態) を出して落ちる形にする
 2. floating pane を作る入口を lib (`scripts/lib/tmux_float_geometry.sh`) の `tt_float_new_pane` 1 つに寄せ、zoom 中の window には作らない。
    判定と作成は `if-shell -F '#{window_zoomed_flag}' '' "new-pane …"` で 1 回の tmux の呼び出しにする (分けると間の zoom で同じ形になる)。
-   引数は tmux の二重引用符の語に escape する (`\` `"` `$` `~` と改行。`~` は先頭にあるとホームのパスに展開され、改行は `\n` にする)。
+   引数は tmux の二重引用符の語に escape する (`\` `"` `$` `~`。`~` は先頭にあるとホームのパスに展開される。改行は二重引用符の中ならそのまま届く)。
    if-shell -F は、条件を評価した後に選んだコマンドを同じ client の command queue の直後に入れて続けて実行する。別の client の zoom が
    間に入らないことは tmux のソースで確かめていない (分けるより窓が狭いことまでは言える)
    - toast は zoom 中なら出さない (装飾の通知なので)
@@ -94,7 +94,7 @@ zoom 中に作った floating pane だけが、消えるときにサーバを落
   - P1 直す前の状態を現在形で書いていた (toast と panel が zoom を見ずに作る) → 過去形にし、影響の節に「(直す前)」を付けた
   - P2 テストの順の因果はコードだけでは確定しない・テストは zoom を 1 回だけ (unzoom しない) → 推定と根拠 3 つ、レポートから落ちたサーバを名指しできないことを書いた
   - P2 lib を通らない経路 (tmux の既定のキーで手で作る) と、上流の修正 (3.7c・3.8) → 「直した後も残る経路」「上流」を書いた
-  - P2 if-shell -F の「間に zoom が入らない」は言い過ぎ・escape が先頭の `~` と改行を扱わない → 言い回しを弱め、escape に `~` と改行を足した (実測で、先頭の `~` はホームのパスに展開されていた)
+  - P2 if-shell -F の「間に zoom が入らない」は言い過ぎ・escape が先頭の `~` と改行を扱わない → 言い回しを弱め、escape に `~` を足した (実測で、先頭の `~` はホームのパスに展開されていた)。改行は tmux 3.7b では二重引用符の中でそのまま届いた (改行の escape を外す変異が緑のまま通り、escape は要らなかった。テストの引数には改行を残した)
   - P3 panel は window の切り替えだけでなく session の切り替え・attach の follow でも作り直す → 本文を直した
 - [x] 実装 (fix(tmux): zoom 中の window に floating pane を作らず、tmux 3.7b のサーバが落ちる形を断つ)
 - [x] テストと変異。変異 6 本は全部が狙ったケースで赤:
@@ -105,4 +105,8 @@ zoom 中に作った floating pane だけが、消えるときにサーバを落
   - panel の `[ -n "$pid" ] || return 0` を外す → test_agent_panel.sh「toggle on (zoom 中)」
   - test_tmux.sh で terminal-features を読む前にサーバを止める → 「terminal-features を読めない (reload の前): show -s が rc=1」(黙って抜けない)
 - 並べて回した負荷: 直す前の test_tmux.sh を 8 本 × 4 周 (32 回) で全部緑。落ちたのは後片付けの後で、判定には出なかった
+- [x] 続きの直し (fix(tmux): tt_float_new_pane の escape に先頭の ~ と改行を足し、lib の外の new-pane を検査で止める / refactor(tmux): 要らなかった改行の escape を外す) への変異 3 本:
+  - `~` の escape を外す → 「引数が変わった」と「/bin/bash で引数が変わった」(先頭の `~root` が展開された)
+  - 改行の escape を外す → 緑のまま (改行は二重引用符の中でそのまま届く。escape を外した)
+  - toast の作成を `tmux new-pane` の直接の呼び出しに戻す → 「lib の外で new-pane を呼んでいる」
 - [ ] make test: 直した木の 1 回目は test_tmux.sh を含めて tmux のテストは緑、lint の 2 つ (sleep の印・コメントの issue 番号) が赤 → 直した
