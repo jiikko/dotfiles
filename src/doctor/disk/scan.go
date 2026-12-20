@@ -292,35 +292,41 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 		if g.modcacheErr != nil {
 			return failed(e, "go env GOMODCACHE を解決できず (世代を分けられない): "+g.modcacheErr.Error())
 		}
-		want, err := canonicalPath(opt.Env, g.modcache)
+		_, want, wantOK, err := goModcacheIdentity(opt.Env, g.modcache)
 		if err != nil {
-			return failed(e, "GOMODCACHE を正規化できず (世代を分けられない): "+err.Error())
+			return failed(e, "GOMODCACHE を確かめられず (世代を分けられない): "+err.Error())
 		}
-		// 🚨 候補には生のパスでなく実体のパスを入れる。生のパスのままだと、~/go が symlink (GOPATH を別の場所に置いた形) のとき
-		// sizePaths の validateTarget が「経路の途中に symlink」で断り、3 行とも診断できずになる。実体のパスにしてよいのは、
-		// この 3 行がパスを消さない (cli の go clean -modcache と propose) から。rm・trash に変えるならこの判断をやり直す
-		// (TestGoModcacheEntriesNeverDeleteByPath が止める)。
-		// 同じ実体を指す世代 (版の dir どうしの symlink) は 1 つにまとめる。行ごとに生のパスで分けると、同じ実体が
-		// 2 行に入って合計に 2 回入る (sizePaths の重複の除き方は行ごと)
-		var reals []string
-		aliases := map[string][]string{}
+		// 🚨 候補には親の dir の symlink を解いたパスを入れる (goModcacheIdentity)。生のパスのままだと、~/go が symlink
+		// (GOPATH を別の場所に置いた形) のとき sizePaths の validateTarget が「経路の途中に symlink」で断り、3 行とも診断できずになる。
+		// 解いたパスにしてよいのは、この 3 行がパスを消さない (cli の go clean -modcache と propose) から。rm・trash に変えるなら
+		// この判断をやり直す (TestGoModcacheEntriesNeverDeleteByPath が止める)。
+		// 同じ実体を指す世代 (版の dir どうしの symlink) は 1 つにまとめ、どれか 1 つでも使う世代なら使う側に入れる。
+		// 行ごとに生のパスで分けると、同じ実体が 2 行に入って合計に 2 回入る (sizePaths の重複の除き方は行ごと)
+		var keys [][2]uint64
+		cands := map[[2]uint64]string{}
+		aliases := map[[2]uint64][]string{}
 		for _, p := range paths {
-			got, err := canonicalPath(opt.Env, p)
+			cand, key, ok, err := goModcacheIdentity(opt.Env, p)
 			if err != nil {
-				return failed(e, "対象パスを正規化できず (世代を分けられない): "+err.Error())
+				return failed(e, "対象パスを確かめられず (世代を分けられない): "+err.Error())
 			}
-			if _, ok := aliases[got]; !ok {
-				reals = append(reals, got)
+			if !ok {
+				continue // glob の後に消えた
 			}
-			aliases[got] = append(aliases[got], p)
+			if _, seen := cands[key]; !seen {
+				keys = append(keys, key)
+				cands[key] = cand
+			}
+			aliases[key] = append(aliases[key], p)
 		}
-		kept := make([]string, 0, len(reals))
-		for _, real := range reals {
+		kept := make([]string, 0, len(keys))
+		for _, key := range keys {
+			current := wantOK && key == want
 			// 現行を先に決める。現行の版が goenv に入っていない (GOPATH を手で設定した等) こともあり、
 			// 後で分けると現行の世代が 2 つの行に入る
-			if real == want || e.Guard == GuardGoModcacheCurrent {
-				if real == want && e.Guard == GuardGoModcacheCurrent {
-					kept = append(kept, real)
+			if current || e.Guard == GuardGoModcacheCurrent {
+				if current && e.Guard == GuardGoModcacheCurrent {
+					kept = append(kept, cands[key])
 				}
 				continue
 			}
@@ -336,7 +342,7 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 			}
 			// 版の名前は生のパスから決める。同じ実体のどれか 1 つでも使う世代なら、その実体は使う側に入れる
 			inUse := false
-			for _, raw := range aliases[real] {
+			for _, raw := range aliases[key] {
 				u, err := g.goModcacheInUse(opt.Env, raw)
 				if err != nil {
 					return failed(e, "世代の版を確かめられず (入っている版を分けられない): "+err.Error())
@@ -344,7 +350,7 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 				inUse = inUse || u
 			}
 			if inUse == (e.Guard == GuardGoModcacheOther) {
-				kept = append(kept, real)
+				kept = append(kept, cands[key])
 			}
 		}
 		paths = kept

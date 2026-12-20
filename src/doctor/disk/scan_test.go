@@ -1388,14 +1388,82 @@ func TestGoModcacheGuardFollowsSymlinkedGoDir(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("~/go が symlink のときの分け方が違う:\n got  %v\n want %v", got, want)
 	}
+	realDir, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"go-modcache", "go-modcache-uninstalled", "go-modcache-other"} {
+		e, _ := CatalogEntry(id)
+		for _, it := range scanOne(t, env, goModcacheRunner(env, "1.26.0"), e, okBoot).Items {
+			if !strings.HasPrefix(it.Path, realDir+string(filepath.Separator)) {
+				t.Errorf("%s: 候補 %s が symlink を解いた側 (%s) に無い", id, it.Path, realDir)
+			}
+		}
+	}
+}
+
+// GOMODCACHE の末尾 (pkg/mod) そのものが symlink なら、候補はリンクのままで、大きさはリンクの分しか数えない。
+// go clean -modcache は GOMODCACHE を os.RemoveAll するのでリンクだけを消し、先の実体は残る。末尾まで解くと、
+// 消えたリンクの後の走査し直しで実体の大きさを「解放した」と数える。
+func TestGoModcacheGuardKeepsSymlinkedPkgModAsLink(t *testing.T) {
+	env := goModcacheFixture(t, nil, []string{"1.26.0"})
+	store := filepath.Join(filepath.Dir(env.Home), "store", "mod")
+	mkfile(t, filepath.Join(store, "cache", "x"), 64)
+	link := filepath.Join(env.Home, "go", "1.26.0", "pkg", "mod")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(store, link); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := CatalogEntry("go-modcache")
+	r := scanOne(t, env, goModcacheRunner(env, "1.26.0"), e, okBoot)
+	if r.Status != StatusOK || len(r.Items) != 1 {
+		t.Fatalf("status=%s reason=%s items=%v", r.Status, r.Reason, r.Items)
+	}
+	it := r.Items[0]
+	if fi, err := os.Lstat(it.Path); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("候補 %s がリンクでない (err=%v)", it.Path, err)
+	}
+	if it.Size >= 64*1024 {
+		t.Errorf("リンクの先の実体 (%d bytes) を数えている", it.Size)
+	}
+}
+
+// 同じ実体かはパスの文字列でなく実体で決める。大文字と小文字だけが違う symlink の先 (大小を区別しないボリューム) も
+// 同じ実体として 1 つの行にだけ入る。
+func TestGoModcacheGuardGroupsAliasesByIdentity(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.26.0", "1.27.5"}, []string{"1.26.0", "1.27.5"})
+	upper := filepath.Join(env.Home, "GO", "1.27.5")
+	if _, err := os.Stat(upper); err != nil {
+		t.Skip("大文字と小文字を区別するボリュームなので、この形の別名は作れない")
+	}
+	if err := os.Symlink(upper, filepath.Join(env.Home, "go", "1.23.4")); err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, id := range []string{"go-modcache-uninstalled", "go-modcache-other"} {
+		e, _ := CatalogEntry(id)
+		r := scanOne(t, env, goModcacheRunner(env, "1.26.0"), e, okBoot)
+		if r.Status != StatusOK {
+			t.Fatalf("%s: status=%s reason=%s", id, r.Status, r.Reason)
+		}
+		counts[id] = len(r.Items)
+	}
+	if want := map[string]int{"go-modcache-uninstalled": 0, "go-modcache-other": 1}; !reflect.DeepEqual(counts, want) {
+		t.Errorf("同じ実体が 2 行に入っている: got %v want %v", counts, want)
+	}
 }
 
 // 版の dir どうしが symlink (入っていない版の dir が入っている版の dir を指す) なら、同じ実体は 1 つの行にだけ入り、使う側に入る。
 // 生のパスで行を分けると、同じ実体が「入っていない」と「今の go 以外」の 2 行に入り、合計に 2 回入る。
 func TestGoModcacheGuardAliasedGenerationsLandInOneRow(t *testing.T) {
 	env := goModcacheFixture(t, []string{"1.26.0", "1.27.5"}, []string{"1.26.0", "1.27.5"})
-	if err := os.Symlink(filepath.Join(env.Home, "go", "1.27.5"), filepath.Join(env.Home, "go", "1.23.4")); err != nil {
-		t.Fatal(err)
+	// 入っていない版の別名を、入っている版 (1.27.5) の前と後ろの両方に置く (glob は名前の順に返す)
+	for _, alias := range []string{"1.23.4", "1.30.0"} {
+		if err := os.Symlink(filepath.Join(env.Home, "go", "1.27.5"), filepath.Join(env.Home, "go", alias)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got := scanGoModcache(t, env, goModcacheRunner(env, "1.26.0"))
 	want := map[string][]string{

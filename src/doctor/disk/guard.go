@@ -395,6 +395,33 @@ func goModcache(ctx context.Context, run runner.Runner) (string, error) {
 }
 
 // goModcacheInUse は、現行でない module キャッシュの世代 p (`~/go/<版>/pkg/mod` か `~/go/pkg/mod`) を
+// goModcacheIdentity は Go の module キャッシュの置き場 p を、候補に入れるパスと実体の (dev, ino) に変える。
+// p が無ければ ok=false。
+//
+// 🚨 symlink を解くのは親の dir だけで、末尾 (`pkg/mod`) は解かない。`go clean -modcache` は GOMODCACHE を
+// os.RemoveAll するので、末尾が symlink なら消えるのはリンクだけになる。末尾まで解いて実体を候補にすると、
+// リンクが消えた後の走査し直しで「実体の大きさを解放した」と数える。
+// 同じ実体かはパスの文字列でなく (dev, ino) で比べる (大文字と小文字だけが違う symlink の先も同じ実体になる)。
+func goModcacheIdentity(env Env, p string) (path string, key [2]uint64, ok bool, err error) {
+	dir, err := canonicalPath(env, filepath.Dir(p))
+	if err != nil {
+		return "", key, false, err
+	}
+	path = filepath.Join(dir, filepath.Base(p))
+	fi, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, key, false, nil
+	}
+	if err != nil {
+		return "", key, false, err
+	}
+	key, ok = dirKey(fi)
+	if !ok {
+		return "", key, false, fmt.Errorf("実体の stat 情報を取れない: %s", path)
+	}
+	return path, key, true, nil
+}
+
 // 今も使う go があるかを返す。goenv は版ごとに GOPATH を `~/go/<版>` にするので、`<版>` が
 // goenvRoot の `versions/` に在れば、その版へ切り替えたときに使う。`~/go/pkg/mod` は GOPATH を
 // 設定しない go (goenv の system の版・goenv を通らない go) の置き場で、使う go の有無を決められないので使う側に数える。
