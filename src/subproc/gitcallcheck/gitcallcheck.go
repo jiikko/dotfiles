@@ -10,11 +10,23 @@
 //
 // 脅威モデル: うっかりの通し忘れを止める。意図的な迂回は対象外。
 //
+// 変数の判定は保守的な側に倒す: 外側の関数 (FuncDecl。中の関数リテラルも含む) の中の、同じ名前への代入・引数・名前付きの返り値を
+// スコープを区別せずに全部集め、全部が守られた値か自分自身 (`b = append(b, x)`) で、守られた値が 1 つ以上あるときだけ通す。
+// 引数・名前付きの返り値は値を決められないので「通していない」に数える (条件つきで GitArgs に通した引数を通さないため)。
+//
+// 通しているのに赤になる形 (書き換えて通す):
+//   - GitArgs の結果の前に足す (`append([]string{"-C", dir}, a...)`) → 足す引数を GitArgs に渡す (`GitArgs("-C", dir, ...)`)
+//   - GitArgs を自前の関数で包む → 呼び出しの側で subproc.GitArgs を通す
+//   - 別の関数・別の goroutine の引数で受けた値を使う、または同じ外側の関数の別の場所に同じ名前の素の値がある
+//
 // 検出しない形 (字面で決まらない。review で見る):
 //   - コマンド名を変数・定数で渡す (`exec.Command(gitBin, ...)`・ja-writing の oracle の LookPath で取った絶対パス)
+//   - "git" より前に文字列の引数がある呼び出し (`exec.Command("env", "X=1", "git", ...)`・`exec.Command("nice", "git", ...)` の
+//     ラッパーを含む)。ログ (`logger.Warn("…", "cmd", "git")`)・別のコマンドの引数 (`runOK(ctx, "brew", "info", "git")`) と区別できない
 //   - helper に "git" を渡すが、後ろに引数を続けない形 (`run("git")`。引数をどこから取るかが見えない)
-//   - os.StartProcess / syscall
-//   - 変数の判定は同じ関数の中の、同じ名前への代入だけを見る (別の関数・package の変数・引数で受けた値は「通していない」と数える)
+//   - `append(argv, "git", ...)` で argv を組んでから起動する形・`exec.Cmd{Path: …}` の複合リテラル・os.StartProcess / syscall
+//   - 起動の後の `cmd.Args` の書き換え・GitArgs の結果の要素の書き換え
+//   - testdata の下 (テストが build して走らせる fake を含む)・_test.go
 //   - 差分を出す呼び出しの --no-textconv / --no-ext-diff の付け忘れ
 package gitcallcheck
 
@@ -47,21 +59,26 @@ type Result struct {
 	Violations []Violation
 }
 
-// hardenedFuncs は git の引数に GitArgs の守りを付けて返す関数。
+// subprocPath は GitArgs 系を持つ package の import path。
+const subprocPath = "subproc"
+
+// hardenedFuncs は git の引数に GitArgs の守りを付けて返す subproc の関数。
 var hardenedFuncs = map[string]bool{"GitArgs": true, "GitRepoArgs": true, "GitArgsLazyFetch": true}
 
-// hardenedCommands は GitArgs を内蔵した起動口。数には入れるが判定しない。
+// hardenedCommands は GitArgs を内蔵した subproc の起動口。数には入れるが判定しない。
 var hardenedCommands = map[string]bool{"GitCommand": true, "GitRepoCommand": true, "GitCommandLazyFetch": true}
 
-// launchers はコマンド名を受け取る起動口と、コマンド名の引数の位置。
+// launchers はコマンド名を受け取る起動口 (import path.名前) と、コマンド名の引数の位置。
 var launchers = map[string]int{
-	"exec.Command": 0, "exec.CommandContext": 1,
-	"subproc.Command": 0, "subproc.CommandContext": 1, "subproc.Output": 1,
+	"os/exec.Command": 0, "os/exec.CommandContext": 1,
+	subprocPath + ".Command": 0, subprocPath + ".CommandContext": 1, subprocPath + ".Output": 1,
 }
 
-// notLaunch は "git" を引数に取っても git を起こさない package。helper の判定 (後ろに引数が続く) が
-// `filepath.Join(home, ".config", "git", "ignore")` や `fmt.Errorf("%s: %w", "git", err)` を拾わないように外す。
-var notLaunch = map[string]bool{"fmt": true, "errors": true, "filepath": true, "path": true, "strings": true, "log": true, "slog": true}
+// notLaunch は "git" を引数に取っても git を起こさない package。
+var notLaunch = map[string]bool{
+	"fmt": true, "errors": true, "path/filepath": true, "path": true, "strings": true,
+	"log": true, "log/slog": true, "flag": true,
+}
 
 // Scan は root の下の非テストの .go を走査する。skip に挙げた root からの相対の dir (subproc 自身など) は見ない。
 func Scan(root string, skip ...string) (Result, error) {
@@ -109,80 +126,114 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// checkFile は関数ごとに呼び出しを見る (変数の代入を同じ関数の中で探すため)。関数の外 (package の変数の初期化) の呼び出しも見る。
+// file は 1 ファイルの import の名前 (別名を含む) → import path。
+type file struct {
+	fset    *token.FileSet
+	imports map[string]string
+}
+
 func checkFile(fset *token.FileSet, f *ast.File, res *Result) {
-	var scopes []ast.Node
-	ast.Inspect(f, func(n ast.Node) bool {
-		switch n.(type) {
-		case *ast.FuncDecl, *ast.FuncLit:
-			scopes = append(scopes, n)
+	fl := file{fset: fset, imports: map[string]string{}}
+	for _, im := range f.Imports {
+		p, err := strconv.Unquote(im.Path.Value)
+		if err != nil {
+			continue
 		}
-		return true
-	})
-	seen := map[*ast.CallExpr]bool{}
-	visit := func(scope ast.Node) {
-		ast.Inspect(scope, func(n ast.Node) bool {
+		name := p[strings.LastIndex(p, "/")+1:]
+		if im.Name != nil {
+			name = im.Name.Name
+		}
+		fl.imports[name] = p
+	}
+	for _, decl := range f.Decls {
+		scope := ast.Node(f)
+		if fd, ok := decl.(*ast.FuncDecl); ok {
+			scope = fd
+		}
+		ast.Inspect(decl, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || seen[call] {
+			if !ok {
 				return true
 			}
-			seen[call] = true
-			checkCall(fset, scope, call, res)
+			pkg, name := fl.callee(call.Fun)
+			if pkg == subprocPath && (hardenedFuncs[name] || hardenedCommands[name]) {
+				if hardenedCommands[name] {
+					res.Calls++
+				}
+				return false // 引数 (pathspec の "git" など) は git の引数で、起動ではない
+			}
+			fl.checkCall(scope, call, pkg, name, res)
 			return true
 		})
 	}
-	// 内側の関数 (FuncLit) を先に見る: 外側の関数から見ると、FuncLit の中の代入まで同じ関数の代入に数えてしまう
-	for i := len(scopes) - 1; i >= 0; i-- {
-		visit(scopes[i])
-	}
-	visit(f)
 }
 
-func checkCall(fset *token.FileSet, scope ast.Node, call *ast.CallExpr, res *Result) {
-	name := funcName(call.Fun)
-	if hardenedCommands[lastPart(name)] && strings.Contains(name, ".") || hardenedCommands[name] {
-		res.Calls++
-		return
+// callee は呼び出し先を (import path, 名前) で返す。package の関数でないもの (メソッド・ローカルの関数) は path が空。
+func (fl file) callee(e ast.Expr) (string, string) {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return "", e.Name
+	case *ast.SelectorExpr:
+		if x, ok := e.X.(*ast.Ident); ok {
+			if p, ok := fl.imports[x.Name]; ok {
+				return p, e.Sel.Name
+			}
+		}
+		return "", e.Sel.Name
+	case *ast.IndexExpr:
+		return fl.callee(e.X)
+	case *ast.ParenExpr:
+		return fl.callee(e.X)
 	}
+	return "", ""
+}
+
+func (fl file) checkCall(scope ast.Node, call *ast.CallExpr, pkg, name string, res *Result) {
 	i := gitArgIndex(call)
-	if i < 0 || !isLaunch(name, call, i) {
+	if i < 0 || !fl.isLaunch(call, pkg, name, i) {
 		return
 	}
 	res.Calls++
-	if !hardenedRest(scope, call, i) {
-		res.Violations = append(res.Violations, Violation{Pos: fset.Position(call.Pos()), Call: name})
+	if !fl.hardenedRest(scope, call, i) {
+		res.Violations = append(res.Violations, Violation{Pos: fl.fset.Position(call.Pos()), Call: exprString(call.Fun)})
 	}
 }
 
 // gitArgIndex は "git" (か "/…/git") の文字列リテラルの引数の位置。無ければ -1。
 func gitArgIndex(call *ast.CallExpr) int {
 	for i, a := range call.Args {
-		lit, ok := a.(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			continue
-		}
-		s, err := strconv.Unquote(lit.Value)
-		if err != nil {
-			continue
-		}
-		if s == "git" || strings.HasPrefix(s, "/") && strings.HasSuffix(s, "/git") {
+		if s, ok := stringLit(a); ok && (s == "git" || strings.HasPrefix(s, "/") && strings.HasSuffix(s, "/git")) {
 			return i
 		}
 	}
 	return -1
 }
 
-// isLaunch は "git" がコマンド名として渡っているか。起動口ならコマンド名の位置か、helper なら後ろに引数が続き、
-// その引数がコマンドの引数に見える (関数リテラル・複合リテラル・文字列でないリテラルを含まない) か。
-func isLaunch(name string, call *ast.CallExpr, i int) bool {
-	if pos, ok := launchers[name]; ok {
+func stringLit(e ast.Expr) (string, bool) {
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	s, err := strconv.Unquote(lit.Value)
+	return s, err == nil
+}
+
+// isLaunch は "git" がコマンド名として渡っているか。起動口ならコマンド名の位置か。helper なら、前に文字列の引数が無く、
+// 後ろに引数が続き、その引数がコマンドの引数に見える (関数リテラル・複合リテラル・文字列でないリテラルを含まない) か。
+func (fl file) isLaunch(call *ast.CallExpr, pkg, name string, i int) bool {
+	if pos, ok := launchers[pkg+"."+name]; ok && pkg != "" {
 		return i == pos
 	}
-	if name == "exec.LookPath" || notLaunch[firstPart(name)] && strings.Contains(name, ".") {
+	if notLaunch[pkg] || pkg == "os/exec" || pkg == "" && name == "append" {
 		return false
 	}
 	if i == len(call.Args)-1 {
 		return false
+	}
+	for _, a := range call.Args[:i] {
+		if _, ok := stringLit(a); ok {
+			return false
+		}
 	}
 	for _, a := range call.Args[i+1:] {
 		switch a := a.(type) {
@@ -197,12 +248,12 @@ func isLaunch(name string, call *ast.CallExpr, i int) bool {
 	return true
 }
 
-// hardenedRest は "git" の後ろが、GitArgs 系の結果の展開 1 つだけか。
-func hardenedRest(scope ast.Node, call *ast.CallExpr, i int) bool {
-	if !call.Ellipsis.IsValid() || len(call.Args) != i+2 {
+// hardenedRest は "git" の後ろが、GitArgs 系の結果 1 つ (展開するか slice のまま渡すか) だけか。
+func (fl file) hardenedRest(scope ast.Node, call *ast.CallExpr, i int) bool {
+	if len(call.Args) != i+2 {
 		return false
 	}
-	return hardenedExpr(scope, call.Args[i+1], map[string]bool{}) == guarded
+	return fl.hardenedExpr(scope, call.Args[i+1], map[string]bool{}) == guarded
 }
 
 // verdict は式の値が守られているか。self は解決中の変数そのもの (`b = append(b, x)` の右辺の b)。
@@ -214,20 +265,18 @@ const (
 	self
 )
 
-// hardenedExpr は式が GitArgs 系の呼び出しの結果か。append は先頭の値で決める。
-// 変数は、同じ関数の中の同じ名前への代入がすべて守られた値か自分自身で、守られた値が 1 つ以上あるときだけ守られている
-// (自分自身だけでは決めない: 引数で受けた値に `args = append(args, x)` と足しただけの変数を通さないため)。
-func hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]bool) verdict {
+// hardenedExpr は式が GitArgs 系の呼び出しの結果か。append は先頭の値で決める。変数の決め方はパッケージの doc。
+func (fl file) hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]bool) verdict {
 	switch e := e.(type) {
 	case *ast.ParenExpr:
-		return hardenedExpr(scope, e.X, resolving)
+		return fl.hardenedExpr(scope, e.X, resolving)
 	case *ast.CallExpr:
-		n := funcName(e.Fun)
-		if hardenedFuncs[lastPart(n)] {
+		pkg, name := fl.callee(e.Fun)
+		if pkg == subprocPath && hardenedFuncs[name] {
 			return guarded
 		}
-		if n == "append" && len(e.Args) > 0 {
-			return hardenedExpr(scope, e.Args[0], resolving)
+		if pkg == "" && name == "append" && len(e.Args) > 0 {
+			return fl.hardenedExpr(scope, e.Args[0], resolving)
 		}
 	case *ast.Ident:
 		if resolving[e.Name] {
@@ -240,7 +289,7 @@ func hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]bool) verdict
 			if v == nil {
 				return unguarded
 			}
-			switch hardenedExpr(scope, v, resolving) {
+			switch fl.hardenedExpr(scope, v, resolving) {
 			case unguarded:
 				return unguarded
 			case guarded:
@@ -255,8 +304,8 @@ func hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]bool) verdict
 	return unguarded
 }
 
-// assignedValues は scope の中で name に代入される値。多値の代入 (`a, err := f()`) の右辺 1 つは、先頭の変数への代入だけを f() とみなす。
-// 値を決められない代入 (多値の 2 つ目以降・range) は nil で返す (呼び出し側が「通していない」と数える)。
+// assignedValues は scope の中で name に入る値。多値の代入 (`a, err := f()`) の右辺 1 つは、先頭の変数への代入だけを f() とみなす。
+// 値を決められないもの (多値の 2 つ目以降・range・引数・名前付きの返り値・受け手) は nil で返す (呼び出し側が「通していない」と数える)。
 func assignedValues(scope ast.Node, name string) []ast.Expr {
 	var vals []ast.Expr
 	add := func(lhs []ast.Expr, rhs []ast.Expr) {
@@ -275,10 +324,25 @@ func assignedValues(scope ast.Node, name string) []ast.Expr {
 			}
 		}
 	}
+	fields := func(fl *ast.FieldList) {
+		if fl == nil {
+			return
+		}
+		for _, f := range fl.List {
+			for _, id := range f.Names {
+				if id.Name == name {
+					vals = append(vals, nil)
+				}
+			}
+		}
+	}
 	ast.Inspect(scope, func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.FuncLit:
-			return n == scope
+		case *ast.FuncDecl:
+			fields(n.Recv)
+		case *ast.FuncType:
+			fields(n.Params)
+			fields(n.Results)
 		case *ast.AssignStmt:
 			add(n.Lhs, n.Rhs)
 		case *ast.ValueSpec:
@@ -295,27 +359,17 @@ func assignedValues(scope ast.Node, name string) []ast.Expr {
 	return vals
 }
 
-// funcName は呼び出し先を `pkg.Name` か `Name` で返す (メソッドは受け手の式を落として `.Name`)。
-func funcName(e ast.Expr) string {
+// exprString は違反の表示に使う呼び出し先の字面 (`exec.CommandContext`・`runOK`・`r.Run`)。
+func exprString(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.Ident:
 		return e.Name
 	case *ast.SelectorExpr:
-		if x, ok := e.X.(*ast.Ident); ok {
-			return x.Name + "." + e.Sel.Name
-		}
-		return "." + e.Sel.Name
+		return exprString(e.X) + "." + e.Sel.Name
 	case *ast.IndexExpr:
-		return funcName(e.X)
+		return exprString(e.X)
+	case *ast.ParenExpr:
+		return exprString(e.X)
 	}
-	return ""
-}
-
-func lastPart(n string) string { return n[strings.LastIndex(n, ".")+1:] }
-
-func firstPart(n string) string {
-	if i := strings.Index(n, "."); i >= 0 {
-		return n[:i]
-	}
-	return n
+	return "?"
 }
