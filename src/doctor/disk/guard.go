@@ -401,6 +401,7 @@ func goModcache(ctx context.Context, run runner.Runner) (string, error) {
 //
 // 🚨 版の名前は glob が当たった生のパスから取る (canonicalPath で symlink を解いた後だと、`~/go` が
 // symlink のとき HOME からの相対が取れない)。stat が「無い」以外で失敗したら error (fail-closed)。
+// 版の名前の形でない dir (GOPATH を `~/go/<名前>` に手で置いたもの) は、goenv の版ではないので使う側に数える。
 func goModcacheInUse(env Env, goenvRoot, p string) (bool, error) {
 	rel, err := filepath.Rel(filepath.Join(env.Home, "go"), p)
 	if err != nil {
@@ -410,7 +411,9 @@ func goModcacheInUse(env Env, goenvRoot, p string) (bool, error) {
 	switch {
 	case len(parts) == 2 && parts[0] == "pkg" && parts[1] == "mod":
 		return true, nil
-	case len(parts) == 3 && parts[1] == "pkg" && parts[2] == "mod" && parts[0] != ".." && parts[0] != ".":
+	case len(parts) == 3 && parts[1] == "pkg" && parts[2] == "mod" && !goVersionNameRe.MatchString(parts[0]):
+		return true, nil
+	case len(parts) == 3 && parts[1] == "pkg" && parts[2] == "mod":
 		fi, err := os.Stat(filepath.Join(goenvRoot, "versions", parts[0]))
 		if err == nil {
 			return fi.IsDir(), nil
@@ -422,6 +425,9 @@ func goModcacheInUse(env Env, goenvRoot, p string) (bool, error) {
 	}
 	return false, fmt.Errorf("~/go/<版>/pkg/mod の形でない: %s", p)
 }
+
+// goVersionNameRe は goenv が入れる Go の版の名前 (1.26.0・1.22・1.22rc1・1.21beta2)。
+var goVersionNameRe = regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?((rc|beta)[0-9]+)?$`)
 
 func brewPrefix(ctx context.Context, run runner.Runner) (string, error) {
 	out, stderr, rc, err := runner.WithTimeout(ctx, run, cmdTimeout, "brew", "--prefix")

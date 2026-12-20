@@ -142,6 +142,29 @@ type guards struct {
 	modcacheErr error
 	goenvRoot   string
 	goenvErr    error
+	inUseMu     sync.Mutex
+	inUse       map[string]goModcacheVerdict
+}
+
+type goModcacheVerdict struct {
+	inUse bool
+	err   error
+}
+
+// goModcacheInUse は世代ごとの判定を 1 回の走査の中で 1 回だけ行う。
+// 🚨 行ごとに stat し直すと、2 行の stat の間に版が入る・消えると同じ世代が 2 行に入る (または両方から落ちる)。
+func (g *guards) goModcacheInUse(env Env, p string) (bool, error) {
+	g.inUseMu.Lock()
+	defer g.inUseMu.Unlock()
+	if v, ok := g.inUse[p]; ok {
+		return v.inUse, v.err
+	}
+	b, err := goModcacheInUse(env, g.goenvRoot, p)
+	if g.inUse == nil {
+		g.inUse = map[string]goModcacheVerdict{}
+	}
+	g.inUse[p] = goModcacheVerdict{b, err}
+	return b, err
 }
 
 func (g *guards) do(key string, f func()) {
@@ -288,12 +311,16 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 				continue
 			}
 			// 🚨 root を決められないなら診断できずへ倒す。「決められない = 入っていない」と読むと、
-			// 使っている世代を「入っていない Go の世代」として出す
+			// 使っている世代を「入っていない Go の世代」として出す。
+			// 残る穴: GOENV_ROOT も anyenv の置き場も無いと effectiveVMRoot は ~/.goenv を返すので、root を別の場所に置き
+			// その GOENV_ROOT を持たない環境から走らせると、入っている版も「入っていない」に出る。root の dir が無いのを
+			// 診断できずにすると、goenv を消した後の機械で毎回診断できずになるので採らない。外部コマンド (`goenv root`) で
+			// 確かめる形は、走査の外部コマンドの allowlist を広げる判断が要る
 			g.do("goenvroot", func() { g.goenvRoot, g.goenvErr = effectiveVMRoot(opt.Env, "goenv") })
 			if g.goenvErr != nil {
 				return failed(e, "goenv の root を決められず (入っている版を分けられない): "+g.goenvErr.Error())
 			}
-			inUse, err := goModcacheInUse(opt.Env, g.goenvRoot, p)
+			inUse, err := g.goModcacheInUse(opt.Env, p)
 			if err != nil {
 				return failed(e, "世代の版を確かめられず (入っている版を分けられない): "+err.Error())
 			}

@@ -1303,6 +1303,71 @@ func TestGoModcacheGuardWithoutGoenv(t *testing.T) {
 	}
 }
 
+// 版の名前の形でない ~/go/<名前> (GOPATH を手で置いたもの) は goenv の版ではないので「入っていない」に数えない。
+// 現行が ~/go/pkg/mod (GOPATH を設定しない go) のときは、それが現行の行だけに入る。
+func TestGoModcacheGuardNonVersionDirsAndDefaultCurrent(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.23.4", "project", ""}, nil)
+	got := scanGoModcache(t, env, goModcacheRunner(env, ""))
+	want := map[string][]string{
+		"go-modcache":             {""},
+		"go-modcache-uninstalled": {"1.23.4"},
+		"go-modcache-other":       {"project"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("版の名前でない dir・現行の ~/go/pkg/mod の分け方が違う:\n got  %v\n want %v", got, want)
+	}
+}
+
+// goenv の versions/ が dir でない (stat が「無い」以外で失敗する) ときは、現行以外の 2 行を診断できずにする。
+func TestGoModcacheGuardFailsClosedWhenVersionStatFails(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.26.0", "1.23.4"}, nil)
+	mkfile(t, filepath.Join(env.Home, ".anyenv", "envs", "goenv", "versions"), 1)
+	run := goModcacheRunner(env, "1.26.0")
+	for id, wantStatus := range map[string]Status{"go-modcache": StatusOK, "go-modcache-uninstalled": StatusFailed, "go-modcache-other": StatusFailed} {
+		e, _ := CatalogEntry(id)
+		if r := scanOne(t, env, run, e, okBoot); r.Status != wantStatus {
+			t.Errorf("%s: status=%s (want %s) items=%d reason=%s", id, r.Status, wantStatus, len(r.Items), r.Reason)
+		}
+	}
+}
+
+// 3 行は同じ範囲を走査し、Guard で分けるだけ (1 行だけ範囲がずれると、どの行にも入らない世代ができる)。
+func TestGoModcacheEntriesShareScanRange(t *testing.T) {
+	var ranges [][]string
+	for _, id := range []string{"go-modcache", "go-modcache-uninstalled", "go-modcache-other"} {
+		e, ok := CatalogEntry(id)
+		if !ok {
+			t.Fatalf("カタログに %s が無い", id)
+		}
+		ranges = append(ranges, e.Paths)
+	}
+	for i := 1; i < len(ranges); i++ {
+		if !reflect.DeepEqual(ranges[0], ranges[i]) {
+			t.Errorf("走査の範囲が行ごとに違う: %v", ranges)
+		}
+	}
+	if !slices.Contains(ranges[0], "~/go/*/pkg/mod") || !slices.Contains(ranges[0], "~/go/pkg/mod") {
+		t.Errorf("走査の範囲が版ごとの世代と ~/go/pkg/mod の両方を含まない: %v", ranges[0])
+	}
+}
+
+// 1 回の走査の中では、世代ごとの判定を 1 回だけ行う。行ごとに stat し直すと、間に版が入ったとき同じ世代が 2 行に入る。
+func TestGoModcacheVerdictIsSharedWithinScan(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.27.5"}, nil)
+	g := &guards{goenvRoot: filepath.Join(env.Home, ".anyenv", "envs", "goenv")}
+	p := filepath.Join(env.Home, "go", "1.27.5", "pkg", "mod")
+	first, err := g.goModcacheInUse(env, p)
+	if err != nil || first {
+		t.Fatalf("入っていない版なのに inUse=%v err=%v", first, err)
+	}
+	if err := os.MkdirAll(filepath.Join(g.goenvRoot, "versions", "1.27.5"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if second, err := g.goModcacheInUse(env, p); err != nil || second != first {
+		t.Errorf("同じ走査の中で判定が変わった: 1 回目 %v / 2 回目 %v (err=%v)", first, second, err)
+	}
+}
+
 // goenv の root を決められない (GOENV_ROOT と anyenv の置き場が食い違う) ときは、現行以外の 2 行を診断できずにする。
 // 「決められない = 入っていない」と読むと、使っている世代を「入っていない Go の世代」として出す。現行の行は root を使わないので診断する。
 func TestGoModcacheGuardFailsClosedWhenGoenvRootUnresolvable(t *testing.T) {

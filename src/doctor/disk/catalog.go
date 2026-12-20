@@ -148,6 +148,10 @@ type Entry struct {
 // 再測したら **3 件とも実在した** (SpeechModelCache は 841MB)。不在は時間で覆るうえ、
 // 覆ったことを誰も知らせてくれない (走査していないので doctor にも出ない)。
 // 却下理由には不在ではなく**性質** (ユーザーデータ / 復元不可 / 枠組みに合わない) を書く。
+// goModcachePaths は Go の module キャッシュの 3 行が共有する走査の範囲。行ごとに写すと、1 行だけ範囲がずれて
+// どの行にも入らない世代ができる (3 行は Guard で分けるだけで、母集団は同じ)。
+var goModcachePaths = []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}
+
 var catalog = []Entry{
 	// --- Tier 1: 純粋なキャッシュ ---
 	{ID: "xcode-deriveddata", Label: "Xcode DerivedData", Tier: 1, Risk: RiskSafe, DeleteVia: "rm",
@@ -214,7 +218,7 @@ var catalog = []Entry{
 	// 時間をおいても消えなかった。走査の範囲を削除の範囲へ合わせ、残りは別エントリで見せる。
 	{ID: "go-modcache", Label: "Go module キャッシュ (現行)", Tier: 1, Risk: RiskSafe, DeleteVia: "cli:go clean -modcache",
 		Recover: "次回 build で再取得されます", Detail: "read-only で作られるので rm には強制が要る。go env GOMODCACHE の 1 世代だけ",
-		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheCurrent},
+		Paths: goModcachePaths, Guard: GuardGoModcacheCurrent},
 	// 現行以外の世代は **propose** (コマンドを出すだけ)。read-only で作られるので rm には強制が要り、
 	// `go clean` は GOMODCACHE しか見ないため道具からは消せない。消さずに見せるのは、
 	// 走査から落とすと「無い」ことになり false green になるため。
@@ -224,10 +228,10 @@ var catalog = []Entry{
 	// 同じ ID のまま意味を狭めると前の計測が新しいラベルで出る (doctorview の doctorReuseFrom)
 	{ID: "go-modcache-uninstalled", Label: "Go module キャッシュ (入っていない Go の世代)", Tier: 1, Risk: RiskCaution, DeleteVia: "propose",
 		Recover: "その Go を入れて使うときに再取得されます", Detail: "goenv に版が入っていない ~/go/<版>。go clean -modcache では消せない (GOMODCACHE の 1 世代しか見ない)。消すなら chmod -R u+w してから rm -rf",
-		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheUninstalled},
+		Paths: goModcachePaths, Guard: GuardGoModcacheUninstalled},
 	{ID: "go-modcache-other", Label: "Go module キャッシュ (今の go 以外が使う世代)", Tier: 1, Risk: RiskCaution, DeleteVia: "propose",
 		Recover: "その Go を使うときに再取得されます", Detail: "goenv に入っている別の版と、GOPATH を設定しない go の ~/go/pkg/mod。消すと次の build で取り直す。消すなら chmod -R u+w してから rm -rf",
-		Paths: []string{"~/go/*/pkg/mod", "~/go/pkg/mod"}, Guard: GuardGoModcacheOther},
+		Paths: goModcachePaths, Guard: GuardGoModcacheOther},
 	{ID: "go-build", Label: "Go build キャッシュ", Tier: 1, Risk: RiskSafe, DeleteVia: "rm",
 		Recover: "次回 build で再生成されます", Paths: []string{"~/Library/Caches/go-build"}},
 	{ID: "headless-chrome-dl", Label: "ヘッドレス Chrome のダウンロード", Tier: 1, Risk: RiskSafe, DeleteVia: "rm",
