@@ -53,5 +53,10 @@ Go の module キャッシュの 3 行 (`go-modcache` / `go-modcache-uninstalled
 
 ## 進捗
 
-- [ ] 候補に実体のパスを入れ、同じ実体を指す世代を 1 つにまとめる
-- [ ] テスト (`~/go` が symlink のときの分け方・版の dir どうしの symlink で 2 行に入らないこと・3 行の削除経路がパスを消さないこと) と変異
+- [x] 候補に実体のパスを入れ、同じ実体を指す世代を 1 つにまとめる (fix(doctor): ~/go が symlink でも Go の module キャッシュの 3 行を診断できるよう、候補に実体のパスを入れる)
+- [x] テスト (`TestGoModcacheGuardFollowsSymlinkedGoDir`・`TestGoModcacheGuardAliasedGenerationsLandInOneRow`・`TestGoModcacheEntriesNeverDeleteByPath`) と変異。
+  `mutate-verify` で 3 本を当て、全部が赤になった:
+  - 候補を生のパスに戻す (`FollowsSymlinkedGoDir`・`AliasedGenerationsLandInOneRow` が赤)
+  - 同じ実体の世代のうち最初の 1 つだけで判定する (`AliasedGenerationsLandInOneRow` が赤)
+  - `go-modcache-other` の削除経路を `rm` にする (`EntriesNeverDeleteByPath` が赤)
+- この開発機の `~/go` は symlink ではないので、実機での確認はしていない (テストの一時の HOME で symlink を作って確かめた)
