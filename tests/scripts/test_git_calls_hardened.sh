@@ -13,7 +13,7 @@ cd "$ROOT_DIR" || exit 1
 
 bad=0
 # GOWORK=off: 手元の go.work が subproc の module の解決を変えないように (CI と同じ解決にする)
-if ! (cd src/subproc && GOWORK=off GOFLAGS=-mod=readonly go run ./cmd/gitcallcheck ..); then
+if ! (cd src/subproc && GOWORK=off GOFLAGS=-mod=readonly go run ./cmd/gitcallcheck "$ROOT_DIR/src"); then
   bad=$((bad + 1))
 fi
 

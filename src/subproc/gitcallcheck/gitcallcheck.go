@@ -245,6 +245,7 @@ func hardenedExpr(scope ast.Node, e ast.Expr, resolving map[string]bool) verdict
 				return unguarded
 			case guarded:
 				sawGuarded = true
+			case self:
 			}
 		}
 		if sawGuarded {

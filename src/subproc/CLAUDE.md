@@ -9,7 +9,7 @@
 - `boundarycheck.Run(t, Spec)` (`subproc/boundarycheck`) — 張り忘れの検査の本体。各 module の root のテストが Spec (走査の根・Allow の表・下限、または `NoOsExec`) を渡して呼ぶ。
   脅威モデルと「検出しない形」はパッケージの doc。検査器自身は testdata の fixture で検査する
 - `clipboard.Copy(text)` (`subproc/clipboard`) — 文字列を OS のクリップボードへ (pbcopy / xclip が本命、tmux 内は tmux バッファへもおまけ)。使う module は `scripts/go_module_consumers.sh subproc/clipboard`。失敗モードはパッケージの doc
-- git を起こすとき (`tests/scripts/test_git_calls_hardened.sh` が素の起動を止める):
+- git を起こすとき (`tests/scripts/test_git_calls_hardened.sh` が素の起動を止める。判定の本体は `subproc/gitcallcheck` で、起動口 (`exec.Command` など) と、コマンド名を受け取る helper に `"git"` を渡す形の両方を構文木で見る。拾う形・検出しない形はパッケージの doc、検査器自身は testdata の `// want` で検査する):
   - `GitArgs` / `GitCommand` — 開いた repo の設定からコマンドを走らせない引数を付ける (fsmonitor・署名の表示・遅延 fetch など。issue 692・739)
   - `GitRepoArgs` / `GitRepoCommand` — 上に加えて repo のローカルの filter を止める。作業ツリーを表示のために読む status・diff 用 (issue 732)
   - `GitArgsLazyFetch` / `GitCommandLazyFetch` — 遅延 fetch だけ許す。push / pull などキー操作と自分の管理する repo 用。使う場所は hardened の検査の許可リスト

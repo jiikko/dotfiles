@@ -46,13 +46,12 @@ func TestScanFailsOnUnparsableFile(t *testing.T) {
 
 func wantLines(t *testing.T, path string) []string {
 	t.Helper()
-	f, err := os.Open(path)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
 	var out []string
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(strings.NewReader(string(b)))
 	for n := 1; sc.Scan(); n++ {
 		if strings.HasSuffix(strings.TrimSpace(sc.Text()), "// want") {
 			out = append(out, fmt.Sprintf("%s:%d", path, n))
