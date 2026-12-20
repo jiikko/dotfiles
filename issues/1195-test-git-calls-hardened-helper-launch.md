@@ -24,7 +24,8 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
 - 判定を Go の構文木に移す (`src/subproc/gitcallcheck`、起動口は `src/subproc/cmd/gitcallcheck`)。`tests/scripts/test_git_calls_hardened.sh` はそれを `go run` で起こす。
   後半の遅延 fetch の許可リストは shell のまま
 - 拾う形: 起動口 (`exec.Command` / `exec.CommandContext` / `subproc.Command` / `CommandContext` / `Output`) のコマンド名の位置の `"git"` (か `/…/git`)。
-  helper の形は、`"git"` の後ろに引数が続き、その引数が関数リテラル・複合リテラル・文字列でないリテラルを含まない呼び出し (fmt・errors・filepath などの package と `exec.LookPath` は除く)
+  helper の形は、`"git"` の前に文字列の引数が無く、後ろに引数が続き、その引数が関数リテラル・複合リテラル・文字列でないリテラルを含まない呼び出し
+  (fmt・errors・filepath・log・slog・flag などの package・os/exec の他の関数・append は除く)。起動口と GitArgs 系は import の path で照合する
 - 通す形: `"git"` の後ろが GitArgs 系 (GitArgs / GitRepoArgs / GitArgsLazyFetch) の結果の展開 1 つだけ。`append` は先頭で決める。
   変数は、同じ関数の中の同じ名前への代入がすべて守られた値か自分自身 (`b = append(b, x)`) で、守られた値が 1 つ以上あるときだけ通す
 - 検出しない形はパッケージの doc に書く (コマンド名を変数で渡す・`run("git")` のように後ろに引数が無い・別の関数で作った値)
