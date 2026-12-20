@@ -85,3 +85,30 @@ goenv が版ごとの GOPATH を決める規則: `goenv-exec` は、版が syste
 - [x] cleanup-tmp-dir の文言と実測の行を直す (docs(doctor): Go の module キャッシュを 3 行に分けたのに合わせて…)
 - [x] この Mac で worktree の `go run ./cmd/diskdoctor -json` (2026-12-20、rc=1):
   `go-modcache` = 1.26.0 (3.75 GB)、`go-modcache-other` = 1.27.5 と `~/go/pkg/mod` (1.85 GB)、`go-modcache-uninstalled` = 1.23.4 と 1.23.12 (1.36 GB)
+
+## レビュー (codex-review、2026-12-20)
+
+luna-max で検出 1 周・反証 5 周・実験 1 周を回し、集約した。対象は commit「fix(doctor): Go の module キャッシュの「使っていない世代」を…」。
+台帳は 9 件で、どれも実験の周で確かめられた (再現せず 0・却下 0)。採否:
+
+| ID | 重さ | 中身 | 扱い |
+|---|---|---|---|
+| r4-1 | P2 | `~/go/<名前>` が版の名前の形でない (GOPATH を手で置いた dir) と「入っていない」に入る | 直した。版の名前の形 (`goVersionNameRe`) でなければ「今の go 以外が使う世代」に入れる |
+| r5-1 | P2 | 2 行がそれぞれ stat するので、間に版が入ると同じ世代が 2 行に入る | 直した。1 回の走査の中で世代ごとの判定を 1 回だけ行う (`guards.goModcacheInUse`) |
+| r4-2 | P3 | 3 行の走査の範囲を行ごとに写していて、1 行だけずれても既存のテストが落ちない | 直した。`goModcachePaths` を共有し、範囲が同じことをテストで見る |
+| r5-2 | P3 | 現行が `~/go/pkg/mod` のときのテストが無い | テストを足した |
+| r6-1 | P3 | `versions/` を stat できないとき (診断できず) のテストが無い | テストを足した |
+| r2-2 | P3 | cleanup-tmp-dir の実測の行が古い分類のまま | 直した (refresh の commit で先に直っていた) |
+| r1-1 | P2 | `GOENV_ROOT` も anyenv の置き場も無いと root を `~/.goenv` と見なし、別の場所の root に入っている版を「入っていない」に出す | 採らない。上の「残る穴 (fail-open)」のとおり今の挙動より悪くならない。root の dir が無いのを診断できずにすると、goenv を消した機械で毎回診断できずになる。`goenv root` を呼ぶ形は、走査の外部コマンドの allowlist (`TestOnlyReadOnlyCommands`) を広げる判断が要る。理由は `scan.go` の分岐のコメントにも書いた |
+| r2-1 | P2 | glogx が保存した画面を復元すると、旧 ID の行は落ち、新しい 2 行は次の走査まで出ない | 採らない。カタログに無い ID を落とすのは復元の入口の仕様 (`doctor_cache.go` の `sanitizeDiskCache`) で、どの行の ID を変えても同じになる。次の走査で新しい行が出る |
+| r3-1 | P2 | `~/go` が symlink だと 3 行とも診断できずになる | この変更の前からある (前のコードも glob が当てた生のパスを候補に入れ、大きさを測る側が親の symlink を断る)。この issue では直さない |
+
+追加したテストには `mutate-verify` で変異を 4 本当て、全部が赤になった:
+- 版の名前の形の判定を外す (`NonVersionDirsAndDefaultCurrent` が赤)
+- 判定の使い回しを外す (`VerdictIsSharedWithinScan` が赤)
+- stat の失敗を「入っていない」にする (`FailsClosedWhenVersionStatFails` が赤)
+- 1 行だけ範囲をずらす (`EntriesShareScanRange`・`SplitsGenerations`・`WithoutGoenv` が赤)
+
+## 結果
+
+この Mac (2026-12-20) では、3.2 GB の「使っていない世代」が次の 2 行に分かれた: 入っていない Go の世代 1.36 GB (1.23.4・1.23.12)、今の go 以外が使う世代 1.85 GB (1.27.5・`~/go/pkg/mod`)。
