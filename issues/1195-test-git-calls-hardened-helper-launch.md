@@ -73,5 +73,20 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
   外したもの (レビュアーが指摘に数えなかった): 起動の後の `cmd.Args` の書き換え・GitArgs の結果の要素の書き換え。意図的な迂回に近いので、検出しない形として doc に書いた。
   直した後、前の周の fixture で、素通りの 7 件は全部違反になり、誤検出は FR7・FR8 の 2 件だけになった。本物の src は 26 件で緑のまま。
   実装をわざと壊して確かめた: 引数の数え入れを外す・「前に文字列があれば起動ではない」を外す → どちらも `TestScanReportsExactlyTheWantLines` が赤 (mutate-verify rc=0)
-- [ ] 敵対レビュー 2 周目 (直した差分)
+- [x] 敵対レビュー 2 周目 (opus、fffa92c29 を対象)。1 周目の指摘は全部直っていた (前の周の fixture で確かめた)。新しい項目は 8。直したもの 5 / doc に書いたもの 3。
+  commit「WIP: 敵対レビュー 2 周目の指摘を直す。…」
+
+  | 指摘 | 形 | 扱い |
+  |---|---|---|
+  | P1-1 | slice で受ける runner に `[]string{...}` の素の値を渡すと素通り | 直した: `[]string` の複合リテラルは起動の引数に数える (map・構造体は数えない) |
+  | P1-2 | `var a []string` の後、分岐の両方で GitRepoArgs / GitArgs を入れると赤 | 直した: 値の無い宣言は守られた値とも守られていない値とも数えない (後の代入で決める。代入が無ければ赤) |
+  | P2-3 | `fs.String("git", def, …)`・`wrapErr("git", err)` が赤 (今の src に 0 件) | doc に書いた: git を起こさないのに赤になる形。引数の名前を変えるか "git" を変数で渡す |
+  | P2-4 | package の変数と同じ名前を内側で GitArgs に通して shadow すると素通り | 直した: 同じ名前の package の変数の初期値も集める |
+  | P2-5 | package の変数に入れた関数リテラルの中の起動を、同じファイルの別の関数の引数で赤にする | 直した: package の変数の宣言そのものを範囲にする |
+  | P3-6 | GitArgs・GitCommand の引数の中の素の git の起動を見ない (1 周目の修正で入った) | 直した: GitArgs 系の呼び出し自身だけを判定から外し、中の呼び出しは見る |
+  | P3-7 | `exec.Command("sh", "-c", "git status")` | doc に書いた: シェル経由の起動は検出しない |
+  | P3-8 | subproc を dot import すると、通していても赤 | doc に書いた: 通しているのに赤になる形 |
+
+  実装をわざと壊して確かめた (どれも `TestScanReportsExactlyTheWantLines` が赤。mutate-verify rc=0): `[]string` のリテラルを起動と見ない・値の無い宣言を守られていない値に戻す・package の変数を集めない
+- [ ] 敵対レビュー 3 周目 (2 周目で直した差分)
 - [ ] root の `make test`
