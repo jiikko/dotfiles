@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1646,4 +1647,94 @@ func TestDeleteCLISkipsCommandWhenCandidatesOutsideConsent(t *testing.T) {
 	if rep := f.deleteWith(t, scanned, false); rep.Entries[0].Outcome == OutcomeFailed {
 		t.Errorf("全部を選んだのに実行しない: %+v", rep.Entries[0])
 	}
+}
+
+// 確認の後に ~/go の symlink を付け替えると、go clean -modcache は付け替えた先 (B) を消し、同意した A は残る。
+// 確かめは「走査し直しに A が出ない」だけで消えたと読まず、A の実体がまだ在れば「残っている」と数える。
+func TestDeleteVerifyCountsSurvivingItemAsRemaining(t *testing.T) {
+	got, consented := deleteGoModcacheWithSwap(t, nil)
+	if got.Freed != 0 {
+		t.Errorf("同意した対象は残っているのに freed=%d", got.Freed)
+	}
+	if got.Outcome != OutcomeIncomplete || !slices.Contains(got.Remaining, consented) {
+		t.Errorf("outcome=%s remaining=%v (incomplete で、%s が残っていると数えるべき)", got.Outcome, got.Remaining, consented)
+	}
+}
+
+// 残った対象の中身が一部だけ消えていたら、残りの大きさは走査の時の値でなく今の大きさで数える
+// (走査の時の値で数えると、実際に減った分を解放した量に数えない)。
+func TestDeleteVerifyMeasuresSurvivingItemNow(t *testing.T) {
+	got, _ := deleteGoModcacheWithSwap(t, func(consented string) {
+		rmFixture(t, filepath.Join(consented, "cache", "x"))
+		mkfile(t, filepath.Join(consented, "cache", "y"), 4)
+	})
+	if got.AfterSize <= 0 || got.AfterSize >= got.BeforeSize {
+		t.Errorf("残りの大きさ %d が、減った後の今の大きさになっていない (走査の時 %d)", got.AfterSize, got.BeforeSize)
+	}
+	if got.Freed != got.BeforeSize-got.AfterSize {
+		t.Errorf("freed=%d (走査の時 %d - 今 %d)", got.Freed, got.BeforeSize, got.AfterSize)
+	}
+}
+
+// 元のパスに在るのが別の実体 (消えた後に作り直されたもの) なら、同意した対象は消えたと数える。
+func TestDeleteVerifyCountsReplacedItemAsGone(t *testing.T) {
+	got, _ := deleteGoModcacheWithSwap(t, func(consented string) {
+		rmFixture(t, consented)
+		mkfile(t, filepath.Join(consented, "cache", "z"), 4)
+	})
+	if got.Outcome != OutcomeDeleted || got.Freed != got.BeforeSize || len(got.Remaining) != 0 {
+		t.Errorf("outcome=%s freed=%d (走査の時 %d) remaining=%v (作り直された別の実体を、同意した対象の残りと数えている)",
+			got.Outcome, got.Freed, got.BeforeSize, got.Remaining)
+	}
+}
+
+// deleteGoModcacheWithSwap は go-modcache の行を ~/go → A で走査し、go clean -modcache の実行の中で ~/go を B へ付け替えて
+// B の pkg/mod を消してから (alsoInA があれば同意した A の pkg/mod にも手を加えて) 削除の結末を返す。
+func deleteGoModcacheWithSwap(t *testing.T, alsoInA func(consented string)) (EntryOutcome, string) {
+	t.Helper()
+	env := testEnv(t)
+	sandboxAllow(t, env.Home)
+	sandboxAllowCommand(t, "go")
+	a := filepath.Join(env.Home, "stores", "a")
+	b := filepath.Join(env.Home, "stores", "b")
+	for _, root := range []string{a, b} {
+		mkfile(t, filepath.Join(root, "1.26.0", "pkg", "mod", "cache", "x"), 16)
+	}
+	goDir := filepath.Join(env.Home, "go")
+	if err := os.Symlink(a, goDir); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := CatalogEntry("go-modcache")
+	run := &deleteRunner{resp: map[string]cmdResp{
+		"go env GOMODCACHE":  {stdout: filepath.Join(goDir, "1.26.0", "pkg", "mod") + "\n"},
+		"go clean -modcache": {rc: 0},
+	}}
+	scanned := Scan(context.Background(), Options{Env: env, Run: run.run, Catalog: []Entry{e}, BootTime: okBoot}).Results[0]
+	if scanned.Status != StatusOK || len(scanned.Items) != 1 {
+		t.Fatalf("前提が崩れている: status=%s items=%v reason=%s", scanned.Status, scanned.Items, scanned.Reason)
+	}
+	consented := scanned.Items[0].Path
+	run.onCall = func(args []string) {
+		if strings.Join(args, " ") != "go clean -modcache" {
+			return
+		}
+		// 走査し直しの後、go が GOMODCACHE を読む前に付け替えられた形
+		rmFixture(t, goDir)
+		if err := os.Symlink(b, goDir); err != nil {
+			t.Error(err)
+		}
+		rmFixture(t, filepath.Join(b, "1.26.0", "pkg", "mod"))
+		if alsoInA != nil {
+			alsoInA(consented)
+		}
+	}
+	rep, err := Delete(context.Background(), []Result{scanned}, DeleteOptions{Env: env, Run: run.run, BootTime: okBoot,
+		Catalog: []Entry{e}, HistoryDir: sandboxTempDir(t, "history"), TrashDir: filepath.Join(env.Home, ".Trash"), Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exists(consented) {
+		t.Fatalf("前提が崩れている: 同意した %s が消えている", consented)
+	}
+	return rep.Entries[0], consented
 }

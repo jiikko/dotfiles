@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -919,16 +920,34 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 	for _, it := range out.Items {
 		touchedKeys[itemKey(out.Method, Item{Path: it.Path, Ref: it.Ref})] = struct{}{}
 	}
+	listed := make(map[string]struct{}, len(after.Items))
 	for _, it := range after.Items {
 		if _, ok := touchedKeys[itemKey(out.Method, it)]; !ok {
 			continue // 触っていない兄弟。自分の成否の材料にしない
 		}
+		listed[itemKey(out.Method, it)] = struct{}{}
 		// 🚨 既知の非対称: touchedKeys は unmatchedItem 由来 (BeforeSize に入っていない) も含む。
 		// その対象が残ると AfterSize にだけ載り、Freed を**過小**に見せる。after.Size で数えても
 		// 同じ向きにずれる。安全側 (解放量を多く申告しない) なのでこのまま。直すなら
 		// 「BeforeSize に寄与した Item」の印を plan 側で持つ必要がある
 		out.AfterSize += it.Size
 		out.Remaining = append(out.Remaining, it.Path)
+	}
+	// 🚨 走査し直しに出なかった対象を、それだけで「消えた」と読まない。glob の展開 (symlink の付け替え)・guard の判定が
+	// 実行の前と後で変わると、実体が残っていても候補に出てこない (確認の後に ~/go を付け替えると、go clean -modcache は
+	// 付け替えた先を消し、同意した方が残るのに全額を解放したと数えていた)。走査の時の (dev, ino) を持つ対象は、同じ実体が
+	// 元のパスにまだ在るかを確かめる。(dev, ino) を持たない対象 (simctl のランタイム) は ref で照合済みなので触らない
+	for _, it := range out.Items {
+		if !executedOutcome(it.Outcome) || (it.dev == 0 && it.ino == 0) {
+			continue
+		}
+		if _, ok := listed[itemKey(out.Method, Item{Path: it.Path, Ref: it.Ref})]; ok {
+			continue
+		}
+		if size, present := survivingSize(ctx, it); present {
+			out.AfterSize += size
+			out.Remaining = append(out.Remaining, it.Path)
+		}
 	}
 
 	var trashed, failed, partial, touched int
@@ -993,6 +1012,42 @@ func statIdentity(fi os.FileInfo) (dev, ino uint64, ok bool) {
 		return 0, 0, false
 	}
 	return uint64(st.Dev), st.Ino, true
+}
+
+// executedOutcome は、その対象に削除を実行した (消えたかを確かめる) 結末か。verifyEntry の集計の
+// touched (trashed・deleted・incomplete) と同じ集合。
+func executedOutcome(o Outcome) bool {
+	switch o {
+	case OutcomeDeleted, OutcomeTrashed, OutcomeIncomplete:
+		return true
+	case OutcomePlanned, OutcomeFailed, OutcomeSkipped, OutcomeProposed:
+	}
+	return false
+}
+
+// survivingSize は、実行した対象と同じ実体 (走査の時の dev, ino) が元のパスにまだ在れば、その今の大きさと true を返す。
+// 中身の一部だけが消えた dir を走査の時の大きさで数えると、解放した量を少なく報告するので測り直す。
+// 確かめられない (Lstat が「無い」以外で失敗した・測れない) ときは、消えたと言えないので走査の時の大きさで残っている側に数える。
+func survivingSize(ctx context.Context, it ItemOutcome) (int64, bool) {
+	fi, err := os.Lstat(it.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false
+	}
+	if err != nil {
+		return it.Size, true
+	}
+	dev, ino, ok := statIdentity(fi)
+	if !ok {
+		return it.Size, true
+	}
+	if dev != it.dev || ino != it.ino {
+		return 0, false // 別の実体に変わった = 元のものは消えている
+	}
+	cur, err := duSize(ctx, it.Path, map[[2]uint64]struct{}{})
+	if err != nil {
+		return it.Size, true
+	}
+	return cur.Size, true
 }
 
 // ---- 作法の解釈 ----
