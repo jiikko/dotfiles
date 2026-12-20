@@ -60,3 +60,29 @@ Go の module キャッシュの 3 行 (`go-modcache` / `go-modcache-uninstalled
   - 同じ実体の世代のうち最初の 1 つだけで判定する (`AliasedGenerationsLandInOneRow` が赤)
   - `go-modcache-other` の削除経路を `rm` にする (`EntriesNeverDeleteByPath` が赤)
 - この開発機の `~/go` は symlink ではないので、実機での確認はしていない (テストの一時の HOME で symlink を作って確かめた)
+- [x] codex-review の指摘を直した (fix(doctor): Go の module キャッシュの候補は親の dir だけ symlink を解き、同じ実体かは (dev, ino) で比べる)。
+  対応方針の「実体のパスを候補に入れる」は、末尾の `pkg/mod` を解かない形に改めた (下の r1-1)
+- [x] `make test` (lint の 1 件を test(doctor): 削除経路のテストの条件を staticcheck (QF1001) の指摘どおりに書き直す で直した後)
+
+## codex-review (2026-12-20、R1〜R6 と集約。台帳 9 件、ID の照合で取りこぼし 0)
+
+| ID | 指摘 | 採否 | 理由・対応 |
+|---|---|---|---|
+| r1-1 (P1) | 末尾の `pkg/mod` が symlink だと、`go clean -modcache` はリンクだけを消すのに、走査し直しで実体の大きさを解放したと数える | 採った | 直す前の候補はリンク自身だった (大きさはリンクの分) ので、この変更で悪化していた。親の dir だけ symlink を解き、末尾は解かない (`goModcacheIdentity`)。`TestGoModcacheGuardKeepsSymlinkedPkgModAsLink` |
+| r1-2 (P2) | 大文字と小文字だけが違う symlink の先が、同じ実体なのに別の世代として 2 行に入る | 採った | 同じ実体かを (dev, ino) で比べる。`TestGoModcacheGuardGroupsAliasesByIdentity` |
+| r4-2 (P3) | テストが、候補が symlink を解いた側にあることを縛っていない | 採った | `TestGoModcacheGuardFollowsSymlinkedGoDir` に候補のパスの assert を足した |
+| r6-1 (P3) | 別名の判定を「最後の別名だけで決める」変異が既存のテストを通る | 採った | 入っていない版の別名を、入っている版の前と後ろの両方に置いた (`TestGoModcacheGuardAliasedGenerationsLandInOneRow`) |
+| r1-3 (P3) | `TestGoModcacheEntriesNeverDeleteByPath` が `cli:rm -rf /固定のパス` を通す | 採らない | テストが守るのは「diskdoctor が候補のパス (Item.Path) を自分で消さない」こと。ref を取らない cli は候補のパスを受け取らないので、固定のコマンドが何を消すかはこの判断と別。cli のコマンドの効果と候補の集合が一致する前提は `planDelete` のコメントのとおり、カタログに cli を足すときのレビューの責務 |
+| r4-1 (P2) | 確認の後に `~/go` の symlink を A から B へ付け替えると、B のキャッシュが消え、A の大きさを解放したと数える | 採らない (残る窓) | `planDelete` は実行の直前に走査し直し、同意した集合と違えば `cliScopeMismatch` で止める。残るのはその走査と `go clean` の間の窓だけで、TOCTOU の窓は 0 にできない (sandbox-real-destructive-test-apis の rule)。再提起するなら、走査の直後から `go clean` までの間に人が GOPATH の symlink を付け替える手順と、その頻度の実測を添える |
+| r5-1 (P2) | 走査の途中で symlink を付け替えると、現行のキャッシュがその回だけ候補から落ちる | 採らない (残る窓) | GOMODCACHE と glob を別の時刻に読む窓で、1194 から同じ。落ちた回は現行の行が 0 件になるだけで何も消さず、次の走査で戻る |
+| r5-2 (P2) | 使い回した行と走査し直した行に、同じ実体が入って合計に 2 回入る | 採らない (この変更の前から) | 行ごとに別の時刻の結果を使い回すと、その間に goenv の状態が変わったとき、同じ dir が 2 行に入る。symlink が無くても起きる 1194 からの仕組みで、この変更が持ち込んだものではない |
+| r6-2 (P3) | 使う側の別名があっても、別の別名の stat が失敗すると行ごと診断できずになる | 採らない | 読めない別名があれば診断できずにする (fail-closed) のは 1194 の判断。使う側の別名を先に見たときだけ通すと、結果が別名の並び順で変わる。再現は `versions` を普通のファイルにした壊れた環境 |
+
+変異 (mutate-verify、直した後): 末尾も解く (`KeepsSymlinkedPkgModAsLink` が赤)・パスの文字列で同じ実体を決める (`GroupsAliasesByIdentity` が赤)・最後の別名だけで決める (`AliasedGenerationsLandInOneRow` が赤)。3 本とも、狙ったテストだけが赤になった。
+
+## 結果
+
+- `~/go` が symlink でも、Go の module キャッシュの 3 行が診断でき、世代の分け方は symlink でないときと同じになった (テストの一時の HOME で確かめた。この開発機では未確認)
+- 候補のパスは、親の dir の symlink を解いたもの。末尾の `pkg/mod` が symlink なら、候補はリンクのままで、大きさもリンクの分だけを数える (直す前と同じ)
+- 残る制約: `~/go` が浅い場所 (`/go` など) を指すと、validateTarget の深さの検査で今までどおり診断できずになる。上の表の r4-1・r5-1 は窓として残る
+
