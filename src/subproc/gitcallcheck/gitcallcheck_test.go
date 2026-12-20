@@ -30,11 +30,11 @@ func TestScanReportsExactlyTheWantLines(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("違反の行が fixture の want と違う\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if res.Files != 4 {
-		t.Errorf("走査したファイルが %d 件 (4 件のはず。_test.go と subproc/ は外す)", res.Files)
+	if res.Files != 5 {
+		t.Errorf("走査したファイルが %d 件 (5 件のはず。_test.go と subproc/ は外す)", res.Files)
 	}
-	// 起動と数えるのは want の行と、通している起動 (GitCommand を含む。a.go に 9 件、rv.go に 6 件、rv3 に 2 件)
-	if wantCalls := len(want) + 17; res.Calls != wantCalls {
+	// 起動と数えるのは want の行と、通している起動 (GitCommand を含む。a.go に 9 件、rv.go に 6 件、rv3 に 3 件)
+	if wantCalls := len(want) + 18; res.Calls != wantCalls {
 		t.Errorf("git の起動を %d 件と数えた (%d 件のはず)", res.Calls, wantCalls)
 	}
 }

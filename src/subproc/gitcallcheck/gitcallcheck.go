@@ -19,10 +19,12 @@
 // 通しているのに赤になる形 (書き換えて通す):
 //   - GitArgs の結果の前に足す (`append([]string{"-C", dir}, a...)`) → 足す引数を GitArgs に渡す (`GitArgs("-C", dir, ...)`)
 //   - GitArgs を自前の関数で包む → 呼び出しの側で subproc.GitArgs を通す
-//   - 別の関数・別の goroutine の引数で受けた値を使う、または同じ外側の関数の別の場所に同じ名前の素の値がある
+//   - 別の関数・別の goroutine の引数で受けた値を使う、または同じ外側の関数の別の場所 (別のブロック・関数リテラルの引数) で
+//     同じ名前を素の値に使う (`var out []string; out = append(out, n)` の積み上げを含む) → どちらかに別の名前を付ける
 //   - subproc を dot import する (呼び出し先を import の path で照合するため)
 //   - GitArgs の結果を package の変数に入れて使う、または局所変数の名前が同じ package の変数と同じ → 局所変数に別の名前を付ける
-//   - `var a []string` の後に `a = append(a, …)` を挟む → GitArgs に渡す引数を先に組み、最後に 1 回 GitArgs を通す
+//   - `var a []string` で宣言した変数に `a = append(a, …)` がある (GitArgs・GitRepoArgs の結果に後から足す形も含む) →
+//     宣言を GitArgs 系の呼び出しで初期化する (`a := subproc.GitArgs(…)`)。足す引数は GitArgs に渡すか、初期化の後に append する
 //
 // git を起こさないのに赤になる形: "git" で始まり、後ろに変数の値か `[]string` のリテラルが続く呼び出し
 // (`fs.String("git", def, …)`・`wrapErr("git", err)`・`allow("git", []string{"status"})`)。slice で引数を受ける runner と字面で区別できない。
@@ -35,7 +37,10 @@
 //     ラッパーを含む)。ログ (`logger.Warn("…", "cmd", "git")`)・別のコマンドの引数 (`runOK(ctx, "brew", "info", "git")`) と区別できない
 //   - helper に "git" を渡すが、後ろに引数を続けない形 (`run("git")`。引数をどこから取るかが見えない)
 //   - `append(argv, "git", ...)` で argv を組んでから起動する形・`exec.Cmd{Path: …}` の複合リテラル・os.StartProcess / syscall
-//   - 起動の後の `cmd.Args` の書き換え・GitArgs の結果の要素の書き換え
+//   - 起動の後の `cmd.Args` の書き換え・GitArgs の結果の要素の書き換え・ポインタ越しの置き換え (`*p = raw`・`addRepo(&args, dir)`)・
+//     括弧つきの左辺 (`(args) = raw`)
+//   - 素の値を別の変数を経由して入れる (`tmp := append(args, …)` の後に条件つきで GitArgs に通し、`args = tmp`)。
+//     値の無い宣言と自分自身への append の組は、同じ変数の上でだけ見る
 //   - testdata の下 (テストが build して走らせる fake を含む)・_test.go
 //   - 差分を出す呼び出しの --no-textconv / --no-ext-diff の付け忘れ
 package gitcallcheck
@@ -116,11 +121,12 @@ func Scan(root string, skip ...string) (Result, error) {
 			return err
 		}
 		res.Files++
-		dir := filepath.Dir(p)
-		if _, ok := byDir[dir]; !ok {
-			dirs = append(dirs, dir)
+		// 同じ dir でも package 名が違うファイル (`//go:build ignore` の package main の生成スクリプト) は別の package として数える
+		key := filepath.Dir(p) + "\x00" + f.Name.Name
+		if _, ok := byDir[key]; !ok {
+			dirs = append(dirs, key)
 		}
-		byDir[dir] = append(byDir[dir], f)
+		byDir[key] = append(byDir[key], f)
 		return nil
 	})
 	for _, dir := range dirs {
@@ -148,7 +154,7 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// packageVars は同じ dir の .go が宣言する package の変数の名前 (同じ package。_test.go は走査しないので含まない)。
+// packageVars は同じ dir・同じ package 名の .go が宣言する package の変数の名前 (同じ package。_test.go は走査しないので含まない)。
 func packageVars(files []*ast.File) map[string]bool {
 	vars := map[string]bool{}
 	for _, f := range files {
@@ -203,24 +209,22 @@ func checkFile(fset *token.FileSet, f *ast.File, pkgVars map[string]bool, res *R
 }
 
 func (fl file) inspectCalls(scope ast.Node, res *Result) {
-	{
-		ast.Inspect(scope, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			pkg, name := fl.callee(call.Fun)
-			switch {
-			case pkg == subprocPath && hardenedCommands[name]:
-				res.Calls++
-			case pkg == subprocPath && hardenedFuncs[name]:
-				// 直下の引数 (pathspec の "git" など) は git の引数で、起動ではない。引数の中の呼び出しは見る
-			default:
-				fl.checkCall(scope, call, pkg, name, res)
-			}
+	ast.Inspect(scope, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
 			return true
-		})
-	}
+		}
+		pkg, name := fl.callee(call.Fun)
+		switch {
+		case pkg == subprocPath && hardenedCommands[name]:
+			res.Calls++
+		case pkg == subprocPath && hardenedFuncs[name]:
+			// 直下の引数 (pathspec の "git" など) は git の引数で、起動ではない。引数の中の呼び出しは見る
+		default:
+			fl.checkCall(scope, call, pkg, name, res)
+		}
+		return true
+	})
 }
 
 // callee は呼び出し先を (import path, 名前) で返す。package の関数でないもの (メソッド・ローカルの関数) は path が空。

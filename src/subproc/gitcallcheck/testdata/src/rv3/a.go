@@ -52,3 +52,17 @@ func guardedNextToPkgFuncLits(ctx context.Context, dir string) {
 	out := subproc.GitArgs("status")
 	_ = exec.CommandContext(ctx, "git", out...)
 }
+
+var (
+	runStatus = func(ctx context.Context) error {
+		out := subproc.GitArgs("status")
+		return exec.CommandContext(ctx, "git", out...).Run()
+	}
+	collect = func(names []string) []string {
+		out := []string{}
+		for _, n := range names {
+			out = append(out, n)
+		}
+		return out
+	}
+)
