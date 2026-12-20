@@ -54,5 +54,11 @@ diskdoctor (と glogx の doctor 画面) の削除は、実行の後に走査し
 
 ## 進捗
 
-- [ ] `verifyEntry` で、走査し直しに出なかった対象の実体を確かめる
-- [ ] テスト (付け替えの再現・実体が消えたときは今までどおり・`(dev, ino)` の無い対象) と変異
+- [x] `verifyEntry` で、走査し直しに出なかった対象の実体を確かめる (fix(doctor): 削除の後の確かめで、走査し直しに出なかった対象も実体が残っていれば「残っている」に数える)
+- [x] テスト: `TestDeleteVerifyCountsSurvivingItemAsRemaining` (付け替えの再現)・`TestDeleteVerifyMeasuresSurvivingItemNow` (残りは今の大きさ)・
+  `TestDeleteVerifyCountsReplacedItemAsGone` (別の実体に変わっていれば消えた)。実体が消えた普通の場合 (rm・ゴミ箱・cli) と `(dev, ino)` の無い simctl の行は、
+  disk の既存のテストが緑のまま。`mutate-verify` で 3 本を当て、全部が赤になった (巻き添えで落ちた既存のテストは無い):
+  - 実体の照合を止める (`CountsSurvivingItemAsRemaining`・`MeasuresSurvivingItemNow` が赤)
+  - 残りの大きさに走査の時の値を使う (`MeasuresSurvivingItemNow` が赤)
+  - 別の実体に変わったものも残っていると数える (`CountsReplacedItemAsGone` が赤)
+- `(dev, ino)` の無い対象を照合から外す条件には変異を当てていない (テストの simctl の行はパスが実在しないので、外しても結果が変わらない)
