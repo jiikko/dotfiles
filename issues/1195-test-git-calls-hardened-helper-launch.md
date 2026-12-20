@@ -27,7 +27,7 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
   helper の形は、`"git"` の前に文字列の引数が無く、後ろに引数が続き、その引数が関数リテラル・`[]string` 以外の複合リテラル・文字列でないリテラルを含まない呼び出し
   (fmt・errors・filepath・log・slog・flag などの package・os/exec の他の関数・append は除く)。起動口と GitArgs 系は import の path で照合する
 - 通す形: `"git"` の後ろが GitArgs 系 (GitArgs / GitRepoArgs / GitArgsLazyFetch) の結果の展開 1 つだけ。`append` は先頭で決める。
-  変数は、外側の関数 (か package の変数の宣言) の中の同じ名前への代入・引数・名前付きの返り値と、同じ名前の package の変数の初期値を集め、すべてが守られた値・自分自身 (`b = append(b, x)`)・値の無い宣言のどれかで、守られた値が 1 つ以上あるときだけ通す (スコープは区別しない)
+  変数は、外側の関数 (か、関数リテラルを入れた package の変数の宣言 1 つ) の中の同じ名前への代入・引数・名前付きの返り値を集め、すべてが守られた値・自分自身 (`b = append(b, x)`)・値の無い宣言のどれかで、守られた値が 1 つ以上あるときだけ通す (スコープは区別しない)。値の無い宣言と自分自身への append の組、同じ package の変数と同じ名前は通さない
 - 検出しない形はパッケージの doc に書く (コマンド名を変数で渡す・`run("git")` のように後ろに引数が無い・別の関数で作った値)
 
 ## 関連ファイル
@@ -88,5 +88,20 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
   | P3-8 | subproc を dot import すると、通していても赤 | doc に書いた: 通しているのに赤になる形 |
 
   実装をわざと壊して確かめた (どれも `TestScanReportsExactlyTheWantLines` が赤。mutate-verify rc=0): `[]string` のリテラルを起動と見ない・値の無い宣言を守られていない値に戻す・package の変数を集めない
-- [ ] 敵対レビュー 3 周目 (2 周目で直した差分)
+- [x] 敵対レビュー 3 周目 (opus、c8d8c3fec を対象)。前の 2 周の指摘は戻っていなかった。新しい項目は 7 (2 周目の修正が持ち込んだもの 5・取りこぼし 2)。直したもの 6 / doc に書いたもの 1。
+  2 周目の「package の変数の宣言を丸ごと範囲に入れる」をやめ、名前だけで保守的な側に倒す形に変えた。commit「WIP: 敵対レビュー 3 周目の指摘を直す。…」
+
+  | 指摘 | 形 | 扱い |
+  |---|---|---|
+  | P1 S1 | `var args []string; args = append(args, "-C", dir, …)` の後、条件つきで GitArgs に通すと素通り (2 周目で入った) | 直した: 値の無い宣言と自分自身への append の組は通さない |
+  | P1 S3 | 関係ない package の変数の関数リテラルの中の `args := GitArgs(…)` で、別の関数の素の `args` が素通り (2 周目で入った) | 直した: package の変数の宣言の中には降りない |
+  | P1 F1 | package の変数の関数リテラルの引数 `args` のせいで、同じファイルの `args` の起動が全部赤 (2 周目で入った。treefiler の `openCommand` がこの形) | 直した (S3 と同じ) |
+  | P1 F2 | 別の package の変数の関数リテラルの局所変数 `out` のせいで赤 (2 周目で入った) | 直した (S3 と同じ) |
+  | P2 F3 | `allow("git", []string{"status"})` が赤 (2 周目で入った) | doc に書いた: slice で引数を受ける runner と字面で区別できない。"git" を変数で渡す |
+  | P2 S2 | package の変数を init で素の値にし、使う関数で条件つきで GitArgs に通すと素通り | 直した: 同じ package の変数と同じ名前は「通していない」に倒す (代入の場所を追わない) |
+  | P2 S4 | package の変数を別のファイルに置いて shadow すると素通り (2 周目の収集はファイル単位だった) | 直した: package の変数の名前を同じ dir の全ファイルから集める |
+
+  通しているのに赤になる形に 2 つ足した (package の変数に入れた GitArgs の結果・局所変数の名前が package の変数と同じ / 値の無い宣言の後に自分自身への append)。今の src に該当は無い (26 件で緑)。
+  実装をわざと壊して確かめた (どれも `TestScanReportsExactlyTheWantLines` が赤): package の変数の名前で倒すのを外す・値の無い宣言と append の組を通す
+- [ ] 敵対レビュー 4 周目 (3 周目で直した差分)
 - [ ] root の `make test`
