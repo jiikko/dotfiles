@@ -887,6 +887,7 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 	e, ok := lookupEntry(opt.Catalog, out.ID)
 	if !ok {
 		out.Outcome, out.Reason = OutcomeFailed, "再走査できません (カタログにない ID)"
+		markUnconfirmed(out, allExecuted(out, itemReasonUnverified))
 		return
 	}
 	// 走査し直しと、それに出なかった対象の測り直し (verifyUnlisted) を合わせて VerifyTimeout に収める
@@ -903,15 +904,11 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 	// Size 0 で返るので、素通りさせると「消えた + 全額 freed」に化ける (実測 2026-09-03:
 	// cli: + guard の組み合わせ)。blocked は「消えた」でも「残っている」でもない第 3 の値
 	if after.Status != StatusOK {
-		out.Outcome = OutcomeIncomplete
-		out.Reason = "削除後の再走査で確認できませんでした (消えたか分かりません): " + after.Reason
-		markUnconfirmed(out, allExecuted(out, itemReasonUnverified))
+		markUnverifiable(out, "削除後の再走査で確認できませんでした (消えたか分かりません): "+after.Reason)
 		return
 	}
 	if rep.Partial {
-		out.Outcome = OutcomeIncomplete
-		out.Reason = "削除後の再走査が途中で終わりました (消えたか分かりません)"
-		markUnconfirmed(out, allExecuted(out, itemReasonUnverified))
+		markUnverifiable(out, "削除後の再走査が途中で終わりました (消えたか分かりません)")
 		return
 	}
 	// 🚨 **数える範囲を「触ろうとした対象」に閉じる**。after はエントリ全体の
@@ -1086,6 +1083,12 @@ func sameOrUnknownIdentity(o ItemOutcome, after Item) bool {
 		return true
 	}
 	return o.dev == after.Dev && o.ino == after.Ino
+}
+
+// markUnverifiable は、走査し直しで何も確かめられなかったとき、Entry も実行した項目も「消えたか分からない」にする。
+func markUnverifiable(out *EntryOutcome, reason string) {
+	out.Outcome, out.Reason = OutcomeIncomplete, reason
+	markUnconfirmed(out, allExecuted(out, itemReasonUnverified))
 }
 
 // allExecuted は、実行した全部の項目に reason の印を付ける (走査し直しで何も確かめられなかったとき)。

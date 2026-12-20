@@ -286,6 +286,50 @@ func TestDeleteCLIDoesNotRemovePath(t *testing.T) {
 	if want := "削除を要求しましたが 1 件が残っています (時間をおいて再スキャンしてください)"; rep.Entries[0].Reason != want {
 		t.Errorf("reason = %q, want %q", rep.Entries[0].Reason, want)
 	}
+	// 削除の記録にも、書き換えた後の項目が残る
+	b, err := os.ReadFile(rep.HistoryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inv inventory
+	if err := json.Unmarshal(b, &inv); err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Report.Entries) != 1 || len(inv.Report.Entries[0].Items) != 1 {
+		t.Fatalf("記録の中身 = %+v", inv.Report.Entries)
+	}
+	if it := inv.Report.Entries[0].Items[0]; it.Outcome != OutcomeIncomplete || it.Reason != itemReasonRemained {
+		t.Errorf("記録の item = %s %q (削除したと記録している)", it.Outcome, it.Reason)
+	}
+}
+
+// カタログに無い ID で走査し直せないときも、実行した項目を「削除した」と記録しない。
+func TestVerifyEntryWithoutCatalogDoesNotClaimDeleted(t *testing.T) {
+	out := EntryOutcome{ID: "gone", Outcome: OutcomeDeleted, Items: []ItemOutcome{{Path: "/a", Outcome: OutcomeDeleted}}}
+	verifyEntry(context.Background(), &out, DeleteOptions{VerifyTimeout: time.Second})
+	if it := out.Items[0]; it.Outcome != OutcomeIncomplete || it.Reason != itemReasonUnverified {
+		t.Errorf("item = %s %q (確かめていないのに削除したと記録している)", it.Outcome, it.Reason)
+	}
+}
+
+// 走査し直しに出た対象が元の項目と同じ実体かの判定。どちらかが (dev, ino) を持たない (simctl の ref の行) なら照合できないので、
+// 消えたとは言わない側に倒す。
+func TestSameOrUnknownIdentity(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		dev, ino uint64
+		after    Item
+		want     bool
+	}{
+		{"同じ実体", 1, 2, Item{Dev: 1, Ino: 2}, true},
+		{"作り直された別の実体", 1, 2, Item{Dev: 1, Ino: 3}, false},
+		{"項目が (dev, ino) を持たない", 0, 0, Item{Dev: 1, Ino: 3}, true},
+		{"走査し直しが (dev, ino) を持たない", 1, 2, Item{}, true},
+	} {
+		if got := sameOrUnknownIdentity(ItemOutcome{dev: c.dev, ino: c.ino}, c.after); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
 }
 
 // cli が実際に消したときは、再走査で確認してから deleted にする。

@@ -122,6 +122,19 @@ func TestDeleteResultCopiesCommandOutput(t *testing.T) {
 	}
 }
 
+// 削除の後に残っていた項目は、コピー用のログに「削除した」でなく未完了と理由で出る。
+func TestDeleteResultCopiesIncompleteItemWithReason(t *testing.T) {
+	rep := disk.DeleteReport{Entries: []disk.EntryOutcome{
+		{Label: "Thing キャッシュ", Outcome: disk.OutcomeIncomplete, Reason: "削除を要求しましたが 1 件が残っています",
+			Items: []disk.ItemOutcome{{Path: "/L/b", Outcome: disk.OutcomeIncomplete, Reason: "削除の後の再走査で残っていました"}}}}}
+	v := &DoctorView{del: doctorDelete{result: &rep}}
+	if act, taken := v.handleDeleteKey("y"); !taken || act != DoctorCopyLog {
+		t.Fatalf("act=%v taken=%v (y は出力をコピー)", act, taken)
+	}
+	got := v.CopyPayload()
+	testenv.ContainsAll(t, "コピー文", got, "  🚨 未完了  /L/b 削除の後の再走査で残っていました")
+}
+
 // 🚨 重いエントリの計測値を再利用しても「画面ごと復元した」印は立てない。
 // 立つと、今回走査した画面なのに削除が「前回の結果を表示しています」と断り、
 // snapshotAt は zero なので再スキャンにも倒れず、その行だけ行き止まりになる。
