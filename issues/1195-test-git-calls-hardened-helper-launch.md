@@ -45,5 +45,32 @@ helper に `"git"` を渡す形 (tmpclean の `runOK(ctx, d, okRC, "git", args..
   - 検査器の helper の判定を外す (`if i == len(call.Args)-1` を常に真) → `TestScanReportsExactlyTheWantLines` が赤
   - 自己参照を「通す」にする (`return self` → `return guarded`) → 同じテストが赤 (引数に append しただけの変数を通す退行)
 - [x] `make -C src/subproc lint test` rc=0
-- [ ] 敵対レビュー (opus)
+- [x] 敵対レビュー 1 周目 (opus、120b4cbeb を対象)。報告の項目は 18 (P1 2・P2 7・P3 9。FR10 / FR11 は 1 項目)。どれも今の src では出ず、書かれうる形を fixture で示したもの。
+  直したもの 13 / 通しているのに赤のまま残したもの 2 / 検出しない形として doc に書いたもの 3。
+  commit「WIP: 敵対レビュー 1 周目の指摘を直す。…」
+
+  | 指摘 | 形 | 扱い |
+  |---|---|---|
+  | P1-a | 引数を条件つきでだけ GitArgs に通す・名前付きの返り値 (旧は拾っていた = 回帰) | 直した: 引数・名前付きの返り値・受け手を「値を決められない」に数える |
+  | P1-b | `logger.Warn("…", "cmd", "git", "err", err)` が誤検出 | 直した: "git" より前に文字列の引数があればコマンド名とみなさない |
+  | P2 FG2 | 引数と同じ名前を内側のブロックで shadow (回帰) | 直した: 変数を外側の関数全体から集め、引数を含める (スコープは区別せず保守的な側) |
+  | P2 FG3 / FR9 | 関数リテラルの中の起動と、外の関数の変数 (素の値の素通り・守った値の誤検出) | 直した: 見る範囲を外側の FuncDecl 全体にした |
+  | P2 FR2 | GitArgs の引数の中の "git" (pathspec) が誤検出 | 直した: subproc の GitArgs 系の呼び出しの中は見ない |
+  | P2 FR1 | `runOK(ctx, "brew", "info", "git", …)` が誤検出 | 直した (P1-b と同じ規則) |
+  | P2 FR6 | slice で受ける runner に GitArgs の結果を渡すと誤検出 | 直した: 展開しない 1 引数も通す |
+  | P2 FG5 | `exec.Command("env", …, "git", …)`・`nice git` が素通り (旧も拾わない) | 検出しない形に書いた: ログ・別のコマンドの引数と字面で区別できない |
+  | P3 FR4 | `flag.String("git", …)`・`flag.Bool` が誤検出 | 直した: flag を起動でない package に足す |
+  | P3 FR5 | `append(argv, "git", …)` が誤検出 | 直した: append は起動と見ない。argv を組んでから起動する形は検出しない形に書いた |
+  | P3 FR10 / FR11 | 自前の可変長の helper (`setKV`・`errorf`) が誤検出 | 直した (P1-b と同じ規則) |
+  | P3 FR7 | GitArgs の結果の前に `-C dir` を append すると赤 | 赤のまま: 守られているかを先頭の値で決めるため。`GitArgs("-C", dir, …)` に書き換えて通す (doc) |
+  | P3 FR8 | GitArgs を自前の関数で包むと赤 | 赤のまま: 包んだ関数の中身までは追わない。呼び出し側で subproc.GitArgs を通す (doc) |
+  | P3 FG4 | `exec.Cmd{Path: …}` の複合リテラル (旧も拾わない) | 検出しない形に書いた |
+  | P3 FG9 | 別の型の `.GitArgs` メソッドを守られたと扱う | 直した: 呼び出し先を import の path で照合する (subproc の関数だけ) |
+  | P3 FG8 | alias した `osexec.Command("git")` が素通り (旧は拾っていた) | 直した: 起動口も import の path で照合する |
+  | P3 走査 | testdata の下を見ない | 検出しない形に書いた (testdata の fake は build して走らせても production ではない) |
+
+  外したもの (レビュアーが指摘に数えなかった): 起動の後の `cmd.Args` の書き換え・GitArgs の結果の要素の書き換え。意図的な迂回に近いので、検出しない形として doc に書いた。
+  直した後、前の周の fixture で、素通りの 7 件は全部違反になり、誤検出は FR7・FR8 の 2 件だけになった。本物の src は 26 件で緑のまま。
+  実装をわざと壊して確かめた: 引数の数え入れを外す・「前に文字列があれば起動ではない」を外す → どちらも `TestScanReportsExactlyTheWantLines` が赤 (mutate-verify rc=0)
+- [ ] 敵対レビュー 2 周目 (直した差分)
 - [ ] root の `make test`
