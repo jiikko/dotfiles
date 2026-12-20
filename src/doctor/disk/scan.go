@@ -296,17 +296,31 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 		if err != nil {
 			return failed(e, "GOMODCACHE を正規化できず (世代を分けられない): "+err.Error())
 		}
-		kept := paths[:0]
+		// 🚨 候補には生のパスでなく実体のパスを入れる。生のパスのままだと、~/go が symlink (GOPATH を別の場所に置いた形) のとき
+		// sizePaths の validateTarget が「経路の途中に symlink」で断り、3 行とも診断できずになる。実体のパスにしてよいのは、
+		// この 3 行がパスを消さない (cli の go clean -modcache と propose) から。rm・trash に変えるならこの判断をやり直す
+		// (TestGoModcacheEntriesNeverDeleteByPath が止める)。
+		// 同じ実体を指す世代 (版の dir どうしの symlink) は 1 つにまとめる。行ごとに生のパスで分けると、同じ実体が
+		// 2 行に入って合計に 2 回入る (sizePaths の重複の除き方は行ごと)
+		var reals []string
+		aliases := map[string][]string{}
 		for _, p := range paths {
 			got, err := canonicalPath(opt.Env, p)
 			if err != nil {
 				return failed(e, "対象パスを正規化できず (世代を分けられない): "+err.Error())
 			}
+			if _, ok := aliases[got]; !ok {
+				reals = append(reals, got)
+			}
+			aliases[got] = append(aliases[got], p)
+		}
+		kept := make([]string, 0, len(reals))
+		for _, real := range reals {
 			// 現行を先に決める。現行の版が goenv に入っていない (GOPATH を手で設定した等) こともあり、
 			// 後で分けると現行の世代が 2 つの行に入る
-			if got == want || e.Guard == GuardGoModcacheCurrent {
-				if got == want && e.Guard == GuardGoModcacheCurrent {
-					kept = append(kept, p)
+			if real == want || e.Guard == GuardGoModcacheCurrent {
+				if real == want && e.Guard == GuardGoModcacheCurrent {
+					kept = append(kept, real)
 				}
 				continue
 			}
@@ -320,12 +334,17 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 			if g.goenvErr != nil {
 				return failed(e, "goenv の root を決められず (入っている版を分けられない): "+g.goenvErr.Error())
 			}
-			inUse, err := g.goModcacheInUse(opt.Env, p)
-			if err != nil {
-				return failed(e, "世代の版を確かめられず (入っている版を分けられない): "+err.Error())
+			// 版の名前は生のパスから決める。同じ実体のどれか 1 つでも使う世代なら、その実体は使う側に入れる
+			inUse := false
+			for _, raw := range aliases[real] {
+				u, err := g.goModcacheInUse(opt.Env, raw)
+				if err != nil {
+					return failed(e, "世代の版を確かめられず (入っている版を分けられない): "+err.Error())
+				}
+				inUse = inUse || u
 			}
 			if inUse == (e.Guard == GuardGoModcacheOther) {
-				kept = append(kept, p)
+				kept = append(kept, real)
 			}
 		}
 		paths = kept

@@ -1368,6 +1368,64 @@ func TestGoModcacheVerdictIsSharedWithinScan(t *testing.T) {
 	}
 }
 
+// ~/go が symlink (別の場所へ置いた GOPATH) でも、3 行は診断できずにならず、実体のパスで世代を分ける。
+// go env GOMODCACHE は symlink を解かずに ~/go/<版>/pkg/mod を返す。
+func TestGoModcacheGuardFollowsSymlinkedGoDir(t *testing.T) {
+	env := goModcacheFixture(t, nil, []string{"1.26.0", "1.27.5"})
+	real := filepath.Join(filepath.Dir(env.Home), "elsewhere", "go")
+	for _, v := range []string{"1.23.4", "1.26.0", "1.27.5", ""} {
+		mkfile(t, filepath.Join(real, v, "pkg", "mod", "cache", "x"), 1)
+	}
+	if err := os.Symlink(real, filepath.Join(env.Home, "go")); err != nil {
+		t.Fatal(err)
+	}
+	got := scanGoModcache(t, env, goModcacheRunner(env, "1.26.0"))
+	want := map[string][]string{
+		"go-modcache":             {"1.26.0"},
+		"go-modcache-uninstalled": {"1.23.4"},
+		"go-modcache-other":       {"", "1.27.5"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("~/go が symlink のときの分け方が違う:\n got  %v\n want %v", got, want)
+	}
+}
+
+// 版の dir どうしが symlink (入っていない版の dir が入っている版の dir を指す) なら、同じ実体は 1 つの行にだけ入り、使う側に入る。
+// 生のパスで行を分けると、同じ実体が「入っていない」と「今の go 以外」の 2 行に入り、合計に 2 回入る。
+func TestGoModcacheGuardAliasedGenerationsLandInOneRow(t *testing.T) {
+	env := goModcacheFixture(t, []string{"1.26.0", "1.27.5"}, []string{"1.26.0", "1.27.5"})
+	if err := os.Symlink(filepath.Join(env.Home, "go", "1.27.5"), filepath.Join(env.Home, "go", "1.23.4")); err != nil {
+		t.Fatal(err)
+	}
+	got := scanGoModcache(t, env, goModcacheRunner(env, "1.26.0"))
+	want := map[string][]string{
+		"go-modcache":             {"1.26.0"},
+		"go-modcache-uninstalled": {},
+		"go-modcache-other":       {"1.27.5"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("同じ実体を指す世代の分け方が違う:\n got  %v\n want %v", got, want)
+	}
+}
+
+// Go の 3 行は候補に実体のパス (symlink を解いたもの) を入れるので、どの行もパスを消す削除経路 (rm・trash・ref つきの cli) を持たない。
+// 持たせると、validateTarget の「経路の途中の symlink を辿らない」守りを外したパスを消すことになる。
+func TestGoModcacheEntriesNeverDeleteByPath(t *testing.T) {
+	for _, id := range []string{"go-modcache", "go-modcache-uninstalled", "go-modcache-other"} {
+		e, ok := CatalogEntry(id)
+		if !ok {
+			t.Fatalf("カタログに %s が無い", id)
+		}
+		method, argv, err := parseDeleteVia(e.DeleteVia)
+		if err != nil {
+			t.Fatalf("%s: DeleteVia %q を読めない: %v", id, e.DeleteVia, err)
+		}
+		if method != methodPropose && !(method == methodCLI && !cliNeedsRef(argv)) {
+			t.Errorf("%s: 実体のパスを候補にする行が、パスを消す削除経路 %q を持つ", id, e.DeleteVia)
+		}
+	}
+}
+
 // goenv の root を決められない (GOENV_ROOT と anyenv の置き場が食い違う) ときは、現行以外の 2 行を診断できずにする。
 // 「決められない = 入っていない」と読むと、使っている世代を「入っていない Go の世代」として出す。現行の行は root を使わないので診断する。
 func TestGoModcacheGuardFailsClosedWhenGoenvRootUnresolvable(t *testing.T) {
