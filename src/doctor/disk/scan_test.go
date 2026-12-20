@@ -1488,7 +1488,7 @@ func TestGoModcacheEntriesNeverDeleteByPath(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: DeleteVia %q を読めない: %v", id, e.DeleteVia, err)
 		}
-		if method != methodPropose && !(method == methodCLI && !cliNeedsRef(argv)) {
+		if method != methodPropose && (method != methodCLI || cliNeedsRef(argv)) {
 			t.Errorf("%s: 実体のパスを候補にする行が、パスを消す削除経路 %q を持つ", id, e.DeleteVia)
 		}
 	}
