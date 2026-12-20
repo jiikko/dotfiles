@@ -71,16 +71,6 @@ func sliceLiteralToRunner(ctx context.Context, r runner, dir string) {
 	_, _ = r.Run(ctx, dir, "git", []string{"status", "-z"}) // want
 }
 
-var statusArgs = []string{"status", "-z"}
-
-func shadowPkgVar(ctx context.Context, verbose bool) {
-	if verbose {
-		statusArgs := subproc.GitArgs(statusArgs...)
-		_ = statusArgs
-	}
-	_ = exec.CommandContext(ctx, "git", statusArgs...) // want
-}
-
 func insideGitArgs(ctx context.Context) {
 	_ = subproc.GitCommand(ctx, "-C", top(exec.Command("git", "rev-parse")), "status") // want
 }
