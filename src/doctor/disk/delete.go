@@ -905,11 +905,13 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 	if after.Status != StatusOK {
 		out.Outcome = OutcomeIncomplete
 		out.Reason = "削除後の再走査で確認できませんでした (消えたか分かりません): " + after.Reason
+		markUnconfirmed(out, allExecuted(out, itemReasonUnverified))
 		return
 	}
 	if rep.Partial {
 		out.Outcome = OutcomeIncomplete
 		out.Reason = "削除後の再走査が途中で終わりました (消えたか分かりません)"
+		markUnconfirmed(out, allExecuted(out, itemReasonUnverified))
 		return
 	}
 	// 🚨 **数える範囲を「触ろうとした対象」に閉じる**。after はエントリ全体の
@@ -919,16 +921,25 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 	// 「実行したのに残っている」= incomplete、②Freed = BeforeSize - AfterSize が
 	// 兄弟のほうが大きいと負に落ちて 0、小さいと「選んだ分 - 兄弟」という別物になる。
 	// エントリ全体を渡した場合は集合が一致するので、値は今までと変わらない。
-	touchedKeys := make(map[string]struct{}, len(out.Items))
-	for _, it := range out.Items {
-		touchedKeys[itemKey(out.Method, Item{Path: it.Path, Ref: it.Ref})] = struct{}{}
+	touchedKeys := make(map[string][]int, len(out.Items))
+	for i, it := range out.Items {
+		k := itemKey(out.Method, Item{Path: it.Path, Ref: it.Ref})
+		touchedKeys[k] = append(touchedKeys[k], i)
 	}
+	// 消えたと確かめられなかった項目 (添字 → 項目の理由)。集計と Entry の結末を決めた後で項目に書く
+	unconfirmed := map[int]string{}
 	listed := make(map[string]struct{}, len(after.Items))
 	for _, it := range after.Items {
-		if _, ok := touchedKeys[itemKey(out.Method, it)]; !ok {
+		idx, ok := touchedKeys[itemKey(out.Method, it)]
+		if !ok {
 			continue // 触っていない兄弟。自分の成否の材料にしない
 		}
 		listed[itemKey(out.Method, it)] = struct{}{}
+		for _, i := range idx {
+			if o := out.Items[i]; executedOutcome(o.Outcome) && sameOrUnknownIdentity(o, it) {
+				unconfirmed[i] = itemReasonRemained
+			}
+		}
 		// 🚨 既知の非対称: touchedKeys は unmatchedItem 由来 (BeforeSize に入っていない) も含む。
 		// その対象が残ると AfterSize にだけ載り、Freed を**過小**に見せる。after.Size で数えても
 		// 同じ向きにずれる。安全側 (解放量を多く申告しない) なのでこのまま。直すなら
@@ -936,7 +947,10 @@ func verifyEntry(ctx context.Context, out *EntryOutcome, opt DeleteOptions) {
 		out.AfterSize += it.Size
 		out.Remaining = append(out.Remaining, it.Path)
 	}
-	sizeUnknown := verifyUnlisted(ctx, out, listed)
+	sizeUnknown := verifyUnlisted(ctx, out, listed, unconfirmed)
+	// 🚨 集計 (partial・touched) と Entry の理由の文を決めた後で項目を書き換える。先に書き換えると partial が増え、
+	// Entry の理由が「N 件が完了しませんでした。N 件が残っています」と同じ項目を 2 度数える文になる
+	defer markUnconfirmed(out, unconfirmed)
 
 	var trashed, failed, partial, touched int
 	var touchedSize int64
@@ -1010,17 +1024,18 @@ func executedOutcome(o Outcome) bool {
 }
 
 // verifyUnlisted は、実行したのに走査し直しに出なかった対象を、元のパス (rm なら一時名も) で測り直して AfterSize と
-// Remaining に足す。残っている対象の今の大きさを測れなかったら true を返す (呼び出し側は解放量を出さない)。
+// Remaining に足す。残っていた・測れなかった項目は unconfirmed に印を付ける。残っている対象の今の大きさを測れなかったら
+// true を返す (呼び出し側は解放量を出さない)。
 //
 // 🚨 走査し直しに出なかった対象を、それだけで「消えた」と読まない。glob の展開 (symlink の付け替え)・guard の判定が
 // 実行の前と後で変わると、実体が残っていても候補に出てこない (確認の後に ~/go を付け替えると、go clean -modcache は
 // 付け替えた先を消し、同意した方が残るのに全額を解放したと数えていた)。rm は一時名へ改名してから消すので、
 // RemoveAll が途中で失敗すると残りは元のパスに無く一時名に在る。
 // (dev, ino) を持たない対象 (simctl のランタイム) は ref で照合済みなので触らない。
-func verifyUnlisted(ctx context.Context, out *EntryOutcome, listed map[string]struct{}) (sizeUnknown bool) {
+func verifyUnlisted(ctx context.Context, out *EntryOutcome, listed map[string]struct{}, unconfirmed map[int]string) (sizeUnknown bool) {
 	// 対象をまたいで (dev, ino) で数える。hard link を共有する対象どうしで同じブロックを 2 回数えない
 	seen := map[[2]uint64]struct{}{}
-	for _, it := range out.Items {
+	for i, it := range out.Items {
 		if !executedOutcome(it.Outcome) || (it.dev == 0 && it.ino == 0) {
 			continue
 		}
@@ -1041,9 +1056,13 @@ func verifyUnlisted(ctx context.Context, out *EntryOutcome, listed map[string]st
 				// 在るかもしれないが測れない (権限・時間切れ)。消えたとは言えない
 				sizeUnknown = true
 				out.Remaining = append(out.Remaining, p)
+				if _, marked := unconfirmed[i]; !marked {
+					unconfirmed[i] = itemReasonUnverified
+				}
 			case cur.Dev == it.dev && cur.Ino == it.ino:
 				out.AfterSize += cur.Size
 				out.Remaining = append(out.Remaining, p)
+				unconfirmed[i] = itemReasonRemained
 			default:
 				// 別の実体 (消えた後に作り直されたもの)。同意した対象は消えているが、場所を取っている分は
 				// 「再走査の引き算」の右辺に入れる (入れないと、作り直された分まで解放した量に数える)
@@ -1052,6 +1071,44 @@ func verifyUnlisted(ctx context.Context, out *EntryOutcome, listed map[string]st
 		}
 	}
 	return sizeUnknown
+}
+
+// 確かめで消えたと言えなかった項目に書く理由 (項目の結末は Incomplete にする)。
+const (
+	itemReasonRemained   = "削除の後の再走査で残っていました (時間をおいて再スキャンしてください)"
+	itemReasonUnverified = "削除の後に消えたか確かめられませんでした (時間をおいて再スキャンしてください)"
+)
+
+// sameOrUnknownIdentity は、走査し直しに出た after が項目 o と同じ実体か、照合できない (どちらかが (dev, ino) を持たない) か。
+// 違う実体なら、同じパスに作り直されたもので、元の項目は消えている。
+func sameOrUnknownIdentity(o ItemOutcome, after Item) bool {
+	if (o.dev == 0 && o.ino == 0) || (after.Dev == 0 && after.Ino == 0) {
+		return true
+	}
+	return o.dev == after.Dev && o.ino == after.Ino
+}
+
+// allExecuted は、実行した全部の項目に reason の印を付ける (走査し直しで何も確かめられなかったとき)。
+func allExecuted(out *EntryOutcome, reason string) map[int]string {
+	m := map[int]string{}
+	for i, it := range out.Items {
+		if executedOutcome(it.Outcome) {
+			m[i] = reason
+		}
+	}
+	return m
+}
+
+// markUnconfirmed は、印の付いた項目のうち「消した」「ゴミ箱へ移した」と記録している項目の結末を Incomplete にして理由を書く。
+// 実行の時に既に Incomplete の項目は、その理由 (途中で失敗した・中断した) のほうが詳しいので残す。移動先 (Dest) は残す。
+func markUnconfirmed(out *EntryOutcome, unconfirmed map[int]string) {
+	for i, reason := range unconfirmed {
+		switch it := &out.Items[i]; it.Outcome {
+		case OutcomeDeleted, OutcomeTrashed:
+			it.Outcome, it.Reason = OutcomeIncomplete, reason
+		case OutcomeIncomplete, OutcomePlanned, OutcomeFailed, OutcomeSkipped, OutcomeProposed:
+		}
+	}
 }
 
 // ---- 作法の解釈 ----

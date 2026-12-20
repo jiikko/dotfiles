@@ -279,6 +279,13 @@ func TestDeleteCLIDoesNotRemovePath(t *testing.T) {
 	if rep.Entries[0].Freed != 0 {
 		t.Errorf("消えていないのに freed=%d", rep.Entries[0].Freed)
 	}
+	// 項目も「削除した」と記録しない。Entry の理由の文は、残った項目を「完了しなかった」と 2 度数えない
+	if it := rep.Entries[0].Items[0]; it.Outcome != OutcomeIncomplete || it.Reason != itemReasonRemained {
+		t.Errorf("item = %s %q (残っているのに削除したと記録している)", it.Outcome, it.Reason)
+	}
+	if want := "削除を要求しましたが 1 件が残っています (時間をおいて再スキャンしてください)"; rep.Entries[0].Reason != want {
+		t.Errorf("reason = %q, want %q", rep.Entries[0].Reason, want)
+	}
 }
 
 // cli が実際に消したときは、再走査で確認してから deleted にする。
@@ -707,6 +714,9 @@ func TestDeleteBlockedRescanIsIncomplete(t *testing.T) {
 	}
 	if got.Freed != 0 || rep.Freed != 0 {
 		t.Errorf("freed = %d / %d (確認できていないのに数えた)", got.Freed, rep.Freed)
+	}
+	if it := got.Items[0]; it.Outcome != OutcomeIncomplete || it.Reason != itemReasonUnverified {
+		t.Errorf("item = %s %q (確かめられていないのに削除したと記録している)", it.Outcome, it.Reason)
 	}
 	if !exists(target) {
 		t.Fatal("cli: の対象を消した")
@@ -1377,6 +1387,10 @@ func TestDeleteRmResidueIsIncomplete(t *testing.T) {
 	if got.Freed != 0 {
 		t.Errorf("残っているのに freed=%d", got.Freed)
 	}
+	// 再走査に出たのは作り直された別の実体で、消した元の項目は消えている
+	if it := got.Items[0]; it.Outcome != OutcomeDeleted {
+		t.Errorf("item = %s %q (作り直された別の実体を、消した項目の残りと読んでいる)", it.Outcome, it.Reason)
+	}
 }
 
 // 対象が全部「いまは削除の候補ではない」(実体は在る) になったときも、cli のコマンドを実行しない。
@@ -1660,6 +1674,9 @@ func TestDeleteVerifyCountsSurvivingItemAsRemaining(t *testing.T) {
 	if got.Outcome != OutcomeIncomplete || !slices.Contains(got.Remaining, consented) {
 		t.Errorf("outcome=%s remaining=%v (incomplete で、%s が残っていると数えるべき)", got.Outcome, got.Remaining, consented)
 	}
+	if it := got.Items[0]; it.Outcome != OutcomeIncomplete || it.Reason != itemReasonRemained {
+		t.Errorf("item = %s %q (残っているのに削除したと記録している)", it.Outcome, it.Reason)
+	}
 }
 
 // 残った対象の中身が一部だけ消えていたら、残りの大きさは走査の時の値でなく今の大きさで数える
@@ -1684,8 +1701,9 @@ func TestDeleteVerifyCountsReplacedItemAsGone(t *testing.T) {
 		rmFixture(t, consented)
 		mkfile(t, filepath.Join(consented, "cache", "z"), 4)
 	})
-	if got.Outcome != OutcomeDeleted || len(got.Remaining) != 0 {
-		t.Errorf("outcome=%s remaining=%v (作り直された別の実体を、同意した対象の残りと数えている)", got.Outcome, got.Remaining)
+	if got.Outcome != OutcomeDeleted || len(got.Remaining) != 0 || got.Items[0].Outcome != OutcomeDeleted {
+		t.Errorf("outcome=%s item=%s remaining=%v (作り直された別の実体を、同意した対象の残りと数えている)",
+			got.Outcome, got.Items[0].Outcome, got.Remaining)
 	}
 	if got.AfterSize <= 0 || got.Freed != got.BeforeSize-got.AfterSize {
 		t.Errorf("after=%d freed=%d (走査の時 %d。作り直された分の大きさを解放した量に数えている)", got.AfterSize, got.Freed, got.BeforeSize)
@@ -1705,6 +1723,9 @@ func TestDeleteVerifyReportsNoFreedWhenSurvivorUnmeasurable(t *testing.T) {
 	})
 	if got.Freed != 0 || got.Outcome != OutcomeIncomplete || !slices.Contains(got.Remaining, consented) {
 		t.Errorf("freed=%d outcome=%s remaining=%v (測れない残りを抱えたまま解放した量を出している)", got.Freed, got.Outcome, got.Remaining)
+	}
+	if it := got.Items[0]; it.Outcome != OutcomeIncomplete || it.Reason != itemReasonUnverified {
+		t.Errorf("item = %s %q (消えたか分からないのに削除したと記録している)", it.Outcome, it.Reason)
 	}
 }
 
@@ -1735,7 +1756,7 @@ func TestVerifyUnlistedCountsSharedHardLinkOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := EntryOutcome{Method: methodRM, Items: []ItemOutcome{survivorItem(t, a), survivorItem(t, b)}}
-	verifyUnlisted(context.Background(), &out, nil)
+	verifyUnlisted(context.Background(), &out, nil, map[int]string{})
 	if out.AfterSize >= 2*one.Size || len(out.Remaining) != 2 {
 		t.Errorf("after=%d (a だけで %d。共有するファイルを 2 回数えている) remaining=%v", out.AfterSize, one.Size, out.Remaining)
 	}
@@ -1749,7 +1770,7 @@ func TestVerifyUnlistedFindsRemainsUnderStagedName(t *testing.T) {
 	it := survivorItem(t, staged)
 	it.Path, it.Staged, it.Outcome = filepath.Join(parent, "cache"), filepath.Base(staged), OutcomeIncomplete
 	out := EntryOutcome{Method: methodRM, Items: []ItemOutcome{it}}
-	verifyUnlisted(context.Background(), &out, nil)
+	verifyUnlisted(context.Background(), &out, nil, map[int]string{})
 	if out.AfterSize <= 0 || !slices.Contains(out.Remaining, staged) {
 		t.Errorf("after=%d remaining=%v (一時名に残ったものを数えていない)", out.AfterSize, out.Remaining)
 	}
@@ -1764,7 +1785,7 @@ func TestVerifyUnlistedStopsAtContextDeadline(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	out := EntryOutcome{Method: methodRM, Items: []ItemOutcome{survivorItem(t, dir)}}
-	if !verifyUnlisted(ctx, &out, nil) {
+	if !verifyUnlisted(ctx, &out, nil, map[int]string{}) {
 		t.Errorf("期限の切れた ctx で最後まで測った: after=%d", out.AfterSize)
 	}
 }
@@ -1818,4 +1839,29 @@ func deleteGoModcacheWithSwap(t *testing.T, alsoInA func(consented string)) (Ent
 		t.Fatalf("前提が崩れている: 同意した %s が消えている", consented)
 	}
 	return rep.Entries[0], consented
+}
+
+// 消えたと確かめられなかった項目のうち、「消した」「ゴミ箱へ移した」と記録しているものだけを未完了にする。実行の時に既に
+// 未完了の項目はその理由を残し、ゴミ箱の移動先は残す。失敗した項目は書き換えない。
+func TestMarkUnconfirmedRewritesOnlyClaimedItems(t *testing.T) {
+	out := EntryOutcome{Items: []ItemOutcome{
+		{Path: "/a", Outcome: OutcomeDeleted},
+		{Path: "/b", Outcome: OutcomeTrashed, Dest: "/trash/b"},
+		{Path: "/c", Outcome: OutcomeIncomplete, Reason: "一部だけ消えた可能性があります: x"},
+		{Path: "/d", Outcome: OutcomeFailed, Reason: "exit 1"},
+		{Path: "/e", Outcome: OutcomeDeleted},
+	}}
+	markUnconfirmed(&out, map[int]string{0: itemReasonRemained, 1: itemReasonRemained, 2: itemReasonRemained, 3: itemReasonUnverified})
+	want := []ItemOutcome{
+		{Path: "/a", Outcome: OutcomeIncomplete, Reason: itemReasonRemained},
+		{Path: "/b", Outcome: OutcomeIncomplete, Reason: itemReasonRemained, Dest: "/trash/b"},
+		{Path: "/c", Outcome: OutcomeIncomplete, Reason: "一部だけ消えた可能性があります: x"},
+		{Path: "/d", Outcome: OutcomeFailed, Reason: "exit 1"},
+		{Path: "/e", Outcome: OutcomeDeleted},
+	}
+	for i := range want {
+		if g, w := out.Items[i], want[i]; g.Outcome != w.Outcome || g.Reason != w.Reason || g.Dest != w.Dest {
+			t.Errorf("items[%d] = %s %q dest=%q, want %s %q dest=%q", i, g.Outcome, g.Reason, g.Dest, w.Outcome, w.Reason, w.Dest)
+		}
+	}
 }
