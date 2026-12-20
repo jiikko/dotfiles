@@ -1,6 +1,6 @@
 ---
 name: mac-healthcheck
-version: 1.0.0
+version: 1.1.0
 description: この Mac の健康診断をする。観点 (ハードウェアと寿命・プロセスとメモリ・ネットワーク・ディスク・tmux / nvim / Chrome などよく使うソフト) を選ばせ、bin/mac-healthcheck で読み取りだけの診断を回してレポートを書き、メンテナンスが要るか・買い替えを考える時期か・長く使うために異常な箇所が無いかをまとめてから、おかしい箇所を直していくかを項目ごとに聞く。「Mac の健康診断をして」「macOS のヘルスチェック」「暴走しているプロセスやゾンビが無いか見て」「メモリリークしていないか」「買い替えた方がいいか見て」「mac-healthcheck」で発火。一時領域の掃除だけなら cleanup-tmp-dir、クラッシュログの解析だけなら crash-log-analyzer。直す操作は承認を取ってから 1 件ずつ行う。
 ---
 
@@ -60,7 +60,10 @@ tmux の `kill-server` / `kill-session` を打たない (本番のサーバ。`~
      dotfiles の nvim は `swapfile = false`)
    - ファイルを片付ける (nvim の古い swap など): 消さずに `~/.Trash/mac-healthcheck-<日時>/` へ `mv` し、件数と移し先を伝える。
      動いている nvim が開いているファイルの swap は動かさない (`lsof <swap>` で開いているものが無いかを見る)
-   - ディスクの掃除: cleanup-tmp-dir skill に渡す (一時領域・DerivedData・container・使っていない git worktree)。使っていないアプリ・formula は mac-uninstall skill に渡す。`diskdoctor` の候補は、それが提示するコマンドを見せて人に打ってもらう
+   - ディスクの掃除: cleanup-tmp-dir skill に渡す (一時領域・DerivedData・container・使っていない git worktree)。使っていないアプリ・formula は mac-uninstall skill に渡す。
+     `diskdoctor` の候補は Claude が消さない (頼まれても片付け方を見せるだけ)。片付け方は行の削除経路 (`削除経路:` の行) で決まり、
+     cleanup-tmp-dir skill の「数えて見せるだけの置き場」の節に従って案内する。見せてよいコマンドは diskdoctor か glogx の doctor 画面が出すものだけで、
+     削除経路が `rm`・`trash` の行のコマンドを Claude が組み立てない
    - クラッシュが続く: crash-log-analyzer skill に最新の `.ips` を渡す
    - 人の操作が要るもの (Chrome・Screen Sharing などアプリの再起動、ファイアウォール、バッテリー交換、買い替え): 手順を 1〜3 行で示す。
      手順 6 で human issue が選ばれていれば、`issues/` の規約 (採番・`期限:`・具体的な手順) で起票する
