@@ -15,27 +15,38 @@ diskdoctor の削除の後の確かめ (`src/doctor/disk/delete.go` の `verifyE
 ## 詳細
 
 - 再現: cli の行でコマンドが rc=0 を返し、対象が残る (`TestDeleteCLIDoesNotRemovePath` の形)。Entry は `Incomplete`・`Remaining` に 1 件・`Freed` 0 になるが、`Items[0].Outcome` は `Deleted`
-- 期待: 残っていると数えた項目の結末は `Incomplete` にし、理由 (`Reason`) に「削除の後に残っていた」ことを書く。今の大きさを測れなかった残り (1197 の `sizeUnknown`) は「消えたか分からない」と書き分ける
+- 期待: `OutcomeDeleted` の定義は「再走査で消えたことを確認した」(`delete.go` の `Outcome` の定数)。確かめで消えたと言えない項目は `Incomplete` にし、理由 (`Reason`) を書く:
+  - 同じ実体が残っていた (走査し直しに出た残り・出なかった残り・rm の一時名に残ったもの)
+  - 残りの今の大きさを測れなかった (1197 の `sizeUnknown`。消えたか分からない)
+  - 走査し直しが `StatusOK` でない・途中で終わった (Entry を `Incomplete` にして早く戻る経路。消えたか分からない)
+- 期待しないこと: 同じパスに別の実体が作り直されていた (走査し直しの `(Dev, Ino)` が項目の `(dev, ino)` と違う) ときは、元の項目は消えているので `Deleted` / `Trashed` のまま。
+  Entry の `Remaining` はこれまでどおりパスで数える (`TestDeleteRmResidueIsIncomplete` の形。この issue では変えない)
 
-### 項目の結末を読む箇所 (2026-12-20 に grep で挙げた)
+### 項目の結末と理由を読む箇所 (2026-12-20 に rg で挙げ、反証レビューで足した)
 
 | 読み手 | 読むもの | 変えた後 |
 |---|---|---|
 | glogx のコピー用のログ (`src/glogx/internal/doctorview/doctor_delete.go` の結果の記録。項目ごとに `doctorOutcomeWord(it.Outcome)` とパス・理由を出す) | 項目の結末と理由 | 残った項目が「🚨 未完了」と理由で出る (今は「✅ 削除した」) |
-| 履歴の JSON (`hist.write`) | 項目の結末と理由 | 同上 |
-| `verifyEntry` の集計 (`touched`・`partial`・`touchedSize`) と Entry の理由の文 | 項目の結末 | **変えない** (下の方針) |
+| 削除の記録の JSON (`hist.write` が `DeleteReport` を `json.MarshalIndent` で書く) | 項目の結末と理由 | 同上 |
+| `src/doctor/disk/display.go` の表示用の写し (項目の `Reason` を無害化して写す) | 項目の理由 | 足した理由の文も同じ無害化を通る |
+| `verifyEntry` の集計 (`touched`・`partial`・`touchedSize`・`Trashed`) と Entry の結末・理由の文 | 項目の結末 | **変えない** (下の方針) |
+| `verifyUnlisted` (`executedOutcome(it.Outcome)` で実行した項目を選ぶ) | 項目の結末 | 書き換えはこれより後に行う |
 | glogx の結果画面の数字 (`deleteResultSize`) と結末の語 | Entry の結末 | 変わらない |
-| `doctor_delete.go` の `plannedItems` 系 (`it.Outcome == OutcomePlanned`) | 下見の Planned だけ | 関係しない |
+| `planDelete` の下見の集計・`ConsentedTargets`・glogx の `plannedItems` / `droppedNote` | 実行の前の項目 (Planned と下見で落ちたもの) | 確かめは実行の後なので関係しない |
 
 diskdoctor の CLI は `disk.Delete` を呼ばない (呼び出し元は glogx の `doctor_delete.go` だけ)。
-テストの期待: Entry の理由の文 (「1 件が残っています」) を見るのは `doctor_delete_test.go` のコピー用のログのテスト。項目の結末を見るのは `delete_test.go` の `TestDeleteCLICancelledIsIncompleteNotFailed` (実行の時に Incomplete になる項目) で、どちらも方針どおりなら変わらない。
+テストの期待: Entry の理由の文 (「1 件が残っています」) を見るのは glogx の `TestDoctorDeleteRunsAndShowsResult` (結果画面)。項目の結末を見る既存のテストは
+`TestDeleteCLICancelledIsIncompleteNotFailed`・`TestDeleteHandlesMixedItemOutcomes`・`TestDeleteAlreadyGoneIsSkipped`・`TestDeletePartialSelectionCountsOnlySelected` など、
+項目の理由を見るのは glogx の `TestDeleteResultCopiesCommandOutput`。残った項目を `Deleted` と期待する assert は見当たらない (反証レビューの rg)。
 
 ## 対応方針
 
-- 残っていると数えた項目の印を `verifyEntry` の中で集め、**集計と Entry の結末・理由を決めた後で**項目の結末を `Incomplete` にする。
+- 確かめで消えたと言えない項目の印を `verifyEntry` の中で集め、**集計と Entry の結末・理由を決めた後で**項目の結末を `Incomplete` にする。
   集計の前に書き換えると `partial` が増え、Entry の理由が「N 件が完了しませんでした。N 件が残っています」と同じ項目を 2 度数える文に変わる
-- 実行の時に既に `Incomplete` の項目 (rm の RemoveAll の途中の失敗など) は、その理由を残す
-- `Trashed` の項目が残っていたときも `Incomplete` にする (移動先 `Dest` は残す)
+- 走査し直しに出た残りは、項目の `(dev, ino)` と走査し直しの `(Dev, Ino)` が同じときだけ印を付ける。項目が `(dev, ino)` を持たない (simctl の ref の行) ときは ref で照合済みなので印を付ける
+- 走査し直しが確かめられない経路 (早く戻る 2 つ) では、実行した `Deleted` / `Trashed` の項目に「確かめられなかった」印を付ける
+- 実行の時に既に `Incomplete` の項目 (rm の RemoveAll の途中の失敗・CLI の中断など) は、その理由を残す
+- `Trashed` の項目が同じ実体のまま残っていたときも `Incomplete` にする (移動先 `Dest` は残す)
 
 ## 関連ファイル
 
@@ -46,4 +57,5 @@ diskdoctor の CLI は `disk.Delete` を呼ばない (呼び出し元は glogx �
 ## 進捗
 
 - [ ] 残っていると数えた項目の結末を `Incomplete` にする
-- [ ] テスト (listed の残り・走査し直しに出なかった残り・測れない残り・Entry の理由の文が変わらない) と変異
+- [ ] テスト (listed の残り・作り直された別の実体・走査し直しに出なかった残り・測れない残り・確かめられなかった経路・Entry の理由の文が変わらない) と変異
+- [x] 本文の反証レビュー (codex luna-max): P2 2 件 (パスだけの照合で作り直しを残りと読む・確かめられない経路が範囲の外)・P3 1 件 (読み手とテストの一覧) を全部入れた。中心の不具合と呼び出し元の記述は反証できなかった
