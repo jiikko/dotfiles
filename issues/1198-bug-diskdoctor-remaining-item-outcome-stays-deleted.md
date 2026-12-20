@@ -56,6 +56,15 @@ diskdoctor の CLI は `disk.Delete` を呼ばない (呼び出し元は glogx �
 
 ## 進捗
 
-- [ ] 残っていると数えた項目の結末を `Incomplete` にする
-- [ ] テスト (listed の残り・作り直された別の実体・走査し直しに出なかった残り・測れない残り・確かめられなかった経路・Entry の理由の文が変わらない) と変異
+- [x] 消えたと確かめられなかった項目の結末を `Incomplete` にする (fix(doctor): 削除の後に消えたと確かめられなかった項目の結末を「削除した」のまま残さない)。印は `verifyEntry` が集め、`markUnconfirmed` が集計の後に書く
+- [x] テスト: 既存の 6 本に項目の結末と理由の assert を足し (`TestDeleteCLIDoesNotRemovePath` は Entry の理由の文も固定)、`TestMarkUnconfirmedRewritesOnlyClaimedItems` を足した。
+  `mutate-verify` で 7 本を当て、全部が赤になった:
+  - 集計の前に書き換える (`TestDeleteCLIDoesNotRemovePath` が Entry の理由の文で赤)
+  - 走査し直しに出た残りに印を付けない (`TestDeleteCLIDoesNotRemovePath`)
+  - 同一性を照合しない (`TestDeleteRmResidueIsIncomplete`)
+  - 走査し直しに出なかった残りに印を付けない (`TestDeleteVerifyCountsSurvivingItemAsRemaining`)
+  - 測れない残りに印を付けない (`TestDeleteVerifyReportsNoFreedWhenSurvivorUnmeasurable`)
+  - 走査し直しが ok でないときに印を付けない (`TestDeleteBlockedRescanIsIncomplete`)
+  - 実行の時の Incomplete の理由も上書きする (`TestMarkUnconfirmedRewritesOnlyClaimedItems`・`TestDeleteCLICancelledIsIncompleteNotFailed`)
+- 変異を当てていないもの: 走査し直しが途中で終わった (`rep.Partial`) 経路の印 (ok でない経路と同じ 1 行で、作り分けるテストが無い)
 - [x] 本文の反証レビュー (codex luna-max): P2 2 件 (パスだけの照合で作り直しを残りと読む・確かめられない経路が範囲の外)・P3 1 件 (読み手とテストの一覧) を全部入れた。中心の不具合と呼び出し元の記述は反証できなかった
