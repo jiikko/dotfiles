@@ -68,6 +68,7 @@ diskdoctor の CLI は `disk.Delete` を呼ばない (呼び出し元は glogx �
 - [x] 本文の反証レビュー (codex luna-max): P2 2 件 (パスだけの照合で作り直しを残りと読む・確かめられない経路が範囲の外)・P3 1 件 (読み手とテストの一覧) を全部入れた。中心の不具合と呼び出し元の記述は反証できなかった
 - [x] worktree の `make test`: 1 回目は `tests/tmux/test_tmux.sh` が「terminal-features does not grow on conf reload」の検査でメッセージを出さずに落ちた (rc=2)。
   この変更は Go の doctor のコードだけで `_tmux.conf` に触れない。単独で 2 回 (zsh) は緑、`make test` の 2 回目も緑 (2026-12-20)。既知の issue は無い (`terminal-features` で issues/ を探した)
+  codex-review の指摘を直した後の木でも、3 回目は同じ赤、4 回目は緑。黙って抜けるのは `tf_count` の `grep -c .` が 0 件で rc=1 になり、`set -euo pipefail` の下で代入の行ごと終わるため (`show -s terminal-features` が空を返している)。この issue の外の問題
 - [x] codex-review (luna-max。検出 1 周 + 反証 5 周 + 集約。対象は 49b05365d..8581844b8)。台帳は 5 件 (P2 1・P3 4)、却下 0。全部を直した
   (fix(doctor): codex-review の指摘どおり、カタログが引けない経路でも項目を「削除した」のまま残さず、確かめの書き換えをテストで守る / test(glogx): コピー用のログのテストに消えた項目を混ぜ、項目の結末を Entry の結末で塗る退行を捕まえる):
   - r1-1 (P2) カタログに無い ID で走査し直せない経路で項目が `Deleted` のまま → 実行した項目に「確かめられなかった」印を付ける (Entry は今までどおり `Failed`)
