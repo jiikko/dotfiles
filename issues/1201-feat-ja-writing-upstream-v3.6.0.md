@@ -4,4 +4,68 @@
 
 ## 概要
 
-`src/ja-writing` が写している本家 yomiyasu の固定 commit を v3.6.0 に上げ、差分を Go の実装・記録・文書に反映する (本文はこの後に書く)。
+`src/ja-writing` は本家 [yomiyasu](https://github.com/nanaism/yomiyasu) v3.1.0 (commit `db78b9bc`) の Go の写しで、答えを本家と揃えている (epic 1072)。
+本家は v3.6.0 (2026-12-20、commit `d0cb703c`) まで 14 commit 進んだ。固定する commit を v3.6.0 に上げ、差分を Go の実装・記録・語の一覧・文書に反映する。
+ユーザーの依頼 (2026-12-22): 差分を取り込んで新しくする。時間はかかってよい。やることを先に issue に書き、進めながら更新する。
+
+「本家と答えを揃える」(epic 1072 のユーザー決定 2026-11-12) は変えない。本家の動作が dotfiles に合わない所は、Go の実装でなく
+dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) で調整する。
+
+## 差分の大きさ (2026-12-22 に `git diff --no-index --stat` で測定)
+
+| 本家のファイル | 増減の行 | 主な中身 |
+|---|---|---|
+| `markdown_visibility.py` | 190 | 行の構造をタブを 4 列ごとの位置まで広げて読む・リスト項目と引用の中のコードの囲みの境目・`content_column` |
+| `yomiyasu_lint.py` | 342 | `pause_comma` を種類なしでも当て、拾う形を広げる・`calque` の型 4 に 段 / 門 と、git の語が無い枝・`slide_comma` が見出しの読点を全部見る・`ai_phrase` に 2 つの形・`DOC_TYPE_OFF_RULES` |
+| `yomiyasu_diff.py` | 3,423 | 午前 / 午後と 24 時制・▲△と負の数・伏せた番号・限定 / 義務 / 期限 / 条件 / 境目の語・入れ子の主語と話題の入れ替わり・保証と再発防止の誓いの言い方・宛名・なら / たら の読点 (足した関数とクラスは 111) |
+| `yomiyasu_check.py` | 274 | 登録のロックに OS の排他ロック (`flock`)・登録の後に変わった原文を断る・`start` が途中で失敗したら前の登録を残す・検査の途中の予約を回数の上限と分ける (`run_busy`) |
+| `yomiyasu_hook.py` | 123 | 案内のコマンドに `--state-dir` を付ける・最終稿の照合 |
+| `references/lists/intensifiers.txt` | 10 | 語の追加 (ほかの一覧 7 本・LICENSE 2 本は同じ) |
+| `references/` の Markdown・`SKILL.md` | 計 約 45 | 推敲の手順の文 |
+
+本家の `tests/corpus/` は同じ。`tests/test_*.py` は 113 本から 144 本に 31 本増え、26 本が変わった (入力の集まり `testdata/corpus/upstream-tests/` の出典)。
+
+## 段階
+
+記録 (golden) は本家の出力なので、先に v3.6.0 で作り直し、赤くなった所を Go に写して緑に戻す。途中の段階は赤いので、作業は worktree の中の commit に留め、
+**master には全部が緑になってから 1 回で載せる**。
+
+- [ ] 0. 変更の前の確かめ: v3.1.0 のまま `make -C src/ja-writing test` が緑であることを確かめ、直した後と所要を比べるためのバイナリを残す
+- [ ] 1. 固定する commit を上げる: `oracle/upstream.go`・`upstream.sha256`・`lists/`・`check/tools.go` の SHA-256・バージョンの文字列・`record_patterns.py` の `UNREAD_OK` (行番号で持つので作り直す)
+- [ ] 2. 入力の集まりを新しくする: `references/`・`upstream-tests/` (本家の新しいテストの文を入れないと、足した検出の枝を記録が通らない)
+- [ ] 3. 足した関数を直に呼ぶ記録の case を足す (本家の新しいテストが試す形を元にする)
+- [ ] 4. `make golden UPDATE=1` で記録を作り直す。Go を直す前に、変わった記録の一覧が上の差分の範囲に収まるかを見る
+- [ ] 5. `visibility/` (lint・diff・check が使うので最初)
+- [ ] 6. `lint/` (`pausecomma/`・calque・slide_comma・ai_phrase・種類の表・ヘルプ)
+- [ ] 7. `diff/` (本家の関数のまとまりごとに commit する)
+- [ ] 8. `check/` と hook (ロックは Go では `syscall.Flock`。Windows の枝は対象外 (dotfiles は macOS だけ) なので写さない)
+- [ ] 9. 全体の検査: `make -C src/ja-writing lint test`・変異で新しいテストの赤を見る・本家との所要の比べ (`bench/`。大きい文書で本家より遅くなっていないか)
+- [ ] 10. dotfiles への影響: `ja-textlint` と `ja-textlint-on-edit.sh` の知らせが dotfiles の文書でどれだけ増えるかを新旧のバイナリで数え、増えた当たりを読んで `words/` か `jw_rules` を調整する
+- [ ] 11. skill `ja-writing` の規範: 本家の `references/`・`SKILL.md` の差分を読み、足すものと足さないもの (理由つき) を下の表に書く
+- [ ] 12. 文書: `src/ja-writing/README.md` (バージョン・件数・揃わない範囲)・次に上げるときの手順
+- [ ] 13. 敵対的レビュー (このマシンでは codex を指示なしに使わないので opus のサブエージェント) と、指摘の対応
+- [ ] 14. root の `make test` → `bin/land` → CI の確認
+
+## 気をつけること
+
+- `pause_comma` が文書の種類を指定しなくても出るようになるので、`ja-textlint` の info が増える (rc は `--fail-on error` なので変わらない)。
+  編集の直後の hook は 5 規則だけを知らせるので `pause_comma` は出ないが、`calque` は入っていて、足された「段」「門」は dotfiles の文書でよく使う (段階 10 で数える)
+- `check` の記録は道具の SHA-256 を持つので、v3.1.0 で残した記録を `verify` すると `tool_changed` になる (本家と同じ)
+- 登録のロックは、本家の新旧と Go の新旧が同じ状態フォルダを触る場面がある (hook は古いバイナリで動いている間に、新しい `ja-writing check` を打てる)
+
+## 受け入れ条件
+
+- [ ] 本家 v3.6.0 で作った記録の全件と、Go の出力・rc が一致する (揃わない範囲は README の表にあるものだけ)
+- [ ] 足した検出が、記録の case で「当たる」「当たらない」の両方を通っている
+- [ ] 所要が本家より遅いケースが無い (epic 1072 の終わりの状態を保つ。遅ければ値と理由を書く)
+- [ ] dotfiles の文書での知らせの増減を数え、増えた分の扱いを決めている
+- [ ] CI が緑
+
+## 進捗
+
+- 2026-12-22: 差分を読み、この計画を書いた。本家の写しは GitHub の tarball から取った (`gh api repos/nanaism/yomiyasu/tarball/<commit>`)
+
+## 関連ファイル
+
+- `src/ja-writing/` (実装・記録・README)、`bin/ja-textlint`、`_claude/hooks/ja-textlint-on-edit.sh`、`_claude/skills/ja-writing/`
+- 前回の経緯: epic 1072 (`issues/epic/1072/done/`)。1078 が dotfiles への組み込み、1079 が所要の改善、1080 が規範の取捨
