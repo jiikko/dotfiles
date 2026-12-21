@@ -202,14 +202,14 @@ Bash ツールはシェル変数を呼び出し間で保持しないため、`$c
 
 コントラクト本文を **重点観点（カスタム指示）** として注入し、合意済み設計に実装が適合しているかを codex に検証させる。
 
-**渡し方は codex-review スキルのモード選択（手順 1）に従う**: 未コミット変更なら selector なしのプロンプト付きモード（`codex exec review` に下の注入プロンプトを渡す）、特定 commit / base を対象にする場合は selector とプロンプトを併用できないため fallback モード（`codex exec -s read-only` + 対象 diff をプロンプト内で名指し）になる。どちらを使うかは codex-lead 固有の判断ではなく、codex-review の既存分岐がそのまま処理する（「fallback が必須」と決め打ちしない）。
+**渡し方は codex-review スキルのモード選択（手順 1）に従う**: 対象によらず `codex exec -s read-only` に下の注入プロンプトを渡し、対象の diff をプロンプト内で名指しする（未コミット変更なら対象の tree に `cd` して `git diff HEAD` を読ませる）。選び方は codex-lead 固有の判断ではなく、codex-review の手順 1 がそのまま処理する。
 
-実行コマンドの組み立て（`command` プレフィックス・`</dev/null`・`--ephemeral -o`・タイムアウト・`--full-auto` 禁止）と、Pass A 用の一時出力（codex-review の `$review_out` 相当を別途作る）・読み取り・空時の stdout/stderr fallback・削除は **codex-review スキルの手順が正本**（ここでは再記述しない）。codex-lead 側で書くのは、下の codex-lead 固有の注入プロンプトだけ。
+実行コマンドの組み立て（`command` プレフィックス・`</dev/null`・`--ephemeral -o`・タイムアウト・`--full-auto` 禁止）と、Pass A 用の一時出力（codex-review の手順 2 の出力先と同じ作り方で、Pass A 用に別に作る）・読み取り・空時の stdout/stderr fallback・削除は **codex-review スキルの手順が正本**（ここでは再記述しない）。codex-lead 側で書くのは、下の codex-lead 固有の注入プロンプトだけ。
 
-注入プロンプト（モード共通の本文。未コミットのプロンプト付きモード、または commit / base 併用時の fallback、どちらに渡してもよい。対象に合わせて該当する分岐を選び、`{sha}` / `{base}` を実際の値に差し替える）:
+注入プロンプト（対象によらず `-s read-only` に渡す。対象に合わせて該当する分岐を選び、`{sha}` / `{base}` を実際の値に差し替える）:
 
 ```
-対象の差分（未コミット変更 / commit {sha} / {base}..HEAD のいずれか）が、着手前に合意した設計コントラクトに適合しているかをレビューして。最初に対象差分を確認すること（未コミットは `git diff --stat`、commit は `git show --stat --oneline {sha}`、基点付き差分は `git diff --stat {base}..HEAD`）。
+対象の差分（未コミット変更 / commit {sha} / {base}..HEAD のいずれか）が、着手前に合意した設計コントラクトに適合しているかをレビューして。最初に対象差分を確認すること（未コミットは `git status --short` と `git diff HEAD`。`??` のファイルは中身を読む。commit は `git show --stat --oneline {sha}`、基点付き差分は `git diff --stat {base}..HEAD`）。
 
 ## 見てほしい観点（high-altitude。file:line の網羅より構造を優先）
 - 守るべき不変条件が実装で破られていないか（破っている箇所と、なぜ破れるか）
@@ -227,13 +227,13 @@ Bash ツールはシェル変数を呼び出し間で保持しないため、`$c
 
 `~/.claude/skills/codex-review/SKILL.md` を Read し、その手順に従って実装差分を line-level でレビューする（バグ・リグレッション・仕様逸脱・テスト不足）。
 
-- codex-review の通常モード（深掘りの検出 1 周 + 観点の違う反証 5 周）をそのまま使う。対象（未コミット / commit / base）に応じたコマンドの選び方も codex-review の手順 1 に従う
+- codex-review の通常モード（入口の違う深掘りの検出を並列に 1〜3 本 + 裏取りと実験の 1 周 + 集約）をそのまま使う。対象（未コミット / commit / base）に応じたコマンドの選び方も codex-review の手順 1 に従う
 - このパスは設計適合（Pass A）とは別観点なので、**コントラクトは渡さない**（2 観点の混線を防ぐ）。別途 line-level で重点的に見たい観点があるときだけ codex-review のプロンプト付き / `--strict` モードを使う
 - 出力の読み取り・空時の stdout / stderr fallback・一時ファイル削除は codex-review スキルの手順に従う
 
 ### 3-4. Pass C: 敵対的レビュー（red team）
 
-Pass A / B の P1/P2 を修正し、テストが green に戻った状態で回す最終ゲート。**プロンプトと指摘の採否ルールは codex-review スキルの「敵対的モード」テンプレートおよび「敵対的レビューの作法」が正本**（ここでは再定義しない）。呼び出しは codex-review のモード選択に従う（未コミットなら selector なしのプロンプト付きモード、commit / base 指定なら fallback `-s read-only`）。
+Pass A / B の P1/P2 を修正し、テストが green に戻った状態で回す最終ゲート。**プロンプトと指摘の採否ルールは codex-review スキルの「敵対的モード」テンプレートおよび「敵対的レビューの作法」が正本**（ここでは再定義しない）。呼び出しは codex-review のモード選択（手順 1。対象によらず `-s read-only`）に従う。
 
 - **コントラクトは渡さない**。Pass A の観点と混ぜると「設計どおりか」に引きずられ、設計の外側から壊す視点が消える
 - このタスク固有の攻め口があれば末尾に追記する（外部 I/O の異常系、並行・再入、移行中の中途半端な状態、別プラットフォームなど）
@@ -256,21 +256,21 @@ Pass A（設計適合）・Pass B（実装正当性）・Pass C（敵対）の�
 - **Phase 1（codex の設計リード）を必ず先に通す。** Claude が先に設計を固めて実装に走らない。codex に方針を主導させ、合意を取ってから Phase 2 に進む
 - **Phase 3 は観点の異なる 3 パスに分けて独立に codex を呼ぶ**: Pass A（設計適合・コントラクトを重点観点に注入）、Pass B（実装正当性・codex-review 委譲）、Pass C（敵対的レビュー・codex-review の敵対的モード委譲）。フレッシュ起動の codex では 1 プロンプトに束ねると high-altitude 観点が line-level 指摘に埋もれ精度が落ちるため束ねない。ただし設計コンテキストが薄いタスク（検証可能な設計約束＝不変条件・失敗モード・責務分担・採用アプローチが実質ゼロ）では Pass A を省略し over-engineering を避ける（判定は 1-5 / 3-1）。Pass C も機械的置換・設定値変更だけのタスクでは省略してよいが、省略は知らせずにやらず一言明示する
 - **発見型レビューの「指摘なし」を合格判定にしない**: Pass A / B が無指摘でも、それは「その探し方では見つからなかった」に過ぎない。Pass C で敵対側に立たせ、反証の採否は codex-review「敵対的レビューの作法」の仕分け（発火条件とコード・契約・再現で裏取りできたものだけ修正 / 確定できないものは未確認として記録 / 示せないものは未確認リスク）に従う。**推測に基づく防御コードを足さない**
-- **設計コントラクト（`$contract_out`）は Phase 1 で確定し Phase 3 完了まで生存させる**: Phase 1-6 では削除せず Phase 3-5 で削除する。Bash ツールはシェル変数を呼び出し間で保持しないため、Phase 3 では変数でなく Phase 1-3 で会話に記録したパスで参照する（最新 glob を無確認に拾わない。3-1 参照）。Pass A の渡し方（未コミットは selector なしプロンプトモード、commit/base 併用時のみ fallback `-s read-only`）とコマンドの作法は codex-review スキルのモード選択が正本であり、「fallback が必須」と決め打ちしない
-- 設計リードも実装レビューも codex はレビュー用途で使い、codex にコードを変更させない (例外は codex-review の R6 の使い捨ての worktree だけで、対象の tree には書かせない)（設計リードは `codex exec -s read-only`、実装レビューは codex-review の手順 1 のコマンド選択に従う（未コミットは `codex exec review`、commit / base は `codex exec -s read-only`。どちらもプロンプトを渡す））
+- **設計コントラクト（`$contract_out`）は Phase 1 で確定し Phase 3 完了まで生存させる**: Phase 1-6 では削除せず Phase 3-5 で削除する。Bash ツールはシェル変数を呼び出し間で保持しないため、Phase 3 では変数でなく Phase 1-3 で会話に記録したパスで参照する（最新 glob を無確認に拾わない。3-1 参照）。Pass A の渡し方（対象によらず `-s read-only` にプロンプトを渡す）とコマンドの作法は codex-review スキルのモード選択が正本
+- 設計リードも実装レビューも codex はレビュー用途で使い、codex にコードを変更させない (例外は codex-review の e1 の使い捨ての worktree だけで、対象の tree には書かせない)（設計リードは `codex exec -s read-only`、実装レビューは codex-review の手順 1 のコマンド選択に従う（対象によらず `codex exec -s read-only` にプロンプトを渡す））
 - **`codex exec` 呼び出しの共通制約は codex-review スキルのルールが正本**（各制約の理由・実測根拠・codex issue 番号はそちら参照。ここでは再記述しない）: `command codex` プレフィックス（zsh 関数オーバーライド回避）／全 `codex exec` 呼び出しに `</dev/null` 必須（stdin が EOF 待ちでハングするのを防ぐ）／`--full-auto` を付けず `--ephemeral -o "$lead_out"` を使う（`-s read-only` を上書きさせない）。Phase 1-2 のようにヒアドキュメントで prompt を組む場合の `</dev/null` 位置の注意は 1-2 のコメントに記載済み
 - 設計リードは差分がないため `codex exec -s read-only` を使う（selector は使わない）
-- **設計リードのモデルと effort はスキル側で明示する**: `-m gpt-6-luna -c model_reasoning_effort="max"` (codex-review と同じ組。ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、その前は luna + low だった。low には戻さない)。省略すると `~/.codex/config.toml` の値（対話 TUI 側の都合で変わる）を拾い、実行ごとにモデルが変わる。Phase 3 のレビューが `codex exec review` に委譲される部分は codex-review スキル側のモデル指定に従う
+- **設計リードのモデルと effort はスキル側で明示する**: `-m gpt-6-luna -c model_reasoning_effort="max"` (codex-review と同じ組。ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、その前は luna + low だった。low には戻さない)。省略すると `~/.codex/config.toml` の値（対話 TUI 側の都合で変わる）を拾い、実行ごとにモデルが変わる。Phase 3 のレビューが codex-review に委譲される部分は codex-review スキル側のモデル指定に従う
 - まず `-o` の出力ファイルを読み、空なら stdout / stderr を fallback として使う
 - レビュー・方針はそのままユーザーに見せる（要約しすぎない）
 - `/tmp` は使わず、出力ファイルは必ず `skill-tmpdir codex-lead` の dir に置く。報告後、各フェーズで書き出したファイルだけを `rm -f` で削除する（`$task_out` / `$lead_out` は Phase 1-6、`$contract_out` は Phase 3-5）
 - コマンド実行ツールのタイムアウトは 900000ms（15分）に設定する
 - **構造的修正優先**: 設計リード・実装レビューいずれでも、中長期的に改修を続けることを前提とした構造的な方針を優先する。場当たり的な条件分岐やワークアラウンドを提示しない
-- 実装レビュー（Pass B）の詳細手順と、Pass A で使う fallback コマンドの組み立ては `codex-review` スキルに委ねる（このスキルでは設計リード・設計コントラクト・3 パスの全体フロー管理に集中する）
+- 実装レビュー（Pass B）の詳細手順と、Pass A で使う `-s read-only` のコマンドの組み立ては `codex-review` スキルに委ねる（このスキルでは設計リード・設計コントラクト・3 パスの全体フロー管理に集中する）
 - **codex を節約しない**: 余剰トークンの消費を狙うスキルなので、codex の呼び出し回数を減らす最適化はしない。迷ったら codex に通す（ただし結論の出ない往復は避ける）
 
 ## 関連スキル
 
-- `~/.claude/skills/codex-review/SKILL.md` — Phase 3 の Pass B（実装正当性レビュー）/ Pass C（敵対的レビュー）の委譲先。敵対的モードのテンプレートと指摘採否ルール、および Pass A で使う fallback コマンドの正本
+- `~/.claude/skills/codex-review/SKILL.md` — Phase 3 の Pass B（実装正当性レビュー）/ Pass C（敵対的レビュー）の委譲先。敵対的モードのテンプレートと指摘採否ルール、および Pass A で使う `-s read-only` のコマンドの正本
 - `~/.claude/skills/cross-review/SKILL.md` — 有識者エージェント + codex の複数視点レビュー（3 パスでも足りず、さらに多視点でレビューを厚くしたい場合）
 - `~/.claude/skills/review-loop/SKILL.md` — GitHub PR 上で codex と往復レビューするループ

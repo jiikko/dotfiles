@@ -30,7 +30,7 @@
 # 出力 (outdir): <label>.out.md (最終応答) / <label>.log (stdout+stderr 全文) /
 #                 runs.tsv (label / rc / started_at / elapsed_s / out / log / cause の台帳。列の正本は codex-fanout のヘッダ)
 #   cause が usage_limit (codex の利用上限で落ちた) なら、その旨を要約に 1 行出す。rc は変えない
-#   review は本文が -o でなく stdout にだけ出ることがある (codex-review スキル手順 4) ので、
+#   review は本文が -o でなく stdout にだけ出ることがある (codex-review スキル手順 5) ので、
 #   out.md が空のときは log を読むよう案内する。
 #
 # exit code: codex-fanout の rc をそのまま返す (0 = 成功 / 1 = 失敗・引数エラー)。

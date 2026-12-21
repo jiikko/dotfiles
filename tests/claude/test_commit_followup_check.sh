@@ -102,6 +102,7 @@ withcodex() { PATH="$fakebin:$PATH" "$@"; }
 got=$(unset CLAUDE_CODEX; withcodex reason s30 "$t1")
 check "CLAUDE_CODEX が無ければ codex-review を最初の段に置く" "^1:codex-review 2:refresh-on-session 3:domain-review-on-session 4:rule-harvest $" "$(steps "$got")"
 check "codex-review の段は読み取り用の worktree で読ませ、待たずに次へ進み、周の本文を読まずに集約の run まで終えてから報告すると言う" "codex-review.*読み取り用の worktree.*結果を待たずに次の段へ進む.*周の本文は読まない.*集約の run と ID の照合.*まで終えてから" "$got"
+check "codex-review の段は、検出の周を同時に起こし、揃ってから e1 を起こすと言う" "codex-review.*検出の周.*同時に起こし.*検出が揃ったら e1 を起こし" "$got"
 check "codex-review の段は、ラベルだけの変更なら簡易で回すと言う" "codex-review.*ラベル・文言だけなら.*簡易" "$got"
 for v in on ' ON ' ''; do
   check "CLAUDE_CODEX='$v' なら codex-review を出す" "^1:codex-review " "$(steps "$(CLAUDE_CODEX="$v" withcodex reason "s30x$v" "$t1")")"

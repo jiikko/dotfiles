@@ -7,7 +7,7 @@
 #     rc   その run の終了コード (数字)
 #
 # いつ使うか: codex-fanout を通る run は runs.tsv の cause 列 (usage_limit) で分かるので、これは要らない。
-#   codex を直接起こす経路 (codex-review の R6 の workspace-write など) で、失敗が上限によるものかを決めるときに使う。
+#   codex を直接起こす経路 (codex-review の e1 の workspace-write など) で、失敗が上限によるものかを決めるときに使う。
 #   判定の規則は codex-fanout と同じ (bin/lib/codex_usage_limit.sh): rc が 124 (時間切れ) でなく、log の最後に連なる
 #   "ERROR: " の行が全部 "hit your usage limit" を含むときだけ上限と読む。log の途中の一致 (プロンプトの echo・コマンドの出力の引用) では読まない。
 #

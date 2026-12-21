@@ -36,7 +36,7 @@
 # 出力 (outdir):
 #   <label>.out.md  codex の最終応答 (-o)
 #   <label>.log     stdout+stderr 全文。merger に読ませるのは review run のみ両方
-#                   (本文が -o に出ないことがあるのは review 固有 — codex-review スキル手順 4)。
+#                   (本文が -o に出ないことがあるのは review 固有 — codex-review スキル手順 5 の 2)。
 #                   ro run は out.md だけ渡し、out が空のときに限り log を渡す
 #                   (ro の log は思考ストリーム込みで、merger 入力を倍加させるが情報は増えない)
 #   <label>.events.jsonl  -J のときの生イベント (stdout)。stderr と最終応答は従来の .log に残す
