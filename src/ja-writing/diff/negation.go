@@ -174,7 +174,12 @@ func verbStemChange(oldPart, newPart []rune) int {
 // 言い回しだけを変えた推敲を拾わないよう、ふつうは出さない。ただし、negationLimit か句点の前の規則に当たる箇所が 2 つ以上あり、その中に印が増えた箇所と減った箇所の両方があれば出す
 // (1 つの文の中で 2 つの否定を入れ替えた形)。
 func negationFlip(oldText, newText string) (string, string, bool) {
-	oldMarks, newMarks := negationMarks(oldText), negationMarks(newText)
+	return negationFlipWith(oldText, newText, negationMarks)
+}
+
+// negationFlipWith は否定の印の数え方 marks を渡せる negationFlip (話題ごとの中身は topicNegationMarks で数える)。
+func negationFlipWith(oldText, newText string, marks func(string) [][2]int) (string, string, bool) {
+	oldMarks, newMarks := marks(oldText), marks(newText)
 	sameTotal := len(oldMarks) == len(newMarks)
 	if sameTotal && len(oldMarks) == 0 {
 		return "", "", false

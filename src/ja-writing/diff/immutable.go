@@ -26,7 +26,7 @@ var (
 	scientificRe = pyre.NewLazy(`(?<![A-Za-z0-9_.])[0-9]+(?:\.[0-9]+)?[ \t　]*`+
 		`(?:[numcdkMGTμµ]?g|[numcdkμµ]?m(?:ol)?|[numcdkMμµ]?[lL]|[numkMGTμµ]?s|[kMGT]?Hz|[kMGT]?Pa|[kMGT]?W|℃|°C)(?![A-Za-z])`, 0)
 	// 符号は、直前が漢字・片仮名・数字・英字・%・閉じ括弧でないときだけ取る (「10月-12月」「9時-17時」の範囲のハイフンを負の数と取らないため)。
-	signedRe    = pyre.NewLazy(`(?<![A-Za-z0-9_.])(?:(?<![一-鿿々〆ァ-ヴー%％)）\]])[+−-])?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)`, 0)
+	signedRe    = pyre.NewLazy(`(?<![A-Za-z0-9_.])(?:(?<![一-鿿々〆ァ-ヴー%％)）\]])[+−-]|[▲△] ?)?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)`, 0)
 	statisticRe = pyre.NewLazy(`(?<![A-Za-z])(?:p|P|α|β|r|t|F|SD|SE)[ \t]*(?:<=|>=|[<>=≤≥])[ \t]*`+
 		`[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`, 0)
 	emailRe = pyre.NewLazy("(?<![A-Za-z0-9.!#$%&'*+/=?^_`{|}~@-])[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+", 0)
@@ -90,6 +90,7 @@ func (s *sides) valueTokens(side int, re *pyre.Lazy) []valueToken {
 		addr, name = index["address"], index["name"]
 	}
 	var out []valueToken
+	signs := s.newSignReader(side)
 	for _, match := range mustFinditer(re, s.docText(side), 0, pyre.NoEnd) {
 		a, b := match.Span(0)
 		line := s.lineOf(side, a)
@@ -124,6 +125,15 @@ func (s *sides) valueTokens(side int, re *pyre.Lazy) []valueToken {
 		key := value
 		if re == citationRe {
 			key = citationKey(value)
+		}
+		if re == signedRe {
+			switch {
+			case strings.ContainsRune(triangleSigns, s.texts[side][a]):
+				key, value, a = signs.triangle(a, b, line)
+			case negativeSign(value) && signs.maskedMinus(a, b, line):
+				key, a = runeSlice(s.texts[side], a+1, b), a+1
+				value = key
+			}
 		}
 		out = append(out, valueToken{key, body{value, s.lines[side][line-1], line, a}})
 	}
@@ -495,27 +505,36 @@ func (s *sides) immutableValues(risks []*pyjson.Object, groups []*sentenceGroup)
 	var out, citations []*pyjson.Object
 	places := valuePlaces(groups)
 	for _, vk := range valueKinds {
-		kept := uncancelledTokens(s.valueTokens(0, vk.re), s.valueTokens(1, vk.re), places, groups)
+		tokens := [2][]valueToken{s.valueTokens(0, vk.re), s.valueTokens(1, vk.re)}
+		kept := uncancelledTokens(tokens[0], tokens[1], places, groups)
+		if vk.name == "addressee" {
+			names := &topicNames{s, places, groups, map[topicRange]*namedText{}}
+			for side := range kept {
+				kept[side] = slices.DeleteFunc(kept[side], func(t valueToken) bool { return names.kept(side, t) })
+			}
+		}
 		removed, added := kept[0], kept[1]
 		if vk.name == "number_sign" {
 			// 同じ絶対値の符号だけ変わった穴を補う。数そのものの増減は既存の数値に任せる。
 			byValue := map[string][]valueToken{}
 			for _, t := range added {
-				k := pystr.LStripChars(t.key, "+−-")
+				k := unsigned(t.key)
 				byValue[k] = append(byValue[k], t)
 			}
-			var signRemoved, signAdded []valueToken
+			var pairs []signPair
 			for _, own := range removed {
-				k := pystr.LStripChars(own.key, "+−-")
+				k := unsigned(own.key)
 				if matches := byValue[k]; len(matches) > 0 {
-					other := matches[0]
 					byValue[k] = matches[1:]
-					if negativeSign(own.key) != negativeSign(other.key) {
-						signRemoved, signAdded = append(signRemoved, own), append(signAdded, other)
+					if negativeSign(own.key) != negativeSign(matches[0].key) {
+						pairs = append(pairs, signPair{own, matches[0]})
 					}
 				}
 			}
-			removed, added = signRemoved, signAdded
+			removed, added = nil, nil
+			for _, p := range s.confirmedSignPairs(pairs, tokens, places) {
+				removed, added = append(removed, p.old), append(added, p.new)
+			}
 		}
 		for index := range max(len(removed), len(added)) {
 			var old, new *valueToken

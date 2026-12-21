@@ -54,13 +54,7 @@ func invokeMeaning(t *testing.T, c oracle.Call, build []any) pyjson.Value {
 		if dt, ok := a[4].(string); ok {
 			docType = dt
 		}
-		var changes []TypeChange
-		var modality []ModalityChange
-		var logic []LogicChange
-		if a[2] != nil {
-			changes, modality, logic = meaningInputs(ctx.old, ctx.new, true)
-		}
-		result := ctx.s.meaningRisks(ctx.full, ctx.groups, changes, docType, modality, logic)
+		result := ctx.s.meaningRisks(ctx.full, ctx.groups, docType, meaningInputs(ctx.old, ctx.new, a[2] != nil))
 		ctx.lastMeaning = &result
 		countMeaning(result)
 		return replay.SortKeys(riskObjectsValue(result.risks))

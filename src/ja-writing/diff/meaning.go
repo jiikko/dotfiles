@@ -15,6 +15,7 @@ import (
 var riskOrder = map[string]int{
 	"number": 0, "negation": 1, "swap": 2, "sentence_type": 3, "protected": 4, "contrast_reversal": 5, "feeling": 6, "certainty": 7, "certainty_review": 8,
 	"quote": 9, "state": 10, "promise": 11, "claim": 12, "promise_review": 13, "modality": 14, "modality_review": 15, "choice": 16, "causality": 17, "number_qualifier": 18,
+	"limiter": 19, "dropped_sentence": 20, "obligation": 21, "quantifier": 22, "deadline": 23, "condition": 24, "boundary": 25, "topic": 26,
 }
 
 // meaningResult は meaning_risks の組み立ての結果。immutable と quiet は本家が _Sides に置く値 (sides.immutable・sides.quiet_marks)、
@@ -62,10 +63,27 @@ func kindNamesOf(hits []KindHits) []string {
 	return out
 }
 
-// meaningRisks は意味が変わる恐れを集める (本家の _meaning_risks)。changes は diff() の type_changes (withChanges が偽なら None: 文の種類の印を含めない)、
-// modality と logic は _modality_changes と _logic_changes の戻り値 (None は nil)。docType は正規化した文書の種類 (空なら指定なし)。
-func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, changes []TypeChange, docType string, modality []ModalityChange, logic []LogicChange) meaningResult {
-	found := slices.Concat(s.numberRisks(full, groups), s.negationRisks(groups), s.swapRisks(groups), s.questionRisks(groups), s.protectedRisks(full),
+// wordingChanges は 2 つの文章の、文の種類・許可と能力・選ぶ範囲と因果の言い方の変化 (本家の type_changes・_modality_changes・_logic_changes)。
+type wordingChanges struct {
+	types    []TypeChange
+	modality []ModalityChange
+	logic    []LogicChange
+}
+
+// meaningRisks は意味が変わる恐れを集める (本家の _meaning_risks)。given が nil なら言い方の変化が渡されていない (本家の None) で、それに頼る候補を作らない。
+// 渡されていて変化が 0 件のときは、「と」でつないだ書き換えの候補だけは作る。docType は正規化した文書の種類 (空なら指定なし)。
+func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, docType string, given *wordingChanges) meaningResult {
+	var changes wordingChanges
+	if given != nil {
+		changes = *given
+	}
+	negations, swaps := s.negationRisks(groups), s.swapRisks(groups)
+	swapped := map[pairKey]bool{}
+	for _, r := range swaps {
+		swapped[pairKey{riskLineKey(r.risk)[0], riskLineKey(r.risk)[1], riskString(r.risk, "old"), riskString(r.risk, "new")}] = true
+	}
+	swaps = append(swaps, s.nestedSwapRisks(groups, swapped)...)
+	found := slices.Concat(s.numberRisks(full, groups), negations, swaps, s.questionRisks(groups), s.protectedRisks(full),
 		s.contrastRisks(groups), s.feelingRisks(groups))
 	slices.SortStableFunc(found, func(a, b riskItem) int {
 		ka, kb := [3]int{a.index, riskOrder[riskKind(a.risk)], a.order}, [3]int{b.index, riskOrder[riskKind(b.risk)], b.order}
@@ -80,11 +98,15 @@ func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, changes []
 	for i, f := range found {
 		foundRisks[i] = f.risk
 	}
-	allMarks := s.marksRisks(changes)
+	allMarks := s.marksRisks(changes.types)
 	quiet := make([]bool, len(allMarks))
 	delegated := make([]bool, len(allMarks))
 	for i := range allMarks {
-		c := changes[i]
+		c := changes.types[i]
+		if requestKeptMark(c) {
+			quiet[i] = true
+			continue
+		}
 		switch ClassifyHedgeMarks(c.Orig, c.Rewrite, kindNamesOf(c.Lost), kindNamesOf(c.Added)) {
 		case "strengthen":
 			quiet[i], delegated[i] = true, true
@@ -98,7 +120,7 @@ func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, changes []
 		var kept []TypeChange
 		for i, mark := range allMarks {
 			if !quiet[i] {
-				risks, kept = append(risks, mark), append(kept, changes[i])
+				risks, kept = append(risks, mark), append(kept, changes.types[i])
 			}
 		}
 		return risks, kept
@@ -154,10 +176,12 @@ func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, changes []
 		}
 	}
 	// 許可・能力の言い方の候補と、選ぶ範囲・因果の言い方の候補、数に付いた、概数と範囲を表す語の候補も、確度とかぎかっこの候補と同じく、既存の候補の後ろに行の順で並べる。
-	added := slices.Concat(certainty, s.quoteRisks(groups, masks), s.modalityRisks(modality), s.logicRisks(logic))
+	added := slices.Concat(certainty, s.quoteRisks(groups, masks), s.modalityRisks(changes.modality), s.logicRisks(changes.logic))
 	for _, v := range s.qualifierRisks(groups) {
 		added = append(added, v.(*pyjson.Object))
 	}
+	added = append(added, s.limiterRisks(groups)...)
+	added = append(added, s.scopeRisks(groups, given != nil)...)
 	sortByLines(added)
 	risks = append(risks, added...)
 	// 出力から外した文の種類を表す語の候補も、状態・約束の候補を重ねないかを決めるのに使う。
@@ -182,5 +206,8 @@ func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, changes []
 		return drop
 	})
 	sortByLines(additions)
-	return meaningResult{risks: slices.Concat(risks, additions), immutable: immutable, quiet: quietMarks, restored: restored, filtered: filtered}
+	risks = withoutCoveredDrops(slices.Concat(risks, additions))
+	// 話題ごとの入れ替わりは、ほかの候補の決め方に使わないよう最後に足す
+	risks = append(risks, s.topicSwapRisks(groups, textsOf(negations), textsOf(swaps), masks)...)
+	return meaningResult{risks: risks, immutable: immutable, quiet: quietMarks, restored: restored, filtered: filtered}
 }

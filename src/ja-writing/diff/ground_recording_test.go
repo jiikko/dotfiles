@@ -105,6 +105,12 @@ func invokeGround(t *testing.T, call oracle.Call, saved *pyjson.Value, savedErr 
 		var r *pyjson.Object
 		r, err = Diff(argString(t, call.Args[0]), argString(t, call.Args[1]))
 		v = r
+	case "report":
+		s, rerr := Report((*saved).(*pyjson.Object))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		return s, nil
 	case "extract_numbers":
 		var r []pyjson.Value
 		r, err = ExtractNumberDicts(argString(t, call.Args[0]))
@@ -132,8 +138,27 @@ func invokeGround(t *testing.T, call oracle.Call, saved *pyjson.Value, savedErr 
 
 func TestGroundMatchesPythonRecording(t *testing.T) {
 	g, cases := loadGround(t)
+	compareGroundRecording(t, "diff-ground", g, cases)
+}
+
+// 本家のテストが diff に渡した組の記録 (testdata/golden/diff-pairs.json) と、Diff・Report を突き合わせる。
+func TestDiffPairsMatchPythonRecording(t *testing.T) {
+	var g oracle.VisibilityGolden
+	if err := oracle.ReadGolden(goldenDir, oracle.DiffPairsFile, &g); err != nil {
+		t.Fatal(err)
+	}
+	pairs, err := oracle.LoadDiffPairs("../testdata/" + oracle.DiffPairsInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareGroundRecording(t, "diff-pairs", g, oracle.DiffPairsCases(pairs))
+}
+
+// compareGroundRecording は記録 name の呼び出しを全部 Go で動かして比べる。
+func compareGroundRecording(t *testing.T, name string, g oracle.VisibilityGolden, cases []oracle.VisCase) {
+	t.Helper()
 	if len(cases) != len(g.Cases) {
-		t.Fatalf("case %d 件に対して記録は %d 件。go run ./oracle/cmd/golden -only diff-ground で作り直す", len(cases), len(g.Cases))
+		t.Fatalf("case %d 件に対して記録は %d 件。go run ./oracle/cmd/golden -only %s で作り直す", len(cases), len(g.Cases), name)
 	}
 	calls := map[string]int{}
 	raisedBy := map[string]int{}
@@ -187,5 +212,5 @@ func TestGroundMatchesPythonRecording(t *testing.T) {
 	for _, n := range calls {
 		total += n
 	}
-	t.Logf("照合の記録 %d case・呼び出し %d 件を全部比べた", len(cases), total)
+	t.Logf("%s の記録 %d case・呼び出し %d 件を全部比べた", name, len(cases), total)
 }

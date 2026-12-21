@@ -21,6 +21,10 @@ var protectedLabels = map[string]string{"code": "コード", "inline_code": "イ
 
 var promiseLabels = map[string]string{"added": "書き手の約束", "guarantee": "保証", "prevention": "再発防止の誓い"}
 
+var obligationLabels = map[string]string{"optional_to_unneeded": "「必須ではない（任意）」が「不要」に変わった", "unneeded_to_optional": "「不要」が「必須ではない（任意）」に変わった", "duty_to_optional": "決まり（必須、しなければならない）が「任意」「不要」に変わった", "optional_to_duty": "「任意」「不要」が決まり（必須、しなければならない）に変わった", "duty_to_request": "決まり（必須、しなければならない）が「お願い」に変わった"}
+
+var nestLabels = map[string]string{"outer": "外の文の主語", "inner": "中の節の主語"}
+
 // whereOf は _where (行の位置を括弧で。どちらも無ければ空)。old と new は行番号か nil。
 func whereOf(oldLine, newLine pyjson.Value) string {
 	switch {
@@ -155,6 +159,30 @@ func riskLine(risk pyjson.Value) string {
 			pyStr(idx(detail, "from")), joinList(idx(detail, "old_hits")), pyStr(idx(detail, "to")), joinList(idx(detail, "new_hits")))
 	case "number_qualifier":
 		return numberQualifierLine(where, subkind, detail)
+	case "limiter":
+		return fmt.Sprintf("限定の語が消えた%s: %s。原文は範囲を絞っています。推敲後の文で範囲が広がっていないか確かめ、"+
+			"広がっていれば原文の語を戻してください。", where, quoted(idx(detail, "words")))
+	case "obligation":
+		label := pyops.Lookup(obligationLabels, subkind, "義務の強さが変わった")
+		return fmt.Sprintf("%s%s: %s → %s。--fail-on には数えません。原文の強さ（してもしなくてもよい、しなくてよい、しなければならない）が"+
+			"変わっていないか確かめてください。", pyStr(label), where, pyStr(idx(detail, "from")), pyStr(idx(detail, "to")))
+	case "quantifier":
+		return fmt.Sprintf("範囲の語が消えた%s: %s。--fail-on には数えません。原文は全部に当てはまると書いています。推敲後の文で範囲が"+
+			"あいまいになっていないか確かめてください。", where, quoted(idx(detail, "words")))
+	case "deadline":
+		return fmt.Sprintf("期限の語が消えた%s: %s。--fail-on には数えません。原文の期限（その日までに、その日数以内に）が、その日ちょうどの"+
+			"意味に変わっていないか確かめてください。", where, quoted(idx(detail, "words")))
+	case "condition":
+		return fmt.Sprintf("条件の句が消えた%s: 「%s」。--fail-on には数えません。原文は、この条件のときだけの話として書いています。"+
+			"条件を外して、いつでも当てはまる文にしていないか確かめてください。", where, pyStr(idx(detail, "clause")))
+	case "dropped_sentence":
+		return fmt.Sprintf("消えた文%s: 内容の語（%s）が推敲後のどこにもありません。--fail-on には数えません。読み手に要らない文として"+
+			"外したのでなければ、文を戻してください。", where, joinList(idx(detail, "words")))
+	case "boundary":
+		return fmt.Sprintf("境目の言い方が変わった%s: %s → %s。「超える」「未満」はその値を含まず、「以上」「以下」「達する」はその値を"+
+			"含みます。境目の値ちょうどの扱いが変わっていないか確かめてください。", where, pyStr(idx(detail, "from")), pyStr(idx(detail, "to")))
+	case "topic":
+		return topicLine(where, subkind, detail)
 	case "promise_review":
 		return fmt.Sprintf("原文にない「〜します」%s: %s。--fail-on には数えません。説明や手順の文なら残し、"+
 			"書き手の約束として足したのなら外してください。", whereOf(nil, newLine), quoted(idx(detail, "phrases")))
@@ -193,9 +221,19 @@ func riskLine(risk pyjson.Value) string {
 	case "negation":
 		return fmt.Sprintf("否定の有無が変わった%s: %s → %s", where, pyStr(pyops.GetOr(detail, "old", "")), pyStr(pyops.GetOr(detail, "new", "")))
 	case "swap":
+		nested := is(subkind, "nested")
+		side := func(pair pyjson.Value, key string) string {
+			if nested {
+				return lookupLabel(nestLabels, idx(pair, key))
+			}
+			return pyStr(idx(pair, key))
+		}
 		var items []string
 		for _, pair := range pyops.Iter(pyops.GetOr(detail, "pairs", pyops.EmptyList())) {
-			items = append(items, pyStr(idx(pair, "word"))+" "+pyStr(idx(pair, "old"))+"→"+pyStr(idx(pair, "new")))
+			items = append(items, pyStr(idx(pair, "word"))+" "+side(pair, "old")+"→"+side(pair, "new"))
+		}
+		if nested {
+			return fmt.Sprintf("主語の役が入れ替わった%s: %s", where, strings.Join(items, "、"))
 		}
 		return fmt.Sprintf("「が」「を」などが入れ替わった%s: %s", where, strings.Join(items, "、"))
 	case "contrast_reversal":
@@ -261,6 +299,24 @@ func numberQualifierLine(where string, subkind, detail pyjson.Value) string {
 	return fmt.Sprintf("数に付いた概数・範囲を表す語が変わった%s: %s。%s", where, change, advice)
 }
 
+// topicLine は話題ごとの入れ替わりの行。
+func topicLine(where string, subkind, detail pyjson.Value) string {
+	person := pyops.Equal(subkind, "person")
+	var items []string
+	for _, item := range pyops.Iter(pyops.GetOr(detail, "topics", pyops.EmptyList())) {
+		if person {
+			items = append(items, pyStr(idx(item, "topic"))+" "+pyops.Join("・", idx(item, "old"))+"→"+pyops.Join("・", idx(item, "new")))
+		} else {
+			items = append(items, fmt.Sprintf("%s「%s」→「%s」", pyStr(idx(item, "topic")), pyStr(idx(item, "old")), pyStr(idx(item, "new"))))
+		}
+	}
+	if person {
+		return fmt.Sprintf("話題ごとの人の組み合わせが変わった%s: %s。--fail-on には数えません。原文の話題と人の組を入れ替えていないか"+
+			"確かめてください。", where, strings.Join(items, "、"))
+	}
+	return fmt.Sprintf("否定が別の話題へ移った%s: %s。--fail-on には数えません。否定を別の話題に移していないか確かめてください。", where, strings.Join(items, "、"))
+}
+
 func certaintyLine(kind string, subkind pyjson.Value, where string, detail pyjson.Value) string {
 	label := "確度が弱まった"
 	switch {
@@ -304,6 +360,8 @@ func numberLine(risk, subkind pyjson.Value, where string, detail pyjson.Value) s
 		text = fmt.Sprintf("元にない数値%s: %s", w, list("added"))
 	case pyops.Equal(subkind, "order"):
 		text = fmt.Sprintf("数値の並びが変わった%s: %s → %s", where, list("old_order"), list("new_order"))
+	case pyops.Equal(subkind, "meridiem"):
+		text = fmt.Sprintf("午前と午後が入れ替わった%s: %s → %s", where, list("removed"), list("added"))
 	default:
 		text = fmt.Sprintf("数値が変わった%s: %s → %s", where, list("removed"), list("added"))
 	}

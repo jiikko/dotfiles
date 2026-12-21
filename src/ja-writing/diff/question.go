@@ -41,8 +41,8 @@ func (s *sides) questionRisks(groups []*sentenceGroup) []riskItem {
 		for _, p := range group.pairs {
 			old, new := group.old[p[0]], group.new[p[1]]
 			oldQuestion, newQuestion := isQuestion(old.text), isQuestion(new.text)
-			// 台詞の最後の「。」だけを外した組は、問いのまま読めるので出さない
-			if oldQuestion != newQuestion && !onlyFinalPeriodRemoved(old.text, new.text) {
+			// 台詞の最後の「。」だけを外した組は、問いのまま読めるので出さない。問いの形の依頼を依頼の文に言い直した組も出さない
+			if oldQuestion != newQuestion && !onlyFinalPeriodRemoved(old.text, new.text) && (newQuestion || !requestRestated(old.text, new.text)) {
 				d := pyjson.NewObject()
 				d.Set("old_is_question", oldQuestion)
 				d.Set("new_is_question", newQuestion)

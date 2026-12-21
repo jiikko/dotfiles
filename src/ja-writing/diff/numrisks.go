@@ -1,6 +1,8 @@
 package diff
 
 import (
+	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -34,14 +36,28 @@ func (c counter) clone() counter {
 }
 
 // minus は Counter の引き算 (結果は 1 以上の数だけ)。
-func (c counter) minus(o counter) counter {
-	out := counter{}
-	for k, v := range c {
-		if v-o[k] > 0 {
-			out[k] = v - o[k]
+func (c counter) minus(o counter) counter { return bagMinus(c, o) }
+
+// bagMinus は多重集合 (値は数) の引き算。
+func bagMinus[M ~map[K]int, K comparable](a, b M) M {
+	out := M{}
+	for k, v := range a {
+		if v-b[k] > 0 {
+			out[k] = v - b[k]
 		}
 	}
 	return out
+}
+
+// totalOf は counters の数の合計。
+func totalOf(counters ...counter) int {
+	n := 0
+	for _, c := range counters {
+		for _, v := range c {
+			n += v
+		}
+	}
+	return n
 }
 
 // positive は +Counter (0 以下を外した新しい Counter)。
@@ -619,6 +635,20 @@ type ctxKey struct {
 	key   numKey
 }
 
+// tailWords は数のあとの字のうち、最初の読点・句点までの語 (漢字、片仮名、英字の並び)。
+func tailWords(tail string) []string {
+	if cut := mustSearchAt(clauseEnd, pyre.NewText(tail), 0, pyre.NoEnd); cut != nil {
+		tail = pyre.NewText(tail).Slice(0, cut.Start(0))
+	}
+	return matchTexts(contextWord, tail)
+}
+
+// wordsKey は最初の 2 語を 1 つの文字列にした鍵。
+func wordsKey(words []string) string {
+	words = words[:min(2, len(words))]
+	return string(rune('0'+len(words))) + strings.Join(words, "\x01")
+}
+
 func (s *sides) isTable(side int, sn sentence) bool {
 	rows := s.analyses[side].Lines
 	return sn.line-1 < len(rows) && rows[sn.line-1].Kind == "table"
@@ -653,18 +683,7 @@ func (s *sides) numberContexts(side int, sn sentence, numbers []number) map[ctxK
 				end = numbers[index+1].start - sn.start
 			}
 			tail := runeSlice(text, n.end-sn.start, end)
-			if cut := mustSearchAt(clauseEnd, pyre.NewText(tail), 0, pyre.NoEnd); cut != nil {
-				tail = pyre.NewText(tail).Slice(0, cut.Start(0))
-			}
-			var words []string
-			for _, m := range mustFinditer(contextWord, pyre.NewText(tail), 0, pyre.NoEnd) {
-				w, _ := m.Group(0)
-				words = append(words, w)
-			}
-			if len(words) > 2 {
-				words = words[:2]
-			}
-			ck = ctxKey{head: headText, words: string(rune('0'+len(words))) + strings.Join(words, "\x01")}
+			ck = ctxKey{head: headText, words: wordsKey(tailWords(tail))}
 		}
 		ck.key = n.key()
 		found[ck]++
@@ -732,24 +751,15 @@ func strongSwapped(oldText []rune, old sentence, oldNumbers []number, newText []
 		}
 		return out
 	}
-	if !countsEqual(multiset(olds, keyOf), multiset(news, keyOf)) || !countsEqual(multiset(olds, leadOf), multiset(news, leadOf)) {
+	if !countsEqual(tally(olds, keyOf), tally(news, keyOf)) || !countsEqual(tally(olds, leadOf), tally(news, leadOf)) {
 		return false
 	}
-	return !slices.Equal(keysOf(olds), keysOf(news)) && !countsEqual(multiset(olds, pairOf), multiset(news, pairOf))
+	return !slices.Equal(keysOf(olds), keysOf(news)) && !countsEqual(tally(olds, pairOf), tally(news, pairOf))
 }
 
 func keyOf(p keyLead) numKey   { return p.key }
 func leadOf(p keyLead) string  { return p.lead }
 func pairOf(p keyLead) keyLead { return p }
-
-// multiset は並びの多重集合 (値は f で取る)。
-func multiset[K comparable](l []keyLead, f func(keyLead) K) map[K]int {
-	out := map[K]int{}
-	for _, p := range l {
-		out[f(p)]++
-	}
-	return out
-}
 
 // unitOrders は数値の並びを、単位ごとの値の並びにしたもの。
 func unitOrders(numbers []number) map[string][]numKey {
@@ -974,24 +984,32 @@ func hunkFinder(full *fullDiff, side int) func(int) (int, bool) {
 	}
 }
 
-// numberRisks は数値 (kind number)。(hunk の番号, 塊の中の順, risk) の並びを返す。
-// 組になった文で比べる (replaced、added、lost、order)。そのあと、文書全体で後にだけある値と元にだけある値のうち、組の文で出していないもの (足した文、消した文の中の値) を、値の集合で added と lost にする。
-// replaced に入れた値は added と lost に重ねない。「元の文書のどこにもない」「後の文書のどこにもない」は、伏せる前の数値 (コードや URL の中も含む) で見る。
-// 文書全体の比べで出すのは、hunk の行の中にある値だけ。数量を主張しない「一つ」は、単独では元にない数値・消えた数値にしない。
-func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem {
-	var out []riskItem
-	oldAll, newAll := s.allKeysOf(0), s.allKeysOf(1)
-	shownRemoved, shownAdded := map[numKey]bool{}, map[numKey]bool{}
-	order := 0
-	for _, group := range groups {
+// pairCompare は組の文 1 つの数値の比べ (表記の違いの打ち消しまで)。rawRemoved・rawAdded は打ち消す前の増減。
+type pairCompare struct {
+	i, j                   int
+	old, new               sentence
+	oldNumbers, newNumbers []number
+	extraOld, extraNew     []followItem
+	rawRemoved, rawAdded   counter
+	removed, added         counter
+	sameCounts             bool
+}
+
+// comparePairs は塊ごとの、文の変わった組の比べ。
+func (s *sides) comparePairs(groups []*sentenceGroup, wide *meridiemWide) [][]pairCompare {
+	out := make([][]pairCompare, len(groups))
+	for groupAt, group := range groups {
 		pairedOld, pairedNew := intSet(group.pairs, false), intSet(group.pairs, true)
+		firstOld, firstNew := math.MaxInt, math.MaxInt
+		for _, p := range group.pairs {
+			firstOld, firstNew = min(firstOld, p[0]), min(firstNew, p[1])
+		}
 		for _, p := range group.pairs {
 			i, j := p[0], p[1]
 			old, new := group.old[i], group.new[j]
 			if old.text == new.text {
 				continue
 			}
-			index := groupIndex(group, &new, 1)
 			oldNumbers, newNumbers := s.sentenceNumbers(0, old), s.sentenceNumbers(1, new)
 			oldCount, newCount := counterOf(oldNumbers), counterOf(newNumbers)
 			rawRemoved, rawAdded := oldCount.minus(newCount), newCount.minus(oldCount)
@@ -1009,6 +1027,41 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 				}
 			}
 			removed, added := cancelNotation(rawRemoved, rawAdded, oldNumbers, newNumbers)
+			removed, added = cancelZeroMinutes(removed, added, oldNumbers, newNumbers)
+			if len(removed)+len(added) > 0 && wide != nil {
+				p := clockPair{old, new, oldNumbers, newNumbers,
+					append(s.leadingUnpaired(0, group.old, i, firstOld), extraOld...), append(s.leadingUnpaired(1, group.new, j, firstNew), extraNew...)}
+				before := [2]counter{removed, added}
+				var pinned bool
+				removed, added, pinned = s.cancelMeridiem(removed, added, p)
+				wide.pairUsed(p, before, [2]counter{removed, added}, pinned)
+			}
+			out[groupAt] = append(out[groupAt], pairCompare{i, j, old, new, oldNumbers, newNumbers, extraOld, extraNew, rawRemoved, rawAdded, removed, added, oldCount.equal(newCount)})
+		}
+	}
+	return out
+}
+
+// numberRisks は数値 (kind number)。(hunk の番号, 塊の中の順, risk) の並びを返す。
+// 組になった文で比べる (replaced、added、lost、order)。そのあと、文書全体で後にだけある値と元にだけある値のうち、組の文で出していないもの (足した文、消した文の中の値) を、値の集合で added と lost にする。
+// replaced に入れた値は added と lost に重ねない。「元の文書のどこにもない」「後の文書のどこにもない」は、伏せる前の数値 (コードや URL の中も含む) で見る。
+// 文書全体の比べで出すのは、hunk の行の中にある値だけ。数量を主張しない「一つ」は、単独では元にない数値・消えた数値にしない。
+func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem {
+	var out []riskItem
+	oldAll, newAll := s.allKeysOf(0), s.allKeysOf(1)
+	shownRemoved, shownAdded := map[numKey]bool{}, map[numKey]bool{}
+	order := 0
+	wide := s.newMeridiemWide(groups)
+	swappedAt := [2]map[int]bool{{}, {}}
+	// 組の文の比べを先に全部の組で済ませる。午前・午後の打ち消しで相手にした値 (pairUsed) が出そろう前に候補を作ると、ほかの組で消えた同じ時刻をその値で打ち消す
+	compared := s.comparePairs(groups, wide)
+	for groupAt, group := range groups {
+		pairedOld, pairedNew := intSet(group.pairs, false), intSet(group.pairs, true)
+		for _, c := range compared[groupAt] {
+			i, j := c.i, c.j
+			old, new, oldNumbers, newNumbers := c.old, c.new, c.oldNumbers, c.newNumbers
+			index := groupIndex(group, &new, 1)
+			rawRemoved, rawAdded, removed, added := c.rawRemoved, c.rawAdded, c.removed, c.added
 			// 表記の違いとして打ち消した値は、文書全体で比べるときにもう一度出さない
 			for k := range rawRemoved.minus(removed) {
 				shownRemoved[k] = true
@@ -1050,6 +1103,7 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 						fresh[key] = count
 					}
 				}
+				s.dropClocked(wide, 1, groupAt, fresh, partners, c, group.old, i, pairedOld)
 				if len(fresh) > 0 {
 					risk = newRisk("number", "added", old.line, new.line, old.text, new.text, true, true,
 						numberDetail(nil, s.numberTexts(1, newNumbers, fresh)))
@@ -1074,6 +1128,7 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 						gone[key] = count
 					}
 				}
+				s.dropClocked(wide, 0, groupAt, gone, partners, c, group.new, j, pairedNew)
 				if len(gone) > 0 {
 					risk = newRisk("number", "lost", old.line, new.line, old.text, new.text, true, true,
 						numberDetail(s.numberTexts(0, oldNumbers, gone), nil))
@@ -1081,7 +1136,7 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 						shownRemoved[k] = true
 					}
 				}
-			case oldCount.equal(newCount) && !anyNumbers(extraOld) && !anyNumbers(extraNew) && s.orderChanged(old, oldNumbers, new, newNumbers):
+			case c.sameCounts && !anyNumbers(c.extraOld) && !anyNumbers(c.extraNew) && s.orderChanged(old, oldNumbers, new, newNumbers):
 				// 並びは、値と単位の多重集合がまったく同じときだけ見る (表記の違いだけを打ち消した組は並びに数えない)
 				d := pyjson.NewObject()
 				d.Set("old_order", pyjson.Strings(s.numberSpans(0, oldNumbers)))
@@ -1091,6 +1146,16 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 			if risk != nil {
 				out = append(out, riskItem{index, order, risk})
 				order++
+			}
+			// 同じ時刻の「午前」と「午後」の入れ替えは数が同じなので、別の印で出す
+			if swap := s.meridiemSwaps(c); len(swap.removed) > 0 {
+				out = append(out, riskItem{index, order, newRisk("number", "meridiem", old.line, new.line, old.text, new.text, true, true, numberDetail(swap.removed, swap.added))})
+				order++
+				for side := range 2 {
+					for _, at := range swap.at[side] {
+						swappedAt[side][at] = true
+					}
+				}
 			}
 		}
 	}
@@ -1106,6 +1171,11 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 		for _, n := range found {
 			if k := n.key(); !shown[k] && !present(k, index, other) {
 				keys[k] = true
+			}
+		}
+		if wide != nil {
+			for _, k := range wide.present(side, slices.Collect(maps.Keys(keys))) {
+				delete(keys, k)
 			}
 		}
 		if len(keys) == 0 {
@@ -1152,7 +1222,32 @@ func (s *sides) numberRisks(full *fullDiff, groups []*sentenceGroup) []riskItem 
 			out = append(out, riskItem{sk.hunk, 1000000 + sk.start, risk})
 		}
 	}
+	if wide != nil {
+		out = append(out, wide.swaps(full, swappedAt)...)
+	}
 	return out
+}
+
+// dropClocked は、24 時制にそろえると相手の側の変わった文にある値を left から外す。範囲・日付・時刻のまとまりの部品の値 (partners) は、文書全体でなく組の相手の文 (sentences[index]) のまわりで見る。
+func (s *sides) dropClocked(wide *meridiemWide, side, group int, left counter, partners map[numKey]bool, c pairCompare, sentences []sentence, index int, paired map[int]bool) {
+	if wide == nil {
+		return
+	}
+	var near, far []numKey
+	for key := range left {
+		if partners[key] {
+			near = append(near, key)
+		} else {
+			far = append(far, key)
+		}
+	}
+	sn, numbers := c.old, c.oldNumbers
+	if side == 1 {
+		sn, numbers = c.new, c.newNumbers
+	}
+	for _, key := range append(wide.local(side, group, sn, numbers, near, sentences, index, paired), wide.present(side, far)...) {
+		delete(left, key)
+	}
 }
 
 func anyNumbers(items []followItem) bool {

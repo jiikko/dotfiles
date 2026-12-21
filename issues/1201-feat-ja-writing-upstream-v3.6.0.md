@@ -32,14 +32,14 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 記録 (golden) は本家の出力なので、先に v3.6.0 で作り直し、赤くなった所を Go に写して緑に戻す。途中の段階は赤いので、作業は worktree の中の commit に留め、
 **master には全部が緑になってから 1 回で載せる**。
 
-- [ ] 0. 変更の前の確かめ: v3.1.0 のまま `make -C src/ja-writing test` が緑であることを確かめ、直した後と所要を比べるためのバイナリを残す
-- [ ] 1. 固定する commit を上げる: `oracle/upstream.go`・`upstream.sha256`・`lists/`・`check/tools.go` の SHA-256・バージョンの文字列・`record_patterns.py` の `UNREAD_OK` (行番号で持つので作り直す)
-- [ ] 2. 入力の集まりを新しくする: `references/`・`upstream-tests/` (本家の新しいテストの文を入れないと、足した検出の枝を記録が通らない)
-- [ ] 3. 足した関数を直に呼ぶ記録の case を足す (本家の新しいテストが試す形を元にする)
+- [x] 0. 変更の前の確かめ: v3.1.0 のまま `make -C src/ja-writing test` が緑であることを確かめ、直した後と所要を比べるためのバイナリを残す
+- [x] 1. 固定する commit を上げる: `oracle/upstream.go`・`upstream.sha256`・`lists/`・`check/tools.go` の SHA-256・バージョンの文字列・`record_patterns.py` の `UNREAD_OK` (行番号で持つので作り直す)
+- [x] 2. 入力の集まりを新しくする: `references/`・`upstream-tests/` (本家の新しいテストの文を入れないと、足した検出の枝を記録が通らない)
+- [x] 3. 足した関数を直に呼ぶ記録の case を足す (本家の新しいテストが試す形を元にする)
 - [ ] 4. `make golden UPDATE=1` で記録を作り直す。Go を直す前に、変わった記録の一覧が上の差分の範囲に収まるかを見る
-- [ ] 5. `visibility/` (lint・diff・check が使うので最初)
-- [ ] 6. `lint/` (`pausecomma/`・calque・slide_comma・ai_phrase・種類の表・ヘルプ)
-- [ ] 7. `diff/` (本家の関数のまとまりごとに commit する)
+- [x] 5. `visibility/` (lint・diff・check が使うので最初)
+- [x] 6. `lint/` (`pausecomma/`・calque・slide_comma・ai_phrase・種類の表・ヘルプ)
+- [x] 7. `diff/` (本家の関数のまとまりごとに commit する)
 - [ ] 8. `check/` と hook (ロックは Go では `syscall.Flock`。Windows の枝は対象外 (dotfiles は macOS だけ) なので写さない)
 - [ ] 9. 全体の検査: `make -C src/ja-writing lint test`・変異で新しいテストの赤を見る・本家との所要の比べ (`bench/`。大きい文書で本家より遅くなっていないか)
 - [ ] 10. dotfiles への影響: `ja-textlint` と `ja-textlint-on-edit.sh` の知らせが dotfiles の文書でどれだけ増えるかを新旧のバイナリで数え、増えた当たりを読んで `words/` か `jw_rules` を調整する
@@ -66,6 +66,10 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 ## 進捗
 
 - 2026-12-22: 差分を読み、この計画を書いた。本家の写しは GitHub の tarball から取った (`gh api repos/nanaism/yomiyasu/tarball/<commit>`)
+- 2026-12-22: 段階 0〜2・5・6 を commit (「固定する commit・入力の集まり・visibility」「lint 一式」)。lint の変異は読点の 7 本が全部赤。ほかの規則の変異は段階 9
+- 2026-12-22: 段階 3・7。diff を全部写した。新しい記録 `diff-pairs` (本家のテスト 67 本を写しの上で動かして集めた 4,834 組。`oracle/py/extract_test_pairs.py`) を足し、組ごとに
+  `diff()`・その JSON の文字列・人が読む出力を比べる。足した直後に、既にあった記録では緑だった写し誤りを 1 種類 (9 組) 見つけた: 言い方の変化が 0 件のときに
+  「渡されていない」と取り違え、「電話かメール → 電話とメール」の候補を出さなかった。直した後、4,834 組と、それを混ぜた乱数の 3 万組 (候補の種類 57) で食い違い 0
 
 ## 関連ファイル
 

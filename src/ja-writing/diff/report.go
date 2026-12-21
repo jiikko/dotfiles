@@ -97,7 +97,8 @@ func failOnLine(total, counted int, risks []pyjson.Value) string {
 		return fmt.Sprintf("終了コード1: --fail-on=meaning-risk の条件に当たりました（意味が変わる恐れ %d件）。", counted)
 	}
 	var labels strings.Builder
-	for _, kl := range [][2]string{{"certainty", "・確度"}, {"state", "・状態の語"}, {"promise", "・約束"}, {"modality", "・許可の言い方"}, {"choice", "・選ぶ範囲"}, {"causality", "・因果"}} {
+	for _, kl := range [][2]string{{"certainty", "・確度"}, {"state", "・状態の語"}, {"promise", "・約束"}, {"modality", "・許可の言い方"}, {"choice", "・選ぶ範囲"}, {"causality", "・因果"}, {"limiter", "・限定の語"},
+		{"boundary", "・境目の言い方"}} {
 		if slices.ContainsFunc(risks, func(r pyjson.Value) bool {
 			o, ok := r.(*pyjson.Object)
 			return ok && riskKind(o) == kl[0]

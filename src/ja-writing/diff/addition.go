@@ -465,6 +465,7 @@ type additionDoc struct {
 	oldGrams  map[string]bool
 	counts    [2]map[string]int
 	byKind    map[string][]*pyjson.Object
+	wordings  *promiseWordings
 }
 
 func (s *sides) newAdditionDoc(masks *[2]*masker, risks []*pyjson.Object) *additionDoc {
@@ -503,17 +504,14 @@ func (s *sides) newAdditionDoc(masks *[2]*masker, risks []*pyjson.Object) *addit
 	for _, r := range risks {
 		d.byKind[riskKind(r)] = append(d.byKind[riskKind(r)], r)
 	}
+	d.wordings = newPromiseWordings(d)
 	return d
 }
 
 // oldBigrams は原文の本文 (oldText) の 2 字の組の集まり (additionNovelty で、語ごとに原文全体を探さないため。初めて要るときに作る)。
 func (d *additionDoc) oldBigrams() map[string]bool {
 	if d.oldGrams == nil {
-		rs := pyunicode.Runes(d.oldText)
-		d.oldGrams = map[string]bool{}
-		for k := 0; k+1 < len(rs); k++ {
-			d.oldGrams[pyunicode.FromRunes(rs[k:k+2])] = true
-		}
+		d.oldGrams = bigramsOf(d.oldText)
 	}
 	return d.oldGrams
 }
@@ -863,15 +861,18 @@ func (d *additionDoc) promiseRisk(g *additionGroup, i, j int) []*pyjson.Object {
 	rs := pyunicode.Runes(b.text)
 	var kept []promiseClause
 	for _, c := range clauses {
+		inOriginal := false
 		switch c.sub {
 		case "prevention":
 			if d.prevent {
 				continue
 			}
+			inOriginal = d.wordings.inOriginal(b.text, c)
 		case "guarantee":
 			if addGuaranteeFamilyRx[c.name].MustSearch(d.raw) {
 				continue
 			}
+			inOriginal = d.wordings.inOriginal(b.text, c)
 		default:
 			head := additionKeyHead(c.key)
 			if d.hasHead(head) || (head != "" && i != noPair && searchDynamic(pyReEscape(head)+`(?![`+addK+`ァ-ヴー])`, pyre.NewText(oldText))) {
@@ -881,7 +882,9 @@ func (d *additionDoc) promiseRisk(g *additionGroup, i, j int) []*pyjson.Object {
 		// 一つの原文の述語は、同じ行為を言える約束の句を一つだけ打ち消す (読みます → 破棄します は打ち消さない)。
 		canCancel := c.sub == "promise" || (c.sub == "guarantee" && (c.name == "ことはない" || c.name == "変えない") && i != noPair)
 		if !canCancel {
-			kept = append(kept, c)
+			if !inOriginal {
+				kept = append(kept, c)
+			}
 			continue
 		}
 		partStart := max(runesIndexLast(rs, '、', c.pos), runesIndexLast(rs, '。', c.pos)) + 1
@@ -892,7 +895,7 @@ func (d *additionDoc) promiseRisk(g *additionGroup, i, j int) []*pyjson.Object {
 		if c.name == "ことはない" && i != noPair && len(negationMarks(b.text)) > len(negationMarks(g.bodies[0][i].text)) {
 			paired = noPair
 		}
-		if !g.cancel(context, c.sub, part, paired) {
+		if !g.cancel(context, c.sub, part, paired) && !inOriginal {
 			kept = append(kept, c)
 		}
 	}

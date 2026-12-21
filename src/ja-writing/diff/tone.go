@@ -73,6 +73,9 @@ func toneLevel(docType *string, subkind string) string {
 	return "review"
 }
 
+// intensifierBefore は強める語のうち、ほかの語の中に入りやすいものの前の条件 (中心より、演劇的 は数えない。衷心より、真心より は数える)。
+var intensifierBefore = map[string]string{"心より": `(?:(?<![一-龥々])|(?<=[衷同日真]))`, "劇的": `(?<![一-龥々])`}
+
 // intensifierPattern は強める語の正規表現 (本家の _intensifier_pattern。語が無ければ nil)。長い語を先に並べる
 // (同じ長さの語は同じ位置で同時に当たらないので、並びは答えを変えない)。
 func intensifierPattern(words []string) *pyre.Lazy {
@@ -88,7 +91,7 @@ func intensifierPattern(words []string) *pyre.Lazy {
 	slices.SortStableFunc(uniq, func(a, b string) int { return pystr.Len(b) - pystr.Len(a) })
 	escaped := make([]string, len(uniq))
 	for i, w := range uniq {
-		escaped[i] = pyre.Escape(w)
+		escaped[i] = intensifierBefore[w] + pyre.Escape(w)
 	}
 	return pyre.NewLazy(strings.Join(escaped, "|"), 0)
 }

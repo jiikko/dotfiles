@@ -34,16 +34,37 @@ type quoteFound struct {
 	bracket, in string
 }
 
+// quoteMention はかっこの記号そのものを語るかぎかっこ (「「」で始まる、「」」の後ろ)。
+var quoteMention = pyre.NewLazy(`「[「」『』（）()〔〕【】［］\[\]]」|『[「」『』（）()〔〕【】［］\[\]]』`, 0)
+
 // lineQuotes は 1 行のかぎかっこ (「」『』) を、かっこの対応を追って取る (本家の _line_quotes)。入れ子は外側 (中身に内側のかっこを含む) と内側の両方。
 // 文の句点をまたぐ会話 (「うん。うん。そう。」) も 1 つとして取る。閉じないかっこは見ない。いちばん外側のかっこの範囲の並びも返す。
+// かっこの記号そのものを語るかぎかっこは取らない。ただし、そう読むと対応の取れないかっこが増える行 (「「」と書いて」と言った) は入れ子と読む。
 func lineQuotes(text string) (found []quoteFound, tops [][2]int) {
+	rs := pyunicode.Runes(text)
+	found, tops, unmatched := pairQuotes(rs, rs)
+	if t := pyre.NewText(text); quoteMention.MustSearch(text) {
+		scan := slices.Clone(rs)
+		for _, m := range mustFinditer(quoteMention, t, 0, pyre.NoEnd) {
+			for k := m.Start(0); k < m.End(0); k++ {
+				scan[k] = 2
+			}
+		}
+		if f, o, left := pairQuotes(scan, rs); left <= unmatched {
+			return f, o
+		}
+	}
+	return found, tops
+}
+
+// pairQuotes は scan のかぎかっこの対応を追う (中身は text から取る)。unmatched は対応の取れなかったかっこの数。
+func pairQuotes(scan, text []rune) (found []quoteFound, tops [][2]int, unmatched int) {
 	type open struct {
 		position int
 		char     rune
 	}
-	rs := pyunicode.Runes(text)
 	var stack []open
-	for position, char := range rs {
+	for position, char := range scan {
 		if _, ok := quoteOpen[char]; ok {
 			stack = append(stack, open{position, char})
 		} else if char == '」' || char == '』' {
@@ -52,18 +73,20 @@ func lineQuotes(text string) (found []quoteFound, tops [][2]int) {
 				depth--
 			}
 			if depth < 0 {
+				unmatched++
 				continue
 			}
 			start, opener := stack[depth].position, stack[depth].char
+			unmatched += len(stack) - depth - 1
 			stack = stack[:depth]
-			found = append(found, quoteFound{start, string([]rune{opener, char}), pyunicode.FromRunes(rs[start+1 : position])})
+			found = append(found, quoteFound{start, string([]rune{opener, char}), pyunicode.FromRunes(text[start+1 : position])})
 			if len(stack) == 0 {
 				tops = append(tops, [2]int{start, position + 1})
 			}
 		}
 	}
 	slices.SortStableFunc(found, func(a, b quoteFound) int { return cmp.Compare(a.start, b.start) })
-	return found, tops
+	return found, tops, unmatched + len(stack)
 }
 
 // blankMasked は伏せる範囲 (インラインのコード、URL など) を同じ長さの \x00 にした文字列 (位置を保つ。本家の _blank_masked)。

@@ -138,14 +138,13 @@ func ImmutableValues(orig, rw string) (pyjson.Value, error) {
 
 // meaningInputs は meaning_risks と diff() が _meaning_risks に渡す値を、正規化した 2 つの文から作る (許可・能力と選ぶ範囲・因果は、文の種類の印が作った範囲を使い回す)。
 // withChanges が偽なら type_changes は None (文の種類の印も許可・能力も選ぶ範囲・因果も足さない)。
-func meaningInputs(orig, rw string, withChanges bool) (changes []TypeChange, modality []ModalityChange, logic []LogicChange) {
+func meaningInputs(orig, rw string, withChanges bool) *wordingChanges {
 	if !withChanges {
-		return nil, nil, nil
+		return nil
 	}
 	o, r := Normalize(orig), Normalize(rw)
 	cache := &typeCache{}
-	changes = typeChangesOf(o, r, cache)
-	return changes, ModalityChanges(o, r, cache), LogicChanges(o, r, cache)
+	return &wordingChanges{typeChangesOf(o, r, cache), ModalityChanges(o, r, cache), LogicChanges(o, r, cache)}
 }
 
 // entryDocType は公開の入口に渡された文書の種類を本家の normalize_doc_type に通す (大文字・前後の空白は寄せ、使えない値は ValueError)。
@@ -172,8 +171,7 @@ func meaningRisksOf(orig, rw string, withChanges bool, docType string) (meaningR
 		return meaningResult{}, nil, nil, err
 	}
 	groups := s.sentencePairs(full.hunks)
-	changes, modality, logic := meaningInputs(orig, rw, withChanges)
-	return s.meaningRisks(full, groups, changes, docType, modality, logic), s, groups, nil
+	return s.meaningRisks(full, groups, docType, meaningInputs(orig, rw, withChanges)), s, groups, nil
 }
 
 // MeaningRisks は元の文と書き直した文の、意味が変わる恐れ (risk の並び。JSON の値の形。本家の meaning_risks)。

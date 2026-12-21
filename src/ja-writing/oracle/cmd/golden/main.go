@@ -32,7 +32,7 @@ import (
 
 const runTimeout = 20 * time.Minute
 
-type paths struct{ corpus, words, diff, golden, manifest string }
+type paths struct{ corpus, words, diff, pairs, golden, manifest string }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -41,7 +41,7 @@ func main() {
 	only := flag.String("only", "", "記録を 1 本だけ作り直す ("+strings.Join(goldenNames(), "・")+" のどれか。ほかは作り直さない)")
 	shapeDetail := flag.String("shape-detail", "", "report-shape の書き換え 1 つ (基準の名前:番号) を本家に通して結果を出す (記録は書かない)")
 	flag.Parse()
-	p := paths{corpus: "testdata/corpus", words: "testdata/words", diff: "testdata/diff", golden: "testdata/golden", manifest: "oracle/upstream.sha256"}
+	p := paths{corpus: "testdata/corpus", words: "testdata/words", diff: "testdata/diff", pairs: "testdata/" + oracle.DiffPairsInput, golden: "testdata/golden", manifest: "oracle/upstream.sha256"}
 	var err error
 	switch {
 	case *pin:
@@ -266,6 +266,17 @@ var goldens = []golden{
 			return nil, err
 		}
 		g, err := r.RecordVisibility(e.ctx, e.header, cases)
+		if err != nil {
+			return nil, err
+		}
+		return oracle.MarshalVisibility(g)
+	}},
+	{name: "diff-pairs", file: oracle.DiffPairsFile, what: "本家のテストの組の diff と report の記録", build: func(e genEnv, r oracle.Runner) ([]byte, error) {
+		pairs, err := oracle.LoadDiffPairs(e.p.pairs)
+		if err != nil {
+			return nil, err
+		}
+		g, err := r.RecordVisibility(e.ctx, e.header, oracle.DiffPairsCases(pairs))
 		if err != nil {
 			return nil, err
 		}

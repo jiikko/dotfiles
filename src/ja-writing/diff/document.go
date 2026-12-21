@@ -11,7 +11,7 @@ import (
 // 群 AC: 本家の diff() (JSON の形式 2 の組み立て)。キーの順は本家の辞書の挿入の順で、--json の出力の順になる (記録の突き合わせは鍵を並べ替えるので、順は CLI の突き合わせで守る)。
 
 // failOnKinds は --fail-on=meaning-risk が数える恐れの kind (本家の FAIL_ON_KINDS。このほか unsupported の number)。
-var failOnKinds = []string{"number", "negation", "swap", "sentence_type", "citation", "certainty", "state", "promise", "modality", "choice", "causality", "number_qualifier"}
+var failOnKinds = []string{"number", "negation", "swap", "sentence_type", "citation", "certainty", "state", "promise", "modality", "choice", "causality", "number_qualifier", "limiter", "boundary"}
 
 func failOnCount(risks []*pyjson.Object) int {
 	n := 0
@@ -144,7 +144,7 @@ func diffDocument(req request) (doc *pyjson.Object, err error) {
 	shapes := []HeadingShape{}
 	rules.Structure = append(rules.Structure, headingStructure(s, full.hunks, &shapes)...)
 	groups := s.sentencePairs(full.hunks)
-	result := s.meaningRisks(full, groups, rules.TypeChanges, docType, modality, logic)
+	result := s.meaningRisks(full, groups, docType, &wordingChanges{rules.TypeChanges, modality, logic})
 	risks := result.risks
 
 	status, count := "no_change", 0

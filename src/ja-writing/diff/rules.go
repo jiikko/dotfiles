@@ -26,7 +26,7 @@ var markerKinds = []markerKind{
 	{"評価", pyre.NewLazy(`大切|重要|大事|不可欠|欠かせ|肝心|肝要`, 0)},
 	{"可能", pyre.NewLazy(`でき(?:ます|る|ません|ない)|(?<![しさ])(?:ら|れ)(?:ます|ません)(?=[。、がけし]|$)|(?<=[作使書読言防守残伝送続進])(?:れ|え|け|め|せ)(?:ます|る)(?=[。、がけし]|$)`, 0)},
 	{"推量", pyre.NewLazy(`でしょう|だろう|かもしれ|はず|と思(?:います|う)|ようです|らしい|おそれ|たいところ`, 0)},
-	{"念押し", pyre.NewLazy(`のです|んです|こそ|まさに|必ず|絶対|常に`, 0)},
+	{"念押し", pyre.NewLazy(`のです|(?<!さ)(?<!ちゃ)んです|こそ|まさに|必ず|絶対|(?<![非正異通日平尋])常に`, 0)},
 	{"意志", pyre.NewLazy(`(?:に|ように|ことに)し(?:ます|ている|ています)`, 0)},
 	{"条件", pyre.NewLazy(`(?<!例)(?<!たと)(?:れ|え|け|せ|て|ね|め|べ)ば(?![かり])|なら(?=[、。]|$|\s)|たら(?=[、。]|$|\s)|場合`, 0)},
 	{"説明化", pyre.NewLazy(`ことが挙げられ|ということ|ことです|ことになります`, 0)},
@@ -124,8 +124,12 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 	out.TypeChanges = TypeChanges(o, r, opcodes, cache)
 
 	// 1. 種類ごとの数の増減
+	bareO, bareR := commaOnlyConditions(oRunes, rRunes, opcodes)
 	for _, k := range markerKinds {
 		hitsO, hitsR := findall(k.pattern, o), findall(k.pattern, r)
+		if k.name == "条件" && len(bareO)+len(bareR) > 0 {
+			hitsO, hitsR = hitsWith(k.pattern, oRunes, bareO), hitsWith(k.pattern, rRunes, bareR)
+		}
 		if len(hitsO) != len(hitsR) {
 			out.Markers = append(out.Markers, MarkerChange{k.name, len(hitsO), len(hitsR), hitsO, hitsR})
 		}
@@ -172,6 +176,7 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 	}
 	// 4. 足した部分 (文字単位の差分)。種類か新しい語に当たるものだけ残す
 	if o != r {
+		rText := pyre.NewText(r)
 		for _, op := range opcodes {
 			if op.Tag != "insert" && op.Tag != "replace" {
 				continue
@@ -180,7 +185,12 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 			around := pyunicode.FromRunes(pySlice(rRunes, max(0, op.J1-3), op.J2+3))
 			var kinds, words []string
 			for _, k := range markerKinds {
-				if mustSearchAt(k.pattern, pyre.NewText(around), 0, pyre.NoEnd) != nil {
+				hit := firstMatch(k.pattern, around)
+				if k.name == "念押し" {
+					// 文書の中の位置で探し、範囲の頭の「んです」のすぐ前の「さ」も見る (田中さんです → 田中さんですので、… を念押しにしない)
+					hit = mustSearchAt(k.pattern, rText, max(0, op.J1-3), op.J2+3)
+				}
+				if hit != nil {
 					kinds = append(kinds, k.name)
 				}
 			}
@@ -195,4 +205,56 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 		}
 	}
 	return out, nil
+}
+
+var conditionCountedNext = pyre.NewLazy(`[、。]|\s`, 0)
+
+// commaOnlyConditions は「なら」「たら」のすぐあとの「、」1 字だけを足した所の元の側の位置と、消した所の後の側の位置 (どちらも読点が無いので条件に数えない側)。
+// 見出しの読点を外しただけの「雨が降ったら、屋内で → 雨が降ったら屋内で」で条件が減ったと見ないため。前の 3 字以上とあとの字が元と後で同じ所だけを見る
+// (「来客者から → 来客者が到着したら、」は「ら」どうしが対応して読点を足しただけに見えるが、条件を足している)。
+func commaOnlyConditions(o, r []rune, opcodes []difflib.OpCode) (inOld, inNew []int) {
+	bare := func(text []rune, at int) bool {
+		return !matchAt(conditionCountedNext, pyre.NewText(pyunicode.FromRunes(pySlice(text, at, at+1))), 0)
+	}
+	commaAfter := func(text []rune, from, to int) bool {
+		if to-from != 1 || text[from] != '、' {
+			return false
+		}
+		word := pyunicode.FromRunes(pySlice(text, from-2, from))
+		return word == "なら" || word == "たら"
+	}
+	for i := 1; i+1 < len(opcodes); i++ {
+		before, op, after := opcodes[i-1], opcodes[i], opcodes[i+1]
+		if before.Tag != "equal" || before.I2-before.I1 < 3 || after.Tag != "equal" {
+			continue
+		}
+		switch {
+		case op.Tag == "delete" && commaAfter(o, op.I1, op.I2) && bare(r, op.J1):
+			inNew = append(inNew, op.J1-2)
+		case op.Tag == "insert" && commaAfter(r, op.J1, op.J2) && bare(o, op.I1):
+			inOld = append(inOld, op.I1-2)
+		}
+	}
+	return inOld, inNew
+}
+
+// hitsWith は当たりの並びに、positions の「なら」「たら」を位置の順で足したもの。
+func hitsWith(l *pyre.Lazy, text []rune, positions []int) []string {
+	type hit struct {
+		at   int
+		text string
+	}
+	var found []hit
+	for _, m := range mustFinditer(l, pyre.NewText(pyunicode.FromRunes(text)), 0, pyre.NoEnd) {
+		found = append(found, hit{m.Start(0), group0(m)})
+	}
+	for _, at := range positions {
+		found = append(found, hit{at, runeSlice(text, at, at+2)})
+	}
+	sort.Slice(found, func(i, j int) bool { return found[i].at < found[j].at })
+	out := make([]string, len(found))
+	for i, h := range found {
+		out[i] = h.text
+	}
+	return out
 }
