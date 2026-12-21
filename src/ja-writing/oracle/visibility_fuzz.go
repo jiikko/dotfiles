@@ -94,7 +94,31 @@ func fuzzCases() []VisCase {
 		refs = append(refs, vcall("reference_definition_end", lines, rng.intn(n)))
 	}
 	cases = append(cases, VisCase{Name: "fuzz/reference-definition-end", Calls: refs})
-	return cases
+	var containers []Call
+	containerRng := xorshift(0xD1B54A32D192ED03) // 上の入力の並びを変えないよう、乱数を分ける
+	for range 4000 {
+		containers = append(containers, vcall("analyze_markdown", fuzzContainerDoc(&containerRng)))
+	}
+	return append(cases, VisCase{Name: "fuzz/containers", Calls: containers})
+}
+
+// 入れ物 (引用・リスト) の中の柵とタブの組み合わせ。行ごとに「字下げか印」と「中身」を選んでつなぐ。
+var (
+	fuzzContainerPrefixes = []string{"", "", "", " ", "  ", "  ", "   ", "    ", "\t", "\t", " \t", "\t\t", "- ", "-\t", "1. ", "1.\t", "> ", ">", ">\t", "> - ", "- > ", ">   ", "  - ", "\t- ", "> > "}
+	fuzzContainerBodies   = []string{"```", "```", "```", "~~~", "````", "``` go", "x", "text", "", "- y", "> z", "# h", "---", "===", "a | b", "-|-", "a\t|\tb", "[r]: /u", "\"t\"", "x\ty", "```\t", "<div>", "\U00003042\t`c`"}
+)
+
+func fuzzContainerDoc(rng *xorshift) string {
+	var b strings.Builder
+	for range 2 + rng.intn(9) {
+		b.WriteString(fuzzContainerPrefixes[rng.intn(len(fuzzContainerPrefixes))])
+		if rng.intn(4) == 0 {
+			b.WriteString(fuzzContainerPrefixes[rng.intn(len(fuzzContainerPrefixes))])
+		}
+		b.WriteString(fuzzContainerBodies[rng.intn(len(fuzzContainerBodies))])
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 var fuzzRefParts = []string{"[", "]", "a", ":", " ", "  ", "/url", "<", ">", "\"", "'", "(", ")", "\\", "t", "", "\t", "x y", "[a]:", "[a]: /u", " \"t\"", "\U000000a0"}

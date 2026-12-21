@@ -223,7 +223,7 @@ CRLF の入力で、ファイル経由と標準入力経由の JSON が同じ。
 
 -h に 1.4 のヘルプの6つの文がそのまま入り、最後に終了コードの表（0〜3）がある（0.4 の epilog）。
 
---version は `yomiyasu_lint.py 3.1.0 (JSON format 2)`、終了コード0。
+--version は `yomiyasu_lint.py 3.6.0 (JSON format 2)`、終了コード0。
 
 argparse の使い方の誤りは、英語の行のあとに日本語の案内を1行足し、終了コード2。
 

@@ -18,8 +18,8 @@ import (
 const (
 	// Repo は本家の GitHub の repo。
 	Repo = "nanaism/yomiyasu"
-	// Commit は本家 v3.1.0 の commit。branch や tag でなく commit で固定する (動く参照は取り直すたびに中身が変わりうる)。
-	Commit = "db78b9bc5e868549b517a037df7a4d1c93edac23"
+	// Commit は本家 v3.6.0 の commit。branch や tag でなく commit で固定する (動く参照は取り直すたびに中身が変わりうる)。
+	Commit = "d0cb703cbca12320bbd800bd7a3ec3fd35a03288"
 	// ScriptsDir・ListsDir は取ってきた木の中の、本家の道具と語の一覧の置き場。道具は ../references/lists を相対で読む。
 	ScriptsDir = "skills/yomiyasu/scripts"
 	ListsDir   = "skills/yomiyasu/references/lists"

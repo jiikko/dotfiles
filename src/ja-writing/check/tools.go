@@ -9,7 +9,7 @@ import (
 )
 
 // 記録の tools の欄。ja-writing の記録を本家の verify が読め、本家の記録を ja-writing の verify が読めるように、
-// 欄には「答えを合わせた本家 3.1.0 のファイル」の SHA-256 を書く。Go の実行ファイルの値ではない。
+// 欄には「答えを合わせた本家 3.6.0 のファイル」の SHA-256 を書く。Go の実行ファイルの値ではない。
 // 失うもの: ja-writing の挙動を直しても tools の値は変わらないので、古い記録が tool_changed にならない (本家は .py を直せば古い記録を弾けた)。
 // ja-writing の挙動のバージョンは記録の python.implementation の文字列に入れる。
 
@@ -26,19 +26,19 @@ const (
 )
 
 // releasedVersion は答えを合わせた本家のバージョン (道具 4 本の __version__)。
-const releasedVersion = "3.1.0"
+const releasedVersion = "3.6.0"
 
-// releasedToolSHA256・releasedListSHA256 は本家 db78b9bc の道具と一覧の SHA-256 (oracle/upstream.sha256 の値。同じであることはテストが見る)。
+// releasedToolSHA256・releasedListSHA256 は本家 d0cb703c の道具と一覧の SHA-256 (oracle/upstream.sha256 の値。同じであることはテストが見る)。
 var (
 	releasedToolSHA256 = map[string]string{
-		"yomiyasu_check.py":      "4355847c6cc8b8f08e7541c7f04add5eb4e0ef7b9e0176e6a069bfa8b9679ca8",
-		"yomiyasu_lint.py":       "bde745c46242ab0a923503bbe5488178f2b503e972498112e46df2ec79559767",
-		"yomiyasu_diff.py":       "25e5e1db015297a9cbf0642482091b8c6f47b5c8b5f03dcc8b565a0ab5aecaba",
-		"markdown_visibility.py": "c8d410c5379c00c4bb94fc06d3a5a3fee118ac6b0cf7e6b81b4d452d5e912e60",
+		"yomiyasu_check.py":      "bfbf5f3d8e8d63e39a4116c0128087d44fcd9adccda93bbd1e055b9ef6423e11",
+		"yomiyasu_lint.py":       "c8b0f7bd944a09d922002dbd74480603c118f799f885e30dd2a0a9c4f1124b99",
+		"yomiyasu_diff.py":       "e499ec61274416e5138d8c2f5e36a79d26ebd988af2d1c265f0f800d1a8e75e0",
+		"markdown_visibility.py": "2fdb7b498a457c068e3e8b934bbb6f7557968ecc36c3d2b346cce74b6695ed9d",
 	}
 	releasedListSHA256 = map[string]string{
 		"nominalization":  "cfe31060efc6d165c30b1619ab574ec405312a80bfb00387efc6557911614be0",
-		"intensifiers":    "65d9189ebebaf8f9cb2aad2c04be3d0ccf53c4d6782affe16bcd8078054d3c83",
+		"intensifiers":    "b10e9fb077e76cd5a93ec6e27df943a03a3a08b4cf8dd5bd72910d0266e23fdb",
 		"feelings":        "37b6779b3ef8cf91260379b21d6b721bda362542a5702affd99d550879539e82",
 		"hedges":          "ed666036f63f4705d2c129d3fd30e971018d50732bbef2c18081412a61ccd771",
 		"katakana-terms":  "47c686e6a7a94590a97fa9e052b3dee9171dfc8a5f25da727111428cda978e2d",
@@ -57,7 +57,7 @@ type ToolFiles interface {
 	List(name string) (sha256 string, err error)
 }
 
-// Released は答えを合わせた本家 3.1.0 の値を返す ToolFiles。
+// Released は答えを合わせた本家 3.6.0 の値を返す ToolFiles。
 type Released struct{}
 
 // Tool は ToolFiles。

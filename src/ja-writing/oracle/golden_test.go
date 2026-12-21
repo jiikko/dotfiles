@@ -193,7 +193,7 @@ func TestSmokeGoldenShowsDriversRan(t *testing.T) {
 	for _, c := range g.CLIs {
 		if len(c.Spec.Args) == 1 && c.Spec.Args[0] == "--version" {
 			versions++
-			if c.Result.RC != 0 || !strings.Contains(c.Result.Stdout, "3.1.0") {
+			if c.Result.RC != 0 || !strings.Contains(c.Result.Stdout, "3.6.0") {
 				t.Errorf("%s --version の記録が想定と違う: %+v", c.Spec.Script, c.Result)
 			}
 		}

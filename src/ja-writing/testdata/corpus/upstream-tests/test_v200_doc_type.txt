@@ -10,7 +10,8 @@ formal を足して9つにする。lint で外す規則はなし）と、diff �
   lint、diff、check）。
   - lint の行は G7 を入れる前の作業ツリー（45a5885 に check の固めを入れたもの）の出力で、作り直していない。
     指定しないときの lint の出力が G7 の前と1字も違わないことを見る。ただし 2.2.0 で、新しい info の規則の候補が出る
-    1本の行だけを作り直した（fixture の updates）。
+    1本の行だけを作り直した（fixture の updates）。3.3.0 で pause_comma を種類なしでも当てるようにしたので、
+    その候補が出る70本の行を作り直した（同じく updates）。
   - diff と check の行は、diff の詰め（文体の硬化、勢い、否定対比の逆転、気持ちの語の検査と、意味が変わる恐れの判定の詰め）
     とその直し（反証で見つけた例の直しを3回）のあとの出力で作り直したもので、G7 の前の出力とは違う。そのあとの変更で出力が
     変わらないことを見る。G7 の前からの変化（足した節とキー、判定が変わった組、--fail-on の終了コードが変わった組と理由）は
@@ -177,13 +178,13 @@ test_check_outputs_match_before_g7_part1〜part{CHECK_PARTS} を UnchangedOutput
 
 mail は meta_filler の返信・結びの5型だけも外します（ご質問ありがとうございます、必要なら次に〜します、いかがでしたでしょうか、ぜひ〜してみてください、参考になれば幸いです等）。宛名・挨拶・署名を削る専用規則はありません。paper は慎重表現を削る規則がないため除外なし。
 
-種類を指定したときだけ当てる規則: pause_comma（promo、script を除く11種類。種類を指定しないときは出しません）
-
 種類を指定したときだけ当てる規則: dialogue_period（script だけ。種類を指定しないときは出しません）
 
 種類を指定したときだけ当てる規則: narrative_density（essay だけ。種類を指定しないときは出しません）
 
 種類を指定したときだけ当てる規則: slide_comma（slides だけ。種類を指定しないときは出しません）
+
+種類によって出さない規則: pause_comma（promo、script では出しません。種類を指定しないときとほかの11種類では当てます）
 
 外した候補は、見直し候補の件数と --strict、--fail-on の判定に入れません。
 
@@ -229,8 +230,10 @@ A3: diff の context は null の2つで、not_judged の次、meaning_risks の
 A4: 記録の options.doc_type と options.reader は null で、状態の行に doc_type= と reader= がない。
         run と verify の JSON の context は mode の次。
 
-B1: コーパスの全ファイルと10の種類で、種類つきの候補から種類を限って当てる規則（pause_comma、2.2.0 の
-        dialogue_period と narrative_density）を除けば、種類なしの候補から表の規則を除いたもの（順も同じ）。
+B1: コーパスの全ファイルと10の種類で、種類つきの候補から種類を限って当てる規則（2.2.0 の
+        dialogue_period と narrative_density、2.4.0 の slide_comma）を除けば、種類なしの候補から表の規則を除いたもの（順も同じ）。
+        3.3.0 から pause_comma は種類なしでも当て、promo と script では出さない（外した候補に数えない）。essay は目的語の
+        「を、」を拾わないので、essay の pause_comma は比べない。
 
 B2: 外す規則ごとに、その規則だけに当たる文書で、種類なしでは出て、外す種類では出ず、外さない種類では出る。
 
@@ -248,6 +251,7 @@ B7: 4行目は付けたときだけ。外す規則あり、外す規則なし、
 9.3: 2行目の件数、内訳、終了コード1の最後の行の件数は、外したあとの候補で数える。
 
 B8: DOC_TYPE_ONLY_RULES の規則は、種類なしとほかの種類では除かれ、指定した種類でだけ残る。
+        3.3.0 で pause_comma を、種類なしでも当てて promo と script でだけ出さない表（DOC_TYPE_OFF_RULES）に移した。
 
 9.2: lint_text(text, *, doc_type=None, reader=None)。値は中で正規化し、使えない値は ValueError。
 
@@ -257,7 +261,8 @@ C1: DOC_TYPE_SKIP_RULES のキーは DOC_TYPES の13と同じで順も同じ。R
 
 C2: bold_not_rendered（error）と、5.3 で外さないとした規則は、どの種類の表にもない（fragment_run の promo を除く）。
 
-C6: lint の --help の一覧が、DOC_TYPE_SKIP_RULES と DOC_TYPE_ONLY_RULES から作った文と同じ（終了コードの表の前）。
+C6: lint の --help の一覧が、DOC_TYPE_SKIP_RULES、DOC_TYPE_ONLY_RULES、DOC_TYPE_OFF_RULES（3.3.0）から作った文と同じ
+        （終了コードの表の前）。
 
 9.6 のヘルプの文。check は run だけが受け、verify は受けない。
 
@@ -422,6 +427,8 @@ lint で外す規則
  ＳＬＩＤＥＳ 
 
 種類を指定したときだけ当てる規則: {}（{}。種類を指定しないときは出しません）
+
+種類によって出さない規則: {}（{} では出しません。種類を指定しないときとほかの{}種類では当てます）
 
 あわせて読む: 
 

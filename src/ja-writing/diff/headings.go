@@ -56,7 +56,7 @@ func (s *sides) headingRows(side int) (map[int]headingEntry, map[int]int) {
 		}
 		var atx *atxParts
 		if len(block.Lines) == 1 {
-			atx = atxMatch(first.Content)
+			atx = atxMatch(first.ExpandedContent())
 		}
 		var level int
 		if atx != nil {
@@ -66,8 +66,8 @@ func (s *sides) headingRows(side int) (map[int]headingEntry, map[int]int) {
 			if after >= len(a.Lines) || a.Lines[after].Kind != "heading_underline" {
 				continue
 			}
-			// 箇条書きの項目のあとの、字下げのない「-」「---」は次の項目か区切り線で、下線ではない (数えない)
-			if a.Lines[after].ContentStart-a.Lines[after].Start < first.ContentStart-first.Start {
+			// 箇条書きの項目のあとの、字下げのない「-」「---」は次の項目か区切り線で、下線ではない (数えない)。タブで字下げした下線を空白で字下げしたものと同じに読むため、字の数でなく桁で比べる
+			if a.Lines[after].ContentColumn < first.ContentColumn {
 				continue
 			}
 			indexes = append(indexes, after)

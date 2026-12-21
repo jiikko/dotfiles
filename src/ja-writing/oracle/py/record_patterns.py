@@ -55,13 +55,13 @@ _JOIN = "語やパターンを '|' でつなぐ。語は語の一覧や入力で
 _PART = "定数に、入力や表から来る値をつなぐ"
 UNREAD_OK = {}
 for _reason, _places in (
-    (_ESCAPE, {"markdown_visibility.py": (569, 100), "yomiyasu_diff.py": (4889, 4896, 4893, 6759, 7744, 7770, 8886, 8891, 8900, 9023), "yomiyasu_hook.py": (556,)}),
-    (_ARG, {"markdown_visibility.py": (1235,), "yomiyasu_diff.py": (151, 2689, 6182, 9019), "yomiyasu_lint.py": (139, 1498, 1500, 1501, 5532, 5533, 5534, 5594, 5598, 5755, 5757)}),
-    (_JOIN, {"yomiyasu_diff.py": (7294, 9505, 6203), "yomiyasu_lint.py": (1511, 5373, 4716, 4717)}),
-    (_PART, {"yomiyasu_lint.py": (1996, 4872)}),
-    ("bytes のパターン。記録は str のパターンだけを取る (recording_compile)", {"yomiyasu_check.py": (1174,)}),
+    (_ESCAPE, {"markdown_visibility.py": (102, 386), "yomiyasu_diff.py": (5056, 5063, 5060, 8957, 9950, 9976, 11657, 11662, 11671, 11799), "yomiyasu_hook.py": (631,)}),
+    (_ARG, {"markdown_visibility.py": (1365,), "yomiyasu_diff.py": (151, 2721, 8380, 11794), "yomiyasu_lint.py": (139, 1513, 1515, 1516, 5757, 5758, 5759, 5819, 5823, 5981, 5983)}),
+    (_JOIN, {"yomiyasu_diff.py": (12302, 9500, 8401), "yomiyasu_lint.py": (1526, 5598, 4833, 4834)}),
+    (_PART, {"yomiyasu_lint.py": (2011, 5073)}),
+    ("bytes のパターン。記録は str のパターンだけを取る (recording_compile)", {"yomiyasu_check.py": (1180,)}),
     ("html_until の代入のうち '</' + tag + r'\\s*>' だけが実行時の値 (tag は入力の HTML のタグ名)。残りの 4 つの代入 ('-->'・r'\\?>'・r'\\]\\]>'・'>') は定数で集めた",
-     {"markdown_visibility.py": (575, 630)}),
+     {"markdown_visibility.py": (695, 760)}),
 ):
     for _name, _lines in _places.items():
         for _line in _lines:

@@ -103,7 +103,7 @@ M：テーマ曲。
   script    bare_verb_chain、fragment_run、metaphor_label、sentence_end_repetition
 
 
-種類を指定したときだけ当てる規則: pause_comma（promo、script を除く11種類。
+種類によって出さない規則: pause_comma（promo、script では出しません。種類を指定しないときとほかの11種類では当てます）
 
 種類を指定したときだけ当てる規則: dialogue_period（script だけ。種類を指定しないときは出しません）
 

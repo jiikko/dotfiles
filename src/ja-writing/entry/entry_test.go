@@ -38,7 +38,7 @@ func TestMainUnknownSubcommandIsUsageError(t *testing.T) {
 // 各 subcommand は自分の入口の答えを返す (別の subcommand の入口へ迷い込まない)。
 func TestMainRoutesEachSubcommandToItsOwnEntry(t *testing.T) {
 	rc, stdout, stderr := run(t, "hook", "--version")
-	if rc != 0 || stdout != "yomiyasu_hook.py 3.1.0\n" || stderr != "" {
+	if rc != 0 || stdout != "yomiyasu_hook.py 3.6.0\n" || stderr != "" {
 		t.Errorf("hook: rc=%d stdout=%q stderr=%q", rc, stdout, stderr)
 	}
 	rc, stdout, stderr = run(t, "check", "verify", "--json")

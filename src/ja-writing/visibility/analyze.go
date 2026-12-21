@@ -67,9 +67,19 @@ type Line struct {
 	Ending       string
 	ContentStart int
 	Content      string
-	QuoteDepth   int
-	ListItem     bool
-	Kind         string
+	// ContentColumn は入れ物 (引用・リスト) の端の桁。タブを 4 桁の区切りまで広げた行で数える (タブの無い行では ContentStart - Start と同じ)。
+	ContentColumn int
+	QuoteDepth    int
+	ListItem      bool
+	Kind          string
+}
+
+// ExpandedContent は、タブを 4 桁の区切りまで広げた行の、入れ物の端の桁から後ろ (タブの無い行は Content と同じ)。字下げを比べる・行の構造を読む側が使う。
+func (l *Line) ExpandedContent() string {
+	if !strings.Contains(l.Raw, "\t") {
+		return l.Content
+	}
+	return str(expandTabs(runesOf(l.Raw))[l.ContentColumn:])
 }
 
 // Block は MarkdownBlock。Lines は Analysis.Lines と同じ *Line (kind を書き換えると両方に見える)。
@@ -162,6 +172,40 @@ func columns(text []rune) int {
 	return cols
 }
 
+// charAtColumn は _char_at_column (タブを広げた行の column 桁目か、その後ろにある最初の字の添字)。桁をまたぐタブは、前の部分に入れる。
+func charAtColumn(raw []rune, column int) int {
+	cols := 0
+	for index, ch := range raw {
+		if cols >= column {
+			return index
+		}
+		if ch == '\t' {
+			cols += 4 - cols%4
+		} else {
+			cols++
+		}
+	}
+	return len(raw)
+}
+
+// expandTabs は 1 行の s.expandtabs(4) (改行を含まない行だけに使う)。
+func expandTabs(raw []rune) []rune {
+	if !slices.Contains(raw, '\t') {
+		return raw
+	}
+	out := make([]rune, 0, len(raw)+8)
+	for _, ch := range raw {
+		if ch != '\t' {
+			out = append(out, ch)
+			continue
+		}
+		for n := 4 - len(out)%4; n > 0; n-- {
+			out = append(out, ' ')
+		}
+	}
+	return out
+}
+
 type physicalRow struct {
 	start  int
 	raw    []rune
@@ -205,10 +249,87 @@ func tableCells(content []rune) [][]rune {
 	return cells
 }
 
+// fenceState は開いている柵。indent は、柵の中の行がリストの項目に留まるのに要る字下げ (引用の印の後ろから数える)。
+// contained が偽 (本家の None) なら、入れ物が「引用の後ろにリスト」の形でない柵 (- > ``` など) で、行を柵の入れ物からでなく containers で読む。
+// closer は柵の入れ物を外れた行から先で、閉じる柵の形をした行の添字 (-1 はまだ探していない)。
 type fenceState struct {
-	char  rune
-	width int
-	depth int
+	char      rune
+	width     int
+	depth     int
+	contained bool
+	indent    int
+	listItem  bool
+	closer    int
+}
+
+func (f *fenceState) closedBy(content []rune) bool {
+	closing := cachedRegexp("^ {0,3}("+pyre.Escape(string(f.char))+"{"+strconv.Itoa(f.width)+",})[ \\t]*$", 0)
+	return matchAt(closing, pyre.NewText(str(content)), 0) != nil
+}
+
+// quotePrefixEnd は _quote_prefix_end (行頭の引用の印をちょうど count 個読んだ後の位置)。印が足りなければ ok が偽。
+func quotePrefixEnd(raw []rune, count int) (end int, ok bool) {
+	pos := 0
+	for range count {
+		candidate := pos
+		for candidate < len(raw) && candidate-pos < 3 && raw[candidate] == ' ' {
+			candidate++
+		}
+		if candidate >= len(raw) || raw[candidate] != '>' {
+			return 0, false
+		}
+		pos = candidate + 1
+		if pos < len(raw) && isSpaceTab(raw[pos]) {
+			pos++
+		}
+	}
+	return pos, true
+}
+
+// innerStart は _fence_inner_start (柵の中の行の中身が始まる位置)。行が柵の入れ物を外れていれば ok が偽。空白だけの行は外れない。
+func (f *fenceState) innerStart(raw []rune) (start int, ok bool) {
+	pos, ok := quotePrefixEnd(raw, f.depth)
+	if !ok {
+		return 0, false
+	}
+	lead := 0
+	for pos+lead < len(raw) && raw[pos+lead] == ' ' {
+		lead++
+	}
+	if lead < f.indent && pos+lead < len(raw) {
+		return 0, false
+	}
+	return pos + min(f.indent, lead), true
+}
+
+// fenceRows は _fence_rows (空白・タブ・> の後ろが 3 つ以上の ` か ~ で始まる行の添字を、字ごとに集めたもの)。
+func fenceRows(rows []physicalRow) map[rune][]int {
+	shaped := map[rune][]int{}
+	for index, row := range rows {
+		pos := 0
+		for pos < len(row.raw) && (isSpaceTab(row.raw[pos]) || row.raw[pos] == '>') {
+			pos++
+		}
+		if pos+2 < len(row.raw) && (row.raw[pos] == '`' || row.raw[pos] == '~') && row.raw[pos+1] == row.raw[pos] && row.raw[pos+2] == row.raw[pos] {
+			shaped[row.raw[pos]] = append(shaped[row.raw[pos]], index)
+		}
+	}
+	return shaped
+}
+
+// closerRow は _fence_closer_row (begin から先で最初に柵の字が来る行が、引用の印の後ろで閉じる柵の形をしていればその添字。違えば -1)。
+func (f *fenceState) closerRow(rows []physicalRow, shaped map[rune][]int, begin int) int {
+	marks := shaped[f.char]
+	at := sort.SearchInts(marks, begin)
+	if at == len(marks) {
+		return -1
+	}
+	raw := rows[marks[at]].raw
+	pos, ok := quotePrefixEnd(raw, f.depth)
+	if !ok || !f.closedBy(lstripSpaceTab(raw[pos:])) {
+		return -1
+	}
+	return marks[at]
 }
 
 type htmlUntil struct {
@@ -226,7 +347,6 @@ func AnalyzeMarkdown(text string, skipFrontmatter bool) (*Analysis, error) {
 	a := &Analysis{Text: text, runes: runes}
 	var protected []Span
 	st := &analyzer{}
-	activeListIndent := 0
 	fmEnd := 0
 	if skipFrontmatter && stringsEqualRunes(stripRunesPy(rows[0].raw), "---") {
 		for index := 1; index < len(rows); index++ {
@@ -236,36 +356,48 @@ func AnalyzeMarkdown(text string, skipFrontmatter bool) (*Analysis, error) {
 			}
 		}
 	}
-	for index, row := range rows {
-		start, raw := row.start, row.raw
-		prefix, depth, listItem := containers(raw, true)
-		quotePrefix, quoteDepth, _ := containers(raw, false)
-		quoteContent := raw[quotePrefix:]
-		qt := pyre.NewText(str(quoteContent))
-		// setext と thematic の規則は、リストの印の認識より先に効く。
-		if matchAt(thematic, qt, 0) != nil || (st.inTextBlock() && matchAt(setext, qt, 0) != nil) {
-			prefix, depth, listItem = quotePrefix, quoteDepth, false
-		}
-		if listItem {
-			activeListIndent = prefix
-		} else if activeListIndent != 0 && depth != 0 && prefix >= activeListIndent {
-			listItem = true
-		} else if activeListIndent != 0 && hasNonSpace(raw) {
-			indent := len(raw) - len(lstripSpaceTab(raw))
-			if depth == 0 && indent >= activeListIndent {
-				prefix = activeListIndent
-				listItem = true
-			} else if depth == 0 {
-				activeListIndent = 0
+	// ブロックの構造は、タブを 4 桁の区切りまで広げた行で読む (CommonMark と同じ)。Line の Raw・Content・ContentStart は元の行の字で返す。
+	expanded := make([]physicalRow, len(rows))
+	for i, row := range rows {
+		expanded[i] = physicalRow{row.start, expandTabs(row.raw), row.ending}
+	}
+	st.contents = make([][]rune, 0, len(rows))
+	var shaped map[rune][]int
+	for index, row := range expanded {
+		start, raw, original := row.start, row.raw, rows[index].raw
+		inner, inFence := 0, false
+		if st.fence != nil && st.fence.contained {
+			// 柵の中では、新しい印より先に柵の入れ物を探す (コードの中の「- 」「> 」はコード)。引用に留まったままリストの項目を外れた行は、
+			// その行から先に閉じる柵の形の行があればそこまでを今までの読み方で読み、無ければ柵をここで終える。
+			inner, inFence = st.fence.innerStart(raw)
+			if _, quoted := quotePrefixEnd(raw, st.fence.depth); !inFence && quoted {
+				if st.fence.closer < index {
+					if shaped == nil {
+						shaped = fenceRows(expanded)
+					}
+					st.fence.closer = st.fence.closerRow(expanded, shaped, index)
+				}
+				if st.fence.closer < 0 {
+					st.fence = nil
+				}
 			}
+		}
+		var prefix, depth int
+		var listItem bool
+		if inFence {
+			prefix, depth, listItem = inner, st.fence.depth, st.fence.listItem
+		} else {
+			prefix, depth, listItem = st.containersOf(raw)
 		}
 		content := raw[prefix:]
 		stripped := stripSpaceTab(content)
 		ct := pyre.NewText(str(content))
-		info := &Line{Line: index + 1, Raw: str(raw), Start: start, Ending: str(row.ending), ContentStart: start + prefix,
-			Content: str(content), QuoteDepth: depth, ListItem: listItem, Kind: "paragraph"}
-		if prefix != 0 {
-			protected = append(protected, Span{start, start + prefix, "container_prefix"})
+		st.contents = append(st.contents, content)
+		cut := charAtColumn(original, prefix)
+		info := &Line{Line: index + 1, Raw: str(original), Start: start, Ending: str(row.ending), ContentStart: start + cut,
+			Content: str(original[cut:]), ContentColumn: prefix, QuoteDepth: depth, ListItem: listItem, Kind: "paragraph"}
+		if cut != 0 {
+			protected = append(protected, Span{start, start + cut, "container_prefix"})
 		}
 		kind := ""
 		switch {
@@ -276,8 +408,7 @@ func AnalyzeMarkdown(text string, skipFrontmatter bool) (*Analysis, error) {
 		}
 		if kind == "" && st.fence != nil {
 			kind = "code"
-			closing := cachedRegexp("^ {0,3}("+pyre.Escape(string(st.fence.char))+"{"+strconv.Itoa(st.fence.width)+",})[ \\t]*$", 0)
-			if matchAt(closing, ct, 0) != nil {
+			if st.fence.closedBy(content) {
 				st.fence = nil
 			}
 		}
@@ -293,7 +424,7 @@ func AnalyzeMarkdown(text string, skipFrontmatter bool) (*Analysis, error) {
 		}
 		if kind == "" {
 			var err error
-			kind, err = st.classify(content, ct, stripped, depth, listItem)
+			kind, err = st.classify(raw, content, ct, stripped, prefix, depth, listItem)
 			if err != nil {
 				return nil, err
 			}
@@ -305,7 +436,7 @@ func AnalyzeMarkdown(text string, skipFrontmatter bool) (*Analysis, error) {
 			continue
 		}
 		if kind == "code" || kind == "frontmatter" || kind == "html_block" || kind == "reference_definition" {
-			protected = append(protected, Span{start, start + len(raw) + len(row.ending), kind})
+			protected = append(protected, Span{start, start + len(original) + len(row.ending), kind})
 		}
 		current := st.current
 		continueBlock := current != nil && current.Kind == kind && kind != "heading" && kind != "table" && kind != "list"
@@ -337,7 +468,7 @@ func AnalyzeMarkdown(text string, skipFrontmatter bool) (*Analysis, error) {
 		if block.Kind == "paragraph" || block.Kind == "list" || block.Kind == "quote" || block.Kind == "heading" {
 			contents := make([][]rune, len(rows))
 			for i, r := range rows {
-				contents[i] = runesOf(r.Content)
+				contents[i] = st.contents[r.Line-1]
 			}
 			for offset < len(rows) {
 				end, ok := referenceDefinitionEnd(contents, offset, false)
@@ -429,6 +560,10 @@ type analyzer struct {
 	current *Block
 	fence   *fenceState
 	html    htmlUntil
+	// listIndent は続いているリストの項目の字下げ (本家の active_list_indent。0 は項目が続いていない)。
+	listIndent int
+	// contents は行ごとの、入れ物を除いた中身 (タブを広げた行の字。ブロックの構造はこちらで読む)。
+	contents [][]rune
 }
 
 func (st *analyzer) inTextBlock() bool {
@@ -436,12 +571,43 @@ func (st *analyzer) inTextBlock() bool {
 	return c != nil && (c.Kind == "paragraph" || c.Kind == "quote" || c.Kind == "list")
 }
 
+// containersOf は、柵の入れ物で読まない行の (印の長さ, 引用の深さ, リストの項目か)。続くリストの項目の字下げ (listIndent) を書き換える。
+func (st *analyzer) containersOf(raw []rune) (prefix, depth int, listItem bool) {
+	prefix, depth, listItem = containers(raw, true)
+	quotePrefix, quoteDepth, _ := containers(raw, false)
+	qt := pyre.NewText(str(raw[quotePrefix:]))
+	// setext と thematic の規則は、リストの印の認識より先に効く。
+	if matchAt(thematic, qt, 0) != nil || (st.inTextBlock() && matchAt(setext, qt, 0) != nil) {
+		prefix, depth, listItem = quotePrefix, quoteDepth, false
+	}
+	if listItem {
+		st.listIndent = prefix
+	} else if st.listIndent != 0 && depth != 0 && prefix >= st.listIndent {
+		listItem = true
+	} else if st.listIndent != 0 && hasNonSpace(raw) {
+		indent := len(raw) - len(lstripSpaceTab(raw))
+		if depth == 0 && indent >= st.listIndent {
+			prefix = st.listIndent
+			listItem = true
+		} else if depth == 0 {
+			st.listIndent = 0
+		}
+	}
+	return prefix, depth, listItem
+}
+
 // classify は、柵の中・HTML ブロックの中でない行の種類を決める。
 // setext の下線は今のブロックと前の行の種類を書き換え、表の区切りの行は見出しの行を表のブロックに移す (blocks と current を書き換える)。
-func (st *analyzer) classify(content []rune, ct pyre.Text, stripped []rune, depth int, listItem bool) (string, error) {
+func (st *analyzer) classify(raw, content []rune, ct pyre.Text, stripped []rune, prefix, depth int, listItem bool) (string, error) {
 	current := st.current
 	if marker := matchAt(fenceOpen, ct, 0); marker != nil && (content[marker.Start(1)] != '`' || !slices.Contains(content[marker.Start(2):marker.End(2)], '`')) {
-		st.fence = &fenceState{content[marker.Start(1)], marker.End(1) - marker.Start(1), depth}
+		st.fence = &fenceState{char: content[marker.Start(1)], width: marker.End(1) - marker.Start(1), depth: depth, listItem: listItem, closer: -1}
+		if opened, ok := quotePrefixEnd(raw, depth); ok && opened <= prefix && (listItem || opened == prefix) {
+			st.fence.contained = true
+			if listItem {
+				st.fence.indent = prefix - opened
+			}
+		}
 		return "code", nil
 	}
 	switch {
@@ -459,7 +625,7 @@ func (st *analyzer) classify(content []rune, ct pyre.Text, stripped []rune, dept
 		return "heading_underline", nil
 	case matchAt(thematic, ct, 0) != nil:
 		return "thematic_break", nil
-	case st.inTextBlock() && len(current.Lines) > 0 && slices.Contains(content, '|') && isTableDelimiterRow(content, runesOf(current.Lines[len(current.Lines)-1].Content)):
+	case st.inTextBlock() && len(current.Lines) > 0 && slices.Contains(content, '|') && isTableDelimiterRow(content, st.contents[current.Lines[len(current.Lines)-1].Line-1]):
 		header := current.Lines[len(current.Lines)-1]
 		current.Lines = current.Lines[:len(current.Lines)-1]
 		header.Kind = "table"

@@ -8,7 +8,7 @@ package oracle
 const craftedDiff = `{
  "format": "yomiyasu-diff",
  "format_version": 2,
- "tool_version": "3.1.0",
+ "tool_version": "3.6.0",
  "status": "has_candidates",
  "changed": true,
  "candidate_count": 0,
@@ -215,7 +215,7 @@ const craftedDiff = `{
 const craftedLint = `{
   "format": "yomiyasu-lint",
   "format_version": 2,
-  "tool_version": "3.1.0",
+  "tool_version": "3.6.0",
   "candidate_count": 2,
   "counts": {
     "error": 0,

@@ -1,4 +1,4 @@
-// Package visibility は yomiyasu v3.1.0 の markdown_visibility.py (lint・diff・check が共有する、Markdown の読み方・語の一覧・入力の扱い) を Go で作り直したもの。
+// Package visibility は yomiyasu v3.6.0 の markdown_visibility.py (lint・diff・check が共有する、Markdown の読み方・語の一覧・入力の扱い) を Go で作り直したもの。
 //
 // 位置は全部 Python の str の添字と同じコードポイントの添字 (rune の添字)。byte の添字は使わない。文字列は WTF-8 (単独のサロゲートも 1 字) で受ける。
 // 正規表現は本家と同じパターン・同じフラグで internal/pyre を通す。本家と同じ値を返すことは testdata/golden/visibility.json (本家の記録) との突き合わせで見る
@@ -37,6 +37,10 @@
 //
 //	MarkdownLine / MarkdownBlock             Line / Block
 //	_containers / _columns                   containers / columns
+//	_char_at_column                          charAtColumn
+//	_quote_prefix_end                        quotePrefixEnd
+//	_fence_inner_start / _closes_fence       (*fenceState).innerStart / (*fenceState).closedBy
+//	_fence_rows / _fence_closer_row          fenceRows / (*fenceState).closerRow
 //	_physical_lines / _table_cells           physicalLines / tableCells
 //	_merged_masks                            mergedMasks (と masks.firstEndingAfter)
 //	_escaped                                 escaped

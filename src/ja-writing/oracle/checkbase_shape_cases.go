@@ -32,7 +32,7 @@ func shapeCheck(name string) string {
 func shapeTools() string {
 	var parts []string
 	for _, name := range []string{"yomiyasu_check.py", "yomiyasu_lint.py", "yomiyasu_diff.py", "markdown_visibility.py"} {
-		parts = append(parts, fmt.Sprintf(`%q: {"version": "3.1.0", "sha256": %q}`, name, shapeHex))
+		parts = append(parts, fmt.Sprintf(`%q: {"version": "3.6.0", "sha256": %q}`, name, shapeHex))
 	}
 	parts = append(parts, fmt.Sprintf(`"references/lists/hedges.txt": {"version": null, "sha256": %q}`, shapeHex),
 		`"references/lists/fact-gaps.txt": {"version": null, "sha256": null}`)

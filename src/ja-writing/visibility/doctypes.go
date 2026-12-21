@@ -10,7 +10,7 @@ import (
 )
 
 // Version は本家の __version__ (写した本家のバージョン)。
-const Version = "3.1.0"
+const Version = "3.6.0"
 
 // DocType は DOC_TYPES の 1 行 (値・名前・あわせて読む domains のファイル)。
 type DocType struct {

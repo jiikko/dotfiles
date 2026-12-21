@@ -15,7 +15,7 @@ var CheckRunFunctions = []string{"main"}
 // goVersionValue・goImplementationValue は goize が記録の python の欄に入れる値 (Go の run が書く値の形。本家の verify は型だけを見る)。
 const (
 	goVersionValue        = "go1.26.0"
-	goImplementationValue = "Go ja-writing 3.1.0"
+	goImplementationValue = "Go ja-writing 3.6.0"
 )
 
 // fakeChild は lint と diff の子の代わり (本家は sys.executable、Go は Runtime.Executable にする)。JA_FAKE_LINT・JA_FAKE_DIFF で振る舞いを選び、

@@ -49,7 +49,7 @@ func strOrNil(p *string) pyjson.Value {
 
 func lineValue(l *visibility.Line) pyjson.Value {
 	return obj("line", int64(l.Line), "raw", l.Raw, "start", int64(l.Start), "ending", l.Ending, "content_start", int64(l.ContentStart),
-		"content", l.Content, "quote_depth", int64(l.QuoteDepth), "list_item", l.ListItem, "kind", l.Kind)
+		"content", l.Content, "content_column", int64(l.ContentColumn), "quote_depth", int64(l.QuoteDepth), "list_item", l.ListItem, "kind", l.Kind)
 }
 
 func spansValue(spans []visibility.Span) pyjson.Value {

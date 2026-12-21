@@ -394,7 +394,7 @@ func verifyInvalidCase() VisCase {
 	s.add("25")
 	f.write("st25/runs/r25/attempt-1.lint.json", "{}")
 	r = s.add("26")
-	redigest(f, r, set(map[string]any{"found": true, "dir": "/skill", "skill_md_sha256": zeros64, "version": "3.1.0"}, "skill"))
+	redigest(f, r, set(map[string]any{"found": true, "dir": "/skill", "skill_md_sha256": zeros64, "version": "3.6.0"}, "skill"))
 	r = s.add("27")
 	edit(f, "st27/runs/r27/attempt-1.diff.json", map[string]any{"set": []any{set(map[string]any{"candidate_count": 0, "level": "none"}, "stiffness")}})
 	edit(f, r, map[string]any{"rehash": true, "redigest": true})

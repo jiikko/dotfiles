@@ -94,7 +94,7 @@ func checkRecordDigestCase() VisCase {
 		`{"s":"a\"b\\c\n\t\u0001\u001f/<>&\u007f\u0080\u2028"}`,
 		`{"s":"\ud800","t":"\udfff\ud800"}`,
 		`{"nested":{"a":{"b":{"c":{"d":[1,[2,[3,[4]]]]}}}}}`,
-		`{"format":"yomiyasu-check","format_version":1,"run_id":"r","attempt":1,"fix_count":0,"previous":null,"created_at":"2026-10-13T01:45:00Z","tools":{"yomiyasu_check.py":{"version":"3.1.0","sha256":"ab"}},"record_digest":"sha256:old"}`,
+		`{"format":"yomiyasu-check","format_version":1,"run_id":"r","attempt":1,"fix_count":0,"previous":null,"created_at":"2026-10-13T01:45:00Z","tools":{"yomiyasu_check.py":{"version":"3.6.0","sha256":"ab"}},"record_digest":"sha256:old"}`,
 		`{"b":1,"a":1,"B":1,"A":1,"_":1,"0":1,"~":1,"":1," ":1}`,
 		`{"a":1,"a":2}`,
 	} {

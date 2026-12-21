@@ -1,6 +1,6 @@
 package check
 
-// 本家 yomiyasu_hook.py (v3.1.0) の写し。check の公開の口 (ArmedEntries・ArmedUpdate・StartRun・VerifyQuick・RunKnownTexts・LatestFinalPath・
+// 本家 yomiyasu_hook.py (v3.6.0) の写し。check の公開の口 (ArmedEntries・ArmedUpdate・StartRun・VerifyQuick・RunKnownTexts・LatestFinalPath・
 // TextSHA256Of) を呼ぶ。入口は hook パッケージの Main で、ここの HookMainWith を呼ぶだけ。
 //
 // hook パッケージに置かない: 本家と同じ入力で動かした記録との突き合わせは、check のテストの interp (op の解釈・状態フォルダの木の比べ・
@@ -32,7 +32,7 @@ import (
 )
 
 // HookVersion は本家の yomiyasu_hook.py の __version__。
-const HookVersion = "3.1.0"
+const HookVersion = "3.6.0"
 
 var hookEvents = []string{"UserPromptExpansion", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
 
