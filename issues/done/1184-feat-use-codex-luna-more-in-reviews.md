@@ -127,3 +127,5 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
   f: 設計の節が `git worktree prune` のまま → 直した / g: submodule では common-dir の親が checkout でない → 手順 2 に名指しした
 - 記録だけ: e「指摘を直しただけの commit では codex-review を起こさない」と `adversarial-review-own-safeguards.md` §7 (直した差分にもう 1 周)。
   codex-review を起こさないだけで、§7 のレビューは妨げない (この issue でも 4 本目を opus で回した)
+
+- 2026-12-21: 反証 5 周を毎回回す決定は、issue 1200 で「並列の検出 → 裏取りと実験の 1 周 → 集約」に置き換えた
