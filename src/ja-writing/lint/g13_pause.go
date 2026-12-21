@@ -8,7 +8,7 @@ import (
 	"ja-writing/lint/pausecomma"
 )
 
-// G13 読点 (pause_comma。本家 yomiyasu_lint.py の 2967-3380 と 5878-5904)。当て方の中身は lint/pausecomma。
+// G13 読点 (pause_comma。本家 yomiyasu_lint.py の _pause_comma_* と lint_text の当て方)。当て方の中身は lint/pausecomma。
 // G17 (slide_comma) が候補の Objects と Heads を読む。
 
 // g13State は G13 が文書の中で持つ状態。lines は段落と箇条書きの項目ごとに行をつないで当てた結果 (本家の pause_lines)。
@@ -18,11 +18,14 @@ type g13State struct {
 	lines map[int][]pausecomma.Hit
 }
 
-const pauseCommaMessageTail = "のすぐあとに読点があります（%s）。間を作るだけの読点は、AIの文章らしく見えます。読点のあとに別の主語が来る、条件や場面の枠を示す、並べている、外すと語がつながったり掛かり先が変わったりする、のどれにも当たらなければ、読点だけを外してください（語順と述語は変えません）。小説や随筆で書き手が間として置いた読点は残してかまいません。"
+const pauseCommaMessageTail = "のすぐあとに読点があります（%s）。間を作るだけの読点はAIの文章らしく見えます。次のときは読点を残してください。読点のすぐあとに別の主語や主題が来るとき、長い条件や場面の枠を区切るとき、語を並べているとき、外すと語がつながったり掛かり先が変わったりするときです。小説や随筆で書き手が間として置いた読点も残してかまいません。それ以外は読点だけを外し、語順と述語は変えないでください。"
 
-// g13PauseComma は地の文の行ごと (本家の 5879-5904)。種類が pause_comma を当てる種類のときだけ当てる。
+// pauseFrameNote は文頭の場面の枠のあとの句が長い行で、message の最後に足す文 (本家の _PAUSE_FRAME_NOTE)。
+const pauseFrameNote = "文頭の場面の枠（「この記事では、」など）のあとの句が長く、読点を外すと区切りが見えにくくなるなら残してかまいません。"
+
+// g13PauseComma は地の文の行ごと。pause_comma を当てる種類のとき (種類を指定しないときを含む) だけ当てる。
 func (s *lintState) g13PauseComma(r *rowCtx) {
-	if only, restricted := docTypeOnlyRules["pause_comma"]; restricted && !slices.Contains(only, s.docTypeName()) {
+	if !ruleApplies("pause_comma", s.docTypeName()) {
 		return
 	}
 	objects := s.docTypeName() != "essay"
@@ -54,7 +57,11 @@ func (s *lintState) g13PauseComma(r *rowCtx) {
 	if len(objectWords) > 0 {
 		where = "短い主語や主題、目的語"
 	}
-	f := newFinding("pause_comma", r.lineNo, "info", where+strings.Replace(pauseCommaMessageTail, "%s", phrases.String(), 1), r.stripped)
+	message := where + strings.Replace(pauseCommaMessageTail, "%s", phrases.String(), 1)
+	if slices.ContainsFunc(hits, func(h pausecomma.Hit) bool { return h.Framed }) {
+		message += pauseFrameNote
+	}
+	f := newFinding("pause_comma", r.lineNo, "info", message, r.stripped)
 	f.Objects = objectWords
 	f.Heads = len(objectWords) < len(hits)
 	s.add(f)

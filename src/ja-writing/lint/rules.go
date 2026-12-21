@@ -1,6 +1,8 @@
 package lint
 
-// 文書の種類ごとの扱い (本家の DOC_TYPE_SKIP_RULES・DOC_TYPE_SKIP_PATTERNS・DOC_TYPE_ONLY_RULES)。並びは本家のまま (skipped_by_doc_type の鍵の順になる)。
+import "slices"
+
+// 文書の種類ごとの扱い (本家の DOC_TYPE_SKIP_RULES・DOC_TYPE_SKIP_PATTERNS・DOC_TYPE_ONLY_RULES・DOC_TYPE_OFF_RULES)。並びは本家のまま (skipped_by_doc_type の鍵の順になる)。
 
 type docTypeSkip struct {
 	docType string
@@ -39,10 +41,22 @@ var docTypeSkipPatterns = map[string]struct {
 
 // docTypeOnlyRules は、種類を指定したときだけ当てる規則 (規則 ID → 当てる種類)。種類を指定しないときと、ほかの種類では除く。
 var docTypeOnlyRules = map[string][]string{
-	"pause_comma":       {"pr", "article", "incident", "proposal", "minutes", "manual", "slides", "essay", "formal", "mail", "paper"},
 	"dialogue_period":   {"script"},
 	"narrative_density": {"essay"},
 	"slide_comma":       {"slides"},
+}
+
+// docTypeOffRules は、種類を指定しないときも当て、並べた種類でだけ出さない規則 (規則 ID → 出さない種類)。
+var docTypeOffRules = map[string][]string{
+	"pause_comma": {"promo", "script"},
+}
+
+// ruleApplies は、この種類で rule を当てるか (本家の _rule_applies)。docType は種類を指定しないとき空。
+func ruleApplies(rule, docType string) bool {
+	if only, restricted := docTypeOnlyRules[rule]; restricted && !slices.Contains(only, docType) {
+		return false
+	}
+	return !slices.Contains(docTypeOffRules[rule], docType)
 }
 
 func skipRulesFor(docType string) []string {

@@ -16,7 +16,7 @@ import (
 var ruleOwnContexts = map[string][]string{
 	"dialogue_period":   {"script"},
 	"narrative_density": {"essay"},
-	"pause_comma":       {"article", "essay", "minutes", "slides"},
+	"pause_comma":       {"article", "essay", "minutes", "none", "slides", "words"},
 	"project_term":      {"words"},
 	"slide_comma":       {"slides"},
 }

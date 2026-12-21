@@ -60,7 +60,8 @@ func (s *lintState) slideSingleLines() []int {
 }
 
 // slideTexts は本家の _v240_slide_texts。(見える文字, 伏せた所を「＿」にした文字, 見える文字の各字の元の行での位置)。太字の記号は外す。
-func (s *lintState) slideTexts(lineNo int) (visible, masked string, positions []int) {
+// heading のときは、対になった半角の単引用符の中も伏せる。
+func (s *lintState) slideTexts(lineNo int, heading bool) (visible, masked string, positions []int) {
 	raw := pyunicode.Runes(s.an.Lines[lineNo-1].Raw)
 	visibleRaw := pyunicode.Runes(s.doc.proseVisibleText(lineNo))
 	if len(visibleRaw) == len(raw) {
@@ -104,6 +105,9 @@ func (s *lintState) slideTexts(lineNo int) (visible, masked string, positions []
 	}
 	if strings.ContainsAny(masked, "“\"‘") {
 		masked = blankMatches(v220Quotes, masked)
+	}
+	if heading && strings.Contains(masked, "'") {
+		masked = blankMatches(slideSingleQuotes, masked)
 	}
 	masked = blankMatches(v220Identifier, masked)
 	maskedRunes := pyunicode.Runes(masked)
@@ -153,7 +157,100 @@ func matchAtPos(p *pyre.Pattern, text pyre.Text, pos int) bool {
 	return m != nil
 }
 
+// slideATXLevel は「#」で始まる見出しの水準 (下線の見出しと、見出しでない行は 0)。
+func slideATXLevel(row *visibility.Line) int {
+	m, err := slideATX.Get().Match(pyre.NewText(row.ExpandedContent()), 0, pyre.NoEnd)
+	if err != nil {
+		panic(err)
+	}
+	if row.Kind != "heading" || m == nil {
+		return 0
+	}
+	marks, _ := m.Group(1)
+	return len(marks)
+}
+
+// slideTitle は文書の題の行の番号 (無ければ 0。本家の _v340_slide_title)。原稿の最初の見出し (引用の中を除き、下線の見出しも数える) が「# 」の見出しで、
+// 「# 」の見出しがそれ 1 つだけのときの、その行。
+func slideTitle(rows []*visibility.Line) int {
+	first := 0
+	var level1 []int
+	for _, row := range rows {
+		if row.Kind != "heading" || row.QuoteDepth != 0 {
+			continue
+		}
+		if first == 0 {
+			first = row.Line
+		}
+		if slideATXLevel(row) == 1 {
+			level1 = append(level1, row.Line)
+		}
+	}
+	if len(level1) == 1 && level1[0] == first {
+		return first
+	}
+	return 0
+}
+
+// slideHeadingHit は見出しの読点の当たった言い方 (begin から読点のあとの end まで。本家の _v340_heading_hit)。
+// 間に伏せた所の中の読点があれば、その伏せた所のあとから切り出し、頭に「…」を付ける (伏せた所の読点まで外す候補と読み違えないように)。
+func slideHeadingHit(raw string, scan []rune, positions []int, begin, end int) string {
+	if len(positions) != len(scan) {
+		return runeSlice(scan, begin, end)
+	}
+	rs := pyunicode.Runes(raw)
+	hidden := false
+	for i := end - 2; i >= begin; i-- {
+		if scan[i] == '＿' && strings.ContainsRune("、，", rs[positions[i]]) {
+			hidden, begin = true, i+1
+			break
+		}
+	}
+	if hidden {
+		for begin < end-1 && scan[begin] == '＿' {
+			begin++
+		}
+	}
+	hit := slideHitText(raw, positions, begin, end)
+	if hidden && !strings.HasPrefix(hit, "…") {
+		hit = "…" + hit
+	}
+	return hit
+}
+
+// slideHeadingHits は「#」で始まる見出し (文書の題を除く) の読点を、型を問わず全部並べる (当たった言い方の並び)。lead は見出しの記号のあとの位置。
+func slideHeadingHits(raw, scan string, positions []int, lead int) []string {
+	matches, err := slideHeadingComma.Get().Finditer(pyre.NewText(scan), 0, pyre.NoEnd)
+	if err != nil {
+		panic(err)
+	}
+	scanRunes := pyunicode.Runes(scan)
+	var hits []string
+	previous := -1 // すぐ前の、読点に数えた字の位置 (数字の区切りの「，」は数えない)
+	for _, m := range matches {
+		end := m.End(0)
+		floor := 0
+		if m.Start(0) >= lead {
+			floor = lead
+		}
+		begin := floor
+		for i := end - 2; i >= floor; i-- {
+			if strings.ContainsRune(slideMarkerWords, scanRunes[i]) || i == previous {
+				begin = i + 1
+				break
+			}
+		}
+		previous = m.Start(0)
+		for begin < end && strings.ContainsRune(" \u3000#", scanRunes[begin]) {
+			begin++
+		}
+		hits = append(hits, "「"+slideHeadingHit(raw, scanRunes, positions, begin, end)+"」")
+	}
+	return hits
+}
+
 // g17SlideCommaFindings は後から足す検出の 4 番目 (本家の _v240_slide_comma_findings。slides だけ)。s.findings の pause_comma の候補の Heads・Objects を読む。
+// 「#」で始まる見出し (文書の題を除く) は slideHeadingHits で全部の読点を出し、題と下線の見出しは箇条と同じ型 (slideComma) で見る。
 func (s *lintState) g17SlideCommaFindings() {
 	if s.docTypeName() != "slides" {
 		return
@@ -168,14 +265,22 @@ func (s *lintState) g17SlideCommaFindings() {
 			objectWords[f.Line] = f.Objects
 		}
 	}
+	title := slideTitle(s.an.Lines)
 	for _, lineNo := range s.slideSingleLines() {
 		row := s.an.Lines[lineNo-1]
-		if !strings.Contains(row.Raw, "、") {
+		heading := lineNo != title && slideATXLevel(row) > 0
+		if !strings.Contains(row.Raw, "、") && (!heading || !strings.Contains(row.Raw, "，")) {
 			continue
 		}
-		_, scan, positions := s.slideTexts(lineNo)
+		_, scan, positions := s.slideTexts(lineNo, heading)
 		scanRunes := pyunicode.Runes(scan)
 		lead := matchAt0(slideLead, scan).End(0)
+		if heading {
+			if hits := slideHeadingHits(row.Raw, scan, positions, lead); len(hits) > 0 {
+				s.add(newFinding("slide_comma", lineNo, "info", slideHeadingMessageHead+strings.Join(uniqueInOrder(hits), "")+slideHeadingMessageTail, pystr.Strip(row.Raw)))
+			}
+			continue
+		}
 		body := pystr.RStrip(runeSlice(scanRunes, lead, len(scanRunes)))
 		bodyText := pyre.NewText(body)
 		bodyRunes := pyunicode.Runes(body)

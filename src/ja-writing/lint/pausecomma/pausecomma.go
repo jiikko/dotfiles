@@ -1,4 +1,4 @@
-// Package pausecomma は ja-writing lint の群 G13 (規則 pause_comma: 短い主語・主題・目的語のすぐあとの読点) を持つ。本家 yomiyasu_lint.py の 2967〜3380 行の写し。
+// Package pausecomma は ja-writing lint の群 G13 (規則 pause_comma: 短い主語・主題・目的語のすぐあとの読点) を持つ。本家 yomiyasu_lint.py の _pause_comma_* の写し。
 // 位置は全部、Python の str の添字と同じコードポイントの添字。正規表現は本家と同じパターンを internal/pyre で照合する。
 // lint の骨組みが Hits・ObjectHits・LineHits を呼び、G16 (ai_phrase) が TENotVerb を、G17 (slide_comma) が TEAttrObject を使う。
 package pausecomma
@@ -21,6 +21,8 @@ type Hit struct {
 	Pos    int
 	Chunk  string
 	Phrase string
+	// Framed は message に FrameNote を足す読点か (本家は notes の集合で別に返す)。Fallback と LineHits が入れる。
+	Framed bool
 }
 
 func hitLess(a, b Hit) int {
@@ -67,9 +69,14 @@ const (
 	pauseClose         = "」』）)”】］]"
 	pauseBoundary      = "、，,。！？!?：:"
 	pauseLeadSymbols   = " \t\u3000・※•●○◆◇■□▶▷→＊*-"
-	pauseMaxLen        = 15
+	pauseMaxLen        = 20
 	pauseListItemMax   = 18
 	pauseShortClause   = 10
+	pauseClauseTopic   = 14 // 句の中の節で外すのは、これを超える長さの句だけ
+	pauseShortFrame    = 7  // 条件や場面の枠で外すのは、これを超える長さの句だけ
+	pauseNearSubject   = 12 // 主題と主語の読点のあとで、別の主語や主題を探す字数
+	pauseSubjectWindow = 60 // 目的語の読点のあとで、別の主語や主題を探す字数
+	pauseFrameNoteMin  = 20 // FrameNote を足す、読点のあとの字数 (空白を除く)
 	pauseObjectMax     = 6
 	pauseObjectListMax = 8
 )
@@ -101,8 +108,8 @@ var pauseCompound = func() []string {
 	return words
 }()
 
-// pauseSkipChunks は拾わない助詞のかたまり (接続・逆接・譲歩)。
-var pauseSkipChunks = map[string]bool{"でも": true, "ても": true, "とも": true, "としても": true, "によっては": true}
+// pauseSkipChunks は拾わない助詞のかたまり (接続・逆接・譲歩と、定義の「〜とは、」)。
+var pauseSkipChunks = map[string]bool{"でも": true, "ても": true, "とも": true, "としても": true, "によっては": true, "とは": true}
 
 // pauseConnective は文頭の接続・前置き・手紙の定型。句全体がこれに当たれば拾わない。
 var pauseConnective = map[string]bool{}
@@ -113,6 +120,7 @@ func init() {
 		"ただ", "もっとも", "それとも", "そもそも", "つきましては", "少なくとも", "そのためには",
 		"今でも", "なかでも", "中でも", "それには", "まずは", "最後には", "さらには", "ひいては", "ついては",
 		"このたびは", "この度は", "平素は", "日頃は", "日ごろは", "先日は", "昨日は", "本日は", "今回も",
+		"実は", "要は", "ところが", "あるいは", "または", "もしくは", "というのも", "じつは", "ときには", "時には", "こんにちは", "こんばんは",
 	} {
 		pauseConnective[w] = true
 	}
@@ -126,8 +134,11 @@ var (
 		`う|く|ぐ|す|つ|ぬ|ぶ|む|よう|たい|らしい|ん|ある|いる|した|する|れる|せる|ている|ていた|ておく|けれど)$`)
 	pauseGaNounHira = pauseLazy(`(?:さん|さま|様|くん|ちゃん|こと|もの|とき|ところ|ほう|ため|の|さ|たち|ら|など|だけ|まで|ばかり|` +
 		`くらい|ぐらい|ほど|こそ|もと|うち|あと|まえ|わけ|はず|よう|みんな|それ|これ|あれ|どれ|ここ|そこ|どこ|誰|僕|私)$`)
-	pauseNounishEnd = pauseLazy(`[` + pauseKanji + `ァ-ヴーｦ-ﾟA-Za-z0-9０-９Ａ-Ｚａ-ｚ」』）)\]>%％]$`)
-	pauseClauseIn   = pauseLazy(`(?<=[` + pauseKanji + `ぁ-んァ-ヴー])` + pauseVerbAttr +
+	// 動詞の中の「が」(つながる・ながら・したがって) を見分ける、「が」の直前と直後。
+	pauseGaKanaBefore = pauseLazy(`[ぁ-ん]$`)
+	pauseGaVerbAfter  = pauseLazy(`[らりるれろっ]`)
+	pauseNounishEnd   = pauseLazy(`[` + pauseKanji + `ァ-ヴーｦ-ﾟA-Za-z0-9０-９Ａ-Ｚａ-ｚ」』）)\]>%％]$`)
+	pauseClauseIn     = pauseLazy(`(?<=[` + pauseKanji + `ぁ-んァ-ヴー])` + pauseVerbAttr +
 		`(?=[` + pauseKanji + `ァ-ヴーｦ-ﾟA-Za-z0-9０-９Ａ-Ｚａ-ｚ【「『（(［\[]|の|こと|もの|とき|ところ|ほう)`)
 	pauseOkuriNoun = pauseLazy(`(?:問い合わせ|打ち合わせ|取り消し|申し込み|引き渡し|割り当て|振り込み|書き込み|読み込み|受け付け|` +
 		`立ち上げ|切り替え|切り出し|入れ替え|洗い出し|聞き取り|見積もり|取り込み|呼び出し|払い戻し|` +
@@ -145,12 +156,9 @@ var (
 	// 手紙の時候の挨拶「皆様には、ますます〜」(お客様は除く)。
 	pauseLetterAddress  = pauseLazy(`(?<!客)(?:様|さま|各位)$`)
 	pauseLetterGreeting = pauseLazy(`(?:ますます|益々|いよいよ|一層)`)
-	// 並べの項目の前の句 (名詞で終わる)。今回・現在のような副詞の名詞は 1 つだけでは並べにしない。
-	pauseAdverbialNoun = pauseLazy(`(?:結果|ため|上|うえ|際|場合|とき|ところ|一方|今回|現在|今後|以前|当日|通常|実際|最初|最後|当初|従来)$`)
-	pauseItemStart     = pauseLazy(`^\s*(?:[-*+•]|\d+[.)．])\s`)
-	pauseLabelLine     = pauseLazy(`^[^、，,]{0,12}$(?<![ぁ-ん。！？!?」』）)])`)
-	pauseLaterMo       = pauseLazy(`(?<!最)[` + pauseKanji + `ァ-ヴーA-Za-z0-9）」』]も(?!の)`)
-	pauseListAnd       = pauseLazy(`[` + pauseKanji + `ァ-ヴーA-Za-z0-9さみ](?:と|や)[` + pauseKanji + `ァ-ヴーA-Za-z0-9]`)
+	pauseItemStart      = pauseLazy(`^\s*(?:[-*+•]|\d+[.)．])\s`)
+	pauseLabelLine      = pauseLazy(`^[^、，,]{0,12}$(?<![ぁ-ん。！？!?」』）)])`)
+	pauseLaterMo        = pauseLazy(`(?<!最)[` + pauseKanji + `ァ-ヴーA-Za-z0-9）」』]も(?!の)`)
 )
 
 // TENotVerb は「て」「で」で終わっても動詞のて形でない語 (本家の _TE_NOT_VERB。並びも本家と同じ)。
@@ -248,8 +256,8 @@ func pauseSplitKeep(s []rune) []string {
 	return append(parts, pauseStr(s[start:]))
 }
 
-// pauseCommaNextSubject は読点のあとに別の主語や主題が続くか (本家の _pause_comma_next_subject)。
-func pauseCommaNextSubject(after []rune) bool {
+// pauseCommaNextSubject は読点のあとに別の主語や主題が続くか (本家の _pause_comma_next_subject)。助詞が after の初めの window 字にあるときだけ数える。
+func pauseCommaNextSubject(after []rune, window int) bool {
 	parts := pauseSplitKeep(after)
 	var text strings.Builder
 	for k := 0; k < len(parts); k += 2 {
@@ -264,7 +272,7 @@ func pauseCommaNextSubject(after []rune) bool {
 		text.WriteString("、")
 	}
 	tr := pyunicode.Runes(text.String())
-	head := pyre.NewText(pauseStr(tr[:min(60, len(tr))]))
+	head := pyre.NewText(pauseStr(tr[:min(window, len(tr))]))
 	ms, err := pauseGaHa().Finditer(head, 0, pyre.NoEnd)
 	if err != nil {
 		panic(fmt.Errorf("lint: pause_comma の正規表現の照合に失敗しました: %w", err))
@@ -280,6 +288,10 @@ func pauseCommaNextSubject(after []rune) bool {
 				continue
 			}
 			if pauseSearch(pauseFixedSubj, before) && pauseMatch(pauseFixedFollow, pauseStr(tr[m.End(0):])) {
+				continue
+			}
+			if pauseSearch(pauseGaKanaBefore, before) && !pauseSearch(pauseGaNounHira, before) && pauseMatch(pauseGaVerbAfter, pauseStr(tr[m.End(0):])) {
+				note("q-verb-ga")
 				continue
 			}
 		}
@@ -387,25 +399,11 @@ func pauseCommaPhraseEnd(t []rune, k int, depth []int) int {
 
 // pauseCommaPrevSegment は句の頭 j の直前が読点のとき、その前の句 (本家の _pause_comma_prev_segment)。無ければ空。
 // 本家は None と空の句を呼び出し側で同じに扱う (どちらも偽) ので、Go は空で返す。
-func pauseCommaPrevSegment(t []rune, j int, starts []int) (string, int) {
+func pauseCommaPrevSegment(t []rune, j int, starts []int) string {
 	if j < 2 || !pauseRuneIn(t[j-1], "、，,") {
-		return "", 0
+		return ""
 	}
-	k := starts[j-2]
-	return pystr.LStripChars(pauseStr(t[k:j-1]), pauseLeadSymbols), k
-}
-
-// pauseCommaListBefore は句が並んだ名詞の最後の項目か (「A、B、Cは、」「AやB、Cは、」。本家の _pause_comma_list_before)。
-func pauseCommaListBefore(t []rune, j int, starts []int) bool {
-	prev, k := pauseCommaPrevSegment(t, j, starts)
-	if prev == "" || !pauseSearch(pauseNounishEnd, prev) || pauseSearch(pauseAdverbialNoun, prev) {
-		return false
-	}
-	if pauseSearch(pauseListAnd, prev) {
-		return true
-	}
-	prev2, _ := pauseCommaPrevSegment(t, k, starts)
-	return prev2 != "" && pauseSearch(pauseNounishEnd, prev2) && !pauseSearch(pauseAdverbialNoun, prev2)
+	return pystr.LStripChars(pauseStr(t[starts[j-2]:j-1]), pauseLeadSymbols)
 }
 
 // pauseCommaPhrase は句の頭 j から位置 end までを、箇条書きの記号とチェックボックスを除いて返す。
@@ -528,7 +526,7 @@ func Hits(plain string) []Hit {
 			note("i-letter")
 			continue
 		}
-		// j: 引用を含む主語。k: 空白を除いて 15 字を超える句。
+		// j: 引用を含む主語。k: 空白を除いて pauseMaxLen 字を超える句。
 		if pauseSearch(pauseQuoteThenTo, phrase) {
 			note("j")
 			continue
@@ -539,17 +537,17 @@ func Hits(plain string) []Hit {
 			note("j-block")
 			continue
 		}
-		plen := pyunicode.RuneCount(pauseSub(pauseSpace, phrase, func(*pyre.Match) string { return "" }))
+		plen := nonSpaceLen(phrase)
 		if plen > pauseMaxLen {
 			note("k")
 			continue
 		}
-		// l: 分裂文。m: 条件・場面。n: 問いの節。
+		// l: 分裂文。m: pauseShortFrame 字を超える条件・場面。n: 問いの節。
 		if (chunk == "は" || chunk == "が") && pauseSearch(pauseCleft, phrase) {
 			note("l")
 			continue
 		}
-		if pauseFrameChunks[chunk] && pauseSearch(pauseFrame, phrase) {
+		if pauseFrameChunks[chunk] && pauseSearch(pauseFrame, phrase) && plen > pauseShortFrame {
 			note("m")
 			continue
 		}
@@ -557,7 +555,7 @@ func Hits(plain string) []Hit {
 			note("n")
 			continue
 		}
-		// o: 句の中の主語。p: 送り仮名の名詞を伏せて節を調べる。
+		// o: 句の中の主語。p: 送り仮名の名詞を伏せて節を調べる (pauseClauseTopic 字を超える句だけ)。
 		if len(pr) > 1 && pauseSearch(pauseInnerSubject, pauseStr(pr[:len(pr)-1])) {
 			note("o")
 			continue
@@ -566,16 +564,16 @@ func Hits(plain string) []Hit {
 			g, _ := m.Group(0)
 			return strings.Repeat("名", pyunicode.RuneCount(g))
 		})
-		if plen > pauseShortClause && pauseSearch(pauseClauseIn, masked) {
+		if plen > pauseClauseTopic && pauseSearch(pauseClauseIn, masked) {
 			note("p")
 			continue
 		}
-		// q: あとの主語。先頭 60 字と、その直後の定型を判定できれば足りるので 84 字に限る。かっこの中の助詞と読点は数えない。
+		// q: 読点のあと pauseNearSubject 字の中の、別の主語や主題。並べの項目を読み飛ばす分を見込んで 84 字に限る。かっこの中の助詞と読点は数えない。
 		if unquoted == nil {
 			unquoted = c.unquoted(t)
 		}
 		after := unquoted[i+2 : max(i+2, min(span[1]+1, i+2+84, len(t)))]
-		if pauseCommaNextSubject(after) || pauseMatch(teAttrObject, pauseStr(after)) {
+		if pauseCommaNextSubject(after, pauseNearSubject) || pauseMatch(teAttrObject, pauseStr(after)) {
 			note("q")
 			continue
 		}
@@ -592,10 +590,6 @@ func Hits(plain string) []Hit {
 			note("r-before")
 			continue
 		}
-		if pauseCommaListBefore(t, j, c.starts) {
-			note("r-list")
-			continue
-		}
 		if strings.HasSuffix(chunk, "も") && pauseSearch(pauseLaterMo, pauseStr(t[i+2:pauseCommaPhraseEnd(t, i+2, c.depth)])) {
 			note("r-mo")
 			continue
@@ -610,7 +604,7 @@ func Hits(plain string) []Hit {
 			continue
 		}
 		note("hit")
-		hits = append(hits, Hit{i, chunk, phrase})
+		hits = append(hits, Hit{Pos: i, Chunk: chunk, Phrase: phrase})
 	}
 	return hits
 }
@@ -644,7 +638,7 @@ func ObjectHits(plain string) []Hit {
 			note("obj-noun")
 			continue
 		}
-		prev, _ := pauseCommaPrevSegment(t, j, c.starts)
+		prev := pauseCommaPrevSegment(t, j, c.starts)
 		if prev != "" && (strings.HasSuffix(prev, "を") || (pyunicode.RuneCount(prev) <= pauseObjectListMax && pauseSearch(pauseNounishEnd, prev))) {
 			note("obj-prev")
 			continue // Aを、Bを、の 2 つ目からと、A、Bを、
@@ -658,7 +652,7 @@ func ObjectHits(plain string) []Hit {
 			unquotedText = pyre.NewText(pauseStr(unquoted))
 		}
 		end := min(c.spans[c.sentenceIDs[i]][1]+1, i+2+84, len(t))
-		if pauseCommaNextSubject(unquoted[i+2 : max(i+2, end)]) {
+		if pauseCommaNextSubject(unquoted[i+2:max(i+2, end)], pauseSubjectWindow) {
 			note("obj-subject")
 			continue // 読点のあとに別の主語や主題が続く
 		}
@@ -667,21 +661,53 @@ func ObjectHits(plain string) []Hit {
 			continue // 掛かり先を決める読点 (鍵を、なくした人に)
 		}
 		note("obj-hit")
-		hits = append(hits, Hit{i, "を", phrase})
+		hits = append(hits, Hit{Pos: i, Chunk: "を", Phrase: phrase})
 	}
 	return hits
 }
 
 // Fallback は 1 つの文字列の主題・主語の当たりと、objects が真なら目的語の「を、」の当たりを位置の順に混ぜて返す
-// (本家の lint_text が行をつなぐ表に無い行で当て直す形 (5885〜5887 行) と、_pause_comma_line_hits の flush の形。objects は doc_type != "essay")。
+// (本家の lint_text が行をつなぐ表に無い行で当て直す形と、_pause_comma_line_hits の flush の形。objects は doc_type != "essay")。
+// どちらの形でも本家は同じ文字列で _pause_comma_frame_notes を呼ぶので、Framed もここで入れる。
 func Fallback(plain string, objects bool) []Hit {
 	hits := Hits(plain)
-	if !objects {
-		return hits
+	if objects {
+		hits = append(hits, ObjectHits(plain)...)
+		slices.SortFunc(hits, hitLess)
 	}
-	hits = append(slices.Clone(hits), ObjectHits(plain)...)
-	slices.SortFunc(hits, hitLess)
+	markFramed(plain, hits)
 	return hits
+}
+
+// markFramed は、文頭の「〜では、」「〜には、」のうち、読点のあとが次の読点か文末まで pauseFrameNoteMin 字以上ある当たりに Framed を入れる
+// (本家の _pause_comma_frame_notes)。文頭は Hits と同じく、文の頭から句の頭までに箇条書きの記号と開きかっこのほかの字が無いこと。
+func markFramed(plain string, hits []Hit) {
+	noteChunk := func(h Hit) bool { return h.Chunk == "では" || h.Chunk == "には" }
+	if !slices.ContainsFunc(hits, noteChunk) {
+		return
+	}
+	t := pyunicode.Runes(plain)
+	c := newPauseContext(t)
+	for k, h := range hits {
+		if !noteChunk(h) {
+			continue
+		}
+		span := c.spans[c.sentenceIDs[h.Pos]]
+		if c.nonlead[c.starts[h.Pos+1-pyunicode.RuneCount(h.Chunk)]] != c.nonlead[span[0]] {
+			continue
+		}
+		start := h.Pos + 2
+		end := start
+		for end < span[1] && (c.depth[end] != 0 || !pauseRuneIn(t[end], "、，,")) {
+			end++
+		}
+		hits[k].Framed = nonSpaceLen(pauseStr(t[start:end])) >= pauseFrameNoteMin
+	}
+}
+
+// nonSpaceLen は空白を除いた字数。
+func nonSpaceLen(s string) int {
+	return pyunicode.RuneCount(pauseSub(pauseSpace, s, func(*pyre.Match) string { return "" }))
 }
 
 type pauseUnitRow struct {
@@ -726,7 +752,7 @@ func LineHits(a *visibility.Analysis, visible func(lineNo int) string, objects b
 				continue
 			}
 			k := sort.SearchInts(offsets, h.Pos+1) - 1 // bisect_right(offsets, pos) - 1
-			out[unit[k].line] = append(out[unit[k].line], Hit{h.Pos - offsets[k], h.Chunk, h.Phrase})
+			out[unit[k].line] = append(out[unit[k].line], Hit{Pos: h.Pos - offsets[k], Chunk: h.Chunk, Phrase: h.Phrase, Framed: h.Framed})
 		}
 		return unit[:0]
 	}

@@ -33,6 +33,17 @@ func toRecord(hs []Hit) []oracle.PauseHit {
 	return out
 }
 
+// framedPositions は注記を足す読点の位置。
+func framedPositions(hs []Hit) []int {
+	var out []int
+	for _, h := range hs {
+		if h.Framed {
+			out = append(out, h.Pos)
+		}
+	}
+	return out
+}
+
 func sameHits(got []Hit, want []oracle.PauseHit) bool {
 	return slices.Equal(toRecord(got), append([]oracle.PauseHit{}, want...))
 }
@@ -65,6 +76,15 @@ func checkTable(t *testing.T, name, text string, objects bool, want oracle.Pause
 			entries = append(entries, oracle.PauseLineEntry{Line: k, Hits: toRecord(got[k])})
 		}
 	}
+	var notes [][2]int
+	for _, k := range keys {
+		for _, pos := range framedPositions(got[k]) {
+			notes = append(notes, [2]int{k, pos})
+		}
+	}
+	if !slices.Equal(notes, want.Notes) {
+		t.Fatalf("%s (objects=%v): 注記の位置 %v、Python は %v", name, objects, notes, want.Notes)
+	}
 	if len(entries) != len(want.Hits) {
 		t.Fatalf("%s (objects=%v): 当たりのある行 %d、Python は %d", name, objects, len(entries), len(want.Hits))
 	}
@@ -89,6 +109,7 @@ func TestMatchesPythonRecording(t *testing.T) {
 	seen := map[string]int{}
 	onCondition = func(name string) { seen[name]++ }
 	defer func() { onCondition = nil }()
+	notes := 0
 	checkStr := func(name, text string, c oracle.PauseStrCase) {
 		if got := Hits(text); !sameHits(got, c.Hits) {
 			t.Fatalf("%s: Hits(%q) = %v、Python は %v", name, text, toRecord(got), c.Hits)
@@ -96,6 +117,10 @@ func TestMatchesPythonRecording(t *testing.T) {
 		if got := ObjectHits(text); !sameHits(got, c.Objects) {
 			t.Fatalf("%s: ObjectHits(%q) = %v、Python は %v", name, text, toRecord(got), c.Objects)
 		}
+		if got := framedPositions(Fallback(text, true)); !slices.Equal(got, c.Notes) {
+			t.Fatalf("%s: Fallback(%q) の注記の位置 %v、Python は %v", name, text, got, c.Notes)
+		}
+		notes += len(c.Notes)
 	}
 	for k, c := range g.Texts {
 		if string(c.Text) != oracle.PauseCommaTexts[k] {
@@ -143,12 +168,15 @@ func TestMatchesPythonRecording(t *testing.T) {
 		checkTable(t, f.Path, text, true, f.TableObjects)
 	}
 	conditions := []string{"a", "b-to", "b-n", "b-na", "c", "d", "e", "f", "g", "g-mo", "h", "i", "i-letter", "j", "j-block", "k", "l", "m", "n",
-		"o", "p", "q", "r", "r-inner", "r-before", "r-list", "r-mo", "s", "t", "hit",
+		"o", "p", "q", "q-verb-ga", "r", "r-inner", "r-before", "r-mo", "s", "t", "hit",
 		"obj-noun", "obj-prev", "obj-second", "obj-subject", "obj-attach", "obj-hit"}
 	for _, name := range conditions {
 		if seen[name] == 0 {
 			t.Errorf("条件 %s が記録の入力で 1 回も通らなかった", name)
 		}
+	}
+	if notes == 0 {
+		t.Error("注記を足す読点が記録の入力に 1 つも無い")
 	}
 	if len(seen) != len(conditions) {
 		t.Errorf("数えた条件 %v と、試験の一覧 %v の名前がずれている", seen, conditions)

@@ -25,7 +25,10 @@ func (s *lintState) g16AiPhraseFindings() {
 		return
 	}
 	docType := s.docTypeName()
-	for _, lineNo := range s.candidateLines(aiPhraseHead.Get()) {
+	oldLines := s.candidateLines(aiPhraseHead.Get())
+	for _, lineNo := range uniqueInOrder(slices.Sorted(slices.Values(slices.Concat(oldLines, s.candidateLines(aiPhraseHeadV320.Get()))))) {
+		// aiPhraseHeadV320 だけが当たった行では aiPhraseParagraphOnly の型だけを調べる (ほかの型の当たり方を、同じ行に新しい語があるかで変えない)。
+		paragraphOnly := !slices.Contains(oldLines, lineNo)
 		row := s.an.Lines[lineNo-1]
 		if (row.Kind != "paragraph" && row.Kind != "list" && row.Kind != "heading" && row.Kind != "table") || row.QuoteDepth != 0 {
 			continue
@@ -33,7 +36,7 @@ func (s *lintState) g16AiPhraseFindings() {
 		var words []string
 		for _, part := range mustFindall0(v220Sentence, s.doc.v220ScanText(lineNo)) {
 			if sentence := pystr.Strip(part); sentence != "" {
-				words = s.aiPhraseWords(words, sentence, docType, row.Kind)
+				words = aiPhraseWords(words, sentence, docType, row.Kind, paragraphOnly)
 			}
 		}
 		if len(words) == 0 {
@@ -45,10 +48,14 @@ func (s *lintState) g16AiPhraseFindings() {
 	}
 }
 
-// aiPhraseWords は 1 文に当てた型のうち、除く条件に当たらないものを words の後ろに足して返す。
-func (s *lintState) aiPhraseWords(words []string, sentence, docType, kind string) []string {
+// aiPhraseWords は 1 文に当てた型のうち、除く条件に当たらないものを words の後ろに足して返す。paragraphOnly なら aiPhraseParagraphOnly の型だけを当てる。
+func aiPhraseWords(words []string, sentence, docType, kind string, paragraphOnly bool) []string {
 	text := pyre.NewText(sentence)
 	for _, form := range aiPhraseForms {
+		v320 := slices.Contains(aiPhraseParagraphOnly, form.name)
+		if paragraphOnly && !v320 || v320 && (docType == "script" || docType == "essay" || kind != "paragraph") {
+			continue
+		}
 		match := searchText(form.re, sentence)
 		if match == nil || slices.Contains(words, form.name) {
 			continue

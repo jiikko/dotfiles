@@ -96,6 +96,20 @@ func g14ConstantValue(name string) (pyjson.Value, bool) {
 		return patternValue(calqueBranch), true
 	case "_CALQUE_BRANCH_CONTEXT":
 		return patternValue(calqueBranchContext), true
+	case "_CALQUE_BRANCH_FORM":
+		return patternValue(calqueBranchForm), true
+	case "_CALQUE_STAGE":
+		return patternValue(calqueStage), true
+	case "_CALQUE_STAGE_CONTEXT":
+		return patternValue(calqueStageContext), true
+	case "_CALQUE_STAGE_LABEL":
+		return patternValue(calqueStageLabel), true
+	case "_CALQUE_STAGE_RANK":
+		return patternValue(calqueStageRank), true
+	case "_CALQUE_GATE":
+		return patternValue(calqueGate), true
+	case "_CALQUE_GATE_CONTEXT":
+		return patternValue(calqueGateContext), true
 	case "_CALQUE_TITLE":
 		return patternValue(calqueTitle), true
 	case "_CALQUE_RULE":

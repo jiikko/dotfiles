@@ -38,7 +38,7 @@ func runInjected(t *testing.T, lint lintFunc, stdin string, args ...string) (std
 func TestRunExitCodeAndExitLine(t *testing.T) {
 	warn := newFinding("trailing_colon", 1, "warn", "m", "")
 	errf := newFinding("emoji_prohibited", 1, "error", "m", "")
-	// 種類で外れない規則 (pause_comma のような種類を限る規則は、種類を渡さないと候補 0 件のテストになる)
+	// 種類で外れない規則 (slide_comma のような種類を限る規則は、種類を渡さないと候補 0 件のテストになる)
 	info := newFinding("instruction_residue", 1, "info", "m", "")
 	cases := []struct {
 		name     string

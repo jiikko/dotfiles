@@ -1,4 +1,4 @@
-// G17 の正規表現と表 (本家 yomiyasu_lint.py の 4721-4770)。組んだ後の文字列のまま写した (手で写して書き間違えないため)。
+// G17 の正規表現と表 (本家 yomiyasu_lint.py の _SLIDE_*)。組んだ後の文字列のまま写した (手で写して書き間違えないため)。
 // 本家の値と同じかは TestLintBaseMatchesPythonRecording が lint-base.json の定数と比べる (tables_oracle_test.go の tableConstantValue)。
 
 package lint
@@ -9,12 +9,23 @@ const slideLineMax = 60
 const slideMessageHead = "スライドの見出しや1行の箇条で、間を作るだけの読点（当たった言い方: "
 const slideMessageTail = "）の候補です。逆接、条件、理由、名詞の並びの読点と、外すと読み違える読点は残し、ほかは外すか確かめてください。"
 
+// slideHeadingMessageHead と slideHeadingMessageTail は「#」で始まる見出し (文書の題を除く) の候補の message (本家の _SLIDE_HEADING_MESSAGE)。
+const slideHeadingMessageHead = "スライドの見出しの読点（当たった言い方: "
+const slideHeadingMessageTail = "）の候補です。カギ括弧や引用符の中と数字の区切りを除き、見出しには読点を残しません。並べた語は「・」でつなぎ、条件や逆接、理由を表す語は残して読点だけを外すか、語順を変えて短くしてください。依頼で見出しの形が決まっているときと文書の題は直しません。"
+
 var (
 	slideActorAfter = newLazy(`[ 　]*[^、。！？!?]{0,18}?(?:[一-龥々ァ-ヴーA-Za-z0-9０-９」）＿]|(?:たち|さん|さま|ちゃん|くん|彼ら|僕ら|私ら|みんな|わたし|ぼく|誰も|誰か|皆さん|どなたか))[ 　]?(?:が(?!、|ない|なく|ある|あり|多い|多く(?!の)|少ない|少なく|いる|いない)|は(?!、))`, 0)
 	slideListAfter  = newLazy(`[ 　]*[^、。！？!?]{1,15}(?:、[^、。！？!?]{1,15})+(?:[。！？!?]|$)`, 0)
 	slideLead       = newLazy(`^[ \t　]*(?:#{1,6}[ 　]+)?(?:(?:[-*+]|\d+[.)]|[（(]\d+[)）]|\d+．|[①-⑳]|[・■□●○◆◇▪▶►✅✔☑])[ 　]*)*(?:【[^】]{1,12}】[ 　]*)?(?:[^、。！？!?：:]{1,12}[：:](?![0-9０-９])[ 　]*)?`, 0)
 	slideBullet     = newLazy(`^[ \t　]*(?:[-*+]|\d+[.)])[ \t]|^[ \t　]*(?:[（(]\d+[)）]|\d+．|[①-⑳]|[・■□●○◆◇▪▶►✅✔☑])`, 0)
 	slideMarkerZone = newLazy(`^[ \t　]*(?:(?:[-*+>]|\d+[.)])[ \t]+)*`, 0)
+)
+
+var (
+	slideATX = newLazy(`^ {0,3}(#{1,6})(?:[ \t]+|$)`, 0)
+	// slideHeadingComma は見出しの読点。数字の区切りの全角の「，」は数えない。
+	slideHeadingComma = newLazy(`、|(?<![0-9０-９])，|，(?![0-9０-９]{3}(?![0-9０-９]))`, 0)
+	slideSingleQuotes = newLazy(`(?<![A-Za-z0-9])'[^'\n]+'(?![A-Za-z0-9])`, 0)
 )
 
 // slideComma は本家の _SLIDE_COMMA (名前, 正規表現)。

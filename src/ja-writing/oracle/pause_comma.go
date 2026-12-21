@@ -27,19 +27,21 @@ func (h *PauseHit) UnmarshalJSON(b []byte) error {
 	return unmarshalTuple(b, &h.Pos, &h.Chunk, &h.Phrase)
 }
 
-// PauseStrCase は 1 つの文字列と、本家の str の 2 関数の結果。Line は入力の集まりのファイルの "\n" で割った行の添字 (Text が空のとき)。
+// PauseStrCase は 1 つの文字列と、本家の str の 2 関数の結果。Notes は 2 関数の当たりのうち message に注記を足す読点の位置 (_pause_comma_frame_notes)。Line は入力の集まりのファイルの "\n" で割った行の添字 (Text が空のとき)。
 type PauseStrCase struct {
 	Line    int        `json:"line,omitempty"`
 	Text    WStr       `json:"text,omitempty"`
 	Hits    []PauseHit `json:"hits"`
 	Objects []PauseHit `json:"objects"`
+	Notes   []int      `json:"notes"`
 }
 
 // PauseLineTable は _pause_comma_line_hits の表。Keys は表にある行番号の全部 (当たりが無くても表にある行は、lint_text が行ごとに当て直さない)、
-// Hits は当たりのある行の [行番号, [当たり...]]。
+// Hits は当たりのある行の [行番号, [当たり...]]、Notes は message に注記を足す読点の [行番号, 位置]。
 type PauseLineTable struct {
-	Keys []int            `json:"keys"`
-	Hits []PauseLineEntry `json:"hits"`
+	Keys  []int            `json:"keys"`
+	Hits  []PauseLineEntry `json:"hits"`
+	Notes [][2]int         `json:"notes"`
 }
 
 // PauseLineEntry は [行番号, [当たり...]]。

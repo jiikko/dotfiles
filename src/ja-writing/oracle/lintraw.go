@@ -11,7 +11,7 @@ import (
 const LintRawFile = "lint-raw.json"
 
 // LintRawContext は検出の生の並びを取る文脈。DocType が nil は種類なし。Words は語の一覧 (words/) を使う。
-// 種類は、検出そのものが変わるものだけを選んである: pause_comma を当てる種類か (種類なし・promo・script は当てない)・essay (pause_comma の目的語を数えない)・
+// 種類は、検出そのものが変わるものだけを選んである: pause_comma を当てる種類か (promo・script は当てない)・essay (pause_comma の目的語を数えない)・
 // slides (slide_comma)・script (dialogue_period)・minutes と promo と script と essay と slides (ai_phrase の型)・promo (copy_comma_noun の数え方)。
 // article は「ほかの種類」の代表 (種類で検出が変わらない)。
 type LintRawContext struct {

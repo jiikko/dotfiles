@@ -80,7 +80,9 @@ func tableConstantValue(name string) (pyjson.Value, bool) {
 		"_FRAGMENT_RUN": fragmentRun, "_SHORT_MOCHIRON": shortMochiron, "_MOCHIRON_ANSWER": mochironAnswer, "_QUOTED_SEGMENT": quotedSegment,
 		"_CLEFT_LIST_COMMA": cleftListComma, "_CLEFT_LIST_MIXED": cleftListMixed, "_CLEFT_LIST_JOINER": cleftListJoiner, "_CLEFT_LIST_COMMA_MARK": cleftListCommaMark,
 		"_CLEFT_LIST_MASKED_RUN": cleftListMaskedRun, "_CLEFT_LIST_SPACE": cleftListSpace, "_CLEFT_LIST_STEM": cleftListStem,
-		"_V220_SENTENCE": v220Sentence, "_AI_PHRASE_HEAD": aiPhraseHead, "_AI_JUDGE": aiJudge, "_AI_INVITER": aiInviter,
+		"_V220_SENTENCE": v220Sentence, "_AI_PHRASE_HEAD": aiPhraseHead, "_AI_PHRASE_HEAD_V320": aiPhraseHeadV320,
+		"_SLIDE_ATX": slideATX, "_SLIDE_HEADING_COMMA": slideHeadingComma, "_SLIDE_SINGLE_QUOTES": slideSingleQuotes,
+		"_AI_JUDGE": aiJudge, "_AI_INVITER": aiInviter,
 		"_SLIDE_ACTOR_AFTER": slideActorAfter, "_SLIDE_LIST_AFTER": slideListAfter, "_SLIDE_LEAD": slideLead, "_SLIDE_BULLET": slideBullet, "_SLIDE_MARKER_ZONE": slideMarkerZone,
 		"_SHAPE_COMMA_GATE": shapeCommaGate, "_SHAPE_HEADING_MARK": shapeHeadingMark, "_SHAPE_CURLY_QUOTED": shapeCurlyQuoted, "_SHAPE_SENTENCE": shapeSentence,
 		"_SAY_HEDGE": sayHedge, "_SAY_HEDGE_NOUN_END": sayHedgeNounEnd, "_SAY_HEDGE_NA_ADJECTIVE": sayHedgeNaAdjective, "_SAY_HEDGE_JUDGE": sayHedgeJudge,
@@ -137,6 +139,10 @@ func tableConstantValue(name string) (pyjson.Value, bool) {
 		return patternMap(slideSameNext), true
 	case "_SLIDE_MESSAGE":
 		return slideMessageHead + "{}" + slideMessageTail, true
+	case "_SLIDE_HEADING_MESSAGE":
+		return slideHeadingMessageHead + "{}" + slideHeadingMessageTail, true
+	case "_AI_PHRASE_PARAGRAPH_ONLY":
+		return replay.Strings(aiPhraseParagraphOnly), true
 	case "_AI_PHRASE_MESSAGE":
 		return aiPhraseMessageHead + "{}）" + v220MessageTail, true
 	case "_RENYO_MESSAGE":

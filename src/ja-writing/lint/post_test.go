@@ -142,8 +142,13 @@ func TestApplyDocTypeAndDashLimit(t *testing.T) {
 		t.Errorf("mail: 残り %d 件・外した %v", len(kept), skipped)
 	}
 	kept, skipped = applyDocType(findings, nil)
-	if len(skipped) != 0 || len(kept) != 5 {
-		t.Errorf("種類なしでは、種類を限る規則 (pause_comma・slide_comma) だけを除く: 残り %d 件・外した %v", len(kept), skipped)
+	if len(skipped) != 0 || len(kept) != 6 {
+		t.Errorf("種類なしでは、種類を限る規則 (slide_comma) だけを除く: 残り %d 件・外した %v", len(kept), skipped)
+	}
+	promo := "promo"
+	kept, skipped = applyDocType(findings, &promo)
+	if slices.ContainsFunc(kept, func(f finding) bool { return f.Rule == "pause_comma" }) || slices.ContainsFunc(skipped, func(c skipCount) bool { return c.rule == "pause_comma" }) {
+		t.Errorf("promo では pause_comma を除き、外した件数にも数えない: 残り %v・外した %v", kept, skipped)
 	}
 	dashes := make([]finding, 5)
 	for i := range dashes {

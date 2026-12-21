@@ -529,7 +529,7 @@ func calqueType4(x *sent, words *[]string, skipVersion bool) bool {
 	if strings.Contains(x.s, "頭") && x.searchAll(calqueHead) {
 		add("頭")
 	}
-	if strings.Contains(x.s, "枝") && x.searchAll(calqueBranch) && x.searchAll(calqueBranchContext) {
+	if strings.Contains(x.s, "枝") && (x.searchAll(calqueBranchForm) || x.searchAll(calqueBranch) && x.searchAll(calqueBranchContext)) {
 		add("枝")
 	}
 	if strings.Contains(x.s, "の題") && x.searchAll(calqueTitle) {
@@ -537,6 +537,12 @@ func calqueType4(x *sent, words *[]string, skipVersion bool) bool {
 	}
 	if strings.Contains(x.s, "罫") && x.searchAll(calqueRule) && x.searchAll(calqueStyleContext) {
 		add("罫")
+	}
+	if strings.Contains(x.s, "段") && !x.searchAll(calqueStageRank) && (x.searchAll(calqueStageLabel) || x.searchAll(calqueStage) && x.searchAll(calqueStageContext)) {
+		add("段")
+	}
+	if strings.Contains(x.s, "門") && x.searchAll(calqueGate) && x.searchAll(calqueGateContext) {
+		add("門")
 	}
 	return found
 }

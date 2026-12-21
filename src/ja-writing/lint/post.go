@@ -58,7 +58,7 @@ func (s *lintState) finish() *result {
 }
 
 // applyDocType は文書の種類で外す規則を、検出が終わった後に前から順に除いて、規則ごとに数える (件数と点数を数える前)。残った候補の順は変えない。
-// 種類を指定しないときは、種類を限って当てる規則 (docTypeOnlyRules) だけを除く。
+// 種類を指定しないときは、種類を限って当てる規則 (docTypeOnlyRules) だけを除く。種類によって出さない規則 (docTypeOffRules) は、除いても skipped に数えない。
 func applyDocType(findings []finding, docType *string) ([]finding, []skipCount) {
 	var skipped []skipCount
 	var skipRules []string
@@ -83,6 +83,10 @@ func applyDocType(findings []finding, docType *string) ([]finding, []skipCount) 
 			count(partialRule)
 		}
 	}
+	name := ""
+	if docType != nil {
+		name = *docType
+	}
 	kept := make([]finding, 0, len(findings))
 	for _, f := range findings {
 		partial := f.Rule == partialRule && slices.ContainsFunc(partialPrefixes, func(prefix string) bool { return strings.HasPrefix(f.Message, prefix) })
@@ -90,8 +94,7 @@ func applyDocType(findings []finding, docType *string) ([]finding, []skipCount) 
 			count(f.Rule).count++
 			continue
 		}
-		only, restricted := docTypeOnlyRules[f.Rule]
-		if !restricted || (docType != nil && slices.Contains(only, *docType)) {
+		if ruleApplies(f.Rule, name) {
 			kept = append(kept, f)
 		}
 	}

@@ -52,10 +52,10 @@
   paper     なし
   script    bare_verb_chain、fragment_run、metaphor_label、sentence_end_repetition
 mail は meta_filler の返信・結びの5型だけも外します（ご質問ありがとうございます、必要なら次に〜します、いかがでしたでしょうか、ぜひ〜してみてください、参考になれば幸いです等）。宛名・挨拶・署名を削る専用規則はありません。paper は慎重表現を削る規則がないため除外なし。
-種類を指定したときだけ当てる規則: pause_comma（promo、script を除く11種類。種類を指定しないときは出しません）
 種類を指定したときだけ当てる規則: dialogue_period（script だけ。種類を指定しないときは出しません）
 種類を指定したときだけ当てる規則: narrative_density（essay だけ。種類を指定しないときは出しません）
 種類を指定したときだけ当てる規則: slide_comma（slides だけ。種類を指定しないときは出しません）
+種類によって出さない規則: pause_comma（promo、script では出しません。種類を指定しないときとほかの11種類では当てます）
 外した候補は、見直し候補の件数と --strict、--fail-on の判定に入れません。
 
 rule_penalty_score（--json の目安）:
