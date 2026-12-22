@@ -13,10 +13,11 @@
 3. **skill を変えた 2 つの commit を、`bin/skill-eval` を回す前に作った**。最後にまとめて回したら 1 ケースが不合格で、規範を直した。
    `.claude/rules/skill-eval-after-edit.md` は commit の前に回すと定めている。
 
-## 提案 (判断待ち)
+## 提案
 
-- [ ] `bin/ci-log -w` に、run が取り消されたとき、その commit を含む後の commit の run へ移って待ち続ける指定を足す (道具)。
+- [x] `bin/ci-log -w` に、run が取り消されたとき、その commit を含む後の commit の run へ移って待ち続ける指定を足す (道具)。
   切り出し先: 新規 issue。並行して push する人がいる repo なら、どの作業でも同じ待ち直しが要る
+  → 1208 で `ci-log -w -f` として足した (2026-12-22 にユーザーが承認)
 
 ## 提案にしないもの
 
