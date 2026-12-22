@@ -424,7 +424,7 @@ hook から check の内部のテストは使えず、check のテストから h
 揃えて動かした stdout・stderr・終了コードと状態フォルダの木。引数と入力の誤り・登録 (`/yomiyasu`・`/yomiyasu:yomiyasu`・UserPromptExpansion・codex の `$yomiyasu`)・Stop で続けさせる・
 上限と期限で未確認にする・検査済み・投稿の照合 (gh の `--body`・`--body-file`・api の `-f`/`-F`・release・置換やヒアドキュメントで取り出せない本文・mcp)・紐付け (同じプロジェクトの中だけ)・
 SessionEnd・語の一覧の引数 (`--words`・`--no-words`・両方・無い一覧・読めない一覧)・壊れた登録・状態フォルダの候補 (`YOMIYASU_STATE_DIR`・`CLAUDE_PROJECT_DIR`・`.git` のある上のフォルダ)・
-締め切り (経過の時計を読むたびに 1 秒進める)。hook の中の関数 (`_shell_segments`・`_bodies`・`_paths`・`_invocation`・`_bash_command`) と shlex も直接呼んで比べる。
+締め切り (経過の時計を読むたびに 1 秒進める)。hook の中の関数 (`_shell_segments`・`_bodies`・`_paths`・`_invocation`・`_bash_command`・`_reason`) と shlex も直接呼んで比べる。
 driver は本家の hook が呼ぶたびに読み直す check (`spec_from_file_location`) にも、check と同じ時刻・実行 ID・経過の時計の固定を当てる (`call_function.py` の `capture_hook`)。
 
 dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--print-config claude-code` と同じイベント・matcher・上限) から

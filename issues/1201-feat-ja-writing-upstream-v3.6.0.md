@@ -23,7 +23,7 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 | `yomiyasu_check.py` | 274 | 登録のロックに OS の排他ロック (`flock`)・登録の後に変わった原文を断る・`start` が途中で失敗したら前の登録を残す・検査の途中の予約を回数の上限と分ける (`run_busy`) |
 | `yomiyasu_hook.py` | 123 | 案内のコマンドに `--state-dir` を付ける・最終稿の照合 |
 | `references/lists/intensifiers.txt` | 10 | 語の追加 (ほかの一覧 7 本・LICENSE 2 本は同じ) |
-| `references/` の Markdown・`SKILL.md` | 計 約 45 | 推敲の手順の文 |
+| `references/` の Markdown・`SKILL.md` | 計 54 | 推敲の手順の文 |
 
 本家の `tests/corpus/` は同じ。`tests/test_*.py` は 113 本から 144 本に 31 本増え、26 本が変わった (入力の集まり `testdata/corpus/upstream-tests/` の出典)。
 
@@ -39,7 +39,7 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 - [x] 4. `make golden UPDATE=1` で記録を作り直す。Go を直す前に、変わった記録の一覧が上の差分の範囲に収まるかを見る
 - [x] 5. `visibility/` (lint・diff・check が使うので最初)
 - [x] 6. `lint/` (`pausecomma/`・calque・slide_comma・ai_phrase・種類の表・ヘルプ)
-- [x] 7. `diff/` (本家の関数のまとまりごとに commit する)
+- [x] 7. `diff/` (本家の関数のまとまりごとに commit する予定だったが、まとまりどうしが同じ出力に出て途中では記録と合わないので 1 つの commit にした)
 - [x] 8. `check/` と hook (ロックは Go では `syscall.Flock`。Windows の枝は対象外 (dotfiles は macOS だけ) なので写さない)
 - [ ] 9. 全体の検査: `make -C src/ja-writing lint test`・変異で新しいテストの赤を見る・本家との所要の比べ (`bench/`。大きい文書で本家より遅くなっていないか)
 - [x] 10. dotfiles への影響: `ja-textlint` と `ja-textlint-on-edit.sh` の知らせが dotfiles の文書でどれだけ増えるかを新旧のバイナリで数え、増えた当たりを読んで `words/` か `jw_rules` を調整する
@@ -96,10 +96,12 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
   - 直さないもの (本家も同じ。答えは本家に揃える): 開けない (ほかの OS ユーザーの) 古いロックを同時に取り直すと、作り直されたロックを消すことがある (183 回に 1 回)・v3.1.0 と同時に動くと OS のロックが守りにならない・
     切れた symlink のロックは上限まで休まず回る・SIGKILL された run の空の予約は 10 分残る。直すなら本家が直した後か、dotfiles で起きた実例を添えて出し直す
   - 確かめていない: flock の使えないファイルシステム・別の OS ユーザーとの共有・書き込みの途中で hook の締め切りが来る形
+- 2026-12-22: SKILL.md の整合チェック 1 回目 (外の実物との照合。opus)。P2 3 件・P3 10 件を全部採った。前からあった誤り: `--fail-on meaning-risk` は「1 件でもあれば rc 1」ではない・字下げしたコメントは
+  コードと読まれる深さでだけ無視される・予告の文は決まった形なら拾う。写し漏れ: 場面の枠の後の読点・語順を変えない文
 
 ## dotfiles の文書での知らせの増減
 
-tracked の Markdown 1,645 本 (`testdata`・`third_party` を除く) に、v3.1.0 と v3.6.0 の Go の `lint --json` を dotfiles の語の一覧つきで掛けた (2026-12-22)。変わったのは 2 規則だけで、消えた当たりは無い。
+tracked の Markdown 1,645 本 (`testdata`・`third_party` を除く。うち `.claude/` の下の 6 本は lint が断るので、見たのは 1,639 本) に、v3.1.0 と v3.6.0 の Go の `lint --json` を dotfiles の語の一覧つきで掛けた (2026-12-22)。変わったのは 2 規則だけで、消えた当たりは無い。
 
 | 規則 | v3.1.0 | v3.6.0 | 扱い |
 |---|---|---|---|
@@ -111,7 +113,8 @@ tracked の Markdown 1,645 本 (`testdata`・`third_party` を除く) に、v3.1
 | 本家の差分 | 扱い |
 |---|---|
 | 主語と述語の間に別の主語のある節を挟まない | 規範 1 に足した |
-| 短い主題・主語・目的語のすぐ後の読点を外す・残す読点の一覧 | 規範 4 に足した (v3.1.0 の本家にもあったが、種類を指定しないと lint が候補を出さなかったので 1080 では見送っていた形。今は候補が出る) |
+| 短い主題・主語・目的語のすぐ後の読点を外す・残す読点の一覧 | 規範 4 に足した (1080 では「Go の実装で扱うもの」に分け、規範には書いていなかった。種類を指定しなくても lint が候補を出すようになったので、残す読点と合わせて書く) |
+| `calques.md` の「枝」(branch) の例外 | 足さない (git の語と一緒に出る形などは lint の `calque` が拾う。dotfiles の文書の「枝」は 136 行あり、コードの分岐を指すものもあるので、規範で一律には扱わない) |
 | 型 4 の「段」「門」 | 規範 3 の直訳語の例に足した |
 | 「多岐にわたる」「求められている」 | 規範 7 に足した |
 | スライドの見出しの読点・`slide_comma` | 足さない。dotfiles はスライドの原稿を書かない。種類 `slides` を指定すれば lint は出す |
