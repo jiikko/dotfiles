@@ -53,7 +53,7 @@ type stack struct {
 }
 
 func newStack(text []rune, p profile, runs [][2]int) *stack {
-	// cmark-gfm は見つからなかった下限を mod 3 だけで分け、新しい cmark は開けるかでも分ける (本家のコメント 2173-2175 行)。
+	// cmark-gfm は見つからなかった下限を mod 3 だけで分け、新しい cmark は開けるかでも分ける (本家のコメント)。
 	return &stack{text: text, punct: p, runs: runs, gfmBounds: p == gfm, bottoms: map[bottomKey]int{}, consumed: map[int]bool{}}
 }
 

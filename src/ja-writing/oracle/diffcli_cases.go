@@ -316,6 +316,10 @@ var DiffDetectionKinds = []string{
 	"risk:certainty/strengthened", "risk:certainty_review/strengthened", "risk:certainty_review/weakened", "risk:citation/replaced", "risk:choice/one_to_all",
 	"risk:causality/relation_to_cause", "risk:modality/permission_lost", "risk:modality/permission_added", "risk:modality_review/ability_lost",
 	"risk:number_qualifier/lost", "risk:number_qualifier/added", "risk:promise/guarantee", "risk:promise/prevention", "risk:promise_review/added",
+	"risk:limiter/None", "risk:dropped_sentence/None", "risk:quantifier/None", "risk:deadline/None", "risk:condition/None",
+	"risk:boundary/inclusive_to_strict", "risk:boundary/strict_to_inclusive", "risk:number/meridiem", "risk:swap/nested", "risk:topic/person", "risk:topic/negation",
+	"risk:obligation/duty_to_optional", "risk:obligation/duty_to_request", "risk:obligation/optional_to_duty", "risk:obligation/optional_to_unneeded",
+	"risk:obligation/unneeded_to_optional", "risk:number_qualifier/changed", "risk:choice/all_to_one", "risk:citation/lost", "risk:promise/added",
 	"risk:claim/causal", "risk:quote/lost", "risk:quote/changed", "risk:state/lost",
 	"hedges:/decreased", "immutable:/addressee", "immutable:/email", "politeness:/honorific_rate", "politeness:/polite_ratio", "register:/to_plain", "register:/to_polite",
 	"tone:tone/exclamation", "tone:tone/intensifier", "tone:tone/emoji", "tone:tone/heading",
@@ -323,7 +327,8 @@ var DiffDetectionKinds = []string{
 	"rule:bold", "rule:added_actors", "rule:heading_shapes", "comma_increase", "encoding_notes",
 	"hunk:insert", "hunk:delete", "hunk:replace", "hunk:whitespace_only", "hunk:moved", "limit:long_fragment", "limit:too_large",
 	"status:no_change", "status:changed_without_candidates", "status:has_candidates",
-	"type_change:lost/推量", "type_change:added/伝聞", "type_change:added/推量", "type_change:added/例え",
+	"type_change:lost/推量", "type_change:lost/伝聞", "type_change:lost/例え", "type_change:lost/依頼・決まり", "type_change:added/依頼・決まり",
+	"type_change:lost/意見", "type_change:added/意見", "type_change:added/伝聞", "type_change:added/推量", "type_change:added/例え",
 	"endings:changes", "endings:flags", "endings:orig_flags",
 }
 

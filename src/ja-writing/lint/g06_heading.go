@@ -2,7 +2,7 @@ package lint
 
 import "strings"
 
-// G6 見出し (heading_colon・short_summary_heading・redundant_bracket。本家 yomiyasu_lint.py の 5699-5724)。
+// G6 見出し (heading_colon・short_summary_heading・redundant_bracket。本家 yomiyasu_lint.py)。
 
 // summaryHeading は本家の _SUMMARY_HEADING (「まとめ」「おわりに」だけの見出し)。
 var summaryHeading = newLazy(`^#{1,6}\s*(まとめ|おわりに)\s*$`, 0)

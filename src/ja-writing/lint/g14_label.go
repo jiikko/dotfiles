@@ -11,7 +11,7 @@ import (
 )
 
 // G14 の metaphor_label (見出しか文書の 1 行目が、記号を除いて 8 字以下で、「〜の横」「〜のそば」「〜係」「〜番」で終わるか一語だけで、
-// そのラベルが本文のほかの行に出てこないとき。本家 yomiyasu_lint.py の 3720-3844 と 4363-4442)。
+// そのラベルが本文のほかの行に出てこないとき。本家 yomiyasu_lint.py)。
 
 // labelIsPhrase は本家の _label_is_phrase。ラベルが一語でなく句か (助詞、名詞を修飾する形、から・まで・より、動詞で終わる形)。
 func labelIsPhrase(label string) bool {

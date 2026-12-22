@@ -9,7 +9,7 @@ import (
 	"ja-writing/internal/pyunicode"
 )
 
-// G5 ダッシュ (dash_decoration・dash_insertion・dash_list_ending。本家 yomiyasu_lint.py の 1005-1182 と 5694-5698)。
+// G5 ダッシュ (dash_decoration・dash_insertion・dash_list_ending。本家 yomiyasu_lint.py)。
 // 1 文書の件数の上限 (4 件目以降) は post.go の applyDashLimit が持つので、ここでは全部足す。
 
 // dashChars は本家の DASH_CHARS (em dash・horizontal bar・罫線)。en dash・長音・波ダッシュは含めない。

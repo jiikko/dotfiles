@@ -10,7 +10,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// G18 文の形 (say_hedge・copy_comma_noun・bare_verb_chain。本家 yomiyasu_lint.py の 5008-5159)。表は g18_tables.go。
+// G18 文の形 (say_hedge・copy_comma_noun・bare_verb_chain。本家 yomiyasu_lint.py)。表は g18_tables.go。
 //
 // 文書の元の文字に手掛かり (読点の形か「えるでしょう」) を当て、当たりの始まりの行だけを見える文字で調べる (速さのための絞り込みだが、
 // 元の文字に手掛かりが無い行は調べない形をそのまま写す)。本家の findings の引数 (既存の候補) は使わない。

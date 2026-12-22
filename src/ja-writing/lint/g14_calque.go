@@ -9,7 +9,7 @@ import (
 	"ja-writing/internal/pyunicode"
 )
 
-// G14 直訳語と語の一覧 (calque・metaphor_label・katakana_term・thin_evaluation。本家 yomiyasu_lint.py の 3417-4671)。
+// G14 直訳語と語の一覧 (calque・metaphor_label・katakana_term・thin_evaluation。本家 yomiyasu_lint.py)。
 //
 // 本家の _v220_word_findings は文書全体に手掛かりの語を 1 度当て、当たった行と、ラベルになりうる見出しと 1 行目だけを細かく見る (速さのための絞り込みだが、
 // 元の文字に手掛かりが無い行は見ない形をそのまま写す)。calque の型 1〜5 は 1 文ずつ当て、1 行に 1 件で当たった言い方を並べる。
@@ -585,7 +585,7 @@ var (
 )
 
 // g14WordFindings は後から足す検出の 1 番目 (本家の _v220_word_findings)。s.findings (これまでの候補) を読んで、同じ行に metaphor_verb があれば calque を出さない・
-// translated_term があれば型 3 を出さない (4588-4594)。
+// translated_term があれば型 3 を出さない。
 func (s *lintState) g14WordFindings() {
 	rows := s.an.Lines
 	if len(rows) == 0 {

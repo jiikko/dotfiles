@@ -11,7 +11,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// G19 文書の型 (dialogue_period・narrative_density。本家 yomiyasu_lint.py の 5162-5300)。表は g19_tables.go。
+// G19 文書の型 (dialogue_period・narrative_density。本家 yomiyasu_lint.py)。表は g19_tables.go。
 // 種類を限って当てる規則で、dialogue_period は script、narrative_density は essay のときだけ数える。文書に 1 件。
 
 // dialogueLine は台詞 1 つ (行の番号と中身)。

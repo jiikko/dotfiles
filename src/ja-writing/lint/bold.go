@@ -5,7 +5,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// BoldFinding は規則 bold_not_rendered の候補 1 つ (本家 lint_text の 5577-5584 行の dict と同じ欄)。
+// BoldFinding は規則 bold_not_rendered の候補 1 つ (本家 lint_text の dict と同じ欄)。
 // 候補の型は lint の骨組み (1075 の T4) が決めるので、骨組みはこの欄を自分の型へ写す。
 type BoldFinding struct {
 	Rule     string

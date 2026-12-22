@@ -2,7 +2,7 @@ package lint
 
 import "strings"
 
-// G9 文の型 (meta_filler・summary_restatement・meta_intro・count_declaration。本家 yomiyasu_lint.py の 1350-1395 と 5773-5804)。表は g09_tables.go。
+// G9 文の型 (meta_filler・summary_restatement・meta_intro・count_declaration。本家 yomiyasu_lint.py)。表は g09_tables.go。
 // G11 (cleft_list_ending) が fillerPatterns を読む。
 
 const fillerMessageHead = "が検出されました。単なる前置きや不要な飾りであれば削り、本題から書いてください。ただし、「何が大事か」という評価や主張そのものを担っている場合は、述語に移すなどして意味を残してください。"

@@ -342,8 +342,7 @@ func sourceTextChanged(target pyjson.Value, path string) (changed, ok bool) {
 	if err != nil {
 		return false, false
 	}
-	return !pyops.Equal(SHA256(data), pyops.Index(target, "sha256")) &&
-		!pyops.Equal(must(TextSHA256Of(data)), pyops.Index(target, "text_sha256")), true
+	return !registeredText(target, SHA256(data), must(TextSHA256Of(data))), true
 }
 
 // stillRegistered は _still_registered (同じ原稿をもう一度頼まれたとき、この登録のままにするか)。登録し直すのは、照合を終えた登録で、

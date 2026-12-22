@@ -54,7 +54,7 @@ func scan(block []rune, runs [][2]int) ([]pair, map[pair]bool, map[pair]bool, *s
 		}
 		return false
 	}
-	// 組めない印の組は、後ろの本当の組を 1 つずらすことがある。ずれの二次的な症状ではなく、直接まずい隣の組だけを候補にする (本家 2318-2319 行)。
+	// 組めない印の組は、後ろの本当の組を 1 つずらすことがある。ずれの二次的な症状ではなく、直接まずい隣の組だけを候補にする。
 	nextDouble := make([]int, len(runs))
 	later := -1
 	for index := len(runs) - 1; index >= 0; index-- {

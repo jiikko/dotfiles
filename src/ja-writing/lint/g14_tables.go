@@ -7,7 +7,7 @@ import (
 	"ja-writing/internal/pyre"
 )
 
-// G14 の表 (本家 yomiyasu_lint.py の 3417-4551 の定数)。値は本家が組んだ後のまま置く (正規表現は組み終えた文字列。集合は昇順の一覧)。
+// G14 の表 (本家 yomiyasu_lint.py の定数)。値は本家が組んだ後のまま置く (正規表現は組み終えた文字列。集合は昇順の一覧)。
 // 本家の定数の記録と同じかを TestLintBaseMatchesPythonRecording が比べる (lint/tables_oracle_test.go と g14_constants_test.go)。
 // 本家が実行時に組むもの (手掛かりの語の正規表現・一覧から組む正規表現) は g14_lists.go が組む。
 

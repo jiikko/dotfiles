@@ -1,9 +1,9 @@
-// G8 の表 (本家 yomiyasu_lint.py の 921-996・1188-1348・1397-1440)。組んだ後の文字列のまま写した (手で写して書き間違えないため)。出典の語は本家の変数名。
+// G8 の表 (本家 yomiyasu_lint.py)。組んだ後の文字列のまま写した (手で写して書き間違えないため)。出典の語は本家の変数名。
 // 本家の値と同じかは TestLintBaseMatchesPythonRecording が lint-base.json の定数と比べる (tables_oracle_test.go の tableConstantValue)。
 
 package lint
 
-// 本家の SLOP_WORDS (921-935)。
+// 本家の SLOP_WORDS。
 var slopWords = []string{"手触り", "肌感", "肌感覚", "体温", "温度感", "熱量", "血の通った", "泥臭い", "泥臭さ", "解像度", "腹落ち", "メンタルモデル", "本質的", "地に足のついた", "等身大", "営み", "土台", "羅針盤", "起爆剤", "触媒", "虚飾", "境地", "美学", "深淵", "冷徹", "禁欲的", "優美", "極致", "宿命", "正本"}
 
 // patternRow は表の 1 行 (パターンの文字列・名前・必要な語)。required は本家の _PATTERN_LITERAL_HINTS (パターンに当たるなら行に含まれる語。空は全部の行に当てる)。

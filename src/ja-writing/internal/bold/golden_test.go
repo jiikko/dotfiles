@@ -86,7 +86,7 @@ func diffProblems(got []Problem, want []oracle.BoldProblem) string {
 }
 
 // TestRepairIndexAgreesWithReparse は、近道 (_BoldRepairIndex.decide) が答えを出した案ごとに、解析し直した答えと同じかを見る
-// (本家のコメント 2396-2408 行の主張)。本家は近道を、印の多い段落で解析し直した案が 2 つを超えたときにしか使わないので、
+// (本家のコメントの主張)。本家は近道を、印の多い段落で解析し直した案が 2 つを超えたときにしか使わないので、
 // ここでは条件を問わず、案を確かめられる全部の組で近道を作って比べる。
 func TestRepairIndexAgreesWithReparse(t *testing.T) {
 	cases := readCases(t)

@@ -11,7 +11,7 @@ import (
 	"ja-writing/lists"
 )
 
-// G15 連用形の名詞 (renyo_noun。本家 yomiyasu_lint.py の 4695-4720 と 4887-4920)。
+// G15 連用形の名詞 (renyo_noun。本家 yomiyasu_lint.py)。
 //
 // 本家は一覧 (references/lists/renyo-nouns.txt。ないとき・読めないときは内蔵の同じ中身) から正規表現を組む。Go は埋め込んだ一覧 (lists/data) を読む。
 // 文書全体に「の[*_]*語」を元の文字 (記号を含む) で当てて、当たりの始まりの行だけを見える文字で調べる (速さのための絞り込みだが、元の文字に手掛かりが無い行は調べない形をそのまま写す)。

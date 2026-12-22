@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"slices"
+	"strings"
 	"testing"
 
 	"ja-writing/internal/pyfs"
@@ -231,5 +232,17 @@ func TestDecodeMatchesPythonDigest(t *testing.T) {
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); n != 127232 || got != pythonDigest {
 		t.Fatalf("%d 件の digest %s、本家は 127232 件の %s", n, got, pythonDigest)
+	}
+}
+
+// 正しい UTF-8 の出力は、大きくても写さずに通す。
+func TestEncodeStrictDoesNotCopyValidText(t *testing.T) {
+	text := strings.Repeat("日本語", 1000)
+	if n := testing.AllocsPerRun(10, func() {
+		if got, err := pyfs.EncodeStrict(text); err != nil || len(got) != len(text) {
+			t.Fatal(len(got), err)
+		}
+	}); n != 0 {
+		t.Errorf("確保の回数 %v、want 0", n)
 	}
 }

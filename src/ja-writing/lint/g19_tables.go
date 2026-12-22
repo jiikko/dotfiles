@@ -1,4 +1,4 @@
-// G19 の正規表現と表 (本家 yomiyasu_lint.py の 5162-5226)。組んだ後の文字列のまま写した (手で写して書き間違えないため)。
+// G19 の正規表現と表 (本家 yomiyasu_lint.py)。組んだ後の文字列のまま写した (手で写して書き間違えないため)。
 // 本家の値と同じかは TestLintBaseMatchesPythonRecording が lint-base.json の定数と比べる (tables_oracle_test.go の tableConstantValue)。
 
 package lint

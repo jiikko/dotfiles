@@ -65,7 +65,7 @@ type rowCtx struct {
 	lineSentences []string
 }
 
-// lintText は本家の lint_text (5512-5988)。
+// lintText は本家の lint_text。
 func lintText(text string, c lintContext) (*result, error) {
 	s, err := detect(text, c)
 	if err != nil {
@@ -74,7 +74,7 @@ func lintText(text string, c lintContext) (*result, error) {
 	return s.finish(), nil
 }
 
-// detect は lint_text の検出の部分 (5512-5932)。s.findings が、種類・allow・ダッシュの上限で外す前の候補 (検出の生の並び。本家の analysis["_findings"] に project_term を足したもの)。
+// detect は lint_text の検出の部分。s.findings が、種類・allow・ダッシュの上限で外す前の候補 (検出の生の並び。本家の analysis["_findings"] に project_term を足したもの)。
 func detect(text string, c lintContext) (*lintState, error) { return detectTraced(text, c, nil) }
 
 func detectTraced(text string, c lintContext, trace func(string, *rowCtx)) (*lintState, error) {
@@ -109,7 +109,7 @@ func detectTraced(text string, c lintContext, trace func(string, *rowCtx)) (*lin
 	return s, nil
 }
 
-// eachRow は本家の行のループ (5655-5904)。行の中の順が、1 行で出る候補の順 (JSON の findings の順) になる。
+// eachRow は本家の行のループ。行の中の順が、1 行で出る候補の順 (JSON の findings の順) になる。
 func (s *lintState) eachRow() {
 	for _, row := range s.an.Lines {
 		r := s.beginRow(row)
@@ -153,7 +153,7 @@ func (s *lintState) eachRow() {
 	}
 }
 
-// beginRow は行のループの 1 行の入口 (本家の 5656-5676)。検査しない行 (コード・frontmatter・HTML のブロック・参照の定義、見える文字が無い行) は nil を返す。
+// beginRow は行のループの 1 行の入口。検査しない行 (コード・frontmatter・HTML のブロック・参照の定義、見える文字が無い行) は nil を返す。
 // 前の行の文 (previousSentence) を消す行と、比喩の「効く」の窓を進める行はここで決まる。
 func (s *lintState) beginRow(row *visibility.Line) *rowCtx {
 	if isOpaqueRow(row.Kind) {
@@ -176,7 +176,7 @@ func (s *lintState) beginRow(row *visibility.Line) *rowCtx {
 	return r
 }
 
-// bodySteps は表と見出しと引用でない行 (地の文の行) で、本家の順に呼ぶ群の口 (5737-5904)。順が 1 行で出る候補の順になる。
+// bodySteps は表と見出しと引用でない行 (地の文の行) で、本家の順に呼ぶ群の口。順が 1 行で出る候補の順になる。
 var bodySteps = []struct {
 	name string
 	run  func(*lintState, *rowCtx)

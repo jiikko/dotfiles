@@ -10,7 +10,7 @@ import (
 	"ja-writing/lint/pausecomma"
 )
 
-// G16 AI の言い回し (ai_phrase。本家 yomiyasu_lint.py の 4921-5005)。表は g16_tables.go。
+// G16 AI の言い回し (ai_phrase。本家 yomiyasu_lint.py)。表は g16_tables.go。
 //
 // 文書全体に手掛かり (aiPhraseHead) を元の文字で当て、当たりの始まりの行だけを見える文字で調べる (速さのための絞り込みだが、元の文字に手掛かりが無い行は調べない形をそのまま写す)。
 

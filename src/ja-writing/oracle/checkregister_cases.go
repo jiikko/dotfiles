@@ -175,6 +175,17 @@ func hookAgainCase() VisCase {
 	again("far.md")
 	f.op(Op{Kind: "restoreenv"})
 	snapshot(f)
+	// 改行の形だけが変わった原稿は、変わった原稿に数えない (登録し直さず、start も案内しない)
+	f.write("crlf.md", vSource).write("final.md", vFinal)
+	again("crlf.md")
+	run(f, "--source", "crlf.md", "--final", "final.md")
+	stop("s1")
+	f.write("crlf.md", crlf(vSource))
+	again("crlf.md")
+	snapshot(f)
+	f.write("final.md", vFinal2)
+	stop("s1")
+	snapshot(f)
 	return f.done()
 }
 

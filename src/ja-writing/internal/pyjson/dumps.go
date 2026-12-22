@@ -200,12 +200,19 @@ func writeString(b *strings.Builder, s string) {
 			b.WriteByte(byte(r))
 		case r > 0xFFFF:
 			r -= 0x10000
-			fmt.Fprintf(b, `\u%04x\u%04x`, 0xD800|(r>>10)&0x3FF, 0xDC00|r&0x3FF)
+			writeEscape(b, 0xD800|(r>>10)&0x3FF)
+			writeEscape(b, 0xDC00|r&0x3FF)
 		default:
-			fmt.Fprintf(b, `\u%04x`, r)
+			writeEscape(b, r)
 		}
 	}
 	b.WriteByte('"')
+}
+
+// writeEscape は UTF-16 の 1 単位を \\uXXXX で書く。日本語の文書では出力のほとんどの字がここを通るので、fmt を使わない。
+func writeEscape(b *strings.Builder, r rune) {
+	const hex = "0123456789abcdef"
+	b.Write([]byte{'\\', 'u', hex[r>>12&0xF], hex[r>>8&0xF], hex[r>>4&0xF], hex[r&0xF]})
 }
 
 func floatJSON(f float64) string {

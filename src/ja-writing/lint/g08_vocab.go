@@ -9,7 +9,7 @@ import (
 	"ja-writing/internal/pyunicode"
 )
 
-// G8 語彙 (slop_vocabulary・metaphor_verb・translated_term。本家 yomiyasu_lint.py の 921-996・1188-1348・5340・5586-5651・5754-5771)。表は g08_tables.go。
+// G8 語彙 (slop_vocabulary・metaphor_verb・translated_term。本家 yomiyasu_lint.py)。表は g08_tables.go。
 //
 // 本家は文書の語で表の行を絞る (_narrowed_document_rows) が、行ごとの必要な語の判定 (_may_match_literals) が同じ行を落とすので、文書で絞った結果は変わらない。
 // Go は文書での絞り込みを持たず、行ごとの判定だけを写す (必要な語は patternRow.required)。
@@ -72,7 +72,7 @@ func searchText(p *lazyPattern, text string) *pyre.Match {
 	return m
 }
 
-// g08Vocabulary は見出しの行と、地の文の行で呼ばれる (本家の _vocabulary_findings の slop_vocabulary → metaphor_verb の順。5586-5651)。
+// g08Vocabulary は見出しの行と、地の文の行で呼ばれる (本家の _vocabulary_findings の slop_vocabulary → metaphor_verb の順)。
 // snippet は見出しなら r.stripped、地の文なら元の行の前後の空白を除いたもの。
 func (s *lintState) g08Vocabulary(r *rowCtx, snippet string) {
 	plain := r.plainText
@@ -224,7 +224,7 @@ func mustFindall0(p *lazyPattern, text string) []string {
 	return out
 }
 
-// g08Translated は地の文の行で、g08Vocabulary の後に呼ばれる (translated_term。同じ desc の型は 1 件にまとめ、当たった語は重ねずに持つ。5754-5771)。
+// g08Translated は地の文の行で、g08Vocabulary の後に呼ばれる (translated_term。同じ desc の型は 1 件にまとめ、当たった語は重ねずに持つ)。
 func (s *lintState) g08Translated(r *rowCtx) {
 	var order []string
 	hits := map[string][]string{}

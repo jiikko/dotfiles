@@ -30,7 +30,7 @@ var boldUnits = []BoldText{
 	{"image-punct", "これは**重要!**[x]"},
 	{"before-link", "**[x]**(y)です"},
 	{"html-entity", "これは**&amp;「x」**です"},
-	// 行き先を読み損ねる「](」(閉じない・空白を含む・入れ子の括弧)。近道はこれより後ろの案を確かめない (本家 2495・2594 行)
+	// 行き先を読み損ねる「](」(閉じない・空白を含む・入れ子の括弧)。近道はこれより後ろの案を確かめない
 	{"link-unclosed", "x [a](これは**「重要」**です"},
 	{"link-space", "x [a](b これは**「重要」**です)"},
 	{"link-nested", "x [a](b(c これは**「重要」**です"},
@@ -82,8 +82,8 @@ var boldEdges = []BoldText{
 	{"long", "これは**「" + strings.Repeat("長い", 20) + "」**です"},
 	{"newline-post", "これは**「重要」**で\nつづき"},
 	{"frontmatter", "---\ntitle: **「x」**です\n---\n本文の**「y」**です\n"},
-	// 近道 (decide) の枝を通す入力 (枝は本家の行番号): 中身の頭の空白を飛ばす 2521 行・
-	// 中身の頭が ** で行頭が保たれる 2523 行・句読点の案で「!」の後に「[」が来る 2554 行・開けない / 閉じられないで False を返す 2619 行
+	// 近道 (decide) の枝を通す入力: 中身の頭の空白を飛ばす・
+	// 中身の頭が ** で行頭が保たれる・句読点の案で「!」の後に「[」が来る・開けない / 閉じられないで False を返す
 	{"decide-lead-space", " ** a  」!\n\t#  1. !**あ  "},
 	{"decide-lead-stars", "1. **#。**a>  **  "},
 	{"decide-bang-bracket", "**\t」 > 。!」\\あ!**[。\t"},
@@ -105,7 +105,7 @@ func BoldExtraTexts() []BoldText {
 		for _, count := range []int{3, 5} {
 			add(fmt.Sprintf("%s*%d-paras", u.Name, count), strings.Join([]string{strings.Repeat(u.Text, count), strings.Repeat(u.Text, count), strings.Repeat(u.Text, count)}, "\n\n"))
 		}
-		// 近道を使わない枝 (本家 2464-2470 行): 「<」を含む段落・先頭行が ` {0,3}[` で始まる段落・リスト・引用・見出し
+		// 近道を使わない枝: 「<」を含む段落・先頭行が ` {0,3}[` で始まる段落・リスト・引用・見出し
 		add(u.Name+"*4-lt", "a < b "+strings.Repeat(u.Text, 4))
 		add(u.Name+"*4-ref", "[x] "+strings.Repeat(u.Text, 4))
 		add(u.Name+"*4-list", "- "+strings.Repeat(u.Text, 4))

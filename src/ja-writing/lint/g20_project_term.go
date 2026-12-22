@@ -11,7 +11,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// G20 語の一覧の語 (project_term。本家 yomiyasu_lint.py の 5314-5448)。表は g20_tables.go。
+// G20 語の一覧の語 (project_term。本家 yomiyasu_lint.py)。表は g20_tables.go。
 //
 // 見える文字 (コード・URL・リンク先・HTML・frontmatter を伏せた行) に flag.txt の語か flag-patterns.txt のパターンが出る行に 1 件。
 // 引用とカギ括弧の中は数えない。内部の欄 Words・Replacements・PatternMatches・FlagHits は、post.go の applyWords が allow.txt で外すときに読む。

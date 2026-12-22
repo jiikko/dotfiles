@@ -1,5 +1,7 @@
 package oracle
 
+import "slices"
+
 import "strings"
 
 // diffEdgeInput は CLI の記録に足す、分かれ目の入力 (群 AC の読点の増え・文書の組み立て)。args は --json --no-words の前に足す引数。
@@ -12,7 +14,7 @@ type diffEdgeInput struct {
 //   - cm・so: 読点の増えの境 (3 文以上・0.3 ちょうど・5 件の上限・つなぐ文は 4 文まで・前後どちらからつなぐか・見出しや引用の行)。固定の入力を手で並べたもの
 //   - c-*・d-*・hq3: 1 つの分かれ目だけを突く最小の入力 (読点の数え方・文のつなぎ・書き直しだけの差・外した推量の印と慎重表現)。名前の前半が突く分かれ目
 func diffEdgeInputs() []diffEdgeInput {
-	return []diffEdgeInput{
+	return slices.Concat(diffKindInputs(), []diffEdgeInput{
 		{"cm-00", "文0を書いた。\n文1を書いた。\n文2を書いた。\n文3を書いた。\n文4を書いた。\n文5を書いた。\n文6を書いた。\n文7を書いた。\n文8を書いた。\n文9を書いた。\n", "そして、文0を書いた。\nそして、文1を書いた。\nそして、文2を書いた。\n文3を書いた。\n文4を書いた。\n文5を書いた。\n文6を書いた。\n文7を書いた。\n文8を書いた。\n文9を書いた。\n", []string{}},
 		{"cm-01", "文0を書いた。文1を書いた。文2を書いた。文3を書いた。文4を書いた。文5を書いた。文6を書いた。文7を書いた。文8を書いた。文9を書いた。\n", "そして、文0を書いた。そして、文1を書いた。そして、文2を書いた。文3を書いた。文4を書いた。文5を書いた。文6を書いた。文7を書いた。文8を書いた。文9を書いた。\n", []string{}},
 		{"cm-02", "文0を書いた。\n文1を書いた。\n文2を書いた。\n文3を書いた。\n文4を書いた。\n文5を書いた。\n文6を書いた。\n文7を書いた。\n文8を書いた。\n文9を書いた。\n", "そして、文0を書いた。\nそして、文1を書いた。\nそして、文2を書いた。\nそして、文3を書いた。\n文4を書いた。\n文5を書いた。\n文6を書いた。\n文7を書いた。\n文8を書いた。\n文9を書いた。\n", []string{}},
@@ -128,9 +130,44 @@ func diffEdgeInputs() []diffEdgeInput {
 		{"r-bom", reportMixed, "\ufeff" + reportMixed, []string{}},
 		{"r-final-newline", strings.TrimSuffix(reportMixed, "\n"), reportMixed, []string{}},
 		{"r-midline-bom", "設定を変えます。\n", "設定を\ufeff変えます。\n", []string{}},
-	}
+	})
 }
 
 // reportMixed は、つながりの語・崩れた太字・文末の立場が混ざる文。人が読む出力の「書き直した文だけの候補」の節を出すかを、
 // 全文差分が 0 の組 (改行コード・BOM・末尾の改行だけが違う) で突く。
 const reportMixed = "これは**「重要」**です。\nまた、そのため結果が出ました。だから次も試します。\n"
+
+// diffKindInputs は、入力の集まりにも手で作った入力にも出てこない検出の種類 (DiffDetectionKinds) を 1 つずつ出す短い組。種類の指定なしと、
+// 文書の種類・--fail-on を渡す形の両方で通す。
+func diffKindInputs() []diffEdgeInput {
+	pairs := [][3]string{
+		{"choice-all-to-one", "AとBの両方を選ぶ。", "AかBを選ぶ。"},
+		{"citation-lost", "既報 (山田 2020) (山田 2020)。", "既報 (山田 2020)。"},
+		{"condition", "雨なら、中止する。", "中止する。"},
+		{"deadline", "3月末までに出す。", "3月末に出す。"},
+		{"dropped", "準備を進める。参加者は必ず名札を着ける。", "準備を進める。"},
+		{"limiter", "参加はひとりだけです。", "参加は自由です。"},
+		{"meridiem", "受付は午前0時に締め切ります。", "受付は午後0時に締め切ります。"},
+		{"qualifier-changed", "参加者は100人以上です。", "参加者は100人超です。"},
+		{"duty-optional", "参加は必須です。", "参加は任意です。"},
+		{"duty-request", "申請を行う必要があります。", "申請をお願いします。"},
+		{"optional-duty", "アンケートへの回答は任意です。", "アンケートへの回答は必須です。"},
+		{"optional-unneeded", "事前予約は任意です。", "事前予約は不要です。"},
+		{"unneeded-optional", "事前の登録は不要です。", "事前の登録は任意です。"},
+		{"quantifier", "手順を全面的に見直します。", "手順を見直します。"},
+		{"nested", "校長が田中が早く帰るよう求めた。", "校長が早く帰るよう田中が求めた。"},
+		{"topic-negation", "旧型は使えません。新型は使えます。", "旧型は使えます。新型は使えません。"},
+		{"topic-person", "受付は田中さん、案内は鈴木さんです。", "受付は鈴木さんです。案内は田中さんです。"},
+		{"boundary-strict", "参加者は100人以上です。", "参加者は100人を上回る。"},
+		{"boundary-inclusive", "参加者は100人を超える。", "参加者は100人以上だ。"},
+		{"hearsay", "明日は雨が降るそうだ。", "明日は雨が降る。"},
+		{"simile", "机はまるで戦場のようだ。", "机は戦場だ。"},
+	}
+	out := make([]diffEdgeInput, 0, 2*len(pairs))
+	for _, p := range pairs {
+		old, rewritten := p[1]+"\n", p[2]+"\n"
+		out = append(out, diffEdgeInput{"r-kind-" + p[0], old, rewritten, []string{}},
+			diffEdgeInput{"r-kind-" + p[0] + "-mail", old, rewritten, []string{"--doc-type", "mail", "--fail-on", "meaning-risk"}})
+	}
+	return out
+}

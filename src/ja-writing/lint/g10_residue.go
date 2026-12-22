@@ -2,7 +2,7 @@ package lint
 
 import "strings"
 
-// G10 指示の残り (instruction_residue。本家 yomiyasu_lint.py の 2940-2965 と 5806-5815)。正規表現は g10_tables.go。
+// G10 指示の残り (instruction_residue。本家 yomiyasu_lint.py)。正規表現は g10_tables.go。
 
 const instructionResidueMessage = "AIへの指示が本文に残る形（書き方や除外の予告）が検出されました。除外や書き方の指示を述べる文を削ってください。ただし、読者のための範囲・対象読者・前提・参照先・用語の定義を示す文は残してください。"
 

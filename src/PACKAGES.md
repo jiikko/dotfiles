@@ -72,7 +72,7 @@
 - `src/ja-writing/diff` (`ja-writing/diff`) — Package diff は ja-writing diff (元の文と書き直した文の差分の検査) の Main を持つ。
 - `src/ja-writing/entry` (`ja-writing/entry`) — Package entry は ja-writing のプロセスの入口 (subcommand の表・シグナルの受け方・Env の組み立て)。
 - `src/ja-writing/hook` (`ja-writing/hook`) — Package hook は ja-writing hook (エージェントの hook から check へつなぐ入口) の Main を持つ。
-- `src/ja-writing/internal/bold` (`ja-writing/internal/bold`) — Package bold は yomiyasu v3.1.0 の yomiyasu_lint.py の「太字が表示されるか」(2076-2836 行) を Go で作り直したもの。 (internal)
+- `src/ja-writing/internal/bold` (`ja-writing/internal/bold`) — Package bold は yomiyasu v3.6.0 の yomiyasu_lint.py の「太字が表示されるか」を Go で作り直したもの。 (internal)
 - `src/ja-writing/internal/difflib` (`ja-writing/internal/difflib`) — Package difflib は Python 3.15.0 の difflib.SequenceMatcher と、本家 yomiyasu の速い照合 (yomiyasu_diff.py の _ExactSequenceMatcher) を Go で再現する。 (internal)
 - `src/ja-writing/internal/pycli` (`ja-writing/internal/pycli`) — Package pycli は lint と diff の CLI が共有する部品: Python の argparse の写し・使い方の誤りの文・出力先が閉じたときの扱い・入力を読む処理。 (internal)
 - `src/ja-writing/internal/pyfs` (`ja-writing/internal/pyfs`) — Package pyfs は Python の os.fsencode と os.fsdecode (macOS では utf-8 と surrogateescape) を写す。 (internal)
@@ -91,7 +91,7 @@
 - `src/ja-writing/oracle/cmd/worstcase` (`ja-writing/oracle/cmd/worstcase`) — Command worstcase は flag-patterns.txt の試す数の上限 (PATTERNS_MAX_COST = 512) の最悪の組を、本家 (Python の re) と Go (internal/pyre) で測る。 (main)
 - `src/ja-writing/oracle/replay` (`ja-writing/oracle/replay`) — Package replay は、本家の関数の記録 (結果は digest だけ) と Go の実装の結果を突き合わせるテストの道具。
 - `src/ja-writing/oracle/reportshape` (`ja-writing/oracle/reportshape`) — Package reportshape は report-shape.json の記録 (oracle.ReportShapeFile) を読む側の道具。
-- `src/ja-writing/visibility` (`ja-writing/visibility`) — Package visibility は yomiyasu v3.1.0 の markdown_visibility.py (lint・diff・check が共有する、Markdown の読み方・語の一覧・入力の扱い) を Go で作り直したもの。
+- `src/ja-writing/visibility` (`ja-writing/visibility`) — Package visibility は yomiyasu v3.6.0 の markdown_visibility.py (lint・diff・check が共有する、Markdown の読み方・語の一覧・入力の扱い) を Go で作り直したもの。
 - `src/lockman` (`lockman`) — lockman — ディレクトリ単位の排他を取る CLI (SMB 越しの複数マシン + 公開ホストの ローカル経路が混在する前提)。 (main)
 - `src/mac-lan-manager` (`mac-lan-manager`) — mac-lan-manager は手元の Mac 同士を内部の網で繋いで管理する道具 (bin/mac-lan-manager)。 (main)
 - `src/mac-lan-manager/discover` (`mac-lan-manager/discover`) — Package discover は、Bonjour (dns-sd) で LAN の Mac を見つけるときの出力を読む。

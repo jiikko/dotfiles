@@ -81,7 +81,7 @@ func fixWithContext(text []rune, i, j int, c *scanContext) ([]rune, string, erro
 	}
 	several := len(c.runs) > 2
 	for _, t := range tries(text, i, j) {
-		// 3 つ以上の印があるブロックで、解析し直した案が 2 つを超えたら、元の解析から決められる案を先に決める (本家 2714-2717 行)。
+		// 3 つ以上の印があるブロックで、解析し直した案が 2 つを超えたら、元の解析から決められる案を先に決める。
 		if several && c.slowTries >= 2 && (c.haveRepair || c.remaining >= 3) {
 			repair, err := repairIndexOf(text, c)
 			if err != nil {
@@ -131,7 +131,7 @@ func eligible(text []rune, i, j int, c *scanContext) bool {
 	if slices.Contains(inner, '*') {
 		return false
 	}
-	// 印の多い段落では、空白だけの症状からは狙いの組が決まらない (本家 2678-2679 行)。
+	// 印の多い段落では、空白だけの症状からは狙いの組が決まらない。
 	if several && (isWS(firstChar(inner)) || isWS(lastChar(inner))) {
 		return false
 	}

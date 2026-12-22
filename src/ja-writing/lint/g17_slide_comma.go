@@ -12,7 +12,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// G17 スライドの読点 (slide_comma。本家 yomiyasu_lint.py の 4721-4884)。slides だけ。表は g17_tables.go。
+// G17 スライドの読点 (slide_comma。本家 yomiyasu_lint.py)。slides だけ。表は g17_tables.go。
 // 同じ行に pause_comma があれば主題と主語の読点は重ねず、pause_comma が拾った短い目的語の「を、」は重ねない。
 
 var (

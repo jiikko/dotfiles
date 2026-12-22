@@ -49,7 +49,7 @@ func TestMetricsZeroIsIntAndNonZeroIsFloat(t *testing.T) {
 	}
 }
 
-// 行のループの入口 (本家の 5656-5676): 前の行の文 (previousSentence) は、続く行にだけ渡し、コードの囲み・区切り線の行で消す。見える文字が無い行は検査しない (nil)。
+// 行のループの入口: 前の行の文 (previousSentence) は、続く行にだけ渡し、コードの囲み・区切り線の行で消す。見える文字が無い行は検査しない (nil)。
 // 比喩の「効く」の窓は、直近の 3 行 (この行を除く)。
 func TestBeginRowTracksPreviousSentenceAndKikuWindow(t *testing.T) {
 	text := "一行目です。\n\n二行目です。\n\n```\ncode\n```\n三行目です。\n\n***\n\n四行目です。\n五行目です。\n六行目です。\n"
@@ -112,7 +112,7 @@ func TestIsDetailsName(t *testing.T) {
 	}
 }
 
-// 行のループの分岐 (本家の 5655-5736): 引用と表の行は前の文を消して語の検査を当てず、見出しは見出しの口だけを呼び、表にはダッシュの口を呼ばない。
+// 行のループの分岐: 引用と表の行は前の文を消して語の検査を当てず、見出しは見出しの口だけを呼び、表にはダッシュの口を呼ばない。
 // 口の中身が空の間も、どの行でどの口がどの前の文で呼ばれるかを、口を呼ぶ直前の記録 (trace) で見る。
 func TestEachRowBranchesAndSentenceSplit(t *testing.T) {
 	trace := func(t *testing.T, text string) []string {

@@ -9,7 +9,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// G11 短い文の型 (short_mochiron・fragment_run・cleft_list_ending。本家 yomiyasu_lint.py の 1561-1703 と 5817-5853)。正規表現は g11_tables.go。
+// G11 短い文の型 (short_mochiron・fragment_run・cleft_list_ending。本家 yomiyasu_lint.py)。正規表現は g11_tables.go。
 // cleft_list_ending は G9 のフィラーの表 (fillerPatterns) を読む。
 
 // g11State は G11 が文書の中で持つ状態。cleft_list_ending が前の文を探すために、行から (ブロックの番号, ブロックの中の位置) を引く表を、初めて使うときに作る。

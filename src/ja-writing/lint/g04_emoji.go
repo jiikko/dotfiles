@@ -2,7 +2,7 @@ package lint
 
 import "strings"
 
-// G4 絵文字 (emoji_prohibited。本家 yomiyasu_lint.py の 5678-5686)。
+// G4 絵文字 (emoji_prohibited。本家 yomiyasu_lint.py)。
 //
 // 依存: T1 (EmojiMatches)
 

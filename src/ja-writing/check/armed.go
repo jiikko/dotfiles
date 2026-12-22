@@ -564,9 +564,10 @@ func entryPath(entry pyjson.Value) pyjson.Value {
 	return pyops.Index(pyops.Index(pyops.Index(entry, "targets"), "source"), "path")
 }
 
-// registeredText は _registered_text (原文が、登録したときの原文 target とバイト列か本文のハッシュが同じか)。
-func registeredText(target pyjson.Value, source *Input) bool {
-	return pyops.Equal(pyops.Index(target, "sha256"), source.SHA256) || pyops.Equal(pyops.Index(target, "text_sha256"), source.TextSHA256)
+// registeredText は _registered_text (原文が、登録したときの原文 target とバイト列か本文のハッシュが同じか)。本家の hook は、この否定を
+// _source_text_changed に別に書いている。
+func registeredText(target pyjson.Value, sha256, textSHA256 string) bool {
+	return pyops.Equal(pyops.Index(target, "sha256"), sha256) || pyops.Equal(pyops.Index(target, "text_sha256"), textSHA256)
 }
 
 // sameRegisteredPlace は、原文のパスが登録 target のパスと同じ場所か。
@@ -604,7 +605,7 @@ func armedForSource(state string, source *Input, by sourceLookup) *pyjson.Object
 			matches = pyops.Equal(pyops.Index(entry, "run_id"), *by.runID)
 		} else {
 			target := pyops.Index(pyops.Index(entry, "targets"), "source")
-			matches = (sameRegisteredPlace(target, source) && (by.byPath || registeredText(target, source))) ||
+			matches = (sameRegisteredPlace(target, source) && (by.byPath || registeredText(target, source.SHA256, source.TextSHA256))) ||
 				pyops.Equal(pyops.Index(target, "sha256"), source.SHA256)
 		}
 		if matches {
@@ -625,7 +626,7 @@ func changedRegistration(state string, source *Input) *pyjson.Object {
 	}
 	for _, entry := range openRegistrations(state) {
 		target := pyops.Index(pyops.Index(entry, "targets"), "source")
-		if sameRegisteredPlace(target, source) && !registeredText(target, source) {
+		if sameRegisteredPlace(target, source) && !registeredText(target, source.SHA256, source.TextSHA256) {
 			return entry
 		}
 	}

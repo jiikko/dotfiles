@@ -118,6 +118,10 @@ func Encode(s string) (string, error) {
 // EncodeStrict は Python の s.encode("utf-8") (errors は strict) と同じバイト列を返す。サロゲートが 1 字でもあれば *EncodeError で、
 // 位置は最初のサロゲートから、その並びの終わりまで。本家の標準出力 (main が reconfigure(encoding="utf-8") で errors を strict に戻す) に書く口が使う。
 func EncodeStrict(s string) (string, error) {
+	// 正しい UTF-8 にサロゲートは無い。chars は 1 字ごとに構造体を作るので、大きい出力 (100 MB 台) では数 GB と数秒を使う
+	if utf8.ValidString(s) {
+		return s, nil
+	}
 	cs := chars(s)
 	for i, c := range cs {
 		if isSurrogate(c.r) {

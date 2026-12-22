@@ -250,7 +250,7 @@ func DifflibCases(corpusDir string) ([]DifflibCase, error) {
 	add(DifflibCase{Name: "リスト/長い要素の重複", Kind: "list",
 		A: listSeq(long, "短い", long, "", long, "末尾"), B: listSeq("短い", long, long, "", "末尾", long)})
 	add(DifflibCase{Name: "リスト/空", Kind: "list", A: listSeq(), B: listSeq("a")})
-	// 照合の使い回し。3005 行あたりの形 (直す前の文を b に置いて、直した文を a で回す) と、1902 行あたりの形 (長い b に長さの違う a を当てる)。
+	// 照合の使い回し。直す前の文を固定する形 (直す前の文を b に置いて、直した文を a で回す) と、長い文を固定する形 (長い b に長さの違う a を当てる)。
 	sentences := func(rel string) ([]string, error) {
 		body, err := os.ReadFile(filepath.Join(corpusDir, filepath.FromSlash(rel)))
 		if err != nil {

@@ -10,7 +10,7 @@ import (
 	"ja-writing/internal/pyunicode"
 )
 
-// G12 否定の対比 (negative_parallelism・negative_parallelism_density・bold_label_list。本家 yomiyasu_lint.py の 1703-1760・2839-2905・5730・5855-5876・5907-5922)。正規表現は g12_tables.go。
+// G12 否定の対比 (negative_parallelism・negative_parallelism_density・bold_label_list。本家 yomiyasu_lint.py)。正規表現は g12_tables.go。
 
 // g12State は G12 が文書の中で持つ状態 (行のループの外の変数 negation_lines・bold_label_lines と、g12Prepare が作る extra_negation_lines)。
 type g12State struct {

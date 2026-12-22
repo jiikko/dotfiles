@@ -9,7 +9,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// 1 つの段落に崩れた太字が多いときに、直し方の案を、段落を解析し直さずに元の解析から確かめる近道 (本家 2395-2408 行の _BoldRepairIndex)。
+// 1 つの段落に崩れた太字が多いときに、直し方の案を、段落を解析し直さずに元の解析から確かめる近道 (本家の _BoldRepairIndex)。
 // 案は ** を内側の 1 字の向こうへ動かすか、外側に半角スペースを 1 つ入れるだけなので、次の 3 段が言えるときは解析し直したときと同じ答えになる。
 //  1. 行の種類とブロックの分かれ方が変わらない  2. インラインの保護範囲が、位置のずれを除いて変わらない
 //  3. 2 つの規則の太字の組み合わせで、狙いの組ができ、ほかの組が全部残る
@@ -109,7 +109,7 @@ func repairIndexOf(text []rune, c *scanContext) (*repairIndex, error) {
 		return c.repair, nil
 	}
 	var index *repairIndex
-	// 「<」があると、HTML の組み立てと自動リンクが遠くまで読むので、近くだけを見る確かめができない (本家 2463 行)。
+	// 「<」があると、HTML の組み立てと自動リンクが遠くまで読むので、近くだけを見る確かめができない。
 	if !slices.Contains(text, '<') {
 		a, err := visibility.AnalyzeMarkdown(str(text), false)
 		if err != nil {
@@ -168,7 +168,7 @@ func newRepairIndex(text []rune, c *scanContext, a *visibility.Analysis) *repair
 		if pyunicode.IsSpace(text[k]) {
 			ix.spaces = append(ix.spaces, k)
 		}
-		// リンクの行き先を読んで失敗した「](」は、どこまで読んだか分からない。手前にあれば確かめない (本家 2495 行)。
+		// リンクの行き先を読んで失敗した「](」は、どこまで読んだか分からない。手前にあれば確かめない。
 		if visibility.HasPrefixAt(text, "](", k) && (!ix.raw.covers(k+1) || !ix.masks.covers(k+1)) {
 			ix.unsureLinks = append(ix.unsureLinks, k)
 		}

@@ -60,7 +60,7 @@ func (o *OpcodeRec) UnmarshalJSON(b []byte) error {
 //     ExactOnly のときは本家の _ExactSequenceMatcher だけを通す (difflib では長さの 2 乗で時間がかかりすぎる大きさ。
 //     Go の New と NewExact の突き合わせは internal/difflib の試験が、閾値を小さくして別に持つ)
 //   - Kind "list": A と B は文字列のリスト (本家の _ExactSequenceMatcher は文字列でない並びを difflib に任せるので、2 つは同じ求め方になる)
-//   - Kind "reuse": A (b に置く文) と B (a に置く文) の文字列のリスト。本家の使い方 (yomiyasu_diff.py の 3005 行と 1902 行あたり) と同じく、
+//   - Kind "reuse": A (b に置く文) と B (a に置く文) の文字列のリスト。本家の使い方 (yomiyasu_diff.py) と同じく、
 //     照合を 1 つ作って set_seq2(A[i]) のあと set_seq1(B[j]) を回し、(i, j) の順に [real_quick_ratio, quick_ratio, ratio] を Result.Reuse に持つ
 type DifflibCase struct {
 	Name      string         `json:"name"`

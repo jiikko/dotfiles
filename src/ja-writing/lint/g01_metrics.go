@@ -12,7 +12,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// G1 指標 (excess_bold・excess_list。本家 yomiyasu_lint.py の 1959-2070 と 5546-5570)。
+// G1 指標 (excess_bold・excess_list。本家 yomiyasu_lint.py)。
 //
 // 文書の指標 (metrics) は出力の metrics の欄と点数 (地の文の字数) に使うので、候補を出す前から骨組みが計算する (metricsAndListGate)。
 // この群が足すのは、指標から候補を作る g01Document だけ。
@@ -243,7 +243,7 @@ func rawCloseTag(name string) *pyre.Pattern {
 	return p
 }
 
-// g01Document は指標から文書単位の候補 (excess_bold・excess_list。どちらも line 1) を作る (本家 5546-5570)。
+// g01Document は指標から文書単位の候補 (excess_bold・excess_list。どちらも line 1) を作る。
 // message の数は本家の f-string (charCount > 300 なら字数が 0 でないので bold_per_1000 は float の repr。round(list_ratio*100, 1) は pyjson.Round を通す)。
 func (s *lintState) g01Document() {
 	m := s.metrics

@@ -53,7 +53,7 @@ func (c BoldCase) Input(corpusDir string) (WStr, error) {
 }
 
 // RecordBold は入力の集まりの全ファイルと BoldExtraTexts を、本家の lint と diff の bold_problems に skip_frontmatter の 2 通りで通す。
-// 本家の diff は lint と同じ太字のコードを自分で持つ (yomiyasu_diff.py 1923-2685 行)。Go は 1 つ (internal/bold) にまとめるので、
+// 本家の diff は lint と同じ太字のコードを自分で持つ (yomiyasu_diff.py)。Go は 1 つ (internal/bold) にまとめるので、
 // その根拠として lint と diff の答えが全部の入力で同じことを、記録を作るときに確かめ、違えば止まる。
 func (r Runner) RecordBold(ctx context.Context, header Header, corpus Corpus) (BoldGolden, error) {
 	var cases []BoldCase

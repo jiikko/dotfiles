@@ -1,5 +1,5 @@
-// Package bold は yomiyasu v3.6.0 の yomiyasu_lint.py の「太字が表示されるか」(2091-2851 行) を Go で作り直したもの。
-// 本家の yomiyasu_diff.py も同じ関数を自分で持つ (1923-2685 行。型注釈・変数名・正規表現を module で compile するかだけが違う)。lint と diff はこの package を共有する。
+// Package bold は yomiyasu v3.6.0 の yomiyasu_lint.py の「太字が表示されるか」を Go で作り直したもの。
+// 本家の yomiyasu_diff.py も同じ関数を自分で持つ (型注釈・変数名・正規表現を module で compile するかだけが違う)。lint と diff はこの package を共有する。
 //
 // 位置は全部 Python の str の添字と同じコードポイントの添字 (rune の添字)。本家は文の端の外の字を空の文字列 "" で表す。ここでは noChar (-1) で表す。
 // unicode_whitespace("") は真、_bold_punct_*("") は偽で、この 2 つの答えを noChar でも同じにする。

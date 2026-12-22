@@ -7,7 +7,7 @@ import (
 	"ja-writing/visibility"
 )
 
-// 検出が終わった後の処理 (本家 lint_text の 5936-5988): 種類で外す → allow.txt で外す → ダッシュの上限 → 点数と件数。
+// 検出が終わった後の処理 (本家 lint_text の終わり): 種類で外す → allow.txt で外す → ダッシュの上限 → 点数と件数。
 
 // skipCount は種類で外した規則と件数 (skipped_by_doc_type の 1 要素。鍵の順は挿入の順)。
 type skipCount struct {
