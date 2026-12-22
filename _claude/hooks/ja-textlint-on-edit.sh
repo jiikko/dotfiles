@@ -18,7 +18,7 @@
 #   検査を終えられずに知らせを出さないときは、理由を ~/.cache/claude-ja-lint.log に残す。
 # どの repo のファイルでもかける。走らせるのはこの hook と同じ repo の bin/ja-textlint だけで、書いた先の repo のコードは実行しない。
 #
-# 検出しない形 (silent): Bash の書き込み (sed / heredoc)・NotebookEdit・Markdown 以外の拡張子・jq が無い環境・依存が未導入・
+# 検出しない形 (silent): Bash の書き込み (sed / heredoc。commit の後に ja-textlint-on-commit.sh が見る)・NotebookEdit・Markdown 以外の拡張子・jq が無い環境・依存が未導入・
 #   ja-textlint が指摘の有無以外で終わったとき (fail-open。規則の誤りは tests/bin/test_ja_textlint.sh が見る)・160KB か 3000 行を超えるファイル・
 #   ja-writing lint のビルドが無い・古い・時間の上限で止められた・指摘の有無以外で終わったとき (textlint の知らせだけを出す)・
 #   Edit で new_string が空 (削除だけ) のとき・new_string がファイルに見つからないとき (書いた後に別の hook が書き換えた等)・
