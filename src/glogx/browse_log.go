@@ -187,8 +187,7 @@ func (m *browseModel) applyLogData(d logData, keepView bool) (added int, cmd tea
 	m.diffOv.Reset()
 	m.closePanel()
 	m.awaitCI, m.awaitAttempts = nil, 0
-	m.ciPollGen++       // 旧世代の残タイマーを無効化する (リロードで対象そのものが入れ替わる)
-	m.ciPolling = false // 次の ciResultMsg 着弾で張り直す
+	m.dropCIPollTimer() // リロードで対象そのものが入れ替わる。次の ciResultMsg 着弾で張り直す
 	// 🚨 ciPollInFlight はここで false に戻さない: pull で SHA 集合が入れ替わっても既存 SHA は
 	// 残るので、飛んでいる旧 poll と新 poll が同一 SHA を並行取得し、完了順で古い結果が勝ちうる。
 	// 旧 poll の結果が着弾した時点で false に戻る (数周期 fetch を見送るだけで追従は途切れない)。
@@ -440,6 +439,9 @@ func (m *browseModel) refetchAfterPush() tea.Cmd {
 	m.logWatch.hasSeen, m.logWatch.measuring = false, false
 	m.awaitCI = map[string]bool{}
 	m.awaitAttempts = 0
+	// 前の CI を長く追っていた間隔を、push した commit の最初の問い合わせに持ち込まない
+	m.ciFollowSince = nil
+	m.dropCIPollTimer()
 	if m.pushAnimTip != "" {
 		// 🚨 **commits 所属を確かめてから入れる**。awaitCI の不変条件は
 		// 「awaitCI ⊆ commits の SHA」で、これを破ると**どの経路でも取り除かれない**

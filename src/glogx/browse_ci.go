@@ -74,6 +74,10 @@ const (
 	ciPollInterval = 3 * time.Second
 	// ciPollMaxInterval は取得の失敗が続く間に延ばす間隔の上限 (rate limit・認証切れ・圏外で 3 秒ごとに叩き続けない)。
 	ciPollMaxInterval = 30 * time.Second
+	// ciFollowLongAfter を超えて追い続けている間は ciPollLongInterval おきに問い合わせる
+	// (長い CI を開いたまま待つ間の問い合わせを減らす。決着の表示は最大でこの間隔だけ遅れる)。
+	ciFollowLongAfter  = 10 * time.Minute
+	ciPollLongInterval = 15 * time.Second
 	// ciAwaitMaxAttempts は「push したのに CI が 1 つも現れない」ケースを諦めるまでの回数
 	// (3s × 40 = 2 分。取得の失敗が続く間は間隔と一緒に延びる)。workflow を持たない repo で永久にポーリングしないための上限で、
 	// pending が一度見えたら対象は awaitCI を卒業するのでこの上限は掛からない (完了まで追う)。
@@ -343,9 +347,8 @@ func (m *browseModel) onCIPollResult(msg ciPollResultMsg) (tea.Model, tea.Cmd) {
 	m.ghErr = msg.ghErr // 成功時 (nil) はクリア: ciResultMsg と揃える (sticky 警告の防止)
 	m.mergeCIBatch(msg.batch.Statuses, msg.batch.Details, msg.batch.PRs)
 	m.settleAwaitCI()
-	if recovered { // 延ばした間隔で予約済みのタイマーを捨て、下の ensureCIPoll に元の間隔で張り直させる
-		m.ciPollGen++
-		m.ciPolling = false
+	if recovered {
+		m.dropCIPollTimer() // 下の ensureCIPoll が張り直す
 	}
 	// リフレッシュで job 数が縮んだ場合にフォーカスを範囲内へ戻す
 	if m.panelSHA != "" && m.panelCursor >= len(m.details[m.panelSHA]) {
@@ -367,7 +370,9 @@ func (m *browseModel) onRerun(msg rerunMsg) (tea.Model, tea.Cmd) {
 	var poll tea.Cmd
 	if msg.sha == m.panelSHA && m.panelSHA != "" {
 		m.panelGrace = rerunPollGrace
-		poll = m.ensureCIPoll() // 既にチェーンが生きていれば nil (二重化しない)
+		delete(m.ciFollowSince, msg.sha) // 再実行は新しい待ち
+		m.dropCIPollTimer()
+		poll = m.ensureCIPoll()
 	}
 	return m, tea.Batch(poll, m.maybeTick())
 }
@@ -771,11 +776,42 @@ func ciPollDelay(fails int) time.Duration {
 	return d
 }
 
-// scheduleCIPoll は現世代の ciPollMsg を ciPollDelay 後に発火させる (チェーンの「継続」用)。
+// trackCIFollow は targets を追い始めた時刻を ciFollowSince に控え、全部を ciFollowLongAfter を超えて追い続けているかを返す。
+// 1 つでも追い始めたばかりなら偽。targets から外れた SHA の時刻は捨てる。
+//
+// 起点に job の StartedAt を使わない。実行マシンを待っている job は StartedAt が zero で、一番長く待つ形を数えられない。
+func (m *browseModel) trackCIFollow(targets []string) bool {
+	now := app.TimeNow()
+	next := make(map[string]time.Time, len(targets))
+	long := len(targets) > 0
+	for _, sha := range targets {
+		since, ok := m.ciFollowSince[sha]
+		if !ok {
+			since = now
+		}
+		next[sha] = since
+		long = long && now.Sub(since) > ciFollowLongAfter
+	}
+	m.ciFollowSince = next
+	return long
+}
+
+// dropCIPollTimer は予約済みの周期を捨てる。延ばした間隔の予約が残っていると、次の ensureCIPoll が
+// 「既に生きている」と見て、元の間隔に戻るのがその予約の後になる。
+func (m *browseModel) dropCIPollTimer() {
+	m.ciPollGen++
+	m.ciPolling = false
+}
+
+// scheduleCIPoll は現世代の ciPollMsg を次の間隔の後に発火させる (チェーンの「継続」用)。
 // チェーンの「開始」は必ず ensureCIPoll を通す。
 func (m *browseModel) scheduleCIPoll() tea.Cmd {
 	gen := m.ciPollGen
-	return ciPollTick(ciPollDelay(m.ciPollFails), func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
+	delay := ciPollDelay(m.ciPollFails)
+	if m.trackCIFollow(m.ciPollTargets()) {
+		delay = max(delay, ciPollLongInterval)
+	}
+	return ciPollTick(delay, func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
 }
 
 // ensureCIPoll は ciPollMsg の自己更新チェーンを single-flight で 1 本だけ張る (maybeTick と

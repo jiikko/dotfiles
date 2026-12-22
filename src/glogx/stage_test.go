@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"glogx/internal/app"
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
 	"glogx/internal/statusview"
@@ -92,14 +93,7 @@ func TestPullRefusedWhileStaging(t *testing.T) {
 
 // 取得の失敗が続く間は次の予約の間隔を延ばし、1 度成功したら予約済みの分も含めて元の間隔へ戻す。
 func TestCIPollBacksOffWhileFailing(t *testing.T) {
-	origTick, origFetch := ciPollTick, ciPollFetch
-	t.Cleanup(func() { ciPollTick, ciPollFetch = origTick, origFetch })
-	var got []time.Duration
-	ciPollTick = func(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd {
-		got = append(got, d)
-		return nil
-	}
-	ciPollFetch = func(gitdata.Repo, []string, func(gitdata.CIBatch, *gitdata.GHError) tea.Msg) tea.Cmd { return nil }
+	delays := captureCIPollDelays(t)
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
 	m.statuses = statusesFor(m, gitdata.StatePending)
 	m.ensureCIPoll()
@@ -110,10 +104,11 @@ func TestCIPollBacksOffWhileFailing(t *testing.T) {
 	m.Update(ciPollMsg{gen: m.ciPollGen})
 	stale := m.ciPollGen
 	m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
-	if last := got[len(got)-1]; last != ciPollInterval {
+	if last := (*delays)[len(*delays)-1]; last != ciPollInterval {
 		t.Errorf("成功した直後の予約 = %v, want その場で %v に張り直す", last, ciPollInterval)
 	}
 	m.Update(ciPollMsg{gen: stale}) // 延ばした間隔で予約済みだった分は、届いても次を張らない
+	got := *delays
 	want := []time.Duration{
 		ciPollInterval, ciPollInterval, 6 * time.Second, 12 * time.Second, 24 * time.Second, ciPollMaxInterval, ciPollMaxInterval,
 		ciPollInterval,
@@ -135,4 +130,105 @@ func TestCIPollNewChainStartsAtBaseInterval(t *testing.T) {
 	if m.ensureCIPoll(); got != ciPollInterval {
 		t.Errorf("新しいチェーンの最初の間隔 = %v, want %v", got, ciPollInterval)
 	}
+}
+
+// 追っているコミットの全部を長く追い続けている間だけ間隔を延ばす。1 つでも追い始めたばかりなら元の間隔。
+func TestCIPollSlowsDownWhenEveryTargetIsFollowedLong(t *testing.T) {
+	got := captureCIPollDelays(t)
+	now := fakeClock(t)
+	m := newTestBrowse(t, 2, map[string]gitdata.CIState{}, nil)
+	m.statuses = map[string]gitdata.CIState{m.commits[1].SHA: gitdata.StatePending}
+	tick := func() time.Duration {
+		m.Update(ciPollMsg{gen: m.ciPollGen})
+		m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
+		return (*got)[len(*got)-1]
+	}
+	m.ensureCIPoll()
+	*now = now.Add(ciFollowLongAfter)
+	if d := tick(); d != ciPollInterval {
+		t.Errorf("ちょうど %v の間隔 = %v, want %v", ciFollowLongAfter, d, ciPollInterval)
+	}
+	*now = now.Add(time.Second)
+	if d := tick(); d != ciPollLongInterval {
+		t.Errorf("%v を超えた後の間隔 = %v, want %v", ciFollowLongAfter, d, ciPollLongInterval)
+	}
+	m.statuses[m.commits[0].SHA] = gitdata.StatePending
+	if d := tick(); d != ciPollInterval {
+		t.Errorf("新しいコミットが加わった後の間隔 = %v, want %v", d, ciPollInterval)
+	}
+	delete(m.statuses, m.commits[0].SHA)
+	if d := tick(); d != ciPollLongInterval {
+		t.Errorf("新しいコミットが決着した後の間隔 = %v, want %v", d, ciPollLongInterval)
+	}
+	for range 5 {
+		m.Update(ciPollResultMsg{gen: m.ciPollGen, ghErr: &gitdata.GHError{Kind: gitdata.GHRateLimited}})
+	}
+	m.Update(ciPollMsg{gen: m.ciPollGen})
+	if d := (*got)[len(*got)-1]; d != ciPollMaxInterval {
+		t.Errorf("長く追っている間に失敗が続いたときの間隔 = %v, want 長い方の %v", d, ciPollMaxInterval)
+	}
+}
+
+// push と再実行の後は、延ばした間隔で予約済みの周期を待たずに元の間隔で追い始める。
+func TestCIPollReturnsToBaseIntervalAfterPushAndRerun(t *testing.T) {
+	cases := map[string]func(m *browseModel){
+		"push": func(m *browseModel) {
+			m.pushAnimTip = m.commits[0].SHA
+			m.refetchAfterPush()
+			m.Update(ciResultMsg{epoch: m.fetchEpoch, shas: []string{m.commits[0].SHA}, batch: gitdata.EmptyBatch()})
+		},
+		"再実行": func(m *browseModel) {
+			m.panelSHA = m.commits[0].SHA
+			m.Update(rerunMsg{sha: m.panelSHA})
+		},
+	}
+	for name, act := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := captureCIPollDelays(t)
+			now := fakeClock(t)
+			m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+			m.statuses = statusesFor(m, gitdata.StatePending)
+			m.ensureCIPoll()
+			*now = now.Add(ciFollowLongAfter + time.Second)
+			m.Update(ciPollMsg{gen: m.ciPollGen})
+			m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
+			stale := m.ciPollGen
+			if d := (*got)[len(*got)-1]; d != ciPollLongInterval {
+				t.Fatalf("前提: 間隔 = %v, want %v", d, ciPollLongInterval)
+			}
+			n := len(*got)
+			act(m)
+			if len(*got) != n+1 || (*got)[n] != ciPollInterval {
+				t.Errorf("直後の予約 = %v, want [%v]", (*got)[n:], ciPollInterval)
+			}
+			m.Update(ciPollMsg{gen: stale})
+			if len(*got) != n+1 {
+				t.Errorf("捨てたはずの周期が次を張った: %v", (*got)[n:])
+			}
+		})
+	}
+}
+
+// captureCIPollDelays は ciPoll の予約の間隔を記録し、取得を止める。
+func captureCIPollDelays(t *testing.T) *[]time.Duration {
+	t.Helper()
+	origTick, origFetch := ciPollTick, ciPollFetch
+	t.Cleanup(func() { ciPollTick, ciPollFetch = origTick, origFetch })
+	got := &[]time.Duration{}
+	ciPollTick = func(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd {
+		*got = append(*got, d)
+		return nil
+	}
+	ciPollFetch = func(gitdata.Repo, []string, func(gitdata.CIBatch, *gitdata.GHError) tea.Msg) tea.Cmd { return nil }
+	return got
+}
+
+// fakeClock は app.TimeNow を差し替え、進めるための時刻を返す。
+func fakeClock(t *testing.T) *time.Time {
+	t.Helper()
+	orig := app.TimeNow
+	t.Cleanup(func() { app.TimeNow = orig })
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	app.TimeNow = func() time.Time { return now }
+	return &now
 }

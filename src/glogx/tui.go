@@ -131,19 +131,20 @@ type browseModel struct {
 	// actionModal 型 (action_modal.go) に切り出す。実行の orchestration (awaitCI 編成・
 	// reloadAfterPull・結果整形) は CI/コミット状態と密結合なので browseModel 側に残す。
 	actModal           actionModal
-	pullAnimating      bool            // pull 後に先頭へ増えた新規コミット行を上から降らせる演出中 (offset が進行度)
-	opts               *Options        // pull 後のコミット再読込に使う (revs / max-count)
-	awaitCI            map[string]bool // push 直後で CI がまだ 1 つも見えない SHA (見えたら外れる。上限は ciAwaitMaxAttempts)
-	awaitAttempts      int             // awaitCI の試行回数 (上限で諦める)
-	ciPolling          bool            // ciPollMsg の自己更新チェーンが 1 本生きているか (single-flight)
-	ciPollFails        int             // 続けて失敗した ciPoll の回数 (次の間隔を延ばす。ciPollDelay)
-	ciPollInFlight     bool            // ciPoll の再取得が in-flight (同一 SHA への GraphQL 並行を避ける)
-	ciPollGen          int             // ciPollMsg の世代 (読み直しと、失敗からの回復で進めて残タイマーを無効化)
-	lastWarning        string          // w でコピーする直近の警告/エラー文字列 (トーストが消えても保持。issue 026)
-	tmuxPrefix         string          // tmux prefix の bubbletea 表記 (例 "ctrl+t")。"" = tmux 外/不明で機能オフ
-	scratchClient      string          // glogx を開いた tmux クライアント (scratch セッションに居るときだけ。"" = scratch の外)
-	scratchPrefixArmed bool            // 直前のキーが prefix で、次の t / C-t で scratch を閉じる
-	verbatim           []Line          // git log 実出力の取り込み行 (nil = 自前レンダリング)
+	pullAnimating      bool                 // pull 後に先頭へ増えた新規コミット行を上から降らせる演出中 (offset が進行度)
+	opts               *Options             // pull 後のコミット再読込に使う (revs / max-count)
+	awaitCI            map[string]bool      // push 直後で CI がまだ 1 つも見えない SHA (見えたら外れる。上限は ciAwaitMaxAttempts)
+	awaitAttempts      int                  // awaitCI の試行回数 (上限で諦める)
+	ciPolling          bool                 // ciPollMsg の自己更新チェーンが 1 本生きているか (single-flight)
+	ciPollFails        int                  // 続けて失敗した ciPoll の回数 (次の間隔を延ばす。ciPollDelay)
+	ciFollowSince      map[string]time.Time // 追従対象の SHA → 追い始めた時刻 (trackCIFollow が控える)
+	ciPollInFlight     bool                 // ciPoll の再取得が in-flight (同一 SHA への GraphQL 並行を避ける)
+	ciPollGen          int                  // ciPollMsg の世代 (dropCIPollTimer が進めて残タイマーを無効化)
+	lastWarning        string               // w でコピーする直近の警告/エラー文字列 (トーストが消えても保持。issue 026)
+	tmuxPrefix         string               // tmux prefix の bubbletea 表記 (例 "ctrl+t")。"" = tmux 外/不明で機能オフ
+	scratchClient      string               // glogx を開いた tmux クライアント (scratch セッションに居るときだけ。"" = scratch の外)
+	scratchPrefixArmed bool                 // 直前のキーが prefix で、次の t / C-t で scratch を閉じる
+	verbatim           []Line               // git log 実出力の取り込み行 (nil = 自前レンダリング)
 
 	// usage オーバーレイ (右上に Claude Code の /usage 残量を重ねる)。ユーザー要望 2026-07-21。
 	// 状態と描画は usageview.UsageOverlay (internal/usageview/usage_overlay.go) に切り出し、ここは 1 フィールドだけ持つ。
