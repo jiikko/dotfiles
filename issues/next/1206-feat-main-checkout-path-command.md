@@ -1,1 +1,0 @@
-../1206-feat-main-checkout-path-command.md
