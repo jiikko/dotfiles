@@ -1,0 +1,1 @@
+../1209-research-bash32-exit-trap-hides-nounset-death.md
