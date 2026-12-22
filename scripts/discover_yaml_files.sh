@@ -20,13 +20,11 @@ cd "$(dirname "$0")/.." || exit 1
 #   vendor     : 取り込んだ第三者のコード (こちらの規約を当てる対象ではない)
 #   node_modules / tmp : 生成物・作業領域 (tmp は ~/.gitignore_global で ignore)
 #   .claude/worktrees  : pro-con が作る worktree (.gitignore)。中身は別の checkout の写しで、他のセッションの
-#                        作業途中を含む。CI の checkout には無いので、手元だけ数が膨らむ。中へは降りない (prune)
-found=$(find . -path ./.claude/worktrees -prune -o \( -name '*.yml' -o -name '*.yaml' \) -type f \
-  -not -path './.git/*' \
-  -not -path '*/vendor/*' \
-  -not -path '*/node_modules/*' \
-  -not -path './tmp/*' \
-  -print \
+#                        作業途中を含む。CI の checkout には無いので、手元だけ数が膨らむ
+# 🚨 `-not -path` にしない (prune で除く)。結果からは消えても find は中を歩き、Makefile が起動のたびに呼ぶので、
+#    作業ファイルの溜まった tmp/ があると、どの target も始まるまで待つ
+found=$(find . \( -path ./.claude/worktrees -o -path ./.git -o -path ./tmp -o -name vendor -o -name node_modules \) -prune -o \
+  \( -name '*.yml' -o -name '*.yaml' \) -type f -print \
   | sed 's|^\./||' | sort) || { printf '__DISCOVERY_FAILED__\n'; exit 1; }
 
 if [ -z "$found" ]; then

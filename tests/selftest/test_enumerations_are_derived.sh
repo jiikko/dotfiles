@@ -48,6 +48,18 @@ else
   fi
 fi
 
+# 除いた dir の中へ降りないこと。読めない dir を置き、find が触れると stderr に出るのを見る
+fx=$(mktemp -d "${TMPDIR:-/tmp}/yaml-discover.XXXXXX") || exit 1
+locked=("$fx/tmp/locked" "$fx/.git/locked" "$fx/a/vendor/locked" "$fx/a/node_modules/locked" "$fx/.claude/worktrees/locked")
+mkdir -p "$fx/scripts" "${locked[@]}"
+cp scripts/discover_yaml_files.sh "$fx/scripts/"
+touch "$fx/a/x.yml" "$fx/tmp/y.yml"
+chmod 000 "${locked[@]}"
+got=$("$fx/scripts/discover_yaml_files.sh" 2>&1)
+chmod 700 "${locked[@]}"
+rm -rf "$fx"
+if [ "$got" = a/x.yml ]; then ok "除いた dir (tmp など) の中を歩かない"; else bad "除いた dir の中を歩いている: $got"; fi
+
 # Makefile が導出を使っていること (列挙へ戻す変更を止める)
 # shellcheck disable=SC2016  # Makefile のリテラル `$(shell …)` を探すので展開させない
 if grep -q 'YAML_FILES := \$(shell scripts/discover_yaml_files.sh)' Makefile; then
