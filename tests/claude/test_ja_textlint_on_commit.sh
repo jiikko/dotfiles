@@ -226,11 +226,18 @@ printf '件名\n' | commit_all "$r"
 run "$r" "git commit -m x"
 has "外部の diff・色の設定があっても足した行を読む" "7:"
 r=$(new_repo)
-( cd "$r" && git config diff.interHunkContext 5 && git config log.showSignature true && printf '# 変えた\n\n前から黙って書いてある。\n\n終わりで潰す。\n' > a.md )
+( cd "$r" && git config diff.interHunkContext 5 && printf '# 変えた\n\n前から黙って書いてある。\n\n終わりで潰す。\n' > a.md )
 printf '件名\n' | commit_all "$r"
 run "$r" "git commit -m x"
-has "離れた hunk をつなぐ設定と署名の表示があっても知らせる" "5:"
+has "離れた hunk をつなぐ設定があっても知らせる" "5:"
 hasnt "つないだ hunk の間の、変えていない行は知らせない" "3:"
+# 署名の行が log と reflog の頭に混ざるのは、署名つきの commit だけ
+r=$(new_repo)
+ssh-keygen -q -t ed25519 -N '' -f "$TMP_ROOT/key"
+( cd "$r" && git config gpg.format ssh && git config user.signingkey "$TMP_ROOT/key.pub" && git config log.showSignature true && git commit -q -S --allow-empty -m '黙って署名する' )
+case "$(git -C "$r" log -1 --format=%B 2>/dev/null)" in 黙って*) ng "前提: 署名の表示が log に混ざっていない" ;; esac
+run "$r" "git commit -S -m x"
+has "署名を表示する設定の、署名つきの commit も知らせる" "1:1 「黙って」"
 r=$(new_repo)
 printf '*.md -diff\n' > "$r/.gitattributes"; printf '\n足して潰す。\n' >> "$r/a.md"; printf '件名\n' | commit_all "$r"
 run "$r" "git commit -m x"
