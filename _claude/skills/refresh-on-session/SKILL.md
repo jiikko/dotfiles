@@ -33,7 +33,11 @@ description: このブランチ、またはこのセッションで書いた差�
 
 ```sh
 common=$(git rev-parse --path-format=absolute --git-common-dir)
-case "$common" in */.git) root=${common%/.git} ;; *) root=$(git rev-parse --show-toplevel) ;; esac   # worktree からでも本体 checkout
+case "$common" in   # worktree からでも本体 checkout
+  */.git) root=${common%/.git} ;;
+  */.git/modules/*) root=$(git --git-dir="$common" rev-parse --show-toplevel) ;;   # submodule
+  *) root=$(git rev-parse --show-toplevel) ;;
+esac
 branch=$(git symbolic-ref --short -q HEAD)
 if [ "$mode" = branch ] && [ -n "$branch" ]; then
   d="$root/tmp/refresh-on-session/branch-$(printf '%s' "$branch" | tr '/ ' '__')"

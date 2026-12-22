@@ -127,11 +127,16 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 - **モードによらず、`<対象の tree>`・`<repo>`・`<対象の最も新しい commit>` の 3 つを控える** (以降はリテラルで使う):
   - `<対象の tree>`: レビューする変更がある checkout の toplevel (`git rev-parse --show-toplevel`)。worktree で作業したならその worktree。commit が対象で、その worktree が統合されて既に消えていれば本体の checkout
   - `<repo>`: worktree を足す・外す本体の checkout。対象の tree ではなく本体にする (レビューの間に、作業した worktree が統合されて消えることがある)。
-    bare の repo・submodule (common-dir が `.git/modules/<名前>`) など `--git-common-dir` の親が checkout でないときは、`git -C <対象の tree> worktree list` の 1 行目を使う
+    submodule は common-dir が `.git/modules/<名前>` で、その親も `worktree list` の 1 行目も checkout ではないので、下のコマンドの 2 つ目の枝で求める。bare の repo などは `worktree list` の 1 行目を使う
   - `<対象の最も新しい commit>`: 対象の tree で解決した sha。`HEAD` や branch 名のまま渡さない (`<repo>` で解決すると本体の HEAD になる)。未コミット変更なら対象の tree の HEAD
   ```bash
   git -C <対象の tree> rev-parse --show-toplevel
-  repo="$(git -C <対象の tree> rev-parse --path-format=absolute --git-common-dir)"; repo="${repo%/.git}"; echo "$repo"
+  common="$(git -C <対象の tree> rev-parse --path-format=absolute --git-common-dir)"
+  case "$common" in
+    */.git) echo "${common%/.git}" ;;
+    */.git/modules/*) git --git-dir="$common" rev-parse --show-toplevel ;;
+    *) git -C <対象の tree> worktree list --porcelain | sed -n '1s/^worktree //p' ;;
+  esac
   git -C <対象の tree> rev-parse <commit・{target}・未コミット変更なら HEAD>
   ```
 - **commit / 基点付き差分が対象なら、`<対象の最も新しい commit>` で読み取り用の worktree を切り、読むだけの周 (検出の s・v1・sol・gap) にはそこを読ませる** (`codex-run -C <work>/src`)。
