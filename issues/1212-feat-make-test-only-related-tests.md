@@ -20,7 +20,8 @@ tests/zshrc 998 / tests/bin 523 / tests/claude 465 / tests/devtool 213 / tests/i
 - `make test-full`: 今の `make test` と同じ全部入り。CI は今までどおり全体を回す
 - 共通の部品 (Makefile・tests/lib・bin/lib など) を変えたとき・関係を決められないファイルがあるときは、全部に切り替える
 - `bin/land` は、関係する分の `make test` が緑なら通す
-- 受け入れる失敗: 関係を拾い損ねた赤が master に載り、push の後の CI で気づくことがある
+- 受け入れる失敗: 関係を拾い損ねた赤が master に載り、push の後の CI で気づくことがある。
+  これが成り立つのは CI がそのテストを起動するときだけなので、CI の `paths` にも無い依存は、先に `paths` へ足す (下の「反証レビュー」の 1)
 
 ## 過去の CI の赤での見逃し (2026-12-22 に集計。Fable のサブエージェントが数え、見逃し 2 件は git と dry-run で確かめ直した)
 
@@ -43,10 +44,19 @@ tests/zshrc 998 / tests/bin 523 / tests/claude 465 / tests/devtool 213 / tests/i
 
 - **差の起点**: `git merge-base HEAD origin/<push 先のブランチ>` (land の分岐点と同じ式)。そこから、未 commit・未追跡を含む作業ツリー全体の木まで (`verified_trees.sh tree` と同じ取り方)
 - **依存の持ち方**: テスト 1 本の単位で、本文が名指すファイルを機械で導く (変えた道具を呼ぶ道具まで 1 段)。加えて少数の規則と、テストの中の 1 行の宣言
-  - 規則: ディレクトリを数え上げるテストは、その中のファイルが変わったら回す / `src/<m>` は m と replace で m を使う module・unused・dupscan gate / `_claude/` は `tests/claude` 全部 / `issues/` は `tests/issues` 全部
+  - 規則: ディレクトリを数え上げるテストは、その中のファイルが変わったら回す / `src/<m>` は m と replace で m を使う module・unused・dupscan gate / `_claude/` は `tests/claude` 全部 / `issues/` は `tests/issues` 全部 /
+    `zshlib/` と `tests/zshrc` は `tests/zshrc` を丸ごと / `vendor/tmux-plugins` は `tests/tmux`、`vendor/nvim-plugins` は `tests/nvim` /
+    `_tmux.conf` が読み込みのときに起こす script (if-shell・run-shell) は、conf を読み込むテストまで辿る
+  - Go の module が `src/` の外や別の module を読む依存は、`.github/workflows/src_<m>.yml` の `paths` を出典にする (手元と CI で一覧を 2 つ持たない)。
+    `src/**/*_test.go` の `..` の参照のうち、module の外に実在するものが `paths` に無ければ lint で落とす
 - **毎回回す**: `test-lint` 全部と `test-syntax` (本物の赤 13 件のうち 3 件が lint)
-- **全部に切り替える**: 共通の部品 (Makefile・make/・tests/lib・bin/lib・runner と gate の道具・選び方の道具自身)・名指すテストが 0 本の道具・起点を決められないとき。理由を 1 行出す。直近 400 commit で 15 回
-- **差が空のとき**: lint だけを回し、「差が無い。全部は `make test-full`」と出す。設計の案は全部だったが、手元で全部を流さないという決定に合わせた
+- **全部に切り替える**: 共通の部品 (Makefile・make/・tests/lib・bin/lib・runner と gate の道具・選び方の道具自身)・名指すテストが 0 本の道具・起点を決められないとき。理由を 1 行出す。直近 400 commit で 15 回。
+  共通の部品の一覧は symlink の実体まで解決して照らす (`bin/lib/uint.sh` の実体は `devtool/lib/` にある)。選び方の道具・runner・`verified_trees.sh` を変えたときは `make test-self` も要る
+- **選ぶ時点**: serial-run の列を抜け、木の指紋を取った後に選ぶ。列に並ぶ前に選ぶと、待つ間の編集が選択に入らないまま緑になる
+- **一覧の渡し方**: 入口で一覧の変数を必ず消してから作る。`test` の label を書く直前にも、一覧で絞られていないことを確かめる (シェルに残った変数で、一部だけの run が全部と記録されるのを防ぐ)
+- **走った証拠**: 選んだ一覧と、runner が結果を出した一覧を集合で突き合わせ、欠けたら赤。並列・直列・bats のどれも同じ。消したテストは一覧に入れない。選んだテストが全部 skip なら記録しない
+- **差が空のとき**: lint だけを回し、「差が無い。全部は `make test-full`」と出す。設計の案は全部だったが、手元で全部を流さないという決定に合わせた。この run は `test-scope:` を記録しない
+  (記録すると、続けて issues の md だけを commit した木が「文書だけの差」で通り、`tests/issues` が一度も回らない)
 - **記録と land**: 部分の緑は `test-scope:<起点の木>` の label で書き、land は「push する木に、分岐点の木の label がある」で通す。選んだ木と記録する木が違えば記録しない。
   記録の木との差が文書だけで通す判定は、起点の木どうしの差も文書だけのときに限る。今の `test` の label で書くと、別の起点の緑を通してしまう
 - **代わりの組は残す** (`make test` が別の理由で赤い日に、Go の module だけを確かめて land する口。消すかは切り替えの後に決める)
@@ -58,14 +68,34 @@ tests/zshrc 998 / tests/bin 523 / tests/claude 465 / tests/devtool 213 / tests/i
 - テストが開いたファイルを実測で記録する: macOS に strace が無く、shell・Go・nvim をまたぐ道具を新しく作ることになる
 - `origin/master` の先端や最後に緑だった木からの差: 他人の commit の逆向きが混ざる、または land が照合する範囲と食い違う
 
-短縮の見込み (見積もり。実測ではない): 並列で走るテストの所要の合計が平均 618 秒 (全部の 23%)。直列のテスト・Go・lint・通しの時間は入っていない。
+## 反証レビュー (2026-12-22、実装の前。opus 1 体)
+
+P1 5 件・P2 7 件・P3 4 件。P1 は 5 件とも根拠をコードで確かめ、上の設計に入れた。
+
+1. `src/` の外を読む Go のテストが選ばれない。`_tmux.conf`・`scripts/tmux_scratch_popup.sh` → `src/glogx/tui_actions_test.go` と、`src/lockman` → `src/pro-con/dispatcher/runlock_test.go` の 2 組は
+   CI の `paths` にも無く、今は全部入りの `make test` だけが見ている
+2. `zshlib/` は source が 2 段以上つながり、1 段の辿りでは本命のテストに届かない (`_concat_helpers.zsh` を壊して、選ばれない `test_concat_time_base.sh` が赤になるのを実測)
+3. `tests/issues/test_issue_path_refs_not_stale.sh` は repo 全体を grep するのに、毎回回す宣言の一覧に無かった (README.md に 1 行足して赤になるのを実測)。宣言の lint は、このテストを必ず見つけられることを自分で確かめる
+4. 一覧を環境変数で渡すと、残った変数で一部だけの run が `test` と記録される
+5. 列に並ぶ前に選ぶと、待つ間の編集を見ない
+
+P2 (差が空の run の記録・symlink の実体・`_tmux.conf` の if-shell・vendor・宣言を切り替えより後に回さない・0 件や一部だけの緑・道具を変えたときの `test-self`) も全部入れた。
+P3 は、land が候補の木を集める所で `test-scope:` を拾うことと、試作と設計の食い違いの修正を実装のときに直す。`bin/` の変更は 50 本以上が選ばれて短くなりにくいが、絞ると見逃しが増えるので受け入れる。
+
+壊せなかった所 (コードを読んだだけで、実験はしていない): rebase・amend・merge-base の移動・起点の木の一致・make の命令行での変数の上書きで、検査していない木が通る手順。
+
+採らなかった案: 全部を dir 単位で選ぶ。`bin/` では差が小さい見込みだが `src/`・`_claude/`・`scripts/` の辿りは残るので、1 段の辿りで届かない `zshlib/` だけを dir 単位にした。
+
+短縮の見込み (見積もり。実測ではない。レビューの反映の前の設計で数えた値で、`zshlib/` の変更ではこれより長くなる): 並列で走るテストの所要の合計が平均 618 秒 (全部の 23%)。直列のテスト・Go・lint・通しの時間は入っていない。
 
 ## 進め方
 
-どの段階も単独で緑になる。利用者の動きが変わるのは 4 だけ。
+どの段階も単独で緑になる。利用者の動きが変わるのは 4 だけ。4 は、3 が本体の checkout に入ってから出す (land は本体のものが動くので、先に 4 が入ると正しく検査した木も止まる)。
 
 - [x] 過去の CI の赤で、見逃しを数える
 - [x] 設計
+- [x] 設計の反証レビュー
+- [ ] 0. CI の `paths` に無い 2 組を足し、`..` の参照と `paths` の食い違いを落とす lint を置く (`make test` を絞るかと関係なく要る)
 - [ ] 1. 選び方の道具 (選んだもの・選んだ理由を出す) とそのテスト。`make test-changed` もこれを通す。上の集計をこの道具でやり直す
 - [ ] 2. runner に対象の一覧を渡せるようにし、`make test-full` を足す
 - [ ] 3. `verified_trees.sh` と `bin/land` の照合
