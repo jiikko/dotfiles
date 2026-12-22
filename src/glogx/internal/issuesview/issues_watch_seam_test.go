@@ -107,6 +107,60 @@ func TestIssuesWatchEventPathWithoutFsnotify(t *testing.T) {
 	}
 }
 
+// 1 回の保存で届くイベントは 1 回だけなので、その後の確認は viewer が自分で起こす。保険のポーリング (30s) が
+// 予約済みの平常時でも、イベントもポーリングも来ないまま確認が届いて一覧に反映される。
+func TestIssuesWatchReflectsSingleSaveWithoutWaitingForIdlePoll(t *testing.T) {
+	testenv.FakeWatcherSeam(t)
+	root, path := issuesviewtest.WatchTree(t, "# 001 feat: 編集前\n")
+	v := openedWatchView(t, root, path)
+	requireFake(t, v)
+	if !v.watch.PollArmed {
+		t.Fatal("前提が崩れた: 保険のポーリングが予約されていない")
+	}
+
+	issuesviewtest.WriteIssue(t, path, "# 001 feat: 編集後\n", time.Now())
+	event := observeIssues(v)
+	event.fromEvent = true
+	msgs := make(chan tea.Msg, 8)
+	runWatchChains(t, v.HandleWatch(event), msgs)
+
+	msg, ok := testwait.Recv(t, "確認の観測が届かない", msgs, testwait.Within(5*time.Second)).(IssuesWatchMsg)
+	if !ok || !msg.verify {
+		t.Fatalf("確認の観測ではない: %+v", msg)
+	}
+	reload := v.HandleWatch(msg)
+	if !v.watch.PollArmed {
+		t.Fatal("確認の観測で保険のポーリングの札まで降ろした (ポーリングが二重になる)")
+	}
+	v.Receive(drainScanMsg(t, reload))
+	if got := v.rows[0].Display(); got != "feat: 編集後" {
+		t.Fatalf("保存が一覧に反映されていない: %q", got)
+	}
+}
+
+// 確認は同時に 1 本だけで、変化が片付いたら張らない (viewer を開いている間ずっと 300ms ごとに stat しない)。
+func TestIssuesWatchVerifyIsSingleFlightAndStops(t *testing.T) {
+	testenv.FakeWatcherSeam(t)
+	root, path := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
+	v := openedWatchView(t, root, path)
+	if v.verifyCmd() != nil {
+		t.Fatal("変化が無いのに確認を予約した")
+	}
+	before := observeIssues(v)
+	v.watch.pending = "変化"
+	if v.verifyCmd() == nil {
+		t.Fatal("安定待ちなのに確認を予約しない")
+	}
+	if v.verifyCmd() != nil {
+		t.Fatal("確認を二重に予約した")
+	}
+	before.verify = true
+	v.HandleWatch(before) // 元へ戻った
+	if v.watch.pending != "" || v.watch.verifyArmed {
+		t.Fatalf("変化が片付いたのに確認が残っている: pending=%q armed=%v", v.watch.pending, v.watch.verifyArmed)
+	}
+}
+
 // 回帰 (リーク監査 2026-08-01) を CI でも走らせる版: ポーリング由来の観測でイベント待ちの札まで
 // 降ろすと、観測 1 回につきイベント待ちの goroutine が 1 本積み上がる。
 //

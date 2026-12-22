@@ -54,6 +54,8 @@ type IssuesWatchMsg struct {
 	// goroutine が居るのに evArmed が false になり、single-flight をすり抜けて 2 本目が張られる
 	// (観測 1 回につき goroutine が 1 本ずつ積み上がる)。
 	fromEvent bool
+	// verify は発行元が安定の確認 (verifyCmd) か。降ろす札はイベント・ポーリングのどちらでもなく verifyArmed。
+	verify bool
 	// gen は観測を発行した世代。閉じ → 開き直しで増える (stopWatch)。🚨 これが無いと、閉じる前に
 	// 張った古いチェーンの closed が、開き直して作った**新しい** watcher を閉じてしまう
 	// (以降イベントが来ずポーリングだけに縮退する。無音ではないが即時性を静かに失う)。
@@ -74,14 +76,17 @@ type issuesWatch struct {
 
 	seen    string // 反映済みの指紋 ("" = 次の観測を基準にする)
 	pending string // 変化を検出したが、書きかけを避けるため安定を待っている指紋
+	// verifyArmed は安定の確認を予約済みか。🚨 確認を保険のポーリングの周期を縮める形で兼ねさせない:
+	// 平常時はポーリングが 30s 先で予約済みで、PollCmd は二重に張らないので、縮めた周期は次の 30s まで使われない。
+	verifyArmed bool
 }
 
-// watchCmd は次の観測を予約する (イベント待ち + 保険のポーリング)。viewer を閉じている /
+// watchCmd は次の観測を予約する (イベント待ち + 保険のポーリング + 安定待ちの間だけの確認)。viewer を閉じている /
 // 既に張っているチェーンは nil を返して増やさない。
 //
 // 観測対象のパスは値で捕捉する: Issue はポインタで共有されるので、goroutine から構造体を読むと
 // View 側の読み取りと競合する (scanCmd と同じ規律)。
-func (v *IssuesView) watchCmd() tea.Cmd { return tea.Batch(v.eventCmd(), v.pollCmd()) }
+func (v *IssuesView) watchCmd() tea.Cmd { return tea.Batch(v.eventCmd(), v.pollCmd(), v.verifyCmd()) }
 
 // startWatch は監視対象のディレクトリを fsnotify へ登録する (スキャン結果が届くたびに呼ぶ)。
 //
@@ -150,17 +155,25 @@ func (v *IssuesView) pollCmd() tea.Cmd {
 	})
 }
 
-// pollInterval は保険の周期。変化を見つけた後は安定の確認と保留の再挑戦のために短くし、
-// イベントが来ない環境 (watcher を作れなかった) では唯一の経路になるので上げる。
-func (v *IssuesView) pollInterval() time.Duration {
-	switch {
-	case v.watch.pending != "":
-		return issuesWatchVerifyPoll
-	case v.watch.W == nil:
-		return issuesWatchBlindPoll
-	default:
-		return issuesWatchIdlePoll
+// verifyCmd は変化を見つけた後の確認 (安定待ち・反映の保留の再挑戦)。安定待ちの指紋がある間だけ、1 本だけ張る。
+func (v *IssuesView) verifyCmd() tea.Cmd {
+	if !v.shown || v.watch.pending == "" || v.watch.verifyArmed {
+		return nil
 	}
+	v.watch.verifyArmed = true
+	gen := v.watch.Gen
+	dirs, paths := v.watchTargets()
+	return tea.Tick(issuesWatchVerifyPoll, func(time.Time) tea.Msg {
+		return IssuesWatchMsg{fp: issuesFingerprint(dirs, paths), verify: true, gen: gen}
+	})
+}
+
+// pollInterval は保険の周期。イベントが来ない環境 (watcher を作れなかった) では唯一の経路になるので上げる。
+func (v *IssuesView) pollInterval() time.Duration {
+	if v.watch.W == nil {
+		return issuesWatchBlindPoll
+	}
+	return issuesWatchIdlePoll
 }
 
 // watchTargets は指紋の対象を値のコピーで返す (goroutine へ渡すため)。
@@ -274,10 +287,14 @@ func (v *IssuesView) HandleWatch(msg IssuesWatchMsg) tea.Cmd {
 		v.watch.DropDeadWatcher(false)
 		return v.watchCmd()
 	}
-	// 指紋つきの観測はイベント経路とポーリング経路の両方から来る。降ろすのは届けたチェーンの札だけ
+	// 指紋つきの観測はイベント・ポーリング・確認の 3 経路から来る。降ろすのは届けたチェーンの札だけ
 	// (理由は fswatch.Chain.release。平常時のポーリングは 30s 周期なので、両方降ろすと viewer を
 	// 開きっぱなしにするだけで goroutine が増え続ける)
-	v.watch.Release(msg.fromEvent)
+	if msg.verify {
+		v.watch.verifyArmed = false
+	} else {
+		v.watch.Release(msg.fromEvent)
+	}
 	if !v.shown {
 		v.StopWatch() // 閉じたら watcher ごと畳む (fd を残さない)
 		return nil
@@ -305,7 +322,7 @@ func (v *IssuesView) HandleWatch(msg IssuesWatchMsg) tea.Cmd {
 //   - URL ピッカーは本文の URL 集合を握っているので、下から差し替えると選択が別 URL に化ける
 //   - 引き出しの開閉アニメ中は、着地までレイアウトが動いている
 //
-// どちらも数百 ms で終わるので、pollInterval が短くなって次の周期で反映される。
+// どちらも終われば、確認 (verifyCmd) の次の周期で反映される。
 func (v *IssuesView) reloadDeferred() bool {
 	return v.urlPick.active || v.drawer.animating(app.TimeNow())
 }
