@@ -193,6 +193,33 @@ func BenchmarkLiveUpdateAllChangedHugeFolder(b *testing.B) {
 	})
 }
 
+// BenchmarkRippleFrameHugeFolder は、開いた巨大なフォルダの全部の項目が光っている間の 1 フレーム (Advance + View)。
+// 光っている子は画面の外でも配置されるので、止まった画面 (BenchmarkViewHugeFolder) と違い件数に比例する。
+// 時計は止めてあるので光は消えず、どのフレームも同じ明るさで回る。
+func BenchmarkRippleFrameHugeFolder(b *testing.B) {
+	eachHugeSize(b, func(b *testing.B, m *Model) {
+		big := m.cur.parent
+		names := make([]string, 0, len(big.kids))
+		for _, k := range big.kids {
+			names = append(names, k.raw)
+		}
+		m.applyChange(dirChange{dir: big.abs, changed: names})
+		at := m.lastAdv
+		frame := func() {
+			at = at.Add(16 * time.Millisecond)
+			m.Advance(at)
+			_ = m.View()
+		}
+		for range 5 { // 光った子を配置し終えるまでのフレーム (配置の確保) を測る区間から外す
+			frame()
+		}
+		b.ResetTimer()
+		for range b.N {
+			frame()
+		}
+	})
+}
+
 // BenchmarkFinderRefilter は `/` で上限 (10 万件) まで集めた候補を、語を打ち替えて絞り直す 1 打鍵。語ごとに一致する割合が違う
 // (t はほぼ全部・zzzz は 0 件・Model は大文字小文字を区別する)。パスは深さ 1〜7 の作りもの (種は固定)。
 func BenchmarkFinderRefilter(b *testing.B) {

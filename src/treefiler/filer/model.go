@@ -1411,6 +1411,8 @@ func (m *Model) drawLines(c *canvas, now map[*node][2]int, ox, oy, ch int) {
 // drawRippleElbows は光っている項目から親への肘を、名前より半段先の明るさで光らせる (spec §4.4 の肘)。
 // 範囲は親のラベルの右端から子の手前まで・親の行から子の行までで、その中の親の行・子の行・縦の成分を持つ線のセル。
 func (m *Model) drawRippleElbows(c *canvas, grid lineGrid, now map[*node][2]int, ox, oy, ch int) {
+	rows := min(ch, c.h)
+	var bands map[[2]int]*elbowBand
 	for n := range m.ripples {
 		g := m.glowAt(n, rippleStep/2)
 		np, ok := now[n]
@@ -1424,19 +1426,71 @@ func (m *Model) drawRippleElbows(c *canvas, grid lineGrid, now map[*node][2]int,
 		// 画面に見えている行と桁に切ってから回す: 外のセルは c.at が捨てる。切らないと、巨大なフォルダの子が一斉に光ったとき
 		// (touch * / unzip) i 番目の子が i 行を回し、1 フレームが子の数の 2 乗の map 参照になる (3000 件で 1 フレーム 150ms)
 		x0, x1 := max(pp[0]+m.labelWidth(n.parent), ox), min(np[0]-1, ox+c.w-1)
-		y0, y1 := max(min(pp[1], np[1]), oy), min(max(pp[1], np[1]), oy+min(ch, c.h)-1)
+		y0, y1 := max(min(pp[1], np[1]), oy), min(max(pp[1], np[1]), oy+rows-1)
+		if x0 > x1 || y0 > y1 {
+			continue
+		}
+		// 格子をセルごとに引くのは桁の範囲と行の組ごとに 1 回にする: 同じ親の子は同じ桁の範囲を使い、画面の外まで続く兄弟は
+		// 見えている行を全部回すので、子ごとに引くと 1 フレームが「光った子の数 × 画面の行 × 桁」の map 参照になる
+		b := bands[[2]int{x0, x1}]
+		if b == nil {
+			if bands == nil {
+				bands = map[[2]int]*elbowBand{}
+			}
+			b = newElbowBand(rows)
+			bands[[2]int{x0, x1}] = b
+		}
+		t := 0.9 * g
 		for y := y0; y <= y1; y++ {
-			for x := x0; x <= x1; x++ {
-				lc, ok := grid[[2]int{x, y}]
-				if !ok || (y != pp[1] && y != np[1] && lc.mask&(dirUp|dirDown) == 0) {
-					continue
-				}
-				if p := c.at(x-ox, y-oy); p != nil && y-oy < ch {
-					p.fg = mix(p.fg, cRipple, 0.9*g)
+			ends := y == pp[1] || y == np[1]
+			for _, e := range b.row(c, grid, x0, x1, ox, oy, y) {
+				if ends || e.vert {
+					e.p.fg = mix(e.p.fg, cRipple, t)
 				}
 			}
 		}
 	}
+}
+
+// elbowCell は肘の光が通りうる線のセル (画面のセルと、縦の成分を持つか)。
+type elbowCell struct {
+	p    *cell
+	vert bool
+}
+
+// elbowBand は 1 つの桁の範囲にある線のセルを、画面の行ごとに覚えたもの (1 フレームの間だけ)。
+// 行は使うときに引く: 親がばらばらの光 (桁の範囲を共有しない) で、使わない行まで引かない。
+type elbowBand struct {
+	start, end []int // 行ごとの cells の範囲 (まだ引いていない行は start が負)
+	cells      []elbowCell
+}
+
+func newElbowBand(rows int) *elbowBand {
+	b := &elbowBand{start: make([]int, 2*rows)}
+	b.start, b.end = b.start[:rows], b.start[rows:]
+	for i := range b.start {
+		b.start[i] = -1
+	}
+	return b
+}
+
+// row は y の行の、桁 x0〜x1 にある線のセル。
+func (b *elbowBand) row(c *canvas, grid lineGrid, x0, x1, ox, oy, y int) []elbowCell {
+	r := y - oy
+	if b.start[r] < 0 {
+		b.start[r] = len(b.cells)
+		for x := x0; x <= x1; x++ {
+			lc, ok := grid[[2]int{x, y}]
+			if !ok {
+				continue
+			}
+			if p := c.at(x-ox, r); p != nil {
+				b.cells = append(b.cells, elbowCell{p, lc.mask&(dirUp|dirDown) != 0})
+			}
+		}
+		b.end[r] = len(b.cells)
+	}
+	return b.cells[b.start[r]:b.end[r]]
 }
 
 func (m *Model) drawNames(c *canvas, pos map[*node]place, ox, oy, ch int) {
