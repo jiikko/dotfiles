@@ -5,6 +5,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jiikko/dotfiles/src/tuikit/sgr"
 )
@@ -192,5 +193,22 @@ func TestLangLooksUpLexerOncePerLanguage(t *testing.T) {
 	}
 	if calls["no-such-language"] != 1 || calls["go"] != 1 {
 		t.Fatalf("lexer を引いた回数 = %v, どちらも 1 回のはず", calls)
+	}
+}
+
+// 終わらない lexer でも戻り、行は素のまま出る。戻らない退行はこのテストの時間切れとして出る。
+func TestLangReturnsWhenLexerNeverEnds(t *testing.T) {
+	for _, lang := range []string{"jungle", "jsonata"} {
+		const code = "x = 1 /* y"
+		done := make(chan string, 1)
+		go func() { done <- Lang(lang, code) }()
+		select {
+		case got := <-done:
+			if got != code {
+				t.Errorf("%s: 素のまま出ていない: %.80q", lang, got)
+			}
+		case <-time.After(10 * time.Second): // hang guard
+			t.Fatalf("%s: 色付けが戻らない", lang)
+		}
 	}
 }

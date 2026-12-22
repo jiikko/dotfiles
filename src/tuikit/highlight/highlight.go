@@ -101,7 +101,7 @@ func Lang(lang, code string) string {
 //
 // Lang は行ごとに呼ばれるが、lexers.Get は名前と別名で決まらない言語だと、全 lexer のファイル名の型と照合する (1 回に約 4ms)。
 // 知らない言語のフェンス (閉じ忘れで後ろの本文まで含む形もある) が、行数の分だけそれを払わないようにする。
-// 鍵は開いた文書のフェンスの言語名だけなので、上限は置かない。
+// 鍵は開いた文書のフェンスの言語名だけなので、上限は置かない。lang は文書の部分文字列で、そのまま鍵にすると文書全体が残るので写す。
 var langLexers sync.Map
 
 // lookupLexer はテストが引いた回数を数える口。
@@ -113,7 +113,7 @@ func lexerForLang(lang string) chroma.Lexer {
 		return lex
 	}
 	lex := lookupLexer(lang)
-	langLexers.Store(lang, lex)
+	langLexers.Store(strings.Clone(lang), lex)
 	return lex
 }
 
@@ -231,7 +231,13 @@ func codeLine(lex chroma.Lexer, code string) string {
 	}
 	var b strings.Builder
 	b.Grow(len(code) * 2)
+	// 1 行から出るトークンは行の長さを大きくは超えない。超えたら終わらない lexer とみなして素通しする: chroma v2.27.0 の
+	// JSONata と Jungle は、行の終わりで同じ位置に留まってトークンを出し続ける (呼び出し側は描画の中なので画面が固まる)。
+	rest := 4*len(code) + 64
 	for token := it(); token != chroma.EOF; token = it() {
+		if rest--; rest < 0 {
+			return code
+		}
 		v := strings.TrimRight(token.Value, "\n")
 		if v == "" {
 			continue

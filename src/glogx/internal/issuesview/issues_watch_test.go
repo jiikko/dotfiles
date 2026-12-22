@@ -17,6 +17,11 @@ import (
 	"github.com/jiikko/dotfiles/src/testwait"
 )
 
+// verified は msg と同じ指紋を、それを待って予約した確認 (verifyCmd) が届けた形にする。
+func verified(msg IssuesWatchMsg) IssuesWatchMsg {
+	return IssuesWatchMsg{fp: msg.fp, verify: true, expect: msg.fp, gen: msg.gen}
+}
+
 // openedWatchView は「viewer を開いてスキャン結果を受け取り、見張りの基準も取れた」状態を作る。
 func openedWatchView(t *testing.T, root, path string) *IssuesView {
 	t.Helper()
@@ -52,7 +57,7 @@ func TestIssuesWatchReloadsAfterExternalEdit(t *testing.T) {
 	if v.watch.pending == "" {
 		t.Fatal("変化が安定待ちに入っていない")
 	}
-	cmd := v.HandleWatch(changed) // 同じ指紋 = 安定した
+	cmd := v.HandleWatch(verified(changed)) // 確認でも同じ指紋 = 安定した
 	if cmd == nil {
 		t.Fatal("安定した変化で取り直しの Cmd が返らない")
 	}
@@ -153,7 +158,7 @@ func TestIssuesWatchReloadsOpenBody(t *testing.T) {
 	issuesviewtest.WriteIssue(t, path, "# 001 feat: x\n\n本文の第 2 版。\n", time.Now())
 	changed := observeIssues(v)
 	v.HandleWatch(changed)
-	cmd := v.HandleWatch(changed)
+	cmd := v.HandleWatch(verified(changed))
 	if cmd == nil {
 		t.Fatal("本文の変化で取り直しの Cmd が返らない")
 	}
@@ -194,15 +199,18 @@ func TestIssuesWatchDefersWhileURLPickerOpen(t *testing.T) {
 	issuesviewtest.WriteIssue(t, path, "# 001 feat: x\n\nhttps://example.com/b\n", time.Now())
 	changed := observeIssues(v)
 	v.HandleWatch(changed)
-	if cmd := v.HandleWatch(changed); cmd == nil {
+	if cmd := v.HandleWatch(verified(changed)); cmd == nil {
 		t.Fatal("次の観測が予約されない")
 	}
 	if v.watch.pending == "" {
 		t.Fatal("ピッカーを開いている間は反映を保留する (pending が消えた = 反映した)")
 	}
+	if !v.watch.verifyArmed {
+		t.Fatal("保留の間に、再挑戦の確認が予約されていない")
+	}
 	// 閉じたら次の周期で反映する
 	v.urlPick = urlPicker{}
-	cmd := v.HandleWatch(changed)
+	cmd := v.HandleWatch(verified(changed))
 	if cmd == nil {
 		t.Fatal("ピッカーを閉じた後も反映されない")
 	}
@@ -220,14 +228,14 @@ func TestIssuesWatchDefersWhileDrawerAnimating(t *testing.T) {
 	issuesviewtest.WriteIssue(t, path, "# 001 feat: x\n\n第 2 版。\n", time.Now())
 	changed := observeIssues(v)
 	v.HandleWatch(changed)
-	if cmd := v.HandleWatch(changed); cmd == nil {
+	if cmd := v.HandleWatch(verified(changed)); cmd == nil {
 		t.Fatal("次の観測が予約されない")
 	}
 	if v.watch.pending == "" {
 		t.Fatal("アニメ中は反映を保留する (pending が消えた = 反映した)")
 	}
 	v.drawer.finish() // 着地したら次の周期で反映する
-	if cmd := v.HandleWatch(changed); cmd == nil {
+	if cmd := v.HandleWatch(verified(changed)); cmd == nil {
 		t.Fatal("着地後も反映されない")
 	}
 	if v.watch.pending != "" {
@@ -349,7 +357,9 @@ func TestIssuesWatchCatchesEditRacingTheBaseline(t *testing.T) {
 
 	// 以降どれだけ観測しても指紋は「編集後」で一定なので、基準取りで吸収されると二度と気づけない。
 	for range 3 {
-		v.HandleWatch(observeIssues(&v))
+		observed := observeIssues(&v)
+		v.HandleWatch(observed)
+		v.HandleWatch(verified(observed))
 	}
 	if !v.scanning {
 		t.Fatal("スキャンと基準取りの間に入った編集を取りこぼした (一覧が編集前のまま固まる)")
@@ -378,8 +388,8 @@ func TestIssuesWatchReloadsFromRealEvent(t *testing.T) {
 	if msg.fp == v.watch.seen {
 		t.Fatal("イベント経路の指紋が変化を捉えていない")
 	}
-	v.HandleWatch(msg)                                  // 1 回目: 安定待ち
-	reload := v.HandleWatch(IssuesWatchMsg{fp: msg.fp}) // 2 回目: 安定 → 取り直し
+	v.HandleWatch(msg)                     // 1 回目: 安定待ち
+	reload := v.HandleWatch(verified(msg)) // 2 回目: 安定 → 取り直し
 	if reload == nil {
 		t.Fatal("イベント由来の変化で取り直しが走らない")
 	}
@@ -633,7 +643,9 @@ func TestIssuesWatchCatchesEditDuringScan(t *testing.T) {
 				t.Fatal("差し込み口が呼ばれない")
 			}
 			for range 3 {
-				v.HandleWatch(observeIssues(&v))
+				observed := observeIssues(&v)
+				v.HandleWatch(observed)
+				v.HandleWatch(verified(observed))
 			}
 			if !v.scanning {
 				t.Fatal("走査の途中に入った変化を取りこぼした (一覧が古いまま残る)")

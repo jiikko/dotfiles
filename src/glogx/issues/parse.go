@@ -659,12 +659,7 @@ func frontMatterToken(line string) string { return strings.TrimSpace(termsafe.Pl
 // 走査・無害化・正規表現マッチが走る。チェックボックスの計数は Body.Progress
 // (issues/body.go) へ移した — issue を開いたときだけ、既にメモリにある全文から数える。
 //
-// 🚨 削れるのは **CPU** で read 量ではない。sc.Buffer(64KB, 1MB) を張っているので
-// 64KB 以下のファイルは初回 Read で全体がバッファに載る = 打ち切っても読むバイト数は同じ
-// (実測: 43KB のファイルで旧 2 read / 新 1 read、どちらも 44,042 バイト)。効いているのは
-// Scan ループ + PlainLine + 正規表現 2 本を全行に掛けるのをやめた分で、実 repo の
-// issues/ (50 件 395KB) で 1,546,027ns/4,155 allocs → 753,285ns/310 allocs。
-// 64KB を超えるファイルでは read も実際に減る。
+// 打ち切りで減るのは、Scan ループ + PlainLine + 正規表現 2 本を全行に掛ける CPU と、初期バッファを超えるファイルの read 量。
 //
 // H1 が無いファイルは打ち切り条件が成立せず EOF まで読む (行数上限は設けない。実測の
 // 最大 issue は 43KB で、素朴な実装を保つ方を採る)。

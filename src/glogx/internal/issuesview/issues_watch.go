@@ -56,6 +56,8 @@ type IssuesWatchMsg struct {
 	fromEvent bool
 	// verify は発行元が安定の確認 (verifyCmd) か。降ろす札はイベント・ポーリングのどちらでもなく verifyArmed。
 	verify bool
+	// expect は確認を予約した時点で安定待ちだった指紋 (確認の観測だけが持つ)。
+	expect string
 	// gen は観測を発行した世代。閉じ → 開き直しで増える (stopWatch)。🚨 これが無いと、閉じる前に
 	// 張った古いチェーンの closed が、開き直して作った**新しい** watcher を閉じてしまう
 	// (以降イベントが来ずポーリングだけに縮退する。無音ではないが即時性を静かに失う)。
@@ -161,10 +163,10 @@ func (v *IssuesView) verifyCmd() tea.Cmd {
 		return nil
 	}
 	v.watch.verifyArmed = true
-	gen := v.watch.Gen
+	gen, expect := v.watch.Gen, v.watch.pending
 	dirs, paths := v.watchTargets()
 	return tea.Tick(issuesWatchVerifyPoll, func(time.Time) tea.Msg {
-		return IssuesWatchMsg{fp: issuesFingerprint(dirs, paths), verify: true, gen: gen}
+		return IssuesWatchMsg{fp: issuesFingerprint(dirs, paths), verify: true, expect: expect, gen: gen}
 	})
 }
 
@@ -270,8 +272,10 @@ func issuesWatchPaths(all []*issues.Issue) []string {
 
 // handleWatch は観測結果を受けて、必要なら取り直しの Cmd を返す (常に次の観測を予約する)。
 //
-// 「変化を検出した次の周期でも同じ指紋なら読む」= 書きかけのファイルを掴まない。エディタの
+// 変化を検出したら、issuesWatchVerifyPoll 後の確認でも同じ指紋のときだけ読む = 書きかけのファイルを掴まない。エディタの
 // tmp+rename なら atomic だが、`>>` で追記するツール (シェルスクリプト・ログ追記) もあるため。
+// 🚨 安定を認めるのは、その指紋を待つために予約した確認だけにする。どの観測でも「pending と同じなら安定」とすると、
+// 別の経路が pending を置いた数 ms 後に届いた観測が、間隔を空けずに安定と認める。
 func (v *IssuesView) HandleWatch(msg IssuesWatchMsg) tea.Cmd {
 	if msg.gen != v.watch.Gen {
 		return nil // 閉じる前に張った古いチェーンの観測 (札も触らない)
@@ -306,7 +310,7 @@ func (v *IssuesView) HandleWatch(msg IssuesWatchMsg) tea.Cmd {
 		v.watch.seen = msg.fp
 	case msg.fp == v.watch.seen:
 		v.watch.pending = "" // 変化なし (安定待ちだったものが元へ戻った場合も含む)
-	case msg.fp != v.watch.pending:
+	case !msg.verify || msg.expect != msg.fp || msg.fp != v.watch.pending:
 		v.watch.pending = msg.fp // 変化を検出。安定を確かめるまで読まない
 	case v.reloadDeferred():
 		// 指紋は安定したが今は読めない (下記)。pending を保って次の周期で再挑戦する

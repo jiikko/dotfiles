@@ -294,7 +294,7 @@ func TestLoadMetaReadsTitleAndFrontMatter(t *testing.T) {
 // なぜ scanner のトークン上限を観測点にするか: 「H1 の後ろに壊れた内容を置いて読まずに
 // 済んでいることを見る」だけでは vacuous になる — h1Re はゴミバイトでエラーにならないので、
 // EOF まで読んでも外から見える差が出ず、打ち切りを外しても green のままになる。時間で
-// 測るのは flaky。LoadMeta は sc.Buffer(64KB, 1MB) を張って sc.Err() を返すので、
+// 測るのは flaky。LoadMeta は sc.Buffer の上限 (loadMetaMaxLine) を張って sc.Err() を返すので、
 // **H1 の後ろに改行なしの 2MB の 1 行**を置けば「EOF まで読む実装は
 // bufio.Scanner: token too long を返す / 打ち切る実装はその行に到達しない」で決定論的に分かれる。
 func TestLoadMetaStopsAtH1(t *testing.T) {

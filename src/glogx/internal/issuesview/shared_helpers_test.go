@@ -67,7 +67,7 @@ func requireFake(t *testing.T, v *IssuesView) *testenv.FakeWatcher {
 // observe は watchCmd と同じ指紋を同期で計算する (tea.Tick を待たずにテストで駆動するため)。
 // 対象集合は production と同じ watchTargets を通す (ここで再実装すると本番とずれる)。
 func observeIssues(v *IssuesView) IssuesWatchMsg {
-	return IssuesWatchMsg{fp: issuesFingerprint(v.watchTargets())}
+	return IssuesWatchMsg{fp: issuesFingerprint(v.watchTargets()), gen: v.watch.Gen}
 }
 
 // scanOf は実ファイルを走査した結果を返す。🚨 中身を再実装せず production の scanIssues を

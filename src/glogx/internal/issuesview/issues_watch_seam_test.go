@@ -96,8 +96,8 @@ func TestIssuesWatchEventPathWithoutFsnotify(t *testing.T) {
 	if msg.fp == v.watch.seen {
 		t.Fatal("イベント経路の指紋が変化を捉えていない")
 	}
-	v.HandleWatch(msg)                                                // 1 回目: 安定待ち
-	reload := v.HandleWatch(IssuesWatchMsg{fp: msg.fp, gen: msg.gen}) // 2 回目: 安定 → 取り直し
+	v.HandleWatch(msg)                     // 1 回目: 安定待ち
+	reload := v.HandleWatch(verified(msg)) // 2 回目: 安定 → 取り直し
 	if reload == nil {
 		t.Fatal("イベント由来の変化で取り直しが走らない")
 	}
@@ -108,11 +108,15 @@ func TestIssuesWatchEventPathWithoutFsnotify(t *testing.T) {
 }
 
 // 1 回の保存で届くイベントは 1 回だけなので、その後の確認は viewer が自分で起こす。保険のポーリング (30s) が
-// 予約済みの平常時でも、イベントもポーリングも来ないまま確認が届いて一覧に反映される。
+// 予約済みの平常時でも、イベントもポーリングも来ないまま確認が届いて一覧に反映される。閉じて開き直した画面でも同じ。
 func TestIssuesWatchReflectsSingleSaveWithoutWaitingForIdlePoll(t *testing.T) {
 	testenv.FakeWatcherSeam(t)
 	root, path := issuesviewtest.WatchTree(t, "# 001 feat: 編集前\n")
 	v := openedWatchView(t, root, path)
+	v.StopWatch()              // 開き直し: 見張りの世代が 1 つ進む
+	testenv.FakeWatcherSeam(t) // 閉じた watcher は使い回せない
+	v.Receive(scanOf(t, root))
+	v.watchCmd()
 	requireFake(t, v)
 	if !v.watch.PollArmed {
 		t.Fatal("前提が崩れた: 保険のポーリングが予約されていない")
@@ -134,6 +138,39 @@ func TestIssuesWatchReflectsSingleSaveWithoutWaitingForIdlePoll(t *testing.T) {
 	}
 }
 
+// 安定と認めるのは、その指紋を待って予約した確認だけ。別の経路の観測が直後に同じ指紋を届けても、書いている途中かもしれない。
+func TestIssuesWatchOnlyItsOwnVerifySettles(t *testing.T) {
+	testenv.FakeWatcherSeam(t)
+	root, path := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
+	v := openedWatchView(t, root, path)
+	changed := observeIssues(v)
+	changed.fp = "書きかけ 2"
+	older := verified(changed)
+	older.expect = "書きかけ 1" // 前の指紋を待って予約した確認が、今の指紋を測った
+
+	for _, msg := range []IssuesWatchMsg{changed, changed, older} {
+		v.HandleWatch(msg)
+		if v.scanning || v.watch.pending != changed.fp || !v.watch.verifyArmed {
+			t.Fatalf("間隔を空けずに安定と認めた: %+v scanning=%v pending=%q", msg, v.scanning, v.watch.pending)
+		}
+	}
+	v.HandleWatch(verified(changed))
+	if !v.scanning {
+		t.Fatal("自分の確認でも読み直さない")
+	}
+}
+
+// 開いた直後 (走査の前) に予約した観測は対象が空で、指紋も空になる。安定待ちの空と一致しても読み直さない。
+func TestIssuesWatchEmptyFingerprintDoesNotReload(t *testing.T) {
+	testenv.FakeWatcherSeam(t)
+	root, path := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
+	v := openedWatchView(t, root, path)
+	v.HandleWatch(IssuesWatchMsg{gen: v.watch.Gen})
+	if v.scanning {
+		t.Fatal("変化が無いのに読み直した")
+	}
+}
+
 // 確認は同時に 1 本だけで、変化が片付いたら張らない (viewer を開いている間ずっと 300ms ごとに stat しない)。
 func TestIssuesWatchVerifyIsSingleFlightAndStops(t *testing.T) {
 	testenv.FakeWatcherSeam(t)
@@ -150,6 +187,13 @@ func TestIssuesWatchVerifyIsSingleFlightAndStops(t *testing.T) {
 	if v.verifyCmd() != nil {
 		t.Fatal("確認を二重に予約した")
 	}
+	// イベント待ちを張れない状態 (watcher 無し) にすると、ポーリングも確認も予約済みなので、新しく張るものは無い
+	w := v.watch.W
+	v.watch.W = nil
+	if cmd := v.HandleWatch(IssuesWatchMsg{fp: "変化", fromEvent: true, gen: v.watch.Gen}); cmd != nil {
+		t.Fatal("確認が飛んでいる間に、別の経路の観測で確認を二重に予約した")
+	}
+	v.watch.W, v.watch.EvArmed = w, true
 	before.verify = true
 	// 元へ戻った。イベント待ちとポーリングは予約済みのままなので、新しく張るものは無い
 	// (札の値では見えない: 確認の観測がポーリングの札まで降ろす実装でも、同じ呼び出しの中で張り直して true に戻る)
