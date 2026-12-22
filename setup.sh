@@ -1,11 +1,9 @@
 #!/usr/bin/env zsh
 # shellcheck shell=bash
 
-# `sh setup.sh` のように sh で明示起動されると shebang が無視され、下方で使う zsh グロブ
-# 修飾子 *(N) が POSIX sh では構文エラーになる (line 54 付近で abort)。zsh 以外で起動された
-# 場合は zsh へ再 exec して、どの起動方法でも zsh で走ることを保証する。
-# 注: この guard より前の行は POSIX sh でも parse 可能に保つこと (sh は exec 到達前に
-# 以降を読まないので、下方の *(N) は再 exec 後に zsh が読む)。
+# `sh setup.sh` (_zshrc の案内の形) のように sh で明示起動されると shebang が無視される。zsh 以外で起動された
+# 場合は zsh へ再 exec して、どの起動方法でも zsh で走ることを保証する (構文の検査もテストも zsh でしか回していない)。
+# 注: この guard より前の行は POSIX sh でも parse 可能に保つこと (sh は exec 到達前に以降を読まない)。
 if [ -z "${ZSH_VERSION:-}" ]; then
   exec zsh "$0" "$@"
 fi
@@ -41,7 +39,7 @@ while IFS= read -r link; do
 done <<<"$_dotfiles_links"
 unset _dotfiles_links
 
-# set rc limlink
+# set rc symlink
 for file in gemrc zshrc rspec gitconfig pryrc zlogin railsrc gitignore_global; do
   echo 'making symlink' _$file '->' ~/.$file
   ln -sf ~/dotfiles/_$file ~/.$file
@@ -90,8 +88,7 @@ ln -sf ~/dotfiles/_claude/keybindings.json ~/.claude/keybindings.json
 ln -sf ~/dotfiles/_claude/CLAUDE.md ~/.claude/CLAUDE.md
 ln -sf ~/dotfiles/_claude/statusline-command.sh ~/.claude/statusline-command.sh
 ln -sf ~/dotfiles/_claude/settings.json ~/.claude/settings.json
-# _common: agents/*.md が @../_common/ で参照する共通テンプレート置き場。
-# ~/.claude/agents/ 経由で @../_common/ を解決できるよう ~/.claude/_common にもリンクする
+# _common: agent が `~/.claude/_common/<名前>.md` を Read する共通文書の置き場 (agents/swift-concurrency-expert.md)
 ln -sfn ~/dotfiles/_claude/_common ~/.claude/_common
 
 # anyenv: 必要な *env が入っていなければ警告、入っていれば global バージョンを設定
@@ -111,7 +108,7 @@ elif command -v anyenv >/dev/null 2>&1; then
     version_file=~/dotfiles/global_${lang}_version
     if [ -f "$version_file" ]; then
       ver=$(tr -d '[:space:]' < "$version_file")
-      # 🚨 パイプ (`… | grep -qx`) にしないこと。この script は先頭 (L13) で set -o pipefail。
+      # 🚨 パイプ (`… | grep -qx`) にしないこと。この script は先頭で set -o pipefail。
       # grep -qx が一致行で即 exit → producer ($env versions) が SIGPIPE で死ぬ → pipefail が
       # それを拾い偽の非 0 になり、インストール済みなのに「未インストール」と誤判定する (SIGPIPE
       # レース。高負荷 + 一覧先頭付近に一致で顕在化)。here-string は単一コマンドで pipefail 非対象
