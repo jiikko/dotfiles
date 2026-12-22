@@ -75,7 +75,15 @@ const cases = {
       const { out, prompts } = await run(args, () => null)
       assert.match(out.error, /全エージェント/)
       assert(!Object.keys(prompts).some((l) => l.includes('integrate')))
+      const budget = await run(args, () => { throw new Error('予算切れ') })
+      assert.match(budget.out.error, /予算切れ/)
     }
+  },
+  '落ちた専門家は名前だけで起動し直せる (担当と観点は標準のペアリングで埋まり、渡した値が勝つ)': async () => {
+    const { prompts } = await run({ ...review, agents: ['security-auditor', { name: 'Explore', lens: '独自の観点' }] }, ok)
+    assert(prompts['xrev:security-auditor→go-architecture-designer'], Object.keys(prompts).join())
+    assert(!Object.values(prompts).join().includes('undefined'))
+    assert(Object.values(prompts).some((p) => p.includes('独自の観点')))
   },
   'Minimum でも落ちた専門家が出る': async () => {
     const { out } = await run({ kind: 'investigate', mode: 'Minimum' }, (l) => (l === 'inv:architecture-reviewer' ? null : ok(l)))

@@ -118,9 +118,9 @@ Workflow({
 ### 返り値の使い方
 
 - `investigate`: `{ integrated, reviewed }`（統合しない Minimum と Ultra は `integrated: null` で `raw` に各エージェントの生 findings）。`integrated` を Phase 1.5 の設計書作成の材料にする。`raw` のときは main Claude が直接マージする。
-- `review`: `{ integrated, reviewed }`（Minimum は `integrated: null` で `raw`）。`integrated.high/medium/low/excluded/conflicts` を Phase 5 の修正方針提示に使う。`conflicts` は**独自判断せずユーザーに委ねる**。
+- `review`: `{ integrated, reviewed }`（統合しない Minimum と Ultra は `integrated: null` で `raw`）。`integrated.high/medium/low/excluded/conflicts` を Phase 5 の修正方針提示に使う。`conflicts` は**独自判断せずユーザーに委ねる**。
 - `ultra`: `{ rounds, converged, integrated }`。`integrated.rootCause` と `high` を修正方針に使う。`converged: false` は、全員が「新しい発見なし」と答えないまま止まった印（ラウンドの上限か、最終ラウンドで落ちた専門家がいる）なので、`rootCause` を確定として扱わず、その旨をユーザーに伝える。
-- 3 つとも `failures` が付く。`failures.agents`（結果を返さなかった専門家）の領域は**誰も見ていない**ので、「指摘なし」と報告せず、名前を挙げて伝える（`ultra` ではラウンドごとの一覧で、欠けているのはそのラウンドの見解だけ。全ラウンドで落ちた専門家が「誰も見ていない」に当たる）。`failures.crossReviews` の指摘は未検証。`failures.integrate: true` なら統合が落ちているので、`reviewed`（`ultra` は `rounds`）を直接マージする。全員が落ちたときは結果の代わりに `error` が返る。レビューは行われていないので、1 回だけ起動し直し、また落ちたらユーザーに伝えて判断を仰ぐ。
+- 3 つとも `failures` が付く。`failures.agents`（結果を返さなかった専門家）の領域は**誰も見ていない**ので、「指摘なし」と報告せず、名前を挙げて伝える（`ultra` ではラウンドごとの一覧で、欠けているのはそのラウンドの見解だけ。全ラウンドで落ちた専門家が「誰も見ていない」に当たる）。`failures.crossReviews` の指摘は未検証。`failures.integrate: true` なら統合が落ちているので、`reviewed`（`ultra` は `rounds`）を直接マージする。全員が落ちたときは結果の代わりに `error` が返る。レビューは行われていないので、`error` の理由が予算切れなら起動し直さずに、ほかの理由なら 1 回だけ起動し直して、また落ちたらユーザーに伝えて判断を仰ぐ。
 
 ## 実装モードのフロー
 
@@ -155,7 +155,7 @@ Phase 5.3 最終独立レビュー（全モード）                            
 
 1. `forge.js` の `integrated` を受け取り、AskUserQuestion で対応方針を確認（全部修正 / 個別確認 / レポートのみ / Issue 化）。
 2. 承認された修正を main Claude が実施 → `make lint && make build && make test`（無ければ同等コマンド）。
-3. 再レビューが必要なら `forge.js`（kind=review）を再起動。「指摘なし」または残りが全てスキップ/Issue 化されたら収束。`error` や `failures.agents` のある回の「指摘なし」は収束に数えない。
+3. 再レビューが必要なら `forge.js` を Phase 4 と同じ kind（Ultra なら `ultra`、ほかは `review`）で再起動。「指摘なし」または残りが全てスキップ/Issue 化されたら収束。どちらの条件でも、`error` が返った回と `failures.agents` に名前がある回は収束に数えない（落ちた専門家は `args.agents` に名前だけ渡して起動し直せる）。
 4. 上限 **5 サイクル**。超過時は AskUserQuestion で継続可否を確認（詳細は phases-5-completion.md）。
 
 ## 詳細ドキュメント

@@ -247,7 +247,10 @@ function baseRoster(mode, language, kind) {
 function resolveRoster(mode, language, kind, extra, override) {
   if (Array.isArray(override) && override.length) {
     // 完全上書き: skill が {name,reviewer,lens} を解決済みで渡したケース
-    return dedupeBy(override.map((o) => (typeof o === 'string' ? { name: o } : o)), (o) => o.name)
+    // 名前だけでもよい (落ちた専門家の起動し直し)。欠けた担当と観点は標準のペアリングで埋める
+    const given = dedupeBy(override.map((o) => (typeof o === 'string' ? { name: o } : o)), (o) => o.name)
+    const pool = Array.from(new Set([...given.map((o) => o.name), ...baseRoster(mode, language, kind)]))
+    return given.map((o) => ({ ...resolvePairing(o.name, pool, language, mode), ...o }))
   }
   let names = baseRoster(mode, language, kind)
   // Maximum/Ultra 専用追加 (modes.md)
@@ -514,12 +517,15 @@ log(`cross-review=${DO_CROSS_REVIEW} integrate=${DO_INTEGRATE}`)
 // 落ちたエージェントは null で返る。落とすだけだと「見ていない」と「指摘なし」の区別が付かないので、
 // 名前を failures に入れて統合エージェントと main Claude の両方に渡す。
 const missing = (results) => roster.filter((_, i) => !results[i]).map((r) => r.name)
-// 統合の例外 (予算切れなど) を外へ出すと、終わっている全員分の結果まで返らない
-const integrateOrNull = (prompt, opts) =>
+// 例外 (予算切れなど) を外へ出すと、終わっているエージェントの結果まで返らない。null に揃え、理由は error と log に残す
+const thrown = []
+const agentOrNull = (prompt, opts) =>
   agent(prompt, opts).catch((e) => {
-    log(`統合が落ちた: ${e && e.message}`)
+    thrown.push(String((e && e.message) || e))
+    log(`${opts.label} が落ちた: ${thrown[thrown.length - 1]}`)
     return null
   })
+const allFailed = () => `全エージェントが結果を返さなかった${thrown.length ? ` (${thrown[0]})` : ''}`
 
 // ── Ultra: 反復並列思考 (Phase 4.3) ──
 if (KIND === 'ultra') {
@@ -530,7 +536,7 @@ if (KIND === 'ultra') {
   phase('Ultra Rounds')
   const round1 = await parallel(
     roster.map((r) => () =>
-      agent(ultraAnalyzePrompt(r.name, TARGET), {
+      agentOrNull(ultraAnalyzePrompt(r.name, TARGET), {
         label: `ultra-r1:${r.name}`,
         phase: 'Ultra Rounds',
         agentType: r.name,
@@ -546,7 +552,7 @@ if (KIND === 'ultra') {
     const priorAll = prior.filter(Boolean) // 他エージェント分析として渡すぶんはクリーンに
     const next = await parallel(
       roster.map((item, i) => () =>
-        agent(ultraReanalyzePrompt(item.name, r, TARGET, priorAll, prior[i]), {
+        agentOrNull(ultraReanalyzePrompt(item.name, r, TARGET, priorAll, prior[i]), {
           // prior[i] は roster[i] 本人の前ラウンド結果 (失敗していれば null → prompt 側で {} にフォールバック)
           label: `ultra-r${r}:${item.name}`,
           phase: 'Ultra Rounds',
@@ -569,12 +575,12 @@ if (KIND === 'ultra') {
     integrate: false,
   }
   if (!rounds.some((rd) => rd.length)) {
-    return { error: '全エージェントが結果を返さなかった', kind: 'ultra', mode: MODE, failures }
+    return { error: allFailed(), kind: 'ultra', mode: MODE, failures }
   }
   // 最終ラウンドで落ちた専門家がいれば、答えた人だけの「発見なし」を全員の収束と数えない
   const converged = noNewFindings && !missing(roundsRaw[roundsRaw.length - 1]).length
   phase('Ultra Integrate')
-  const integrated = await integrateOrNull(ultraIntegratePrompt(rounds, TARGET, converged, failures), {
+  const integrated = await agentOrNull(ultraIntegratePrompt(rounds, TARGET, converged, failures), {
     label: 'ultra-integrate',
     phase: 'Ultra Integrate',
     schema: ULTRA_INTEGRATED_SCHEMA,
@@ -596,7 +602,7 @@ if (DO_CROSS_REVIEW) {
   const settled = await pipeline(
     roster,
     (item) =>
-      agent(buildPrompt(item.name, TARGET), {
+      agentOrNull(buildPrompt(item.name, TARGET), {
         label: `${isInvestigate ? 'inv' : 'rev'}:${item.name}`,
         phase: findPhase,
         agentType: item.name,
@@ -605,16 +611,12 @@ if (DO_CROSS_REVIEW) {
     (findings, item) => {
       if (!findings) return null
       const withVerdict = (verdict) => ({ agent: item.name, reviewer: item.reviewer, findings, verdict: verdict || null })
-      // 例外を外へ出すと pipeline がこの項目ごと null にし、終わっている専門家の指摘まで失う
-      return agent(crossReviewPrompt(item.name, item.lens, KIND, findings), {
+      return agentOrNull(crossReviewPrompt(item.name, item.lens, KIND, findings), {
         label: `xrev:${item.name}→${item.reviewer}`,
         phase: 'Cross-Review',
         agentType: item.reviewer,
         schema: CROSS_VERDICT_SCHEMA,
-      }).then(withVerdict, (e) => {
-        log(`${item.name} のクロスレビューが落ちた: ${e && e.message}`)
-        return withVerdict(null)
-      })
+      }).then(withVerdict)
     },
   )
   failures.agents = missing(settled)
@@ -624,7 +626,7 @@ if (DO_CROSS_REVIEW) {
   // Minimum: クロスレビューなし。専門家の出力をそのまま使う (modes.md)
   const found = await parallel(
     roster.map((item) => () =>
-      agent(buildPrompt(item.name, TARGET), {
+      agentOrNull(buildPrompt(item.name, TARGET), {
         label: `${isInvestigate ? 'inv' : 'rev'}:${item.name}`,
         phase: findPhase,
         agentType: item.name,
@@ -638,7 +640,7 @@ if (DO_CROSS_REVIEW) {
 
 if (failures.agents.length) log(`結果を返さなかった専門家: ${failures.agents.join(', ')}`)
 if (!reviewed.length) {
-  return { error: '全エージェントが結果を返さなかった', kind: KIND, mode: MODE, failures }
+  return { error: allFailed(), kind: KIND, mode: MODE, failures }
 }
 
 if (!DO_INTEGRATE) {
@@ -654,7 +656,7 @@ if (!DO_INTEGRATE) {
 
 // 統合 (barrier 後): 重複排除・矛盾検出・優先度ソート
 phase('Integrate')
-const integrated = await integrateOrNull(integratePrompt(KIND, reviewed, failures), {
+const integrated = await agentOrNull(integratePrompt(KIND, reviewed, failures), {
   label: 'integrate',
   phase: 'Integrate',
   schema: INTEGRATED_SCHEMA,
