@@ -1,18 +1,18 @@
 """GitHub Actions の workflow の `on.<trigger>.paths` を読み、パスが覆われているかを答える。
 
-scripts/check_go_test_outside_refs.sh と scripts/test_scope.py が import する (paths の読み方を 2 つ持たない)。
+scripts/check_go_test_outside_refs.sh・scripts/test_scope.py・scripts/ci_scope_miss.py が import する (paths の読み方を 2 つ持たない)。
 """
 import re
 
 _KEY = re.compile(r"^(\s+)([A-Za-z_][A-Za-z_0-9-]*):")
 
 
-def trigger_paths(text, trigger):
-    """workflow の本文から、trigger (push / pull_request) の paths: の項目を順に返す。
+def trigger_paths(text, trigger, key="paths"):
+    """workflow の本文から、trigger (push / pull_request) の key (paths / paths-ignore) の項目を順に返す。
 
     YAML として解釈しない: lint の job に YAML の parser を足さないため。読むのは block の形 (`paths:` の下の `- x`) だけで、
     flow の形 (`paths: [a, b]`) と anchor は読まない (この repo の workflow には無い)。
-    paths-ignore と jobs の下の同名のキーは読まない。
+    key でない方と jobs の下の同名のキーは読まない。
     """
     out = []
     in_on = False
@@ -38,11 +38,9 @@ def trigger_paths(text, trigger):
                 in_trigger = m.group(2) == trigger
                 in_block = False
                 continue
-        if re.match(r"^\s*paths:\s*(#.*)?$", line):
-            in_block = in_trigger
-            continue
-        if re.match(r"^\s*paths-ignore:", line):
-            in_block = False
+        m = re.match(r"^\s*(paths(?:-ignore)?):(\s*(?:#.*)?$)?", line)
+        if m:
+            in_block = in_trigger and m.group(1) == key and m.group(2) is not None
             continue
         if not in_block:
             continue
@@ -94,6 +92,14 @@ def matches(patterns, path):
         if _to_regex(p[1:] if negate else p).match(path):
             hit = not negate
     return hit
+
+
+def push_starts(text, files):
+    """files を変えた push で、workflow が起動するか。"""
+    only, ignore = trigger_paths(text, "push"), trigger_paths(text, "push", "paths-ignore")
+    if only:
+        return any(matches(only, f) for f in files)
+    return not ignore or any(not matches(ignore, f) for f in files)
 
 
 def covers_dir(patterns, directory):

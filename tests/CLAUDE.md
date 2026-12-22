@@ -80,7 +80,8 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
   (先に読むだけなら `scripts/test_scope.py`)。緑なら `bin/land` の照合に使う記録が残る (起点と origin との分岐点の差が文書だけのときに限って数える。ほかの commit へ rebase したら回し直す)
   - 共通の部品 (Makefile・`make/`・`tests/lib/`・`bin/lib/`・`devtool/lib/` など) を変えた差と、名指すテストが 1 本も無い道具を変えた差では、理由を出して全部に切り替わる
   - **全部を回すのは `make test-full`** (上の所要の表の `make test` は、この全部の run の値)。push の後の CI は全部を回す
-  - 選び方は近似で、選び漏れは CI の赤で分かる (名指さずに読むファイル・利用側の module の shell のテストなど。読まないものは `scripts/test_scope.py --help`)
+  - 選び方は近似で、選び漏れは CI の赤で分かる (名指さずに読むファイル・利用側の module の shell のテストなど。読まないものは `scripts/test_scope.py --help`)。
+    赤が選び漏れかは `scripts/ci_scope_miss.py [<commit>]` で引く
 - **Makefile・`scripts/check_*.sh`・CI の workflow・golangci の設定など検査の仕組みを触ったら、`make test-self` も回す** (`make test` には入っていない)
 - `make test-changed PATHS="<触ったファイル>"` は、差ではなく渡したパスで同じ選び方を使う (共有の作業ツリーで、他のセッションの変更が差に混ざるとき)。
   `bin/land` の記録は残らない。全部に切り替わる条件は `make test` と同じで、選ばれるものと理由は `DRY_RUN=1` で先に読める

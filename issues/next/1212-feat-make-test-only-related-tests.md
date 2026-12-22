@@ -1,1 +1,0 @@
-../1212-feat-make-test-only-related-tests.md

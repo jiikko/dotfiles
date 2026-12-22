@@ -106,6 +106,8 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - **選び方の規則はこの 1 本だけに置く** (`test_changed.sh` などの実行する側に対応表を写さない)。規則を変えたら `tests/selftest/test_test_scope.sh` に入力と期待する選択を足す
 - 新しい Go の module・workflow の paths・`tests/` の dir を足しても登録は要らない (workflow の paths とテストの本文から導く)。
   導けない依存 (repo 全体の走査など) はテストの中の `# test-scope:` の宣言で持つ (tests/CLAUDE.md)
+- **CI が赤いとき、手元の `make test` が選ばなかった検査かどうかは `scripts/ci_scope_miss.py [<commit>]`** (`--run <id>` で run を名指し) が知らせる。
+  「漏れ候補」と「混在」(範囲の一部の commit だけが選ぶ) のうち、ログを読んで選ばない commit の差が原因だったものだけ、規則か宣言を足す (flaky なら足さない)。区分の意味と rc は `--help`
 
 ## Ruby のスクリプト (golangci_ruleguard_key.rb・nvim/ruby-refs-index/measure.rb ほか)
 
