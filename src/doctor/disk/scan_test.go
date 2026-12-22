@@ -1074,7 +1074,7 @@ func TestInstalledBundleIDsCancelNeverReturnsPartialSet(t *testing.T) {
 			return // 走査が取り消しより先に終わる回数まで試した
 		}
 		if ids != nil || !errors.Is(err, context.Canceled) {
-			t.Fatalf("%d 回目の確認で取り消した: ids=%v err=%v", n, ids, err)
+			t.Errorf("%d 回目の確認で取り消した: ids=%v err=%v", n, ids, err)
 		}
 	}
 	t.Fatal("取り消しの確認が 100 回を超えた (fixture に対して多すぎる)")
