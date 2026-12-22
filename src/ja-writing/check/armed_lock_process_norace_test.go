@@ -13,10 +13,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
+	"ja-writing/internal/pyjson"
 	"ja-writing/internal/pyops"
 )
 
@@ -116,11 +116,16 @@ func TestConcurrentManagedRunsRunOnce(t *testing.T) {
 		t.Fatalf("start: %+v", r[0])
 	}
 	const n = 4
-	codes := map[int]int{}
+	codes, reasons := map[int]int{}, map[string]int{}
 	for _, r := range startProcesses(t, dir, n, "run", "--source", "src.md", "--final", "final.md", "--json") {
 		codes[r.rc]++
-		if r.rc == 1 && !strings.Contains(r.stdout, `"status": "unverified"`) {
-			t.Errorf("上限で止めた run の出力が unverified でない: %q", r.stdout)
+		if r.rc == 1 {
+			value, err := pyjson.LoadsBytes([]byte(r.stdout))
+			if err != nil || !pyops.Equal(pyops.Index(value, "status"), "unverified") {
+				t.Errorf("止めた run の出力が unverified でない: %q (%v)", r.stdout, err)
+				continue
+			}
+			reasons[pyops.Str(pyops.Index(value, "reason"))]++
 		}
 		if r.rc != 0 && r.rc != 1 {
 			t.Errorf("rc=%d stdout=%q stderr=%q", r.rc, r.stdout, r.stderr)
@@ -145,8 +150,16 @@ func TestConcurrentManagedRunsRunOnce(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("登録: %v %v", entries, err)
 	}
-	if got := fmt.Sprint(entries[0].Field("status"), " ", entries[0].Field("status_reason")); got != "unverified run_limit" {
-		t.Fatalf("登録の状態 %s", got)
+	// 1 つ目の run が記録を書き終える前に来た run は run_busy (登録は変えない)、後に来た run は run_limit
+	if reasons["run_busy"]+reasons["run_limit"] != n-1 {
+		t.Fatalf("止めた理由: %v", reasons)
+	}
+	want := "active <nil>"
+	if reasons["run_limit"] > 0 {
+		want = "unverified run_limit"
+	}
+	if got := fmt.Sprint(entries[0].Field("status"), " ", entries[0].Field("status_reason")); got != want {
+		t.Fatalf("登録の状態 %s (止めた理由 %v)", got, reasons)
 	}
 	var unverified int
 	for _, item := range pyops.Iter(entries[0].Field("log")) {
@@ -154,7 +167,7 @@ func TestConcurrentManagedRunsRunOnce(t *testing.T) {
 			unverified++
 		}
 	}
-	if unverified != n-1 {
+	if unverified != reasons["run_limit"] {
 		t.Fatalf("log の unverified:run_limit が %d 件 (%v)", unverified, entries[0].Field("log"))
 	}
 }

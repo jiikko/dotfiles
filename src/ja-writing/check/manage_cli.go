@@ -506,9 +506,11 @@ func verify(lookup func(string) (string, bool), state string, final *Target, run
 }
 
 // managedLimit は _managed_limit (登録の run が上限に当たっていないかを、登録のロックの中で確かめる)。当たっていなければ回を確保して
-// chosen.reserved に入れ、偽を返す。当たっていれば登録を unverified にして、検査を実行しなかったことを出し、真を返す。
+// chosen.reserved に入れ、偽を返す。当たっていれば登録を unverified にして、検査を実行しなかったことを出し、真を返す。書き終えた記録は上限に
+// 届いていないが、検査の途中のほかの run の予約で空きが無いときは、登録を変えずにこの run だけを断る (run_busy。ほかの run が止まれば、やり直せる)。
 func managedLimit(ctx context.Context, env cmdenv.Env, rt Runtime, state string, managed *pyjson.Object, c *runContext, a runArgs,
 	chosen *link) (bool, error) {
+	busy := false
 	check := func(current *pyjson.Object) (bool, error) {
 		var reason pyjson.Value
 		if pyops.Equal(pyops.Index(current, "status"), "unverified") {
@@ -523,8 +525,15 @@ func managedLimit(ctx context.Context, env cmdenv.Env, rt Runtime, state string,
 			reason = "deadline"
 		}
 		runDir := visibility.PathJoin(visibility.PathJoin(state, "runs"), runID)
-		if reason == nil && pyops.GreaterEq(int64(managedRunCount(runDir)), pyops.Index(pyops.Index(current, "limits"), "max_runs")) {
-			reason = "run_limit"
+		if reason == nil {
+			done, reserved := managedRunCounts(runDir)
+			limit := pyops.Index(pyops.Index(current, "limits"), "max_runs")
+			if pyops.GreaterEq(int64(done), limit) {
+				reason = "run_limit"
+			} else if pyops.GreaterEq(int64(done+reserved), limit) {
+				busy = true
+				return false, nil
+			}
 		}
 		if reason == nil {
 			folder, err := ensureDir(state, "runs", runID)
@@ -547,22 +556,31 @@ func managedLimit(ctx context.Context, env cmdenv.Env, rt Runtime, state string,
 	if err != nil {
 		return false, err
 	}
-	if !pyops.Equal(pyops.Index(entry, "status"), "unverified") {
+	reason := pyops.Index(entry, "status_reason")
+	next := "report_unverified"
+	if busy {
+		reason, next = "run_busy", "rerun"
+	} else if !pyops.Equal(pyops.Index(entry, "status"), "unverified") {
 		return false, nil
 	}
 	message := "この原稿の管理の上限を超えたので、検査を実行しませんでした（" + limitLabel(entry) + "）。本文はもう変えず、" +
 		"完了報告の「実行しなかった検査」に「最終稿の照合（管理の上限）」と書いてください。" +
 		"利用者から新しい依頼があれば、start で登録し直せます。"
+	if busy {
+		message = "この原稿のほかの run が検査の途中で、管理の回数（run " + pyops.Format(pyops.Index(pyops.Index(entry, "limits"), "max_runs")) + "回まで）に空きがないため、検査を実行しませんでした。" +
+			"登録は変えていません。ほかの run が終わったら、この run をもう一度実行してください。ほかの run が記録を" +
+			"書き終えて回数を使い切ったときは、上限の知らせが出ます。"
+	}
 	runID := pyops.Str(pyops.Index(entry, "run_id"))
-	token := StatusLine(Status{State: "unverified", Via: "run", RunID: runID, Final: c.final.Token(), Reason: optionalText(pyops.Index(entry, "status_reason"))})
+	token := StatusLine(Status{State: "unverified", Via: "run", RunID: runID, Final: c.final.Token(), Reason: optionalText(reason)})
 	path := armedFile(state, runID+".json")
 	result := resultHead("run", "unverified", token, message)
 	for _, kv := range []struct {
 		k string
 		v pyjson.Value
 	}{
-		{"run_id", runID}, {"attempt", nil}, {"record_path", nil}, {"reason", pyops.Index(entry, "status_reason")},
-		{"armed_path", path}, {"next", "report_unverified"}, {"fix_count", nil}, {"mode", c.mode}, {"context", resultContext(c)},
+		{"run_id", runID}, {"attempt", nil}, {"record_path", nil}, {"reason", reason},
+		{"armed_path", path}, {"next", next}, {"fix_count", nil}, {"mode", c.mode}, {"context", resultContext(c)},
 		{"fail_on_hit", false}, {"meaning_risk_count", nil}, {"fail_on_meaning_risk_count", nil}, {"lint", nil}, {"diff", nil},
 		{"materials", nil}, {"stiffness_check", nil}, {"tone_check", nil}, {"hedges_check", nil}, {"immutable_check", nil},
 		{"politeness_check", nil}, {"fact_gaps", nil},

@@ -302,7 +302,7 @@ func runImpl(ctx context.Context, env cmdenv.Env, rt Runtime, a runArgs, reserve
 					readErr, readProblem = err, problem
 					return
 				}
-				armed := armedForSource(stateForStart, current, a.runID, false)
+				armed := armedForSource(stateForStart, current, sourceLookup{runID: a.runID, byPath: true})
 				armedID := a.runID
 				if armedID == nil && armed != nil {
 					id := pyops.Str(pyops.Index(armed, "run_id"))
@@ -426,7 +426,7 @@ func runImpl(ctx context.Context, env cmdenv.Env, rt Runtime, a runArgs, reserve
 	if state != "" {
 		// 状態フォルダの記録と写しを読む所 (書かない)。読み終わる前に止められたら、読み終わりを待たない (untilStopped)
 		problem := ""
-		if stop := untilStopped(ctx, func() { chosen, problem = linkState(rt, state, a, snapshotID, c, moment, cwd) }); stop != nil {
+		if stop := untilStopped(ctx, func() { chosen, problem = linkState(rt, state, a, snapshotID, c, moment, cwd, env.Lookup) }); stop != nil {
 			return 0, stop
 		}
 		if problem != "" {
@@ -434,7 +434,7 @@ func runImpl(ctx context.Context, env cmdenv.Env, rt Runtime, a runArgs, reserve
 		}
 		// 登録の run は、検査の前に登録のロックの中で上限を確かめ、回を確保する
 		var managed *pyjson.Object
-		if stop := untilStopped(ctx, func() { managed = armedForSource(state, c.source, a.runID, a.newRun) }); stop != nil {
+		if stop := untilStopped(ctx, func() { managed = armedForSource(state, c.source, sourceLookup{runID: a.runID, newRun: a.newRun}) }); stop != nil {
 			return 0, stop
 		}
 		if managed != nil && pyops.Equal(pyops.Index(managed, "run_id"), chosen.runID) {
@@ -554,7 +554,8 @@ func resolveWords(ctx context.Context, env cmdenv.Env, cwd string, given *string
 // linkState は _run_impl の 2 の、状態フォルダを読んで実行 ID と回を決める所 (読むだけ)。別の原文の実行 ID などの誤りは文で返す。
 // snapshotID は、原文と最終稿が同じファイルの run で start の写しを使ったときの実行 ID (--run-id が無ければ、その実行につなぐ)。
 // 回を決めたら、原文が前の最終稿か・前の回が原文とみなした資料も c に入れる。
-func linkState(rt Runtime, state string, a runArgs, snapshotID string, c *runContext, moment time.Time, cwd string) (link, string) {
+func linkState(rt Runtime, state string, a runArgs, snapshotID string, c *runContext, moment time.Time, cwd string,
+	lookup func(string) (string, bool)) (link, string) {
 	problem := ""
 	if a.runID != nil {
 		problem = RunIDCaseProblem(state, *a.runID)
@@ -565,7 +566,7 @@ func linkState(rt Runtime, state string, a runArgs, snapshotID string, c *runCon
 	}
 	var chosen link
 	if problem == "" {
-		chosen, problem = linkRun(rt, state, runID, a.newRun, c.mode, c.source, c.materials, c.final, moment, cwd)
+		chosen, problem = linkRun(rt, state, runID, a.newRun, c.mode, c.source, c.materials, c.final, moment, cwd, lookup)
 	}
 	if problem != "" {
 		return chosen, problem

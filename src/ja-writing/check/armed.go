@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"slices"
 	"strings"
 	"syscall"
@@ -15,11 +13,12 @@ import (
 	"ja-writing/internal/pyjson"
 	"ja-writing/internal/pyops"
 	"ja-writing/internal/pyos"
+	"ja-writing/internal/pyshlex"
 	"ja-writing/visibility"
 )
 
-// start の登録 (本家の「任意の登録。start を使わない限り armed/ は作らない」の節): _armed_place・_armed_valid・armed_entries・_ArmedLock・
-// _armed_write・_armed_log・armed_update・_managed_input・start_run・_armed_for_source・_start_snapshot・_limit_label・_managed_run_count・
+// start の登録 (本家の「任意の登録。start を使わない限り armed/ は作らない」の節): _armed_place・_armed_valid・armed_entries・
+// _armed_write・_armed_log・armed_update・_managed_input・start_run・_armed_for_source・_changed_registration・_start_snapshot・_limit_label・_managed_run_counts・
 // _managed_limit。1078 の hook が呼ぶ口 (ArmedEntries・ArmedUpdate・StartRun) は公開し、誤りは本家の例外の型と文を持つ値で返す
 // (ValueError・TimeoutError は *pyops.Exception、UnicodeDecodeError は *visibility.Error、ファイルの誤りは pyos の誤り)。
 
@@ -28,7 +27,7 @@ const (
 	managedBytes  = 2 * 1024 * 1024 // _MANAGED_BYTES (start の原文の大きさの上限)
 	armedLogLimit = 50              // 登録の log に残す数
 
-	// armedStale は、これより古いロックを落ちたプロセスの残りとみなして取り直す秒数 (_ARMED_STALE)。
+	// armedStale は、これより古いロックを落ちたプロセスの残りかを確かめる秒数 (_ARMED_STALE)。
 	armedStale = 10.0
 	// armedWaitHook は hook (budget を渡す呼び出し) がロックを待つ上限 (_ARMED_WAIT_HOOK)。
 	armedWaitHook = 2.0
@@ -192,117 +191,6 @@ func armedEntries(state string) []*pyjson.Object {
 		}
 	}
 	return entries
-}
-
-// armedLock は _ArmedLock (armed/ の下に O_CREAT | O_EXCL でロックのファイルを作る。古いロックは取り直す)。
-type armedLock struct {
-	path     string
-	deadline float64
-	identity [2]uint64
-}
-
-// newArmedLock は _ArmedLock(state, run_id, budget, source)。budget は Runtime.Monotonic の締め切り (hook。2 秒まで待つ)。nil は check のコマンドで、12 秒まで待つ。
-func newArmedLock(rt Runtime, state, runID string, budget *float64, source bool) (*armedLock, error) {
-	if RunIDProblem(runID) != "" {
-		return nil, valueError("run_id")
-	}
-	prefix := ""
-	if source {
-		prefix = ".source-"
-	}
-	l := &armedLock{path: armedFile(state, prefix+runID+".lock")}
-	if budget != nil {
-		l.deadline = min(rt.Monotonic()+armedWaitHook, *budget)
-	} else {
-		l.deadline = rt.Monotonic() + armedWaitCLI
-	}
-	return l, nil
-}
-
-// acquire は __enter__ (POSIX の枝。Windows の PermissionError の待ち直しは写さない)。締め切りまでに取れなければ TimeoutError("armed_lock")。
-// ctx が取り消されたら待つのをやめる (本家はシグナルのハンドラが待ちの途中で例外を投げる)。
-func (l *armedLock) acquire(ctx context.Context, rt Runtime) error {
-	for rt.Monotonic() < l.deadline {
-		if err := stopped(ctx); err != nil {
-			return err
-		}
-		file, err := pyos.OpenFile(l.path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil {
-			info, serr := file.Stat()
-			cerr := file.Close()
-			if serr == nil && cerr == nil {
-				st := info.Sys().(*syscall.Stat_t)
-				l.identity = [2]uint64{uint64(st.Dev), st.Ino}
-				return nil
-			}
-			_ = pyos.Unlink(l.path) // 作った直後に失敗しても、ロックを残さない (本家も消せなければそのまま元の例外を出す)
-			return cmpErr(serr, cerr)
-		}
-		if !errors.Is(err, fs.ErrExist) {
-			return err
-		}
-		info, serr := pyos.Stat(l.path)
-		switch {
-		case errors.Is(serr, syscall.ENOENT):
-			continue
-		case serr != nil:
-			return serr
-		case time.Since(info.ModTime()).Seconds() > armedStale:
-			if rerr := pyos.Unlink(l.path); rerr != nil && !errors.Is(rerr, syscall.ENOENT) {
-				return rerr
-			}
-			continue
-		}
-		armedLockPause(min(0.02, max(0, l.deadline-rt.Monotonic())))
-	}
-	return timeoutException("armed_lock")
-}
-
-// cmpErr は先に起きた誤り。
-func cmpErr(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// release は __exit__ (自分が作ったロック (dev, ino が同じ) だけを消す)。
-func (l *armedLock) release() error {
-	info, err := pyos.Stat(l.path)
-	if errors.Is(err, syscall.ENOENT) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	st := info.Sys().(*syscall.Stat_t)
-	if [2]uint64{uint64(st.Dev), st.Ino} != l.identity {
-		return nil
-	}
-	if err := pyos.Unlink(l.path); err != nil && !errors.Is(err, syscall.ENOENT) {
-		return err
-	}
-	return nil
-}
-
-// withArmedLock は with _ArmedLock(...): body。body の誤りと panic の後もロックを外す。外すときの誤りは body の誤りより先に返す
-// (本家の __exit__ が投げた例外が、with の中の例外に代わって出るのと同じ)。
-func withArmedLock(ctx context.Context, rt Runtime, state, runID string, budget *float64, source bool, body func() error) (err error) {
-	lock, err := newArmedLock(rt, state, runID, budget, source)
-	if err != nil {
-		return err
-	}
-	if err := lock.acquire(ctx, rt); err != nil {
-		return err
-	}
-	defer func() {
-		if rerr := lock.release(); rerr != nil {
-			err = rerr
-		}
-	}()
-	return body()
 }
 
 // armedWrite は _armed_write (log を最後の 50 件にして、armed/<実行ID>.json に書く)。式の順も本家と同じ (log の切り出し → 名前の
@@ -592,16 +480,37 @@ func startRecord(source *Input, runID string, moment time.Time, cwd string) (*py
 	return record, nil
 }
 
-// startWrite は start_run のロックの中 (実行のフォルダ・写し・start.json・index/starts を書き、同じ原文の前の登録を終え、登録を書く)。
+// startWrite は start_run のロックの中 (実行のフォルダ・写し・start.json・index/starts・登録を書き、同じ原文の前の登録を終える)。
+// 前の登録を終えるのは、新しい登録を書き終えてから。途中で書けなければ (panic と取り消しも)、この start が作ったものだけを消すので、
+// 前の登録は有効なまま残り、同じ実行 ID でやり直せる。ほかの登録と共有する原文の写しは消さない。
 func startWrite(ctx context.Context, rt Runtime, state string, source *Input, entry, record *pyjson.Object, runID string, moment time.Time, started float64) error {
 	folder, err := ensureDir(state, "runs")
 	if err != nil {
 		return err
 	}
 	runDir := visibility.PathJoin(folder, runID)
+	place := armedPlace(*source.Path)
+	var others []string
+	for _, old := range armedEntries(state) {
+		if !pyops.Equal(pyops.Index(old, "status"), "ended") && armedPlace(pyops.Str(entryPath(old))) == place {
+			others = append(others, pyops.Str(pyops.Index(old, "run_id")))
+		}
+	}
 	if err := pyos.Mkdir(runDir, 0o700); err != nil {
 		return err
 	}
+	var made []string
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		// 消せないものは残す (本家も OSError を捨て、元の例外を出す)
+		for _, path := range slices.Backward(made) {
+			_ = pyos.Unlink(path)
+		}
+		_ = pyos.Rmdir(runDir)
+	}()
 	inputs, err := ensureDir(state, "inputs")
 	if err != nil {
 		return err
@@ -609,27 +518,32 @@ func startWrite(ctx context.Context, rt Runtime, state string, source *Input, en
 	if _, err := putSnapshots(inputs, []*Input{source}); err != nil {
 		return err
 	}
-	if err := WriteAtomic(visibility.PathJoin(runDir, "start.json"), []byte(must(pyjson.Dumps(record, pyjson.Indent1()))+"\n")); err != nil {
+	startFile := visibility.PathJoin(runDir, "start.json")
+	made = append(made, startFile)
+	if err := WriteAtomic(startFile, []byte(must(pyjson.Dumps(record, pyjson.Indent1()))+"\n")); err != nil {
 		return err
 	}
 	starts, err := ensureDir(state, "index", "starts", placeKey(*source.Path))
 	if err != nil {
 		return err
 	}
-	if err := touch(starts, Stamp(moment)+"."+runID); err != nil {
+	mark := Stamp(moment) + "." + runID
+	made = append(made, visibility.PathJoin(starts, mark))
+	if err := touch(starts, mark); err != nil {
 		return err
 	}
-	place := armedPlace(*source.Path)
-	for _, old := range armedEntries(state) {
-		if pyops.Equal(pyops.Index(old, "status"), "ended") || armedPlace(pyops.Str(entryPath(old))) != place {
-			continue
-		}
-		if _, err := ArmedUpdate(ctx, rt, state, pyops.Str(pyops.Index(old, "run_id")), endChange(rt, "start", "superseded"), nil); err != nil {
+	armedLog(rt, entry, "start", "started", int((rt.Monotonic()-started)*1000))
+	made = append(made, armedFile(state, runID+".json"))
+	if err := armedWrite(state, entry); err != nil {
+		return err
+	}
+	for _, other := range others {
+		if _, err := ArmedUpdate(ctx, rt, state, other, endChange(rt, "start", "superseded"), nil); err != nil {
 			return err
 		}
 	}
-	armedLog(rt, entry, "start", "started", int((rt.Monotonic()-started)*1000))
-	return armedWrite(state, entry)
+	finished = true
+	return nil
 }
 
 // endChange は登録を終える change (start の end_old と end の finish。もう終えた登録は書かない)。log の結果は "ended:<理由>"。
@@ -650,22 +564,47 @@ func entryPath(entry pyjson.Value) pyjson.Value {
 	return pyops.Index(pyops.Index(pyops.Index(entry, "targets"), "source"), "path")
 }
 
-// armedForSource は _armed_for_source (原文の登録を 1 つに決められれば返す。runID があればその実行 ID、無ければ原文の場所か中身で探す)。
-func armedForSource(state string, source *Input, runID *string, newRun bool) *pyjson.Object {
-	if newRun || source == nil || state == "" || !isDir(visibility.PathJoin(state, "armed")) {
+// registeredText は _registered_text (原文が、登録したときの原文 target とバイト列か本文のハッシュが同じか)。
+func registeredText(target pyjson.Value, source *Input) bool {
+	return pyops.Equal(pyops.Index(target, "sha256"), source.SHA256) || pyops.Equal(pyops.Index(target, "text_sha256"), source.TextSHA256)
+}
+
+// sameRegisteredPlace は、原文のパスが登録 target のパスと同じ場所か。
+func sameRegisteredPlace(target pyjson.Value, source *Input) bool {
+	return source.Path != nil && *source.Path != "" && armedPlace(*source.Path) == armedPlace(pyops.Str(pyops.Index(target, "path")))
+}
+
+// openRegistrations は、終えていない登録 (状態フォルダか armed/ が無ければ空)。
+func openRegistrations(state string) []*pyjson.Object {
+	if state == "" || !isDir(visibility.PathJoin(state, "armed")) {
+		return nil
+	}
+	return slices.DeleteFunc(armedEntries(state), func(entry *pyjson.Object) bool {
+		return pyops.Equal(pyops.Index(entry, "status"), "ended")
+	})
+}
+
+// sourceLookup は armedForSource の探し方 (本家の省ける引数)。
+type sourceLookup struct {
+	runID  *string // あれば、その実行 ID の登録だけ
+	newRun bool    // 真なら探さない
+	// byPath は、中身が変わっていても同じパスの登録を候補にする (原文を直接直すとき)。
+	byPath bool
+}
+
+// armedForSource は _armed_for_source (原文の登録を 1 つに決められれば返す)。実行 ID が無ければ、同じ中身の原文の登録 (別のパスの写しでもよい) を探す。
+func armedForSource(state string, source *Input, by sourceLookup) *pyjson.Object {
+	if by.newRun || source == nil {
 		return nil
 	}
 	var candidates []*pyjson.Object
-	for _, entry := range armedEntries(state) {
-		if pyops.Equal(pyops.Index(entry, "status"), "ended") {
-			continue
-		}
+	for _, entry := range openRegistrations(state) {
 		var matches bool
-		if runID != nil {
-			matches = pyops.Equal(pyops.Index(entry, "run_id"), *runID)
+		if by.runID != nil {
+			matches = pyops.Equal(pyops.Index(entry, "run_id"), *by.runID)
 		} else {
 			target := pyops.Index(pyops.Index(entry, "targets"), "source")
-			matches = (source.Path != nil && *source.Path != "" && armedPlace(*source.Path) == armedPlace(pyops.Str(pyops.Index(target, "path")))) ||
+			matches = (sameRegisteredPlace(target, source) && (by.byPath || registeredText(target, source))) ||
 				pyops.Equal(pyops.Index(target, "sha256"), source.SHA256)
 		}
 		if matches {
@@ -676,6 +615,37 @@ func armedForSource(state string, source *Input, runID *string, newRun bool) *py
 		return candidates[0]
 	}
 	return nil
+}
+
+// changedRegistration は _changed_registration (同じパスで登録した原文が登録の後に変わっていれば、その登録)。変わった原文を前の
+// 実行 ID につながないために使う (原文を直接直すときは、登録のときの写しを原文に使うので当たらない)。
+func changedRegistration(state string, source *Input) *pyjson.Object {
+	if source == nil {
+		return nil
+	}
+	for _, entry := range openRegistrations(state) {
+		target := pyops.Index(pyops.Index(entry, "targets"), "source")
+		if sameRegisteredPlace(target, source) && !registeredText(target, source) {
+			return entry
+		}
+	}
+	return nil
+}
+
+// changedMessage は _changed_message (changedRegistration に当たった run の誤りの文)。状態フォルダが、同じ作業ディレクトリで --state-dir を省いた
+// start が選ぶフォルダと違うときは、start に付ける --state-dir を書く。登録がセッションにつながっていれば --new-run を勧めない
+// (--new-run の記録は登録の実行 ID につながらず、フックの照合が済まない)。
+func changedMessage(state string, changed *pyjson.Object, cwd string, lookup func(string) (string, bool)) string {
+	message := "原文が、登録したとき（実行ID " + pyops.Format(pyops.Index(changed, "run_id")) + "）から変わっています。変わった原文の検査を前の登録につなげないため、" +
+		"検査を実行しませんでした。この原文で検査するときは、start で登録し直してください。"
+	if must(Place(state)) != must(Place(must(StateDirFor(cwd, "", lookup)))) {
+		message += "yomiyasu_check.py の start には --state-dir " + pyshlex.Quote(state) + " を付けてください。"
+	}
+	if pyops.Get(changed, "session_id") != nil && pyops.Get(changed, "host") != nil {
+		return message + "この登録は、返答を終えるときにフックが照合します。--new-run を付けた検査はこの登録につながらず、" +
+			"照合が済みません。"
+	}
+	return message + "登録と関係なく検査するときは --new-run を付けてください。"
 }
 
 // isHex64 は re.fullmatch(r"[0-9a-f]{64}", v)。str でなければ本家と同じ TypeError。
@@ -755,20 +725,21 @@ func limitLabel(entry *pyjson.Object) string {
 	return pyops.Str(pyops.Lookup(table, pyops.Index(entry, "status_reason"), "続けさせる回数の上限"))
 }
 
-// managedRunCount は _managed_run_count (登録の run の回数。書き終えた記録と、10 分以内の中身の無い予約を数える)。
+// managedRunCounts は _managed_run_counts (登録の run の回数を、書き終えた記録 done と、10 分以内の中身の無い予約 reserved に分けて数える)。
 // 時刻は壁時計 (本家の time.time()。ファイルの mtime と比べる)。
-func managedRunCount(runDir string) int {
-	count := 0
+func managedRunCounts(runDir string) (done, reserved int) {
 	for _, number := range attemptNumbers(runDir) {
 		info, err := pyos.Stat(visibility.PathJoin(runDir, "attempt-"+number.String()+".json"))
 		if err != nil {
 			continue
 		}
-		if info.Size() > 0 || time.Since(info.ModTime()).Seconds() < reservationSeconds {
-			count++
+		if info.Size() > 0 {
+			done++
+		} else if time.Since(info.ModTime()).Seconds() < reservationSeconds {
+			reserved++
 		}
 	}
-	return count
+	return done, reserved
 }
 
 // reservedAttempt は登録の run が上限の判定と同じロックの中で確保した回 (本家の args._armed_reservation と link["reserved"])。

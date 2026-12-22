@@ -57,7 +57,8 @@ func hookFn(f *fixtureCase, fn string, args ...any) {
 
 // CheckHookCases は check-hook.json の case。
 func CheckHookCases() []VisCase {
-	cases := []VisCase{hookArgsCase(), hookStopCase(), hookCheckedCase(), hookPretoolCase(), hookBindCase(), hookWordsCase(), hookCodexCase(), hookBudgetCase(), hookStatesCase(), hookPartsCase()}
+	cases := []VisCase{hookArgsCase(), hookStopCase(), hookCheckedCase(), hookPretoolCase(), hookBindCase(), hookWordsCase(), hookCodexCase(), hookBudgetCase(), hookStatesCase(), hookPartsCase(),
+		hookGuideCase(), hookAgainCase(), hookExportCase()}
 	for i := range cases {
 		scopeRefs(&cases[i])
 	}

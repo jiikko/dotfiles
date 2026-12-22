@@ -592,8 +592,8 @@ func (f *hookFault) Unwrap() error { return f.err }
 // 本家のトレースバックの最後の枠 (pin した本家の行)。投げずに渡す例外は枠が無いので「yomiyasu_hook.py:0」。
 const (
 	hookLocNone     = "yomiyasu_hook.py:0"
-	hookLocDeadline = "yomiyasu_hook.py:897" // deadline_reached
-	hookLocBudget   = "yomiyasu_hook.py:760" // _process の remaining
+	hookLocDeadline = "yomiyasu_hook.py:980" // deadline_reached
+	hookLocBudget   = "yomiyasu_hook.py:838" // _process の remaining
 )
 
 // hookErrorType は type(error).__name__ (識別子でなければ Exception)。
@@ -636,20 +636,20 @@ func hookErrorLocation(err error) string {
 
 // wordsErrorSites は本家の markdown_visibility.py で WordsError を投げる行と、その文に固有の字 (上から順に照らす)。
 var wordsErrorSites = []struct{ text, line string }{
-	{"--words に空の値は使えません", "973"},
-	{": 作業ディレクトリを読めないため、相対パスを決められません", "976"},
-	{": --words の", "981"},
-	{"行目の使う語の中にタブがあります", "1028"},
-	{"行目の使う語は ", "1031"},
-	{": UTF-8 として読めません（", "1045"},
-	{": 行が多すぎます（", "1051"},
-	{"行目に、名前と正規表現を分けるタブがありません", "1255"},
-	{"行目の名前が空です", "1260"},
-	{"行目の名前は ", "1262"},
-	{": パターンが多すぎます（", "1264"},
-	{"行目の正規表現を使えません（", "1269"},
-	{"試す組み合わせの合計が多すぎます", "1272"},
-	{": ファイルを開けません（", "1301"},
+	{"--words に空の値は使えません", "1103"},
+	{": 作業ディレクトリを読めないため、相対パスを決められません", "1106"},
+	{": --words の", "1111"},
+	{"行目の使う語の中にタブがあります", "1158"},
+	{"行目の使う語は ", "1161"},
+	{": UTF-8 として読めません（", "1175"},
+	{": 行が多すぎます（", "1181"},
+	{"行目に、名前と正規表現を分けるタブがありません", "1385"},
+	{"行目の名前が空です", "1390"},
+	{"行目の名前は ", "1392"},
+	{": パターンが多すぎます（", "1394"},
+	{"行目の正規表現を使えません（", "1399"},
+	{"試す組み合わせの合計が多すぎます", "1402"},
+	{": ファイルを開けません（", "1431"},
 }
 
 // errorLog は _error_log (check が作った状態フォルダの hook-errors.log に 1 行足す。64 KiB を超えたら前の半分を捨てる)。

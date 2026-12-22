@@ -37,7 +37,7 @@ func TestHookDeadlineInsideLockReleasesLockAndLogsTimeout(t *testing.T) {
 		t.Fatalf("ロックが残った: %v %v", locks, err)
 	}
 	logged, err := os.ReadFile(filepath.Join(state, "hook-errors.log"))
-	if err != nil || !strings.HasSuffix(string(logged), " PreToolUse TimeoutError yomiyasu_hook.py:897\n") {
+	if err != nil || !strings.HasSuffix(string(logged), " PreToolUse TimeoutError yomiyasu_hook.py:980\n") {
 		t.Fatalf("hook-errors.log = %q (%v)", logged, err)
 	}
 	record, err := ReadRecord(filepath.Join(state, "armed", runID+".json"))

@@ -58,6 +58,7 @@ func CheckManageCases() []VisCase {
 	cases := []VisCase{
 		manageFlowCase(), manageLimitCase(), manageReserveCase(), manageStartCase(), manageLockCase(), manageExportCase(),
 		manageEndCase(), manageSameFileCase(), manageArgsCase(), manageHookCase(), manageSurrogateCase(),
+		manageChangedCase(), manageFailedStartCase(), manageBusyCase(),
 	}
 	for i := range cases {
 		scopeRefs(&cases[i])

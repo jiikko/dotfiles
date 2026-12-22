@@ -88,10 +88,11 @@ func (h *hookRun) process(invocation *string) (string, error) {
 			exists := false
 			for _, state := range h.states {
 				for _, e := range must(ArmedEntries(state)) {
-					if h.mine(e, session) && placed != nil {
-						if p := hookPlace(pyops.Str(pyops.Index(pyops.Index(pyops.Index(e, "targets"), "source"), "path"))); p != nil && *p == *placed {
-							exists = true
-						}
+					// 照合を終えた登録の原文が今の原稿と違えば、新しい頼みとして登録し直す (StartRun が同じ状態フォルダの前の登録を終える。
+					// ほかの候補のフォルダの登録は終えられないので、登録し直さない)
+					if h.mine(e, session) && placed != nil && samePlaced(hookPlace(sourcePath(e)), placed) &&
+						(state != h.states[0] || stillRegistered(state, e, path)) {
+						exists = true
 					}
 				}
 			}
@@ -104,7 +105,8 @@ func (h *hookRun) process(invocation *string) (string, error) {
 			}))
 			registrations = append(registrations, fmt.Sprintf("yomiyasu の管理: 原稿 %s を登録しました（実行ID %s。上限: 続けさせる2回、run 3回、30分）。"+
 				"この原稿を yomiyasu_check.py run の --source に渡すと、記録がこの登録につながります。"+
-				"返答を終えるときに、最終稿が検査記録と合うかをフックが確かめます。", hookShown(path, h.cwd), pyops.Format(pyops.Index(entry, "run_id")))+wordsNote(h.words()))
+				"返答を終えるときに、最終稿が検査記録と合うかをフックが確かめます。", hookShown(path, h.cwd), pyops.Format(pyops.Index(entry, "run_id")))+
+				wordsNote(h.words())+stateNote(h.stateArguments(h.states[0]), "run と verify"))
 		}
 	}
 	var bodies []hookBody
@@ -310,30 +312,108 @@ func hookLimitLabel(entry *pyjson.Object) string {
 	return "続けさせる回数の上限"
 }
 
+// samePlaced は、hookPlace の 2 つの結果が同じ場所か (指せない名前どうしは同じとみなさない)。
+func samePlaced(a, b *string) bool { return a != nil && b != nil && *a == *b }
+
+// stateArguments は _state_arguments (案内する yomiyasu_check.py のコマンドに付ける --state-dir の引数。先頭に空白)。
+// 登録を見つけた状態フォルダが、同じ作業ディレクトリで --state-dir を省いた check が選ぶフォルダと違うときだけ付ける。同じか、比べられなければ空。
+func (h *hookRun) stateArguments(state string) string {
+	placed := hookPlace(state)
+	if placed == nil || samePlaced(placed, hookPlace(must(StateDirFor(h.cwd, "", h.env.Lookup)))) {
+		return ""
+	}
+	return " --state-dir " + pyshlex.Quote(state)
+}
+
+// stateNote は _state_note (コマンドの名前だけを書いた案内の後に足す文)。
+func stateNote(arguments, commands string) string {
+	if arguments == "" {
+		return ""
+	}
+	return "yomiyasu_check.py の " + commands + " には" + arguments + " を付けてください。"
+}
+
+// sourceTextChanged は _source_text_changed (path のファイルが、登録した原文 target とバイト列も本文も違うか)。読めなければ ok が偽。
+func sourceTextChanged(target pyjson.Value, path string) (changed, ok bool) {
+	data, err := hookReadText(path)
+	if err != nil {
+		return false, false
+	}
+	return !pyops.Equal(SHA256(data), pyops.Index(target, "sha256")) &&
+		!pyops.Equal(must(TextSHA256Of(data)), pyops.Index(target, "text_sha256")), true
+}
+
+// stillRegistered は _still_registered (同じ原稿をもう一度頼まれたとき、この登録のままにするか)。登録し直すのは、照合を終えた登録で、
+// 原稿の中身が登録した原文と違い、しかもその実行が原稿のパスを最終稿にしていないときだけ。照合の途中の登録と、原文を直接直す形の登録は、
+// 原稿の違いがエージェントの書き換えかもしれないので、登録し直さない。
+func stillRegistered(state string, entry *pyjson.Object, path string) bool {
+	if pyops.Equal(pyops.Index(entry, "status"), "active") {
+		return true
+	}
+	if changed, _ := sourceTextChanged(pyops.Index(pyops.Index(entry, "targets"), "source"), path); !changed {
+		return true
+	}
+	placed := hookPlace(path)
+	_, finals := mustKnown(RunKnownTexts(state, pyops.Str(pyops.Index(entry, "run_id"))))
+	if final := pyops.Index(pyops.Index(entry, "targets"), "final"); final != nil {
+		finals[pyops.Str(final)] = true
+	}
+	for final := range finals {
+		if samePlaced(hookPlace(final), placed) {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceReplaced は _source_replaced (登録した原文のパスのファイルが、登録したときの原文と違うか。原文を直接直す形は除く)。
+// 真なら、run は原文が変わったとして止まる。
+func sourceReplaced(entry *pyjson.Object, final string) bool {
+	path := sourcePath(entry)
+	placed := hookPlace(path)
+	if placed == nil || samePlaced(placed, hookPlace(final)) {
+		return false
+	}
+	changed, _ := sourceTextChanged(pyops.Index(pyops.Index(entry, "targets"), "source"), path)
+	return changed
+}
+
 // notice は _notice。
-func (h *hookRun) notice(entry *pyjson.Object) string {
+func (h *hookRun) notice(entry *pyjson.Object, state string) string {
 	return "yomiyasu: 原稿 " + hookShown(sourcePath(entry), h.cwd) + "（実行ID " + pyops.Format(pyops.Index(entry, "run_id")) + "）は未確認で終わりました（" +
-		hookLimitLabel(entry) + "）。最終稿は検査記録と照合できていません。投稿する前に、yomiyasu_check.py verify で確かめてください。"
+		hookLimitLabel(entry) + "）。最終稿は検査記録と照合できていません。投稿する前に、yomiyasu_check.py verify で確かめてください。" +
+		stateNote(h.stateArguments(state), "verify")
 }
 
 func sourcePath(entry *pyjson.Object) string {
 	return pyops.Str(pyops.Index(pyops.Index(pyops.Index(entry, "targets"), "source"), "path"))
 }
 
-// reason は _reason (続けさせるときにエージェントへ渡す文)。
-func (h *hookRun) reason(entry *pyjson.Object, final string, v *pyjson.Object) string {
+// reason は _reason (続けさせるときにエージェントへ渡す文)。replaced は sourceReplaced の答え。
+func (h *hookRun) reason(entry *pyjson.Object, final string, v *pyjson.Object, state string, replaced bool) string {
 	source := pyshlex.Quote(hookShown(sourcePath(entry), h.cwd))
 	final = pyshlex.Quote(hookShown(final, h.cwd))
 	prefix := "yomiyasu（実行ID " + pyops.Format(pyops.Index(entry, "run_id")) + "）: "
 	tail := "実行できない場合は、完了報告の「実行しなかった検査」に書いてください。"
+	places := h.stateArguments(state)
+	note := stateNote(places, "run と verify")
 	var message string
 	switch status := v.Field("status"); {
 	case pyops.Equal(status, "no_record"):
-		message = fmt.Sprintf("登録した原稿 %s の最終稿 %s に、検査記録がありません。yomiyasu_check.py run --source %s --final %s%s "+
-			"を実行し、そのあと verify を実行してください。", source, final, source, final, h.words()) + tail
+		verify := "verify"
+		if places != "" {
+			verify = "yomiyasu_check.py verify --final " + final + places
+		}
+		message = fmt.Sprintf("登録した原稿 %s の最終稿 %s に、検査記録がありません。yomiyasu_check.py run --source %s --final %s%s%s "+
+			"を実行し、そのあと %s を実行してください。", source, final, source, final, h.words(), places, verify) + tail
+	case pyops.Equal(status, "final_changed") && replaced:
+		// run は原文が変わったとして止まるので、くり返させずに start で登録し直させる
+		message = fmt.Sprintf("最終稿 %s が、最後に検査した本文と違います。原稿 %s も、登録したときの原文から変わっているので、"+
+			"このままの run はこの登録につながりません。yomiyasu_check.py start --source %s%s で登録し直し、"+
+			"そのあと run と verify を実行してください。", final, source, source, places) + wordsNote(h.words()) + note + tail
 	case pyops.Equal(status, "final_changed"):
 		message = "最終稿 " + final + " が、最後に検査した本文と違います（検査のあとに書き換えがありました）。run をもう一度実行し、" +
-			"そのあと verify を実行してください。" + wordsNote(h.words()) + tail
+			"そのあと verify を実行してください。" + wordsNote(h.words()) + note + tail
 	case pyops.Equal(status, "incomplete"):
 		var names []string
 		for _, name := range []string{"lint", "diff", "materials"} {
@@ -345,11 +425,11 @@ func (h *hookRun) reason(entry *pyjson.Object, final string, v *pyjson.Object) s
 				}
 			}
 		}
-		message = "検査記録に " + strings.Join(names, "、") + " の結果がありません。run をもう一度実行してください。" + wordsNote(h.words()) + tail
+		message = "検査記録に " + strings.Join(names, "、") + " の結果がありません。run をもう一度実行してください。" + wordsNote(h.words()) + note + tail
 	case pyops.Equal(status, "tool_changed"):
-		message = "記録のあとで検査スクリプトが変わりました。run をもう一度実行してください。" + wordsNote(h.words()) + tail
+		message = "記録のあとで検査スクリプトが変わりました。run をもう一度実行してください。" + wordsNote(h.words()) + note + tail
 	default:
-		message = "最終稿 " + final + ": " + pyops.Format(v.Field("message"))
+		message = "最終稿 " + final + ": " + pyops.Format(v.Field("message")) + note
 	}
 	limits, counters := pyops.Index(entry, "limits"), pyops.Index(entry, "counters")
 	left := pyops.Sub(pyops.Index(limits, "max_stop_blocks"), pyops.Index(counters, "stop_blocks"))
@@ -380,7 +460,7 @@ func (h *hookRun) stop(state string, entry *pyjson.Object, session string) *pyjs
 			if pyops.Truthy(pyops.Index(current, "notified")) {
 				return false, nil
 			}
-			response.Set("systemMessage", h.notice(current))
+			response.Set("systemMessage", h.notice(current, state))
 			current.Set("notified", true)
 			h.log(current, pyops.Str(pyops.Add("unverified:", pyops.Index(current, "status_reason"))), active)
 			return true, nil
@@ -406,6 +486,17 @@ func (h *hookRun) stop(state string, entry *pyjson.Object, session string) *pyjs
 		}
 		v := must(VerifyQuick(h.quietEnv(), "yomiyasu_hook.py", state, final, nil, strPtr(pyops.Str(pyops.Index(current, "run_id"))), strPtr(pyops.Str(pyops.Index(current, "created_at")))))
 		if pyops.Equal(v.Field("status"), "executed") {
+			// verify が読んだ後に最終稿が書き換わったら、照合した本文のハッシュで checked を残さない (読み直した後、登録を書くまでの書き換えは防げない)
+			if !hookIsFile(*final) {
+				h.log(current, "final_missing", nil)
+				return true, nil
+			}
+			if !pyops.Equal(SHA256(must(pyos.ReadFile(*final))), pyops.Index(v, "final_sha256")) {
+				v = v.Clone()
+				v.Set("status", "final_changed")
+			}
+		}
+		if pyops.Equal(v.Field("status"), "executed") {
 			current.Set("status", "checked")
 			current.Set("status_reason", nil)
 			verified := pyjson.NewObject()
@@ -428,7 +519,7 @@ func (h *hookRun) stop(state string, entry *pyjson.Object, session string) *pyjs
 			current.Set("status", "unverified")
 			current.Set("status_reason", reason)
 			if !pyops.Truthy(pyops.Index(current, "notified")) {
-				response.Set("systemMessage", h.notice(current))
+				response.Set("systemMessage", h.notice(current, state))
 				current.Set("notified", true)
 			}
 			h.log(current, "unverified:"+reason, active)
@@ -437,7 +528,8 @@ func (h *hookRun) stop(state string, entry *pyjson.Object, session string) *pyjs
 		counters := pyops.Index(current, "counters").(*pyjson.Object)
 		counters.Set("stop_blocks", pyops.Add(counters.Field("stop_blocks"), int64(1)))
 		response.Set("decision", "block")
-		response.Set("reason", h.reason(current, *final, v))
+		replaced := pyops.Equal(v.Field("status"), "final_changed") && sourceReplaced(current, *final)
+		response.Set("reason", h.reason(current, *final, v, state, replaced))
 		h.log(current, pyops.Str(pyops.Add("block:", v.Field("status"))), active)
 		return true, nil
 	}, &h.budget))
@@ -468,7 +560,8 @@ func (h *hookRun) related(state string, entry *pyjson.Object, b hookBody) bool {
 		placed = hookPlace(*b.path)
 	}
 	if placed != nil {
-		exports := hookPlace(visibility.PathJoin(state, "exports"))
+		// export は実行 ID ごとのフォルダに書く。ほかの登録の写しをこの登録の投稿と見ない
+		exports := hookPlace(visibility.PathJoin(visibility.PathJoin(state, "exports"), runID))
 		for p := range paths {
 			if q := hookPlace(p); q != nil && *q == *placed {
 				return true
@@ -532,7 +625,8 @@ func (h *hookRun) pretool(state string, entry *pyjson.Object, bodies []hookBody,
 					decision = "ask"
 				}
 				reason = "yomiyasu（実行ID " + runID + "）: 投稿の本文を取り出せないため、登録した原稿 " + hookShown(sourcePath(current), h.cwd) +
-					" の検査記録と照らせません。export の写しを --body-file に渡してください。"
+					" の検査記録と照らせません。export の写しを --body-file に渡してください。" +
+					stateNote(h.stateArguments(state), "export")
 			} else {
 				v := must(VerifyQuick(h.quietEnv(), "yomiyasu_hook.py", state, nil, b.body, &runID, since))
 				if pyops.Equal(v.Field("status"), "executed") {
@@ -565,10 +659,11 @@ func (h *hookRun) pretool(state string, entry *pyjson.Object, bodies []hookBody,
 				if f := finalOf(state, current); f != nil {
 					final = *f
 				}
+				places := h.stateArguments(state)
 				reason = "yomiyasu（実行ID " + runID + "）: 投稿しようとしている本文は、登録した原稿 " + hookShown(sourcePath(current), h.cwd) +
 					" の検査記録と照合できていません（" + status + "）。yomiyasu_check.py run と verify を実行し、yomiyasu_check.py export --final " +
-					hookShown(final, h.cwd) + " で書き出した写しを --body-file に渡してください。照合できないときは、投稿せずに未確認として利用者に伝えてください。"
-				reason += wordsNote(h.words())
+					hookShown(final, h.cwd) + places + " で書き出した写しを --body-file に渡してください。照合できないときは、投稿せずに未確認として利用者に伝えてください。"
+				reason += wordsNote(h.words()) + stateNote(places, "run と verify")
 			}
 			out := pyjson.NewObject()
 			out.Set("hookEventName", "PreToolUse")

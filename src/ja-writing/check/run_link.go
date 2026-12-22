@@ -89,6 +89,27 @@ func sameInputs(recorded pyjson.Value, current []*Input) bool {
 	return slices.Equal(theirs, ours)
 }
 
+// sameTextInput は _same_text_input (記録の原文と今の原文の本文が同じか。改行の形などバイト列だけが違う写しも同じとみなす)。
+func sameTextInput(recorded pyjson.Value, current *Input) bool {
+	o, ok := recorded.(*pyjson.Object)
+	if !ok || current == nil {
+		return false
+	}
+	text, isStr := pyops.Get(o, "text_sha256").(string)
+	return isStr && text == current.TextSHA256
+}
+
+// startedFromOther は、start で登録した実行の登録した原文が今の原文と違うか (start の記録が無い・壊れていれば偽)。
+func startedFromOther(runDir string, source *Input) bool {
+	start := must(ReadRecord(runDir + "/start.json"))
+	if start == nil || !pyops.Equal(pyops.Get(start, "format"), "yomiyasu-check-start") ||
+		!pyops.Equal(pyops.Get(start, "record_digest"), must(RecordDigest(start))) {
+		return false
+	}
+	recorded := pyops.Get(pyops.Or(pyops.Get(start, "inputs"), pyops.EmptyDict()), "source")
+	return !sameInputs([]pyjson.Value{recorded}, []*Input{source}) && !sameTextInput(recorded, source)
+}
+
 // pyStrCompare は Python の str の大小 (コードポイントの順。WTF-8 のバイト列の順と同じ)。
 func pyStrCompare(a, b string) int { return strings.Compare(a, b) }
 
@@ -153,17 +174,25 @@ type link struct {
 
 // linkRun は _link (読むだけ)。(結果, "") か (空, 誤りの文)。
 func linkRun(rt Runtime, state string, runID *string, newRun bool, mode string, source *Input, materials []*Input, final *Input,
-	moment time.Time, cwd string) (link, string) {
+	moment time.Time, cwd string, lookup func(string) (string, bool)) (link, string) {
 	if runID != nil {
+		runDir := state + "/runs/" + *runID
 		latest := latestRecord(state, *runID)
 		if latest != nil && !sameOrigin(latest, mode, source, materials) {
 			return link{}, "別の原文の実行IDです（--run-id " + *runID + "）。この実行の記録は、モード、原文、資料の集まりのどれかが違います。" +
 				"この原文で検査するときは、--run-id を外すか、別の実行IDを指定してください。"
 		}
-		return link{runID: *runID, attempt: nextAttempt(state + "/runs/" + *runID)}, ""
+		if latest == nil && mode == "rewrite" && startedFromOther(runDir, source) {
+			return link{}, "別の原文の実行IDです（--run-id " + *runID + "）。この実行は start で別の原文（または登録のあとに変わった原文）を" +
+				"登録しています。この原文で検査するときは、start で登録し直すか、--run-id を外してください。"
+		}
+		return link{runID: *runID, attempt: nextAttempt(runDir)}, ""
 	}
 	if !newRun {
-		if armed := armedForSource(state, source, nil, false); armed != nil {
+		if changed := changedRegistration(state, source); changed != nil {
+			return link{}, changedMessage(state, changed, cwd, lookup)
+		}
+		if armed := armedForSource(state, source, sourceLookup{}); armed != nil {
 			armedID := pyops.Str(pyops.Index(armed, "run_id"))
 			return link{runID: armedID, attempt: nextAttempt(state + "/runs/" + armedID)}, ""
 		}

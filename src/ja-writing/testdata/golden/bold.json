@@ -1,6 +1,6 @@
 {
  "header": {
-  "upstream_commit": "db78b9bc5e868549b517a037df7a4d1c93edac23",
+  "upstream_commit": "d0cb703cbca12320bbd800bd7a3ec3fd35a03288",
   "python_version": "3.15.0",
   "unicodedata_version": "17.0.0",
   "corpus": [
@@ -116,18 +116,18 @@
    },
    {
     "path": "references/audience.md",
-    "sha256": "fedae4ffbcd808ea2a3900b1dfccdfaed7cfbb74e2b5b1ca3f82966826d6b60c",
+    "sha256": "451a18af660be00065b89cf2c977711cc8c30b02a05643172fda758a083b7038",
     "lines": 173
    },
    {
     "path": "references/calques.md",
-    "sha256": "11d342cf90d24e20b12a9ecac66951a957fd930832c8b6cbdfb567cb9f5f01b0",
-    "lines": 66
+    "sha256": "dc8c5a3e54161badce852c0df7eed0086362a4dc57f4bccc414cc4d1d1b8bdd4",
+    "lines": 68
    },
    {
     "path": "references/fact-recovery-details.md",
-    "sha256": "9359c801872643adef0b6ea56239f97314d9b70e6426dded6d880c9a7dd61749",
-    "lines": 170
+    "sha256": "fdbf9de2e11942e5128a73e119c66799ea35511955e7a088cd4ec328925aa2e4",
+    "lines": 172
    },
    {
     "path": "references/fact-recovery.md",
@@ -141,23 +141,23 @@
    },
    {
     "path": "references/persona.md",
-    "sha256": "88f9490473acd3c51116556fbc9c06d95bbf003236fc9ef54cf94446cef7e191",
+    "sha256": "2d955977f564d2334d5d14fd9ccbad94128b0c42d58a90c6dfe4393d968ccbca",
     "lines": 129
    },
    {
     "path": "references/rephrase-test.md",
-    "sha256": "1086593de2fbcbcc577ca68c155d441f9fbe3bb72a229340cb639b4538207304",
+    "sha256": "44f66e72aac1a4ca645f213d55b61f12bbbc166b6860973aea54d0effb1496b7",
     "lines": 74
    },
    {
     "path": "references/review-points.md",
-    "sha256": "ec1f7ff6bdf0095db2b3f683e7acee6cc62d203975c28de9e6d515ff37caa0f5",
+    "sha256": "fb187881f99ad3e0a945b1e011597299b8af7ca6af7da78071c459cc13ea87ea",
     "lines": 142
    },
    {
     "path": "references/slop-catalog.md",
-    "sha256": "cdf2cef3f62ba8b75a02bc56b5ae8d2f69a9fac257b5c8fc56637adb3827bf97",
-    "lines": 188
+    "sha256": "25b38064d9d192d63bf1b5552df291608cf12534d675c4f7ee0a6ccf9d11fb00",
+    "lines": 190
    },
    {
     "path": "upstream-tests/conftest.txt",
@@ -178,6 +178,16 @@
     "path": "upstream-tests/test_bold_multiline.txt",
     "sha256": "0d6630dba8bf74b7152db4af3add939c41bff78d3225aa2c1aefaf0ba35759cd",
     "lines": 140
+   },
+   {
+    "path": "upstream-tests/test_calque_branch_form.txt",
+    "sha256": "52c998f7a710b0b0649c08c6a9b0c5d9a051366d37af8bc7d7219568fdac8428",
+    "lines": 123
+   },
+   {
+    "path": "upstream-tests/test_calque_stage_gate.txt",
+    "sha256": "3efc77e829dedf9b9152d233c144d435fa80d8545f584936ef0f0c599d6e01b2",
+    "lines": 161
    },
    {
     "path": "upstream-tests/test_ci_parts.txt",
@@ -276,8 +286,8 @@
    },
    {
     "path": "upstream-tests/test_v112_lint_fixes.txt",
-    "sha256": "afff86413fdf7156b86ffa1ef1e273923f0158074f5cea8cbdbdd2fd99df13a7",
-    "lines": 70
+    "sha256": "0574dce1ce493dd9b6148c4dfee87022d86bc8481e309398c54cc65d5489bbf5",
+    "lines": 73
    },
    {
     "path": "upstream-tests/test_v200_addendum_checks.txt",
@@ -286,8 +296,8 @@
    },
    {
     "path": "upstream-tests/test_v200_check.txt",
-    "sha256": "1d0e875c2be13c6653e72fb501af04de0e00af22507d8293285b126c55bcbc32",
-    "lines": 454
+    "sha256": "c744c8ed6f8de9bfb5880e678da011f0700ded7371db8f4a7054e143f95871af",
+    "lines": 445
    },
    {
     "path": "upstream-tests/test_v200_check_before_after.txt",
@@ -331,8 +341,8 @@
    },
    {
     "path": "upstream-tests/test_v200_diff_full.txt",
-    "sha256": "17e2f0116e8c1c6a97c4dd51d3f28e543215e2c65bcf85bd29fa4b9864e5eff1",
-    "lines": 456
+    "sha256": "6d8e7d3c1c5ee031b5b5ab823c4d6a5d9c618a4658d826a79fcc3263624d80d0",
+    "lines": 460
    },
    {
     "path": "upstream-tests/test_v200_diff_hedge.txt",
@@ -346,8 +356,8 @@
    },
    {
     "path": "upstream-tests/test_v200_doc_type.txt",
-    "sha256": "a0f92e6c9a585560fba8cb577e48ea751441d67d2917ffd9202a5646464813ef",
-    "lines": 439
+    "sha256": "be156a8c6eb30552a8ebc43830df461e8f773e3b4b4f6391c4723d6273a59afe",
+    "lines": 446
    },
    {
     "path": "upstream-tests/test_v200_fact_recovery.txt",
@@ -416,7 +426,7 @@
    },
    {
     "path": "upstream-tests/test_v200_lint_output.txt",
-    "sha256": "8f3c3400084495af6c56608cec8412835f8a14ffca98f00087022722ce458b74",
+    "sha256": "9107f7796ab0892d0f9b1ff876c764bb932b9f70d2f1dd5f04f5710fb144c417",
     "lines": 269
    },
    {
@@ -431,8 +441,8 @@
    },
    {
     "path": "upstream-tests/test_v200_meaning_risks.txt",
-    "sha256": "d2227aa687f8c4636b61714e0e33ce2ec1a04a855c2476e56813876efb3483cb",
-    "lines": 777
+    "sha256": "8fec5d26e5bee2b910252bed0ef1c28da81ad10977062c78f83296543861d877",
+    "lines": 778
    },
    {
     "path": "upstream-tests/test_v200_number_notation.txt",
@@ -441,8 +451,8 @@
    },
    {
     "path": "upstream-tests/test_v200_pause_comma.txt",
-    "sha256": "e7e2633abe39119590fc02c8c17214a49b955176742c7787385d6117ae98febc",
-    "lines": 358
+    "sha256": "79de568749dd74d5d7d647e529bbe36287154ebfaebc1c0e40f91bfc4dc94efa",
+    "lines": 382
    },
    {
     "path": "upstream-tests/test_v200_r1_guard.txt",
@@ -506,7 +516,7 @@
    },
    {
     "path": "upstream-tests/test_v210_cleft_list_ending.txt",
-    "sha256": "78c564ff1a714f5e28c8b273e9557410d28c3910988b24e55b675602958392f4",
+    "sha256": "4c51fae791cea643e4261feaa18b4bc82f22be12efb755a1676e12ada70f343d",
     "lines": 280
    },
    {
@@ -521,7 +531,7 @@
    },
    {
     "path": "upstream-tests/test_v211_checkhead.txt",
-    "sha256": "effec10b526da751e0da6d9c4c5b3df887d248c9bc41fd24575284dfb84194ff",
+    "sha256": "3582effb7ea082ccd9d9643151041d8c750d773cbae5b63700efcdf9d75a691c",
     "lines": 125
    },
    {
@@ -546,8 +556,8 @@
    },
    {
     "path": "upstream-tests/test_v211_sentence_end.txt",
-    "sha256": "19275489b39e92520a72f2915f262f25ca2abe82e47c93b392fde470485b18c3",
-    "lines": 472
+    "sha256": "f048aadcaba99a9d22f52880b45a07acd9032e9cc2d4b0ea8c741a920c2b3182",
+    "lines": 474
    },
    {
     "path": "upstream-tests/test_v211_textsafety.txt",
@@ -591,7 +601,7 @@
    },
    {
     "path": "upstream-tests/test_v220_b.txt",
-    "sha256": "44e696675cd3f01ca3d352ec5e997ecc8955e8621e0978e3d0a9e3bfa52c0229",
+    "sha256": "bdf16f30bc00170d215038cf5a178a2131a2054aabde7ba6b04c9a2d7cd0ae84",
     "lines": 189
    },
    {
@@ -601,7 +611,7 @@
    },
    {
     "path": "upstream-tests/test_v220_c.txt",
-    "sha256": "c9aa81cb562cb2f238bed1549705de842869b81deb2f833180b6e5e22057f68c",
+    "sha256": "4be9cb245f53d1215f10d18814c298e03c9742822ae97f847f0ae2cf934f2aa2",
     "lines": 220
    },
    {
@@ -641,8 +651,8 @@
    },
    {
     "path": "upstream-tests/test_v240_kanji1.txt",
-    "sha256": "f8879fd7adc45dfcec5fa8ea24b96ab9aeefb4db6c92fb12cc14509f91efd8b1",
-    "lines": 188
+    "sha256": "d4e70cc380f677a5e39170678749c4a471bcee31187437d9c5a43b4a711ec645",
+    "lines": 190
    },
    {
     "path": "upstream-tests/test_v240_pycache.txt",
@@ -651,8 +661,8 @@
    },
    {
     "path": "upstream-tests/test_v240_slide_comma.txt",
-    "sha256": "d136399d19025ed1307e93573c22a1c5cc63258ce1a7f1079784cb2840a572f2",
-    "lines": 238
+    "sha256": "45ce2608338ae16395eafba32de1917c796412ca9ac785238f3edcfeb0c43701",
+    "lines": 481
    },
    {
     "path": "upstream-tests/test_v250_ai_phrase.txt",
@@ -666,8 +676,8 @@
    },
    {
     "path": "upstream-tests/test_v250_comma.txt",
-    "sha256": "b0eb455a1052e2f658b03bb633155d0540e856e86e0f80bd4f3c9a5591bcbf96",
-    "lines": 262
+    "sha256": "d3c843fc62cb0879745d9f1ec0a89e366a687a810df6852ab7c7792c1ad5ac1d",
+    "lines": 264
    },
    {
     "path": "upstream-tests/test_v250_heading.txt",
@@ -723,6 +733,151 @@
     "path": "upstream-tests/test_v300_premise.txt",
     "sha256": "eaddc5371daf87bfff144e791219ed2d693c5506a0213379f5cf0b7b1a25d720",
     "lines": 63
+   },
+   {
+    "path": "upstream-tests/test_v320_limiter.txt",
+    "sha256": "b4644d33ba59cec9c682ffae3181af079184489bb08a682fe7eb542fa44d701b",
+    "lines": 497
+   },
+   {
+    "path": "upstream-tests/test_v320_lint.txt",
+    "sha256": "4ad1d6db43eddc6788e90ee43025a9a994da8082a2dcfafd80a5da3b87cf7730",
+    "lines": 228
+   },
+   {
+    "path": "upstream-tests/test_v320_meaning_scope.txt",
+    "sha256": "afeb7b8e15747c47ca622593b24b8abf8bc459a39cf70d941cb1e2daa4591548",
+    "lines": 961
+   },
+   {
+    "path": "upstream-tests/test_v321_guarantee.txt",
+    "sha256": "b894ca82b6df3ff296a3b1e2b27a54f7de1705854e81547c9ec31787dfef5a8d",
+    "lines": 383
+   },
+   {
+    "path": "upstream-tests/test_v322_guarantee.txt",
+    "sha256": "633ca11251bd29f903391cae801a071f058c3103e8dbb1cb2c043ef1216fe510",
+    "lines": 448
+   },
+   {
+    "path": "upstream-tests/test_v323_guarantee.txt",
+    "sha256": "30123f6ed9da17044b431e2918a8e7e1cbf87643752a4d87a2ab5a9dcf25be81",
+    "lines": 84
+   },
+   {
+    "path": "upstream-tests/test_v330_nested_swap.txt",
+    "sha256": "330fac8cde267b663b3d5b6dde1527f6f8b068bfb4d6b8111d56de2c23c7a8cd",
+    "lines": 182
+   },
+   {
+    "path": "upstream-tests/test_v330_pause_comma.txt",
+    "sha256": "ff18212407bab08849e8aa1b5487bd2b93225abe0967e35f9fb75542fbb697ff",
+    "lines": 164
+   },
+   {
+    "path": "upstream-tests/test_v340_diff_addressee.txt",
+    "sha256": "b57e3c9ed03b92120491ab5cb6f04215a0d914a05d3e64909e093d70708b1357",
+    "lines": 238
+   },
+   {
+    "path": "upstream-tests/test_v340_diff_condition_comma.txt",
+    "sha256": "8fd9e09878c21f8c7bfff9c9ac81acef4cdab9c31e1beb732df8cc6d1b6c022d",
+    "lines": 74
+   },
+   {
+    "path": "upstream-tests/test_v340_diff_masked.txt",
+    "sha256": "013e6c97eda49ef9ea45becdde7c0717eb190ccae6429c0fdb0941db7d5c6527",
+    "lines": 110
+   },
+   {
+    "path": "upstream-tests/test_v340_diff_meridiem.txt",
+    "sha256": "2d48c73d45a669f42dca826098ddeb9155d93af41fc5aa9460436dddbbb8697b",
+    "lines": 301
+   },
+   {
+    "path": "upstream-tests/test_v340_diff_nenoshi.txt",
+    "sha256": "97be56bb5d954a449474cce6bc32e35a4e7d3a65ebd76706f2cb67c2278f4844",
+    "lines": 186
+   },
+   {
+    "path": "upstream-tests/test_v340_diff_triangle.txt",
+    "sha256": "d45a5724d12d9aeb2fee0af520867802c53e47f33c8cb93c54222b30da193aa6",
+    "lines": 488
+   },
+   {
+    "path": "upstream-tests/test_v340_nested_coord.txt",
+    "sha256": "8de34d4a1fdc836fd8a1168c064a28c042d77f34df0608d0d9e74f7244decfc6",
+    "lines": 761
+   },
+   {
+    "path": "upstream-tests/test_v340_topic_swap.txt",
+    "sha256": "5fa0c4177b1b557c451ea2829997166af67c43f9d7335cf2b87a877e6283abd0",
+    "lines": 148
+   },
+   {
+    "path": "upstream-tests/test_v341_issue75.txt",
+    "sha256": "e7e427dc236ed9abc50ff645e5e1bc14b7c2edd8f7ac5db388f5cb93f8b461a2",
+    "lines": 389
+   },
+   {
+    "path": "upstream-tests/test_v341_issue76.txt",
+    "sha256": "890471b6d9d8cef1b639bfbb2d2122845bee4fd6739c1a790a980afa572dd8b4",
+    "lines": 438
+   },
+   {
+    "path": "upstream-tests/test_v350_check.txt",
+    "sha256": "cd05390b595df4045af60e8bf23a3733e0cf66cb210edee5a6ee860d7d18c14e",
+    "lines": 48
+   },
+   {
+    "path": "upstream-tests/test_v350_diffmisc.txt",
+    "sha256": "40ef4fd6c8be11538cf3dbaf771bd0533104adc0d4924bd3f391a51e4975887f",
+    "lines": 186
+   },
+   {
+    "path": "upstream-tests/test_v350_docs.txt",
+    "sha256": "e1e3e00447c01b096b6820f9862217f73ef33df8bbf7dd785cf090e87ad3c8b8",
+    "lines": 52
+   },
+   {
+    "path": "upstream-tests/test_v350_guarantee.txt",
+    "sha256": "b2bfef4033b7d4979212387d932cc4dd464f2da7a49d0dabcf2cff5382505699",
+    "lines": 160
+   },
+   {
+    "path": "upstream-tests/test_v350_hook.txt",
+    "sha256": "3d1a3f01300cdb5326df546ef81d6b2733e0a9c6ab17a56a7a401fba2bcacd24",
+    "lines": 100
+   },
+   {
+    "path": "upstream-tests/test_v350_lintmd.txt",
+    "sha256": "34cc405f4c222ac6985e014c48a781b6833842dfd4c3a3be66db0ece2bf0409d",
+    "lines": 111
+   },
+   {
+    "path": "upstream-tests/test_v350_meridiem.txt",
+    "sha256": "1f2427bda3513ab9cfd40a8322cd20b8e91e52a9141dac6127e155a098b19b24",
+    "lines": 288
+   },
+   {
+    "path": "upstream-tests/test_v351_listfence.txt",
+    "sha256": "3887af36888bcc446bcfdd333bd332380284e2c22ace640dba222cae625974e4",
+    "lines": 61
+   },
+   {
+    "path": "upstream-tests/test_v360_calque_branch.txt",
+    "sha256": "4ace099d8a6623da114be44ca41f646b8294baf8e82df84ce5006fcf39ed58e2",
+    "lines": 113
+   },
+   {
+    "path": "upstream-tests/test_v360_meridiem_pins.txt",
+    "sha256": "2ec8a73dc61006f9bfc0a981e287c856979a47372a8e03d3b3244ace09ddc19b",
+    "lines": 279
+   },
+   {
+    "path": "upstream-tests/test_v360_tab_expand.txt",
+    "sha256": "7b91fd59b431973448a8a4de867abf8bbff76f19b72aa0ea9be738d0d21498bf",
+    "lines": 302
    },
    {
     "path": "upstream-tests/test_windows_drive_relative.txt",
@@ -2004,42 +2159,42 @@
   {
    "name": "references/audience.md",
    "file": "references/audience.md",
-   "sha256": "fedae4ffbcd808ea2a3900b1dfccdfaed7cfbb74e2b5b1ca3f82966826d6b60c",
+   "sha256": "451a18af660be00065b89cf2c977711cc8c30b02a05643172fda758a083b7038",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/audience.md",
    "file": "references/audience.md",
-   "sha256": "fedae4ffbcd808ea2a3900b1dfccdfaed7cfbb74e2b5b1ca3f82966826d6b60c",
+   "sha256": "451a18af660be00065b89cf2c977711cc8c30b02a05643172fda758a083b7038",
    "skip_frontmatter": false,
    "problems": []
   },
   {
    "name": "references/calques.md",
    "file": "references/calques.md",
-   "sha256": "11d342cf90d24e20b12a9ecac66951a957fd930832c8b6cbdfb567cb9f5f01b0",
+   "sha256": "dc8c5a3e54161badce852c0df7eed0086362a4dc57f4bccc414cc4d1d1b8bdd4",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/calques.md",
    "file": "references/calques.md",
-   "sha256": "11d342cf90d24e20b12a9ecac66951a957fd930832c8b6cbdfb567cb9f5f01b0",
+   "sha256": "dc8c5a3e54161badce852c0df7eed0086362a4dc57f4bccc414cc4d1d1b8bdd4",
    "skip_frontmatter": false,
    "problems": []
   },
   {
    "name": "references/fact-recovery-details.md",
    "file": "references/fact-recovery-details.md",
-   "sha256": "9359c801872643adef0b6ea56239f97314d9b70e6426dded6d880c9a7dd61749",
+   "sha256": "fdbf9de2e11942e5128a73e119c66799ea35511955e7a088cd4ec328925aa2e4",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/fact-recovery-details.md",
    "file": "references/fact-recovery-details.md",
-   "sha256": "9359c801872643adef0b6ea56239f97314d9b70e6426dded6d880c9a7dd61749",
+   "sha256": "fdbf9de2e11942e5128a73e119c66799ea35511955e7a088cd4ec328925aa2e4",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -2074,56 +2229,56 @@
   {
    "name": "references/persona.md",
    "file": "references/persona.md",
-   "sha256": "88f9490473acd3c51116556fbc9c06d95bbf003236fc9ef54cf94446cef7e191",
+   "sha256": "2d955977f564d2334d5d14fd9ccbad94128b0c42d58a90c6dfe4393d968ccbca",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/persona.md",
    "file": "references/persona.md",
-   "sha256": "88f9490473acd3c51116556fbc9c06d95bbf003236fc9ef54cf94446cef7e191",
+   "sha256": "2d955977f564d2334d5d14fd9ccbad94128b0c42d58a90c6dfe4393d968ccbca",
    "skip_frontmatter": false,
    "problems": []
   },
   {
    "name": "references/rephrase-test.md",
    "file": "references/rephrase-test.md",
-   "sha256": "1086593de2fbcbcc577ca68c155d441f9fbe3bb72a229340cb639b4538207304",
+   "sha256": "44f66e72aac1a4ca645f213d55b61f12bbbc166b6860973aea54d0effb1496b7",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/rephrase-test.md",
    "file": "references/rephrase-test.md",
-   "sha256": "1086593de2fbcbcc577ca68c155d441f9fbe3bb72a229340cb639b4538207304",
+   "sha256": "44f66e72aac1a4ca645f213d55b61f12bbbc166b6860973aea54d0effb1496b7",
    "skip_frontmatter": false,
    "problems": []
   },
   {
    "name": "references/review-points.md",
    "file": "references/review-points.md",
-   "sha256": "ec1f7ff6bdf0095db2b3f683e7acee6cc62d203975c28de9e6d515ff37caa0f5",
+   "sha256": "fb187881f99ad3e0a945b1e011597299b8af7ca6af7da78071c459cc13ea87ea",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/review-points.md",
    "file": "references/review-points.md",
-   "sha256": "ec1f7ff6bdf0095db2b3f683e7acee6cc62d203975c28de9e6d515ff37caa0f5",
+   "sha256": "fb187881f99ad3e0a945b1e011597299b8af7ca6af7da78071c459cc13ea87ea",
    "skip_frontmatter": false,
    "problems": []
   },
   {
    "name": "references/slop-catalog.md",
    "file": "references/slop-catalog.md",
-   "sha256": "cdf2cef3f62ba8b75a02bc56b5ae8d2f69a9fac257b5c8fc56637adb3827bf97",
+   "sha256": "25b38064d9d192d63bf1b5552df291608cf12534d675c4f7ee0a6ccf9d11fb00",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "references/slop-catalog.md",
    "file": "references/slop-catalog.md",
-   "sha256": "cdf2cef3f62ba8b75a02bc56b5ae8d2f69a9fac257b5c8fc56637adb3827bf97",
+   "sha256": "25b38064d9d192d63bf1b5552df291608cf12534d675c4f7ee0a6ccf9d11fb00",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -2292,6 +2447,34 @@
      "how": "太字の内側の空白を取る"
     }
    ]
+  },
+  {
+   "name": "upstream-tests/test_calque_branch_form.txt",
+   "file": "upstream-tests/test_calque_branch_form.txt",
+   "sha256": "52c998f7a710b0b0649c08c6a9b0c5d9a051366d37af8bc7d7219568fdac8428",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_calque_branch_form.txt",
+   "file": "upstream-tests/test_calque_branch_form.txt",
+   "sha256": "52c998f7a710b0b0649c08c6a9b0c5d9a051366d37af8bc7d7219568fdac8428",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_calque_stage_gate.txt",
+   "file": "upstream-tests/test_calque_stage_gate.txt",
+   "sha256": "3efc77e829dedf9b9152d233c144d435fa80d8545f584936ef0f0c599d6e01b2",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_calque_stage_gate.txt",
+   "file": "upstream-tests/test_calque_stage_gate.txt",
+   "sha256": "3efc77e829dedf9b9152d233c144d435fa80d8545f584936ef0f0c599d6e01b2",
+   "skip_frontmatter": false,
+   "problems": []
   },
   {
    "name": "upstream-tests/test_ci_parts.txt",
@@ -2942,14 +3125,14 @@
   {
    "name": "upstream-tests/test_v112_lint_fixes.txt",
    "file": "upstream-tests/test_v112_lint_fixes.txt",
-   "sha256": "afff86413fdf7156b86ffa1ef1e273923f0158074f5cea8cbdbdd2fd99df13a7",
+   "sha256": "0574dce1ce493dd9b6148c4dfee87022d86bc8481e309398c54cc65d5489bbf5",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v112_lint_fixes.txt",
    "file": "upstream-tests/test_v112_lint_fixes.txt",
-   "sha256": "afff86413fdf7156b86ffa1ef1e273923f0158074f5cea8cbdbdd2fd99df13a7",
+   "sha256": "0574dce1ce493dd9b6148c4dfee87022d86bc8481e309398c54cc65d5489bbf5",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -2970,11 +3153,11 @@
   {
    "name": "upstream-tests/test_v200_check.txt",
    "file": "upstream-tests/test_v200_check.txt",
-   "sha256": "1d0e875c2be13c6653e72fb501af04de0e00af22507d8293285b126c55bcbc32",
+   "sha256": "c744c8ed6f8de9bfb5880e678da011f0700ded7371db8f4a7054e143f95871af",
    "skip_frontmatter": true,
    "problems": [
     {
-     "line": 275,
+     "line": 276,
      "found": "gs, **kwargs):\n …al(*args, **kwar",
      "suggest": "",
      "how": "手で直す"
@@ -2984,11 +3167,11 @@
   {
    "name": "upstream-tests/test_v200_check.txt",
    "file": "upstream-tests/test_v200_check.txt",
-   "sha256": "1d0e875c2be13c6653e72fb501af04de0e00af22507d8293285b126c55bcbc32",
+   "sha256": "c744c8ed6f8de9bfb5880e678da011f0700ded7371db8f4a7054e143f95871af",
    "skip_frontmatter": false,
    "problems": [
     {
-     "line": 275,
+     "line": 276,
      "found": "gs, **kwargs):\n …al(*args, **kwar",
      "suggest": "",
      "how": "手で直す"
@@ -3124,7 +3307,7 @@
   {
    "name": "upstream-tests/test_v200_diff_full.txt",
    "file": "upstream-tests/test_v200_diff_full.txt",
-   "sha256": "17e2f0116e8c1c6a97c4dd51d3f28e543215e2c65bcf85bd29fa4b9864e5eff1",
+   "sha256": "6d8e7d3c1c5ee031b5b5ab823c4d6a5d9c618a4658d826a79fcc3263624d80d0",
    "skip_frontmatter": true,
    "problems": [
     {
@@ -3162,7 +3345,7 @@
   {
    "name": "upstream-tests/test_v200_diff_full.txt",
    "file": "upstream-tests/test_v200_diff_full.txt",
-   "sha256": "17e2f0116e8c1c6a97c4dd51d3f28e543215e2c65bcf85bd29fa4b9864e5eff1",
+   "sha256": "6d8e7d3c1c5ee031b5b5ab823c4d6a5d9c618a4658d826a79fcc3263624d80d0",
    "skip_frontmatter": false,
    "problems": [
     {
@@ -3228,11 +3411,11 @@
   {
    "name": "upstream-tests/test_v200_doc_type.txt",
    "file": "upstream-tests/test_v200_doc_type.txt",
-   "sha256": "a0f92e6c9a585560fba8cb577e48ea751441d67d2917ffd9202a5646464813ef",
+   "sha256": "be156a8c6eb30552a8ebc43830df461e8f773e3b4b4f6391c4723d6273a59afe",
    "skip_frontmatter": true,
    "problems": [
     {
-     "line": 66,
+     "line": 67,
      "found": "これは**「重要」**です。",
      "suggest": "これは「**重要**」です。",
      "how": "かっこの内側だけを太字にする"
@@ -3242,11 +3425,11 @@
   {
    "name": "upstream-tests/test_v200_doc_type.txt",
    "file": "upstream-tests/test_v200_doc_type.txt",
-   "sha256": "a0f92e6c9a585560fba8cb577e48ea751441d67d2917ffd9202a5646464813ef",
+   "sha256": "be156a8c6eb30552a8ebc43830df461e8f773e3b4b4f6391c4723d6273a59afe",
    "skip_frontmatter": false,
    "problems": [
     {
-     "line": 66,
+     "line": 67,
      "found": "これは**「重要」**です。",
      "suggest": "これは「**重要**」です。",
      "how": "かっこの内側だけを太字にする"
@@ -3438,7 +3621,7 @@
   {
    "name": "upstream-tests/test_v200_lint_output.txt",
    "file": "upstream-tests/test_v200_lint_output.txt",
-   "sha256": "8f3c3400084495af6c56608cec8412835f8a14ffca98f00087022722ce458b74",
+   "sha256": "9107f7796ab0892d0f9b1ff876c764bb932b9f70d2f1dd5f04f5710fb144c417",
    "skip_frontmatter": true,
    "problems": [
     {
@@ -3470,7 +3653,7 @@
   {
    "name": "upstream-tests/test_v200_lint_output.txt",
    "file": "upstream-tests/test_v200_lint_output.txt",
-   "sha256": "8f3c3400084495af6c56608cec8412835f8a14ffca98f00087022722ce458b74",
+   "sha256": "9107f7796ab0892d0f9b1ff876c764bb932b9f70d2f1dd5f04f5710fb144c417",
    "skip_frontmatter": false,
    "problems": [
     {
@@ -3530,14 +3713,14 @@
   {
    "name": "upstream-tests/test_v200_meaning_risks.txt",
    "file": "upstream-tests/test_v200_meaning_risks.txt",
-   "sha256": "d2227aa687f8c4636b61714e0e33ce2ec1a04a855c2476e56813876efb3483cb",
+   "sha256": "8fec5d26e5bee2b910252bed0ef1c28da81ad10977062c78f83296543861d877",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v200_meaning_risks.txt",
    "file": "upstream-tests/test_v200_meaning_risks.txt",
-   "sha256": "d2227aa687f8c4636b61714e0e33ce2ec1a04a855c2476e56813876efb3483cb",
+   "sha256": "8fec5d26e5bee2b910252bed0ef1c28da81ad10977062c78f83296543861d877",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -3558,14 +3741,14 @@
   {
    "name": "upstream-tests/test_v200_pause_comma.txt",
    "file": "upstream-tests/test_v200_pause_comma.txt",
-   "sha256": "e7e2633abe39119590fc02c8c17214a49b955176742c7787385d6117ae98febc",
+   "sha256": "79de568749dd74d5d7d647e529bbe36287154ebfaebc1c0e40f91bfc4dc94efa",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v200_pause_comma.txt",
    "file": "upstream-tests/test_v200_pause_comma.txt",
-   "sha256": "e7e2633abe39119590fc02c8c17214a49b955176742c7787385d6117ae98febc",
+   "sha256": "79de568749dd74d5d7d647e529bbe36287154ebfaebc1c0e40f91bfc4dc94efa",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4130,14 +4313,14 @@
   {
    "name": "upstream-tests/test_v210_cleft_list_ending.txt",
    "file": "upstream-tests/test_v210_cleft_list_ending.txt",
-   "sha256": "78c564ff1a714f5e28c8b273e9557410d28c3910988b24e55b675602958392f4",
+   "sha256": "4c51fae791cea643e4261feaa18b4bc82f22be12efb755a1676e12ada70f343d",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v210_cleft_list_ending.txt",
    "file": "upstream-tests/test_v210_cleft_list_ending.txt",
-   "sha256": "78c564ff1a714f5e28c8b273e9557410d28c3910988b24e55b675602958392f4",
+   "sha256": "4c51fae791cea643e4261feaa18b4bc82f22be12efb755a1676e12ada70f343d",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4172,14 +4355,14 @@
   {
    "name": "upstream-tests/test_v211_checkhead.txt",
    "file": "upstream-tests/test_v211_checkhead.txt",
-   "sha256": "effec10b526da751e0da6d9c4c5b3df887d248c9bc41fd24575284dfb84194ff",
+   "sha256": "3582effb7ea082ccd9d9643151041d8c750d773cbae5b63700efcdf9d75a691c",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v211_checkhead.txt",
    "file": "upstream-tests/test_v211_checkhead.txt",
-   "sha256": "effec10b526da751e0da6d9c4c5b3df887d248c9bc41fd24575284dfb84194ff",
+   "sha256": "3582effb7ea082ccd9d9643151041d8c750d773cbae5b63700efcdf9d75a691c",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4242,14 +4425,14 @@
   {
    "name": "upstream-tests/test_v211_sentence_end.txt",
    "file": "upstream-tests/test_v211_sentence_end.txt",
-   "sha256": "19275489b39e92520a72f2915f262f25ca2abe82e47c93b392fde470485b18c3",
+   "sha256": "f048aadcaba99a9d22f52880b45a07acd9032e9cc2d4b0ea8c741a920c2b3182",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v211_sentence_end.txt",
    "file": "upstream-tests/test_v211_sentence_end.txt",
-   "sha256": "19275489b39e92520a72f2915f262f25ca2abe82e47c93b392fde470485b18c3",
+   "sha256": "f048aadcaba99a9d22f52880b45a07acd9032e9cc2d4b0ea8c741a920c2b3182",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4368,14 +4551,14 @@
   {
    "name": "upstream-tests/test_v220_b.txt",
    "file": "upstream-tests/test_v220_b.txt",
-   "sha256": "44e696675cd3f01ca3d352ec5e997ecc8955e8621e0978e3d0a9e3bfa52c0229",
+   "sha256": "bdf16f30bc00170d215038cf5a178a2131a2054aabde7ba6b04c9a2d7cd0ae84",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v220_b.txt",
    "file": "upstream-tests/test_v220_b.txt",
-   "sha256": "44e696675cd3f01ca3d352ec5e997ecc8955e8621e0978e3d0a9e3bfa52c0229",
+   "sha256": "bdf16f30bc00170d215038cf5a178a2131a2054aabde7ba6b04c9a2d7cd0ae84",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4396,14 +4579,14 @@
   {
    "name": "upstream-tests/test_v220_c.txt",
    "file": "upstream-tests/test_v220_c.txt",
-   "sha256": "c9aa81cb562cb2f238bed1549705de842869b81deb2f833180b6e5e22057f68c",
+   "sha256": "4be9cb245f53d1215f10d18814c298e03c9742822ae97f847f0ae2cf934f2aa2",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v220_c.txt",
    "file": "upstream-tests/test_v220_c.txt",
-   "sha256": "c9aa81cb562cb2f238bed1549705de842869b81deb2f833180b6e5e22057f68c",
+   "sha256": "4be9cb245f53d1215f10d18814c298e03c9742822ae97f847f0ae2cf934f2aa2",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4508,14 +4691,14 @@
   {
    "name": "upstream-tests/test_v240_kanji1.txt",
    "file": "upstream-tests/test_v240_kanji1.txt",
-   "sha256": "f8879fd7adc45dfcec5fa8ea24b96ab9aeefb4db6c92fb12cc14509f91efd8b1",
+   "sha256": "d4e70cc380f677a5e39170678749c4a471bcee31187437d9c5a43b4a711ec645",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v240_kanji1.txt",
    "file": "upstream-tests/test_v240_kanji1.txt",
-   "sha256": "f8879fd7adc45dfcec5fa8ea24b96ab9aeefb4db6c92fb12cc14509f91efd8b1",
+   "sha256": "d4e70cc380f677a5e39170678749c4a471bcee31187437d9c5a43b4a711ec645",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4536,14 +4719,14 @@
   {
    "name": "upstream-tests/test_v240_slide_comma.txt",
    "file": "upstream-tests/test_v240_slide_comma.txt",
-   "sha256": "d136399d19025ed1307e93573c22a1c5cc63258ce1a7f1079784cb2840a572f2",
+   "sha256": "45ce2608338ae16395eafba32de1917c796412ca9ac785238f3edcfeb0c43701",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v240_slide_comma.txt",
    "file": "upstream-tests/test_v240_slide_comma.txt",
-   "sha256": "d136399d19025ed1307e93573c22a1c5cc63258ce1a7f1079784cb2840a572f2",
+   "sha256": "45ce2608338ae16395eafba32de1917c796412ca9ac785238f3edcfeb0c43701",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4578,14 +4761,14 @@
   {
    "name": "upstream-tests/test_v250_comma.txt",
    "file": "upstream-tests/test_v250_comma.txt",
-   "sha256": "b0eb455a1052e2f658b03bb633155d0540e856e86e0f80bd4f3c9a5591bcbf96",
+   "sha256": "d3c843fc62cb0879745d9f1ec0a89e366a687a810df6852ab7c7792c1ad5ac1d",
    "skip_frontmatter": true,
    "problems": []
   },
   {
    "name": "upstream-tests/test_v250_comma.txt",
    "file": "upstream-tests/test_v250_comma.txt",
-   "sha256": "b0eb455a1052e2f658b03bb633155d0540e856e86e0f80bd4f3c9a5591bcbf96",
+   "sha256": "d3c843fc62cb0879745d9f1ec0a89e366a687a810df6852ab7c7792c1ad5ac1d",
    "skip_frontmatter": false,
    "problems": []
   },
@@ -4740,6 +4923,706 @@
    "name": "upstream-tests/test_v300_premise.txt",
    "file": "upstream-tests/test_v300_premise.txt",
    "sha256": "eaddc5371daf87bfff144e791219ed2d693c5506a0213379f5cf0b7b1a25d720",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v320_limiter.txt",
+   "file": "upstream-tests/test_v320_limiter.txt",
+   "sha256": "b4644d33ba59cec9c682ffae3181af079184489bb08a682fe7eb542fa44d701b",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v320_limiter.txt",
+   "file": "upstream-tests/test_v320_limiter.txt",
+   "sha256": "b4644d33ba59cec9c682ffae3181af079184489bb08a682fe7eb542fa44d701b",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v320_lint.txt",
+   "file": "upstream-tests/test_v320_lint.txt",
+   "sha256": "4ad1d6db43eddc6788e90ee43025a9a994da8082a2dcfafd80a5da3b87cf7730",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v320_lint.txt",
+   "file": "upstream-tests/test_v320_lint.txt",
+   "sha256": "4ad1d6db43eddc6788e90ee43025a9a994da8082a2dcfafd80a5da3b87cf7730",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v320_meaning_scope.txt",
+   "file": "upstream-tests/test_v320_meaning_scope.txt",
+   "sha256": "afeb7b8e15747c47ca622593b24b8abf8bc459a39cf70d941cb1e2daa4591548",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v320_meaning_scope.txt",
+   "file": "upstream-tests/test_v320_meaning_scope.txt",
+   "sha256": "afeb7b8e15747c47ca622593b24b8abf8bc459a39cf70d941cb1e2daa4591548",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v321_guarantee.txt",
+   "file": "upstream-tests/test_v321_guarantee.txt",
+   "sha256": "b894ca82b6df3ff296a3b1e2b27a54f7de1705854e81547c9ec31787dfef5a8d",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v321_guarantee.txt",
+   "file": "upstream-tests/test_v321_guarantee.txt",
+   "sha256": "b894ca82b6df3ff296a3b1e2b27a54f7de1705854e81547c9ec31787dfef5a8d",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v322_guarantee.txt",
+   "file": "upstream-tests/test_v322_guarantee.txt",
+   "sha256": "633ca11251bd29f903391cae801a071f058c3103e8dbb1cb2c043ef1216fe510",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v322_guarantee.txt",
+   "file": "upstream-tests/test_v322_guarantee.txt",
+   "sha256": "633ca11251bd29f903391cae801a071f058c3103e8dbb1cb2c043ef1216fe510",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v323_guarantee.txt",
+   "file": "upstream-tests/test_v323_guarantee.txt",
+   "sha256": "30123f6ed9da17044b431e2918a8e7e1cbf87643752a4d87a2ab5a9dcf25be81",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v323_guarantee.txt",
+   "file": "upstream-tests/test_v323_guarantee.txt",
+   "sha256": "30123f6ed9da17044b431e2918a8e7e1cbf87643752a4d87a2ab5a9dcf25be81",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v330_nested_swap.txt",
+   "file": "upstream-tests/test_v330_nested_swap.txt",
+   "sha256": "330fac8cde267b663b3d5b6dde1527f6f8b068bfb4d6b8111d56de2c23c7a8cd",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v330_nested_swap.txt",
+   "file": "upstream-tests/test_v330_nested_swap.txt",
+   "sha256": "330fac8cde267b663b3d5b6dde1527f6f8b068bfb4d6b8111d56de2c23c7a8cd",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v330_pause_comma.txt",
+   "file": "upstream-tests/test_v330_pause_comma.txt",
+   "sha256": "ff18212407bab08849e8aa1b5487bd2b93225abe0967e35f9fb75542fbb697ff",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v330_pause_comma.txt",
+   "file": "upstream-tests/test_v330_pause_comma.txt",
+   "sha256": "ff18212407bab08849e8aa1b5487bd2b93225abe0967e35f9fb75542fbb697ff",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_addressee.txt",
+   "file": "upstream-tests/test_v340_diff_addressee.txt",
+   "sha256": "b57e3c9ed03b92120491ab5cb6f04215a0d914a05d3e64909e093d70708b1357",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_addressee.txt",
+   "file": "upstream-tests/test_v340_diff_addressee.txt",
+   "sha256": "b57e3c9ed03b92120491ab5cb6f04215a0d914a05d3e64909e093d70708b1357",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_condition_comma.txt",
+   "file": "upstream-tests/test_v340_diff_condition_comma.txt",
+   "sha256": "8fd9e09878c21f8c7bfff9c9ac81acef4cdab9c31e1beb732df8cc6d1b6c022d",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_condition_comma.txt",
+   "file": "upstream-tests/test_v340_diff_condition_comma.txt",
+   "sha256": "8fd9e09878c21f8c7bfff9c9ac81acef4cdab9c31e1beb732df8cc6d1b6c022d",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_masked.txt",
+   "file": "upstream-tests/test_v340_diff_masked.txt",
+   "sha256": "013e6c97eda49ef9ea45becdde7c0717eb190ccae6429c0fdb0941db7d5c6527",
+   "skip_frontmatter": true,
+   "problems": [
+    {
+     "line": 31,
+     "found": "所は〒***-0001、新住所は〒***-00",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 39,
+     "found": "ド番号は****-****-*",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 41,
+     "found": "前年比は**-3%**でした。",
+     "suggest": "前年比は **-3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 43,
+     "found": "前年比は**3%**でした。",
+     "suggest": "前年比は**3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 49,
+     "found": "評価値は***-0.5***でした",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 53,
+     "found": "変化率は**-3 %**でした。",
+     "suggest": "変化率は **-3 %** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 55,
+     "found": "変化率は**3 %**でした。",
+     "suggest": "変化率は**3 %** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 57,
+     "found": "変化は**-3%**と**-",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 59,
+     "found": "変化は**3%**と**-",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 69,
+     "found": "の利益は**-15%（前年比）**です。",
+     "suggest": "の利益は **-15%（前年比）** です。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 71,
+     "found": "の利益は**15%（前年比）**です。",
+     "suggest": "の利益は**15%（前年比）** です。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 73,
+     "found": "は前年比**-10万人**でした。",
+     "suggest": "は前年比 **-10万人**でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 77,
+     "found": "低気温は**-5度**の予想で",
+     "suggest": "低気温は **-5度**の予想で",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 81,
+     "found": "の影響は**-8%前後**です。",
+     "suggest": "の影響は **-8%前後**です。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 101,
+     "found": "ド番号は****-****-*",
+     "suggest": "",
+     "how": "手で直す"
+    }
+   ]
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_masked.txt",
+   "file": "upstream-tests/test_v340_diff_masked.txt",
+   "sha256": "013e6c97eda49ef9ea45becdde7c0717eb190ccae6429c0fdb0941db7d5c6527",
+   "skip_frontmatter": false,
+   "problems": [
+    {
+     "line": 31,
+     "found": "所は〒***-0001、新住所は〒***-00",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 39,
+     "found": "ド番号は****-****-*",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 41,
+     "found": "前年比は**-3%**でした。",
+     "suggest": "前年比は **-3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 43,
+     "found": "前年比は**3%**でした。",
+     "suggest": "前年比は**3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 49,
+     "found": "評価値は***-0.5***でした",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 53,
+     "found": "変化率は**-3 %**でした。",
+     "suggest": "変化率は **-3 %** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 55,
+     "found": "変化率は**3 %**でした。",
+     "suggest": "変化率は**3 %** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 57,
+     "found": "変化は**-3%**と**-",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 59,
+     "found": "変化は**3%**と**-",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 69,
+     "found": "の利益は**-15%（前年比）**です。",
+     "suggest": "の利益は **-15%（前年比）** です。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 71,
+     "found": "の利益は**15%（前年比）**です。",
+     "suggest": "の利益は**15%（前年比）** です。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 73,
+     "found": "は前年比**-10万人**でした。",
+     "suggest": "は前年比 **-10万人**でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 77,
+     "found": "低気温は**-5度**の予想で",
+     "suggest": "低気温は **-5度**の予想で",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 81,
+     "found": "の影響は**-8%前後**です。",
+     "suggest": "の影響は **-8%前後**です。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 101,
+     "found": "ド番号は****-****-*",
+     "suggest": "",
+     "how": "手で直す"
+    }
+   ]
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_meridiem.txt",
+   "file": "upstream-tests/test_v340_diff_meridiem.txt",
+   "sha256": "2d48c73d45a669f42dca826098ddeb9155d93af41fc5aa9460436dddbbb8697b",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_meridiem.txt",
+   "file": "upstream-tests/test_v340_diff_meridiem.txt",
+   "sha256": "2d48c73d45a669f42dca826098ddeb9155d93af41fc5aa9460436dddbbb8697b",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_nenoshi.txt",
+   "file": "upstream-tests/test_v340_diff_nenoshi.txt",
+   "sha256": "97be56bb5d954a449474cce6bc32e35a4e7d3a65ebd76706f2cb67c2278f4844",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_nenoshi.txt",
+   "file": "upstream-tests/test_v340_diff_nenoshi.txt",
+   "sha256": "97be56bb5d954a449474cce6bc32e35a4e7d3a65ebd76706f2cb67c2278f4844",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_triangle.txt",
+   "file": "upstream-tests/test_v340_diff_triangle.txt",
+   "sha256": "d45a5724d12d9aeb2fee0af520867802c53e47f33c8cb93c54222b30da193aa6",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_diff_triangle.txt",
+   "file": "upstream-tests/test_v340_diff_triangle.txt",
+   "sha256": "d45a5724d12d9aeb2fee0af520867802c53e47f33c8cb93c54222b30da193aa6",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_nested_coord.txt",
+   "file": "upstream-tests/test_v340_nested_coord.txt",
+   "sha256": "8de34d4a1fdc836fd8a1168c064a28c042d77f34df0608d0d9e74f7244decfc6",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_nested_coord.txt",
+   "file": "upstream-tests/test_v340_nested_coord.txt",
+   "sha256": "8de34d4a1fdc836fd8a1168c064a28c042d77f34df0608d0d9e74f7244decfc6",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_topic_swap.txt",
+   "file": "upstream-tests/test_v340_topic_swap.txt",
+   "sha256": "5fa0c4177b1b557c451ea2829997166af67c43f9d7335cf2b87a877e6283abd0",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v340_topic_swap.txt",
+   "file": "upstream-tests/test_v340_topic_swap.txt",
+   "sha256": "5fa0c4177b1b557c451ea2829997166af67c43f9d7335cf2b87a877e6283abd0",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v341_issue75.txt",
+   "file": "upstream-tests/test_v341_issue75.txt",
+   "sha256": "e7e427dc236ed9abc50ff645e5e1bc14b7c2edd8f7ac5db388f5cb93f8b461a2",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v341_issue75.txt",
+   "file": "upstream-tests/test_v341_issue75.txt",
+   "sha256": "e7e427dc236ed9abc50ff645e5e1bc14b7c2edd8f7ac5db388f5cb93f8b461a2",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v341_issue76.txt",
+   "file": "upstream-tests/test_v341_issue76.txt",
+   "sha256": "890471b6d9d8cef1b639bfbb2d2122845bee4fd6739c1a790a980afa572dd8b4",
+   "skip_frontmatter": true,
+   "problems": [
+    {
+     "line": 190,
+     "found": "変化は**-3%**と**-",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 192,
+     "found": "変化は**-3%**と**5",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 204,
+     "found": "*は〒***-0001、**新**は〒***-00",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 212,
+     "found": "口座は**\\*\\*\\*\\*-5678**です。",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 342,
+     "found": "090-**-1234 の **）は伏せ",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 342,
+     "found": "4 の **）は伏せ字のまま読み、同じ行の太字を閉じる ** のあと",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 367,
+     "found": "090-**-1234、**前年比*",
+     "suggest": "",
+     "how": "手で直す"
+    }
+   ]
+  },
+  {
+   "name": "upstream-tests/test_v341_issue76.txt",
+   "file": "upstream-tests/test_v341_issue76.txt",
+   "sha256": "890471b6d9d8cef1b639bfbb2d2122845bee4fd6739c1a790a980afa572dd8b4",
+   "skip_frontmatter": false,
+   "problems": [
+    {
+     "line": 190,
+     "found": "変化は**-3%**と**-",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 192,
+     "found": "変化は**-3%**と**5",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 204,
+     "found": "*は〒***-0001、**新**は〒***-00",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 212,
+     "found": "口座は**\\*\\*\\*\\*-5678**です。",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 342,
+     "found": "090-**-1234 の **）は伏せ",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 342,
+     "found": "4 の **）は伏せ字のまま読み、同じ行の太字を閉じる ** のあと",
+     "suggest": "",
+     "how": "手で直す"
+    },
+    {
+     "line": 367,
+     "found": "090-**-1234、**前年比*",
+     "suggest": "",
+     "how": "手で直す"
+    }
+   ]
+  },
+  {
+   "name": "upstream-tests/test_v350_check.txt",
+   "file": "upstream-tests/test_v350_check.txt",
+   "sha256": "cd05390b595df4045af60e8bf23a3733e0cf66cb210edee5a6ee860d7d18c14e",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_check.txt",
+   "file": "upstream-tests/test_v350_check.txt",
+   "sha256": "cd05390b595df4045af60e8bf23a3733e0cf66cb210edee5a6ee860d7d18c14e",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_diffmisc.txt",
+   "file": "upstream-tests/test_v350_diffmisc.txt",
+   "sha256": "40ef4fd6c8be11538cf3dbaf771bd0533104adc0d4924bd3f391a51e4975887f",
+   "skip_frontmatter": true,
+   "problems": [
+    {
+     "line": 87,
+     "found": "前年比は**-3%**でした。",
+     "suggest": "前年比は **-3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 89,
+     "found": "前年比は**3%**でした。",
+     "suggest": "前年比は**3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    }
+   ]
+  },
+  {
+   "name": "upstream-tests/test_v350_diffmisc.txt",
+   "file": "upstream-tests/test_v350_diffmisc.txt",
+   "sha256": "40ef4fd6c8be11538cf3dbaf771bd0533104adc0d4924bd3f391a51e4975887f",
+   "skip_frontmatter": false,
+   "problems": [
+    {
+     "line": 87,
+     "found": "前年比は**-3%**でした。",
+     "suggest": "前年比は **-3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    },
+    {
+     "line": 89,
+     "found": "前年比は**3%**でした。",
+     "suggest": "前年比は**3%** でした。",
+     "how": "文字に接する側に半角スペースを入れる"
+    }
+   ]
+  },
+  {
+   "name": "upstream-tests/test_v350_docs.txt",
+   "file": "upstream-tests/test_v350_docs.txt",
+   "sha256": "e1e3e00447c01b096b6820f9862217f73ef33df8bbf7dd785cf090e87ad3c8b8",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_docs.txt",
+   "file": "upstream-tests/test_v350_docs.txt",
+   "sha256": "e1e3e00447c01b096b6820f9862217f73ef33df8bbf7dd785cf090e87ad3c8b8",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_guarantee.txt",
+   "file": "upstream-tests/test_v350_guarantee.txt",
+   "sha256": "b2bfef4033b7d4979212387d932cc4dd464f2da7a49d0dabcf2cff5382505699",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_guarantee.txt",
+   "file": "upstream-tests/test_v350_guarantee.txt",
+   "sha256": "b2bfef4033b7d4979212387d932cc4dd464f2da7a49d0dabcf2cff5382505699",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_hook.txt",
+   "file": "upstream-tests/test_v350_hook.txt",
+   "sha256": "3d1a3f01300cdb5326df546ef81d6b2733e0a9c6ab17a56a7a401fba2bcacd24",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_hook.txt",
+   "file": "upstream-tests/test_v350_hook.txt",
+   "sha256": "3d1a3f01300cdb5326df546ef81d6b2733e0a9c6ab17a56a7a401fba2bcacd24",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_lintmd.txt",
+   "file": "upstream-tests/test_v350_lintmd.txt",
+   "sha256": "34cc405f4c222ac6985e014c48a781b6833842dfd4c3a3be66db0ece2bf0409d",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_lintmd.txt",
+   "file": "upstream-tests/test_v350_lintmd.txt",
+   "sha256": "34cc405f4c222ac6985e014c48a781b6833842dfd4c3a3be66db0ece2bf0409d",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_meridiem.txt",
+   "file": "upstream-tests/test_v350_meridiem.txt",
+   "sha256": "1f2427bda3513ab9cfd40a8322cd20b8e91e52a9141dac6127e155a098b19b24",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v350_meridiem.txt",
+   "file": "upstream-tests/test_v350_meridiem.txt",
+   "sha256": "1f2427bda3513ab9cfd40a8322cd20b8e91e52a9141dac6127e155a098b19b24",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v351_listfence.txt",
+   "file": "upstream-tests/test_v351_listfence.txt",
+   "sha256": "3887af36888bcc446bcfdd333bd332380284e2c22ace640dba222cae625974e4",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v351_listfence.txt",
+   "file": "upstream-tests/test_v351_listfence.txt",
+   "sha256": "3887af36888bcc446bcfdd333bd332380284e2c22ace640dba222cae625974e4",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v360_calque_branch.txt",
+   "file": "upstream-tests/test_v360_calque_branch.txt",
+   "sha256": "4ace099d8a6623da114be44ca41f646b8294baf8e82df84ce5006fcf39ed58e2",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v360_calque_branch.txt",
+   "file": "upstream-tests/test_v360_calque_branch.txt",
+   "sha256": "4ace099d8a6623da114be44ca41f646b8294baf8e82df84ce5006fcf39ed58e2",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v360_meridiem_pins.txt",
+   "file": "upstream-tests/test_v360_meridiem_pins.txt",
+   "sha256": "2ec8a73dc61006f9bfc0a981e287c856979a47372a8e03d3b3244ace09ddc19b",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v360_meridiem_pins.txt",
+   "file": "upstream-tests/test_v360_meridiem_pins.txt",
+   "sha256": "2ec8a73dc61006f9bfc0a981e287c856979a47372a8e03d3b3244ace09ddc19b",
+   "skip_frontmatter": false,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v360_tab_expand.txt",
+   "file": "upstream-tests/test_v360_tab_expand.txt",
+   "sha256": "7b91fd59b431973448a8a4de867abf8bbff76f19b72aa0ea9be738d0d21498bf",
+   "skip_frontmatter": true,
+   "problems": []
+  },
+  {
+   "name": "upstream-tests/test_v360_tab_expand.txt",
+   "file": "upstream-tests/test_v360_tab_expand.txt",
+   "sha256": "7b91fd59b431973448a8a4de867abf8bbff76f19b72aa0ea9be738d0d21498bf",
    "skip_frontmatter": false,
    "problems": []
   },
