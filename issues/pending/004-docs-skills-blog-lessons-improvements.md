@@ -41,12 +41,12 @@
   - `crash-log-analyzer` は 2026-09-30 に別の形で解消した: .ips の読み方と分類の表は解析する側の `crash-analyzer` agent に 1 本化し、skill (46 行) はログを選んで渡すだけにした。`reference/*.md` への分離は不要になった（commit「crash-log-analyzer: 解析手順を crash-analyzer agent に 1 本化し…」）。残りは `smoke-test`
 
 ### 6. オンデマンド hook（教訓: Use on-demand hooks like `/careful`）
-- `review-loop`: スキル起動中だけ master への push をブロックする hook を仕込む（最大リスクの機械的防止）。
+- ~~`review-loop`~~ (2026-12-22 に使っていないため skill ごと削除。対象外): スキル起動中だけ master への push をブロックする hook を仕込む（最大リスクの機械的防止）。
 - `c`: `.env` / クレデンシャル混入をコミット前に機械ブロックする hook。
   - 保留理由: hook の配布・有効化の設計（settings.json との関係）を決める必要がある。
 
 ### 7. 永続メモリ（教訓: Store memory in ${CLAUDE_PLUGIN_DATA}）
-- `review-loop` / `issue-sync`: セッションをまたいだ記憶がなく毎回ゼロから再判定。「前回どのコメント/issue を処理済みか」を append-only ログ / JSON 化する。
+- `issue-sync` (`review-loop` は 2026-12-22 に skill ごと削除): セッションをまたいだ記憶がなく毎回ゼロから再判定。「前回どのコメント/issue を処理済みか」を append-only ログ / JSON 化する。
   - 参考: `audit` は既に「実行ログで重複実行防止」を実装済み（ブログの精神に合致。ただしプロジェクトローカル）。
 
 ### 8. プロジェクト固有スキルのスコープ（既存 issue #13 と重複）

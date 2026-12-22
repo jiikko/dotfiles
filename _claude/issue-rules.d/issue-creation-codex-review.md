@@ -63,4 +63,4 @@ priority 変更 / 対応方針の根本見直し / 関連 issue 追加をした�
 ## 関連
 
 - [`pending-issue-rationale-in-code.md`](../rules/pending-issue-rationale-in-code.md) — 併用すると issue / コード両側で誤った前提が残らない
-- codex-review はスキル経由で起動する (`~/.claude/skills/codex-review/SKILL.md`)。`make review` がある app では review-loop skill (`~/.claude/skills/review-loop/SKILL.md`) 経由で叩く
+- codex-review はスキル経由で起動する (`~/.claude/skills/codex-review/SKILL.md`)

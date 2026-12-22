@@ -439,7 +439,7 @@ rm -rf -- <tmp>
 
 ## 敵対的レビューの作法（他スキルから参照される正本）
 
-`--adversarial` の考え方と指摘の採否ルール。**codex-drive / codex-lead / cross-review / review-loop の敵対フェーズはここを正本として参照する**（各スキルで別々に定義し直さない）。
+`--adversarial` の考え方と指摘の採否ルール。**codex-drive / codex-lead / cross-review の敵対フェーズはここを正本として参照する**（各スキルで別々に定義し直さない）。
 
 ### 原則
 

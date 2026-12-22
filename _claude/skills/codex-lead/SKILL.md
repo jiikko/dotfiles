@@ -273,4 +273,3 @@ Pass A（設計適合）・Pass B（実装正当性）・Pass C（敵対）の�
 
 - `~/.claude/skills/codex-review/SKILL.md` — Phase 3 の Pass B（実装正当性レビュー）/ Pass C（敵対的レビュー）の委譲先。敵対的モードのテンプレートと指摘採否ルール、および Pass A で使う `-s read-only` のコマンドの正本
 - `~/.claude/skills/cross-review/SKILL.md` — 有識者エージェント + codex の複数視点レビュー（3 パスでも足りず、さらに多視点でレビューを厚くしたい場合）
-- `~/.claude/skills/review-loop/SKILL.md` — GitHub PR 上で codex と往復レビューするループ
