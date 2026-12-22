@@ -8,6 +8,7 @@ description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDI
 
 一時領域に件数が溜まると、起動時の削除が長引いて再起動が遅くなるとされる (`_claude/rules-rationale/global-claude-md.md` の「本文から移した実例」)。
 判定と移動は **`bin/tmpclean` だけが行う** (本体と守りの一覧・検出しないものは `src/tmpclean/README.md`)。
+`src/`・`bin/`・`_claude/` で始まるパスは `~/dotfiles` の中 (`bin/wt` だけは対象の repo の中)。
 
 🚨 **一時領域を自分で `rm` / `mv` / `find -delete` しない**。生きているセッションの scratchpad を消すとそのセッションが壊れ、
 見分けは tmpclean が層を重ねて行う。浅い場所を直接消す形は PreToolUse の hook (`_claude/hooks/deny-tmp-area-rm.sh`) が止める。
@@ -41,13 +42,13 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
 
 1. **置き場を決める**: `skill-tmpdir cleanup-tmp-dir` が返す絶対パスを `<D>` とし、以降はリテラルで書く
 2. **数える**: `tmpclean count > <D>/count-before.txt 2>&1` (読み取りのみ。手順 7 で前後を並べるので残す)。あわせて `du -sh <本体>/tmp`
-   (`<本体>` は `<D>` の 3 つ上の dir)。dotfiles (`<本体>/scripts/clean_tmp.sh` が在る) なら `make -C <本体> clean-tmp DRY_RUN=1` も取る。
+   (`<本体>` は `<D>` の 3 つ上の dir)。dotfiles (`<本体>/scripts/clean_tmp.sh` が在る) なら `make -C <本体> clean-tmp DRY_RUN=1 > <D>/clean-tmp-before.txt 2>&1` も取る。
    それ以外の repo では `make clean-tmp` を打たず、容量を見せるだけにする (同名の target が `DRY_RUN` を解釈するとは限らない)。
    DerivedData は `du -sh ~/Library/Developer/Xcode/DerivedData` (`tmpclean count` は数えない。dir が無ければ「無い」と書く)。
    Preferences は `tmpclean prefs-shapes -json > <D>/prefs-shapes-before.json 2> <D>/prefs-shapes-before.err` (読み取りのみ。stderr を JSON に混ぜない。形ごとの件数・7 日より古い件数・空 / 中身あり / 判定できない の件数。
    `tmpclean count` は数えない。手順 7 で前後を並べるので残す)。`total` が 0 なら「無い」と書く。
    Apple container は `command -v container` が在るときだけ、`container system status` が running なら `container system df`・`container ls -a`・
-   `container image ls`・`container volume ls` を `<D>/container-before.txt` に取る (どれも読み取りのみ)。running でなければ
+   `container image ls`・`container image ls -v` (容量)・`container volume ls` を `<D>/container-before.txt` に取る (どれも読み取りのみ)。running でなければ
    「container の service が止まっている」と書いて数えない (数えるために `container system start` を打たない)。
    worktree は下の「worktree の数え方と分け方」で数え、`<D>/worktrees-before.json` に残す。
    tmpclean の種類の外に溜まるもの (開発のキャッシュ・ゴミ箱など) は、下の「数えて見せるだけの置き場」の 2 本のコマンドで `<D>/diskdoctor.json` と `<D>/others-before.txt` に測る
@@ -56,8 +57,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」と、dotfiles なら「dotfiles の `tmp/`」。無いもの (DerivedData の dir が無い・container が無い・
    service が止まっている・worktree が 0 件・Preferences の `total` が 0) は選択肢に出さない。AskUserQuestion の選択肢は 4 つまでなので、5 つ以上になるときは worktree と Preferences を、同じ呼び出しの 2 問目
    (`questions` の 2 つ目。「次も対象にするか」、`multiSelect: true`、選択肢は「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」の
-   うち手順 2 で在ったもの) に分ける。1 問目と 2 問目は 1 回の呼び出しで一緒に聞く。
-   選択肢は 1 問に 2 つ以上要る: 2 問目が worktree か Preferences の片方だけになるなら「dotfiles の `tmp/`」も 2 問目へ移す (5 つ在って片方が無い形なので、必ず在る)。
+   うち手順 2 で在ったものと「ここからは対象にしない」) に分ける (選択肢は 1 問に 2 つ以上要るので、片方だけでも成り立つ)。1 問目と 2 問目は 1 回の呼び出しで一緒に聞く。
    在る対象が全部で 1 つだけなら、その対象と「何も対象にしない」の 2 つで聞く。
    ここで選ばれたものだけを以降で扱う。何も選ばれない・回答が無いなら、何も消さずに、数えた結果と「数えて見せるだけの置き場」の表を報告して終える。
    「数えて見せるだけの置き場」は選択肢に入れず、表で見せるだけにする
@@ -65,8 +65,8 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    一時領域か DerivedData が選ばれていたら `tmpclean plan -kinds <種類> -out <D> > <D>/plan-out.txt 2>&1; echo rc=$?` (何も動かさない)。
    種類は一時領域なら `session,tmpdir`、DerivedData なら `derived-data` (両方なら `session,tmpdir,derived-data`)。どちらも選ばれていなければ plan は作らない。候補は 1 件 1 行で出るので
    ファイルに落とし、`id:` と `plan:` の行、`candidates.<種類>:` の件数、`kept (<理由>): <件数>` を読む。`lsof` の全体を取るので 30〜60 秒かかる。
-   DerivedData の候補が少ない (0 件を含む) ときは、`-kinds derived-data -kept-detail` で別の plan を作ると (ほかの種類と一緒だと、残した理由が種類をまたいで混ざる)、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
-   (持ち主が「在る」か「分からない」かも理由で分かれる)。残したものを全部歩くので、DerivedData が大きいと数分かかり、その間も plan の 1 時間の期限は進む。
+   DerivedData の候補が少ない (0 件を含む) ときは、`-kinds derived-data -kept-detail` で別の plan を作り `<D>/plan-kept-detail-out.txt` に取ると (ほかの種類と一緒だと、残した理由が種類をまたいで混ざる)、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
+   (持ち主が「在る」か「分からない」かも理由で分かれる)。残したものを全部歩くので、DerivedData が大きいと数分かかり (Bash の `timeout` を 10 分にして打つ)、その間も plan の 1 時間の期限は進む。
    質問の直前に、apply 用の plan を元の `-kinds` で作り直す。
    DerivedData の候補が 0 件なら、その分は「移す / 移さない」を聞かず (手順 5)、`kept_detail` の bytes の大きい理由と件数・上位のパスを、手順 5 のほかの質問か、
    質問が無ければ手順 7 の報告に書いて、tmpclean は移さないと添える。`DerivedData の entry の形でない` は `<名前>-<28 字の hash>` の形でない dir 全部に付く
@@ -81,11 +81,12 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    止まるのは `session` だけなので、`-kinds` から `session` を外して作り直してよい。手順 5 の質問に、`session` を外した理由 (止めた claude の pid と cwd) を書く。
    `止めた: session の種類は止める: 自分の scratchpad (<ID>) が根 (…) の下に 1 つだけ見つからない (<数> 個。見つかったパス: …)` も `session` だけを止める判定で、
    同じように `session` を外して作り直してよい (同じ session id の dir が 2 つの project の下に在る。デスクトップアプリのセッションで起きた。2026-11-27)。
-   `CLAUDE_CODE_SESSION_ID が空`・`祖先に claude が見つからない`・`scratchpad の根を使えない` も、`session` を選んだときだけの判定なので同じ扱いにする。
-   質問には、その行の見つかったパスを書く。`session` を外した plan は scratchpad の根を見ない。
+   質問には、その行の見つかったパスを書く。
+   `CLAUDE_CODE_SESSION_ID が空`・`祖先に claude が見つからない`・`scratchpad の根を使えない` も、`session` を選んだときだけの判定なので同じ扱いにし、質問には止まった理由を書く。
+   `session` を外した plan は scratchpad の根を見ない。
    worktree が選ばれていたら、下の「worktree の数え方と分け方」の区分 (`class`) で、候補 (`candidate`)・別に聞くもの (`ask`)・実体の無い登録 (`prunable`)・残すもの (`keep` と `orphans`) に分ける。
-   Preferences が選ばれていたら、下の「Preferences の形の分け方」で形を「根拠あり」「根拠なし」に分け、根拠ありの形を `-prefs-shape <形>` で全部並べて
-   `tmpclean plan -kinds prefs -prefs-shape <形> … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (空のものだけが候補になる)。
+   Preferences が選ばれていたら、下の「Preferences の形の分け方」で形を「根拠あり」「根拠なし」に分け、根拠ありの形を `-prefs-shape '<形>'` で全部並べて
+   `tmpclean plan -kinds prefs -prefs-shape '<形>' … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (形の中の `<UUID>` は置き換えずそのまま渡す。shell が `<` `>` をリダイレクトと読むので引用符で囲む。空のものだけが候補になる)。
    その出力の `kept (中身がある・空かを判定できない)` が 0 件でなければ (`prefs-shapes` の `non_empty`・`unknown` は、移さない新しいものも数えるので使わない)、`-prefs-nonempty` を足した plan を別に作る (`<D>/plan-prefs-nonempty-out.txt`。空のものも含む)。
    根拠ありの形が 1 つも無ければ plan を作らない (手順 5 では、空のものも中身ありも 0 件として扱う)。
    prefs は他の種類と同じ plan に混ぜない (承認の単位を分けるため)。全体の `lsof` を取るので 30〜60 秒かかる
@@ -102,19 +103,23 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      `$TMPDIR` と scratchpad だけなら、再起動 (起動時に macOS が消す) の方が早いと添える
    - 手順 3 で Preferences が選ばれていたら**別の質問**にする。形ごとの表 (形・件数・空・中身あり・判定できない・一番新しい日付・根拠の出典) と、その下に根拠なしの形の件数を、
      Preferences の最初の問いの質問文に出し、根拠なしの形には「候補にしていない。移すなら Other に形を書く」と添える。空のものの選択肢は「根拠ありの形の空の plist を移す (plan の ID・件数)」と「移さない」
-     (Other に形が書かれたら、その形の根拠を確かめ直して手順 4 から plan を作り直し、承認を取り直す)。
+     (Other に形が書かれたら、その形の根拠を確かめ直して手順 4 から plan を作り直し、承認を取り直す。production のコードがその形の名前を組み立てている・組み立てていたなら、
+     本物の設定なので plan を作らず、その箇所を見せて断る。どこにも出てこないだけなら plan に入れ、「作った元が分からない」と質問に書く)。
      空のものの plan が 0 件なら、空のものの問いは出さない (中身ありの plan があれば、その問いが最初の問いになり、表もそこに出す)。どちらも 0 件なら質問を出さず、同じ表と「移したい形があれば形を書いてほしい」を手順 7 の報告に書く。
      中身ありの plan を作ったなら、それを**さらに別の問い**にし、「空のものに加えて、中身のある plist (テストの値) も移す (plan の ID・件数)」と「移さない」から選ばせる (空のものが 0 件なら「空のものに加えて、」を外す)。
      この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、`prefs-shapes` の `unknown` が 0 件でなければ、その件数を「最大 N 件 (新しくて移さないものも含む)」と質問に書く。
      失うもの: テストが残した suite の値 (中身ありの plan だけ)。移し先は同じ `~/.Trash/tmpclean-<日時>-<ID>/prefs/`。
      所要: 1 件ずつの `lsof` を取らない (1 件ごとに移した記録を fsync する。1 万件での所要は未実測なので、数百件を超えるなら手順 6 のとおり背景で走らせる)
-   - 手順 3 で dotfiles の `tmp/` (`repo-tmp`) が選ばれていたら**別の質問**にする。🚨 こちらはゴミ箱を経由せず**消す** (戻せない) と説明に書く。`make clean-tmp DRY_RUN=1` の件数と、
+   - 手順 3 で dotfiles の `tmp/` (`repo-tmp`) が選ばれていたら**別の質問**にする。🚨 こちらはゴミ箱を経由せず**消す** (戻せない) と説明に書く。`<D>/clean-tmp-before.txt` の `消す:` の件数・大きいもの (`du -sh` で測る)・全件のパスの在り処と、
      `grep -rn 'tmp/' <本体>/issues <本体>/_claude` で issue や doc が指しているパスを見せる。
      どこからも指されていないレポートは、結論と却下の理由が issue かコードへ移っているかを中身で確かめ、移っていないもの・確かめていないものを質問に書く。plan の ID に結び付かないので、承認の直後に打つ
    - 手順 3 で Apple container が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す** (戻せない)。`<D>/container-before.txt` から
-     停止中の container の名前と、使われていない image の名前・容量を見せ、選択肢を分ける (`multiSelect: true`):
+     停止中の container の名前と、使われていない image の名前・容量を見せる。使われていない image は、`container ls -a` の IMAGE の列に出てこないもの (`image ls` の `NAME:TAG` と照らす)、
+     タグの無い image は TAG が `<none>` のもの、容量は `image ls -v` の FULL SIZE。停止中の container が使う image も分けて並べ、「container も消すと、使われていない image に変わる」と書く。
+     問いは `multiSelect: true` にし、対象が 0 件の選択肢は出さない。全部 0 件なら質問を出さず、下の volume のことだけを手順 7 の報告に書く:
      「停止中の container を消す (`container prune`。volume に置いていない、container の中に書いたものも消える)」「タグの無い image を消す (`container image prune`)」
-     「使われていない image を全部消す (`container image prune --all`。次に使うときに pull し直す。手元でビルドした image は build し直す)」。動いている container は対象にならない。
+     「使われていない image を全部消す (`container image prune --all`。次に使うときに pull し直す。手元でビルドした image は build し直す)」「消さない」(いつも出す。ほかと一緒に選ばれたら、消さずに聞き直す)。
+     image の 2 つが両方選ばれたら `--all` だけを打つ。動いている container は対象にならない。
      🚨 `container image ls` はシステムの image (container を起動する `vminit`。名前は `container system property ls` の `[vminit]`) を出さないが、
      `system df` の image の数には入り、`prune --all` はそれも消す (2026-11-05 に 1.5.0 で実測)。数が合わないときは、表に出ていない image として `vminit` を名指しする
      **volume は選択肢に出さない**。`container volume ls` の名前と `container system df` の容量を見せ、「データを持つことがあるのでこの skill では消さない。
@@ -128,7 +133,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
 
      どちらも 20 件を超えるなら 20 件 (表は容量の大きい順) と残りの件数 (表は容量の合計も) を出し、全件は `<D>/worktrees-before.json` にあり、「全部消す」は出していない行にも及ぶと書く。
      無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) も表に入れ、
-     件数の列を足す。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
+     `ignored` の件数と中身の列を足す (中身は下の「worktree の数え方と分け方」の `git status --ignored` の行。件数は dir を 1 件に数えるので、大きいものは `du -sh` で測る。`.env` のような作り直せないものは名指しする)。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
      Xcode の DerivedData も。`ignored` のある行は無視されたファイルの中身も (`git worktree remove` は `--force` なしでも消す)。中身の commit は branch か remote に在る」と書く。残すものは理由ごとの件数を添える。
      どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は上の 2 つに含めず、**1 件ずつさらに別の問い**にし (4 件を超えるなら呼び出しを分ける)、`ignored` があればその件数と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
      添えて、「`attic/<ディレクトリ名>` の branch に残して消す」と「残す」から選ばせる。branch を作らずに消す選択肢は出さない (branch は容量を取らず、
@@ -140,9 +145,9 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    1 件 0.3 秒ほど。通知そのものは rc を保証しない)。plan は作ってから 1 時間で使えなくなる: rc=2 で「plan が古い」と出たら手順 4 から作り直し、
    新しい ID で承認を取り直す (古い ID の承認を流用しない)。
    Preferences の plan は、承認されたもの (空の plan・中身ありの plan) ごとに上と同じ apply のコマンドで打つ (中身ありの plan は空のものも含むので、両方が承認されたら中身ありの plan だけを打つ。空の plan が「移さない」なら、中身ありの plan も打たない)。
-   `repo-tmp` は別の質問で承認されたときだけ、打つ直前に `make -C <本体> clean-tmp DRY_RUN=1` を取り直して見せた一覧から増えていないかを確かめ、
+   `repo-tmp` は別の質問で承認されたときだけ、打つ直前に `make -C <本体> clean-tmp DRY_RUN=1` を `<D>/clean-tmp-recheck.txt` に取り直し、`消す:` の行が `clean-tmp-before.txt` から増えていないかを diff で確かめ、
    `make -C <本体> clean-tmp DAYS=30` を打つ (増えていたら、増えた分を見せて承認を取り直す)。
-   Apple container は別の質問で承認された操作だけを、打つ直前に `container ls -a` と `container image ls` を取り直して、見せた一覧から
+   Apple container は別の質問で承認された操作だけを、`container prune`、image の順に、1 つ打つたびに直前に `container ls -a` と `container image ls` を取り直して、見せた一覧から
    消える対象が増えていないかを確かめてから打つ (増えていたら、増えた分を見せて承認を取り直す)。出力は `<D>/container-prune.txt` に取り、rc を見る。
    worktree は消す直前に `tmpclean worktrees -json > <D>/worktrees-before-remove.json` を取り直し、承認されたもののうち区分が承認したときと
    同じもの (`candidate`・承認された `ask`・`prunable`) だけを 1 件ずつ消す (区分が変わった・`complete` が false になった枝のものは消さずに報告する)。
@@ -153,7 +158,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    その行の `unique` が 0 になり、ほかの量 (`dirty`・`ignored`・`hidden`・`bytes`) が承認したときと同じものだけを消す (区分は見ない。
    `unique` は HEAD のほか `refs/worktree/*` からも数える。HEAD の branch だけでは残らない commit があれば 0 にならないので、消さずに残った件数を報告する)。
    消すときは `--force` と `--discard-commits` を付けない。
-   `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
+   実体の無い登録 (`registration` が在る行) は、`wt_tool` が在っても次の文の git で消す。それ以外で `wt_tool` が在るものは `<wt_tool> -C <repo> remove <path>` (repo 固有の後片付けの `.wt-teardown` と DerivedData の削除もする)、それ以外は
    `git --git-dir=<git_dir> worktree remove <path>` (`repo`・`git_dir`・`path` は JSON の値。submodule の worktree も `git_dir` で名指しできる)。
    実体の無い登録も `git --git-dir=<git_dir> worktree remove <path>` で 1 件ずつ消す (`path` はその行の値で、dir が無くても登録の path。`worktree prune` は承認していない登録まで、その git dir の実体の無いものを全部消す。外付けの volume が外れているだけの登録も含む)。rc≠0 (submodule の中身がある・途中の rebase・書き込めない dir 等) なら理由を報告する (`git worktree remove` は作業木の削除が途中で失敗しても登録を消すことがあり、残った dir は次の走査で `orphans` に出る。消していないとは書かない)。出力は `<D>/worktree-remove-<名前>.log`
 7. **報告する**: (plan を移したときは) apply の終了コードで読む。0 = 走り切った / 1 = 移せなかったものがある (JSON の `failed`) / 2 = 前提の検査で止めた (何も移していない) /
@@ -195,7 +200,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
   helper の生成規則がコードか issue に記録されている / その接頭辞を production のコードが 1 か所も使っていない (テスト以外を `rg --fixed-strings` で引いて 0 件)。
   表の出典に両方を書く。接頭辞が一致するだけ (生成規則の記録が無い) の形は根拠なしのまま。履歴を引いて production が組み立てていた commit を見つけたら、上の根拠なしの定義を優先する
 - 形が数十を超えるなら、形ごとの検索を 1 本のスクリプトにまとめ、形・区分・出典を `<D>/prefs-evidence.tsv` に残す (質問の表と、後から区分を確かめ直すときの出典になる)
-- 1 つの形を両方の repo が作っていてもよい (根拠はどちらか 1 つで足りる。ただし、どれかの repo の production が組み立てている・組み立てていたなら根拠なし)。根拠なしの形は候補にしない
+- 1 つの形を両方の repo が作っていてもよい (根拠はどちらか 1 つで足りる。ただし、どれかの repo の production が組み立てている・組み立てていたなら根拠なし)。根拠なしの形は候補にしない (ユーザーが Other で指定したときの扱いは手順 5)
 
 ## worktree の数え方と分け方
 
@@ -215,7 +220,7 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
   - `candidate` (候補): 変更・assume-unchanged / skip-worktree のファイル・無視されたファイル・参照の無くなる commit・途中の操作・初期化した submodule・lock・中で動くプロセスが無く、最後に触ってから `days` 日以上
   - `ask` (別に聞く): ほかは候補の条件を満たし、参照の無くなる commit (`unique`) か無視されたファイル (`ignored`) を持つ。`git worktree remove` は
     無視されたファイルを `--force` なしでも消すので、`ignored` だけのものも消す前に聞く (中身を見せる: `git -C <path> status --ignored=matching --untracked-files=normal --short`)。
-    `unique` (HEAD と `refs/worktree/*` から辿れて、どの branch / remote にも無い commit) が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
+    `unique` (HEAD と `refs/worktree/*` から辿れて、どの branch / remote にも無い commit) が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる (`target` が在るのに `in_target`・`cherry_plus` のキーが無ければ false・0)。
     衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い。
     実体の無い登録でも、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れるもの) があれば `ask` に入る (`reason` が「実体の無い登録。…」。登録を消すと commit は参照を失う。外付けの volume が外れているだけかもしれない)。
     この行の `target`・`in_target`・`cherry_plus` は測らないので出ない (origin が無いとは読まない)。`path` の dir も無いので、取り込み済みかは `git --git-dir=<registration> log origin/HEAD --grep=<番号>` で引く
