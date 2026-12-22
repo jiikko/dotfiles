@@ -29,6 +29,13 @@ ok=0; fail=0
 # .textlintignore の照合から外れ、「ignore に消されない」の検査が何も確かめなくなる
 TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P) || exit 1; trap 'rm -rf "$TMP_ROOT"' EXIT
 
+# 検査を終えられなかった理由の記録 (lib/ja_lint.sh の ja_lint_warn)。人の記録に混ぜず、知らせが出なかったときにここで読む (issue 1161)
+export JA_LINT_LOG="$TMP_ROOT/ja-lint.log"
+why_silent() { # 知らせが空のときに、hook が残した理由を出す
+  [ -z "$1" ] || return 0
+  if [ -s "$JA_LINT_LOG" ]; then echo "  hook の記録:"; sed 's/^/    /' "$JA_LINT_LOG"; else echo "  hook の記録: なし (時間切れ・異常終了ではない)"; fi
+}
+
 # hook は依存を入れないので、先に手で 1 回打って入れておく (本番も同じ: 一度手で打てば入る)
 printf 'x\n' > "$TMP_ROOT/warm.md"
 "$ROOT_DIR/bin/ja-textlint" "$TMP_ROOT/warm.md" >/dev/null 2>&1 || true
@@ -36,6 +43,7 @@ printf 'x\n' > "$TMP_ROOT/warm.md"
 # 🚨 rc と stderr を捨てない: 知らせだけの hook は、どの入力でも rc=0・stderr は空でなければならない
 run() { # $1=hook への入力の JSON → stdout
   local rc
+  : > "$JA_LINT_LOG"
   printf '%s' "$1" | "$RUNTIMEOUT" "$HOOK_TIMEOUT" "$HOOK" > "$TMP_ROOT/out" 2> "$TMP_ROOT/err"
   rc=$?
   if [ "$rc" -ne 0 ] || [ -s "$TMP_ROOT/err" ]; then
@@ -62,7 +70,7 @@ expect_lines() { # $1=説明 $2=stdout $3=期待する行番号の並び (空な
     return
   fi
   if ! printf '%s' "$2" | jq -e '.hookSpecificOutput.hookEventName == "PostToolUse"' >/dev/null 2>&1; then
-    echo "✗ ${1}: PostToolUse の知らせになっていない: $2"; fail=$((fail+1)); return
+    echo "✗ ${1}: PostToolUse の知らせになっていない: $2"; why_silent "$2"; fail=$((fail+1)); return
   fi
   local got; got=$(lines_of "$2")
   if [ "$got" = "$3" ]; then echo "✓ ${1}"; ok=$((ok+1)); else echo "✗ ${1}: 行が「${got}」(期待「${3}」)"; fail=$((fail+1)); fi
@@ -254,7 +262,7 @@ expect_jw "symlink のフォルダの中のファイルにも、実体の repo �
 # (hook は自分の置き場の ../.. を repo とみなす。src/ja-writing は go.mod の無い空のフォルダにして、ビルドの無い状態を作る)
 fake="$TMP_ROOT/fake"
 mkdir -p "$fake/_claude/hooks" "$fake/bin/lib" "$fake/src/ja-writing"
-cp "$HOOK" "$fake/_claude/hooks/"
+cp "$HOOK" "$fake/_claude/hooks/"; cp -R "$ROOT_DIR/_claude/hooks/lib" "$fake/_claude/hooks/lib"
 ln -s "$ROOT_DIR/bin/ja-textlint" "$fake/bin/ja-textlint"
 ln -s "$ROOT_DIR/bin/runtimeout" "$fake/bin/runtimeout"
 ln -s "$ROOT_DIR/bin/lib/go_autobuild.zsh" "$fake/bin/lib/go_autobuild.zsh"
@@ -262,6 +270,7 @@ both="$TMP_ROOT/both.md"
 printf '# 試験\n\n新しい版では直っている。\n\n土台を作る。\n' > "$both"
 fake_run() { # $1=偽の repo $2=hook への入力の JSON → stdout (偽の repo の hook)
   local rc
+  : > "$JA_LINT_LOG"
   printf '%s' "$2" | "$RUNTIMEOUT" "$HOOK_TIMEOUT" "$1/_claude/hooks/ja-textlint-on-edit.sh" > "$TMP_ROOT/out" 2> "$TMP_ROOT/err"
   rc=$?
   if [ "$rc" -ne 0 ] || [ -s "$TMP_ROOT/err" ]; then printf 'HOOK-FAILED rc=%s stderr=%s\n' "$rc" "$(head -c 200 "$TMP_ROOT/err")"; return 0; fi
@@ -273,16 +282,18 @@ expect_lines "(対照) 3 行目の版は textlint が知らせる" "$out" "3"
 out=$(fake_run "$fake" "$(write_input "$both")")
 expect_lines "ja-writing lint のビルドが無いときも textlint の知らせは出す" "$out" "3"
 expect_jw "ja-writing lint のビルドが無いときは ja-writing の知らせを出さない" "$out" ""
+if [ ! -s "$JA_LINT_LOG" ]; then echo "✓ ビルドが無いだけのときは記録しない"; ok=$((ok+1)); else echo "✗ ビルドが無いだけで記録した: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
 # 時間切れ: 偽の repo の go_autobuild.zsh を、終わらない go_autobuild_exec にする (hook は 1 秒で止めて黙る)。
 # PATH の zsh を偽物にしない: bin/runtimeout 自身が zsh で動くので、hook の全体が止まる
 slow="$TMP_ROOT/slow"
 mkdir -p "$slow/_claude/hooks" "$slow/bin/lib" "$slow/src/ja-writing"
-cp "$HOOK" "$slow/_claude/hooks/"
+cp "$HOOK" "$slow/_claude/hooks/"; cp -R "$ROOT_DIR/_claude/hooks/lib" "$slow/_claude/hooks/lib"
 ln -s "$ROOT_DIR/bin/ja-textlint" "$slow/bin/ja-textlint"
 ln -s "$ROOT_DIR/bin/runtimeout" "$slow/bin/runtimeout"
 printf 'go_autobuild_exec() { sleep 60; } # sleep-ok: stub: hook の時間の上限に止めさせる、終わらない ja-writing の代わり\n' > "$slow/bin/lib/go_autobuild.zsh"
 out=$(fake_run "$slow" "$(write_input "$both")")
 expect_lines "ja-writing lint が時間切れでも textlint の知らせは出す" "$out" "3"
+if grep -qE '	warn	ja-writing	rc=124	[0-9]+s$' "$JA_LINT_LOG"; then echo "✓ 時間切れの理由・rc・所要を記録に残す"; ok=$((ok+1)); else echo "✗ 時間切れの記録が無い: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
 expect_jw "ja-writing lint が時間切れなら ja-writing の知らせを出さない" "$out" ""
 
 echo "ja-textlint-on-edit: ok=$ok fail=$fail"
