@@ -33,4 +33,9 @@ shellcheck・zsh の構文検査・`test-lint` のような、ファイルごと
 
 ## 進捗
 
-- [ ] 宣言・文言・テスト・README
+- [x] 宣言 (`.serial-run-self-serialized`)・文言・README・`docs/tools/serial-run.md`・`scripts/CLAUDE.md`
+- [x] 宣言が軽い形のままかを見るテスト (`tests/selftest/test_light_lint_targets.sh`)。変異 6 本 (prerequisite を足す・recipe に別の make を足す・`test-lint` から外す・改名・重い target を宣言・宣言を空にする) で赤を確かめた
+- [x] 別の `make test` が走っている列で実際に打つ (2026-12-22): `serial-run -- make test-cd-rc` は待たずに 6.7 秒 (serial-run のビルド込み) で終わり、宣言していない `make test-trigger-log-writers` は待ちに入った
+- [x] `src/serialrun` の lint と Go のテスト (rc=0)
+- [ ] 敵対的レビュー
+- [ ] `make test`・`make test-self`・land
