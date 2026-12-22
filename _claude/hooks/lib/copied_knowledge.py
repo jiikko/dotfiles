@@ -18,11 +18,12 @@ fix / ux の commit に限るのは、写して直す形がそこで起きるか
 """
 import os, re
 
+from fresh_commit import diff_lines, git_out
+
 SUBJECT = re.compile(r"^(fix|ux)(\([^)]*\))?!?:")
 IDENT = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]{11,}\b")
 STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
 TEST_PATH = re.compile(r"(^|/)[^/]*Tests?/|_test\.go$|Tests?\.swift$")
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 EXTS = (".go", ".swift")
 MAX_FILES = 10
 MAX_NAMES = 5
@@ -51,27 +52,7 @@ def code_of(line):
     return line if i < 0 else line[:i]
 
 
-def diff_lines(git_out, root, parent, sha, rel, old_rel):
-    """(足した行 {新しい行番号: 本文}, 削除した行の本文の列)。"""
-    paths = [old_rel, rel] if old_rel != rel else [rel]
-    out = git_out(["-C", root, "diff", "-U0", "-M", "--no-color", "--no-ext-diff", parent, sha, "--"] + paths)
-    plus, minus, at = {}, [], None
-    for line in (out or "").split("\n"):
-        m = HUNK.match(line)
-        if m:
-            at = int(m.group(1))
-            continue
-        if at is None or line.startswith(("+++", "---")):
-            continue
-        if line.startswith("+"):
-            plus[at] = line[1:]
-            at += 1
-        elif line.startswith("-"):
-            minus.append(line[1:])
-    return plus, minus
-
-
-def find(git_out, root, sha, parent, rows, left):
+def find(root, sha, parent, rows, left):
     """段落の行の列 (無ければ空)。rows は (今のパス, 親でのパス)。"""
     if not parent:
         return []
@@ -82,7 +63,7 @@ def find(git_out, root, sha, parent, rows, left):
     for rel, old_rel in rows:
         if os.path.splitext(rel)[1] not in EXTS or TEST_PATH.search(rel) or left() <= 1.0:
             continue
-        plus, minus = diff_lines(git_out, root, parent, sha, rel, old_rel)
+        plus, minus = diff_lines(root, sha, parent, rel, old_rel)
         removed = set(IDENT.findall("\n".join(code_of(t) for t in minus)))
         for ln, text in plus.items():
             for name in set(IDENT.findall(code_of(text))) - removed:

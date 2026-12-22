@@ -310,6 +310,26 @@ commit_file "$R" src/p/usage.go $'package p\n\ntype Usage struct {\n\tOutputToke
 ( cd "$R" && printf 'package p\n\nfunc b(u Usage) int { return u.OutputTokenCount + u.TotalTokenCount() }\n' > src/p/b.go && git add src/p/b.go && git commit -q -m "fix: 数え直す" ) >/dev/null
 run_hook "$R" "git commit -m fix"
 expect_lacks "Go の struct の field と method は宣言として外す" "$COPIED"
+# 足した行の番号は、行の中身と人の git の設定で変わらない (ずれると、足した行そのものを別の箇所として出す)
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nvar text = `\n++ a\n++ b\n`\n\nfunc preview() { use(kImageTransformOption) }\n' > src/p/preview.go && git add src/p/preview.go && git commit -q -m "fix: 本文" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "++ で始まる行を足した commit でも、他の箇所を出す" "kImageTransformOption: src/p/thumb.go:3"
+expect_lacks "++ で始まる行の後でも、足した行そのものは出さない" "preview.go:"
+R=$(copied_repo)
+commit_file "$R" src/p/preview.go $'package p\n\nvar a = 1\nvar b = 2\nvar c = 3\n'
+( cd "$R" && git config diff.interHunkContext 5 && printf 'package p\n\nvar a = 10\nvar b = 2\nvar c = use(kImageTransformOption)\n' > src/p/preview.go && git commit -q -m "fix: 離れた 2 行" -- src/p/preview.go ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "離れた hunk をつなぐ設定でも、他の箇所を出す" "kImageTransformOption: src/p/thumb.go:3"
+expect_lacks "離れた hunk をつなぐ設定でも、足した行そのものは出さない" "preview.go:"
+R=$(copied_repo)
+( cd "$R" && printf 'preview.go -diff\n' > .gitattributes && printf 'package p\n\nfunc preview() { use(kImageTransformOption) }\n' > src/p/preview.go && git add .gitattributes src/p/preview.go && git commit -q -m "fix: 属性" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "差分を出さない属性の付いたファイルで足した行も見る" "kImageTransformOption: src/p/thumb.go:3"
+R=$(copied_repo)
+( cd "$R" && printf 'package p\n\nfunc preview() { use(kImageTransformOption) }\n' > ./:preview.go && git add ./:preview.go && git commit -q -m "fix: 名前" ) >/dev/null
+run_hook "$R" "git commit -m fix"
+expect_has "git がパスの指定の記号と読む名前 (: で始まる) のファイルも見る" "kImageTransformOption: src/p/thumb.go:3"
 
 echo "---"
 echo "ok=$ok fail=$fail"

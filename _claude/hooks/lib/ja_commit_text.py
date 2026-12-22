@@ -11,7 +11,6 @@ n.dir (検査を起こすフォルダ)・n.label (知らせに出す名前)・n.
 import hashlib
 import json
 import os
-import re
 import sys
 import time
 
@@ -24,31 +23,14 @@ MARKS = "claude-ja-lint-commit.seen"
 MARKDOWN = (".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mkdown")
 # 他人の文と、検査の入力 (わざと避ける語を書いたもの)
 SKIP_DIRS = {"vendor", "third_party", "testdata", "node_modules"}
-HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 sys.path.insert(0, sys.argv[1])
 import session_marks  # noqa: E402
-from fresh_commit import changed_files, find, git_out  # noqa: E402
+from fresh_commit import changed_files, diff_lines, find, git_out  # noqa: E402
 
 
 def left():
     return BUDGET - (time.monotonic() - START)
-
-
-def added_lines(root, sha, parent, path, old):
-    """commit が path に足した行の番号。最初の commit なら None (全部)。"""
-    if not parent:
-        return None
-    # 人の設定 (外部の diff・色・textconv・離れた hunk をつなぐ設定) と .gitattributes の -diff で形が変わらないようにする。-w などの空白の無視も掛けない
-    out = git_out(["-C", root, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--inter-hunk-context=0", "-U0", "-M", parent, sha, "--", path, old]) or ""
-    lines = set()
-    for l in out.split("\n"):
-        # 移動元と移動先を別の変更として出したとき、移動元 (削除) の hunk は +0,0 で何も足さない
-        m = HUNK.match(l)
-        if m:
-            start, n = int(m.group(1)), int(m.group(2) or 1)
-            lines.update(range(start, start + n))
-    return lines
 
 
 def texts(root, sha, parent):
@@ -63,7 +45,7 @@ def texts(root, sha, parent):
         n += 1
         if n > MAX_FILES or left() <= 0.3:
             return
-        lines = added_lines(root, sha, parent, path, old)
+        lines = set(diff_lines(root, sha, parent, path, old)[0]) if parent else None  # 最初の commit は全部
         if lines is not None and not lines:
             continue
         body = git_out(["-C", root, "show", "%s:%s" % (sha, path)])

@@ -384,7 +384,7 @@ def commit_main(d, dirs):
         # dupscan の照合より先に回す: dupscan index は大きな repo で 1 回 10 秒を越え、予算を使い切る (後ろに置くと、新しい関数を含む commit で出ない)
         if copied_knowledge and parent and left() > 1.0:
             try:
-                copied_parts += copied_knowledge.find(git_out, root, sha, parent, rows, left)
+                copied_parts += copied_knowledge.find(root, sha, parent, rows, left)
             except Exception:
                 pass
         for rel, old_rel in rows:

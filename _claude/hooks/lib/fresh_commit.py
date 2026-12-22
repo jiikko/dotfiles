@@ -12,6 +12,7 @@ import time
 # reflog の commit の行のうち、この秒数より新しいものだけを「今の commit」とみなす (heredoc の本文の `git -C … commit` が行き先を足しても、
 # その repo で今 commit していなければ何もしない)
 FRESH_SECONDS = 120
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def git_out(args, timeout=3):
@@ -77,3 +78,26 @@ def changed_files(root, sha, parent):
         else:
             break
     return rows
+
+
+def diff_lines(root, sha, parent, path, old):
+    """commit が path で (足した行 {今の行番号: 本文}, 削除した行の本文の列)。path と old は changed_files の 1 組。parent は要る (最初の commit では呼ばない)。"""
+    # 人の設定 (外部の diff・色・textconv・離れた hunk をつなぐ設定) と .gitattributes の -diff で形が変わらないようにする。-w などの空白の無視も掛けない
+    out = git_out(["-C", root, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--inter-hunk-context=0",
+                   "-U0", "-M", parent, sha, "--", path, old]) or ""
+    plus, minus = {}, []
+    at = to_remove = to_add = 0
+    for line in out.split("\n"):
+        # hunk の中かどうかは見出しの行数で決める。`+++` / `---` の字面でファイルの見出しと見分けると、`++` や `--` で始まる行を落として番号がずれる
+        if to_remove and line.startswith("-"):
+            minus.append(line[1:])
+            to_remove -= 1
+        elif to_add and line.startswith("+"):
+            plus[at] = line[1:]
+            at += 1
+            to_add -= 1
+        else:
+            m = HUNK.match(line)
+            if m:
+                to_remove, at, to_add = int(m.group(1) or 1), int(m.group(2)), int(m.group(3) or 1)
+    return plus, minus
