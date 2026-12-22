@@ -22,7 +22,7 @@ Workflow スクリプトはトップレベル `await`/`return` を使うため�
 node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8").replace(/^export\s+/gm,""); new (Object.getPrototypeOf(async function(){}).constructor)(s); console.log("parse ok")' _claude/workflows/forge.js
 ```
 
-ロジック検証は agent/parallel/pipeline をスタブ化して制御フローを流す（スタブはその都度書く。`./tmp` に置いたものは残らないので、ここから指さない）。
+ロジック検証は agent/parallel/pipeline をスタブ化して制御フローを流す（スタブは `tests/claude/test_forge_fanout_failures.sh` にある。エージェントが落ちたときの返り値もここが守る）。
 
 ## 現在のファイル
 

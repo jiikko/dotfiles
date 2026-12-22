@@ -410,8 +410,11 @@ function crossReviewPrompt(originalAgent, lens, phase, findingsJson) {
   ].join('\n')
 }
 
-function integratePrompt(phase, reviewed) {
+function integratePrompt(phase, reviewed, failures) {
   const label = phase === 'investigate' ? '事前調査' : 'コードレビュー'
+  const gaps = []
+  if (failures.agents.length) gaps.push(`- 結果を返さなかった専門家: ${failures.agents.join(', ')}。この領域は誰も見ていない。「問題なし」と扱わず、見ていないことを summary に書く`)
+  if (failures.crossReviews.length) gaps.push(`- クロスレビューが落ちた専門家: ${failures.crossReviews.join(', ')} (verdict が null)。この指摘の crossReview には「未検証」と書く`)
   return [
     `以下は Phase の${label}結果と、それぞれのクロスレビュー結果です。これらを統合し、main Claude に報告する最終結果を作成してください。`,
     '',
@@ -424,6 +427,7 @@ function integratePrompt(phase, reviewed) {
     '6. severity 順にソート (high → medium → low)',
     '7. エージェント間で矛盾する指摘は conflicts[] に両論併記 (独自判断で潰さない)',
     '',
+    ...(gaps.length ? ['【欠けている結果】', ...gaps, ''] : []),
     '【統合対象 (各エージェントの findings + cross-review verdict)】',
     '```json',
     JSON.stringify(reviewed, null, 2),
@@ -473,7 +477,10 @@ function ultraReanalyzePrompt(name, round, target, priorAll, priorSelf) {
   ].join('\n')
 }
 
-function ultraIntegratePrompt(rounds, target) {
+function ultraIntegratePrompt(rounds, target, converged, failures) {
+  const gaps = []
+  if (!converged) gaps.push('- 全員が「新しい発見なし」と答えないまま止まった (ラウンドの上限か、最終ラウンドで落ちた専門家がいる)。合意の無い原因を rootCause に確定と書かない')
+  for (const f of failures.agents) gaps.push(`- Round ${f.round} で結果を返さなかった専門家: ${f.agents.join(', ')}。このラウンドの見解は欠けている (答えたラウンドの分は使ってよい)`)
   return [
     `以下は問題「${target}」に対する全 ${rounds.length} ラウンドの反復分析結果です。統合して最終的な分析結果を作成してください。`,
     '',
@@ -483,6 +490,7 @@ function ultraIntegratePrompt(rounds, target) {
     '3. 最終ラウンドで未解決の点は openQuestions に記録',
     '4. 仮説の変遷 (どう深まったか) を evolution に記録',
     '',
+    ...(gaps.length ? ['【この分析の限界】', ...gaps, ''] : []),
     '【全ラウンドの結果 (JSON)】',
     '```json',
     JSON.stringify(rounds, null, 2),
@@ -503,6 +511,16 @@ if (!roster.length) {
 log(`forge ${KIND} / mode=${MODE} / lang=${LANGUAGE} / ${roster.length}体: ${roster.map((r) => r.name).join(', ')}`)
 log(`cross-review=${DO_CROSS_REVIEW} integrate=${DO_INTEGRATE}`)
 
+// 落ちたエージェントは null で返る。落とすだけだと「見ていない」と「指摘なし」の区別が付かないので、
+// 名前を failures に入れて統合エージェントと main Claude の両方に渡す。
+const missing = (results) => roster.filter((_, i) => !results[i]).map((r) => r.name)
+// 統合の例外 (予算切れなど) を外へ出すと、終わっている全員分の結果まで返らない
+const integrateOrNull = (prompt, opts) =>
+  agent(prompt, opts).catch((e) => {
+    log(`統合が落ちた: ${e && e.message}`)
+    return null
+  })
+
 // ── Ultra: 反復並列思考 (Phase 4.3) ──
 if (KIND === 'ultra') {
   // roundsRaw は null を保持する (= roster と index を 1:1 対応させる)。
@@ -521,6 +539,7 @@ if (KIND === 'ultra') {
     ),
   )
   roundsRaw.push(round1)
+  let noNewFindings = false
 
   for (let r = 2; r <= MAX_ROUNDS; r++) {
     const prior = roundsRaw[roundsRaw.length - 1] // roster と index 対応 (null 含む)
@@ -538,19 +557,30 @@ if (KIND === 'ultra') {
     )
     roundsRaw.push(next)
     const answered = next.filter(Boolean)
-    const converged = answered.length > 0 && answered.every((x) => x.hasNewFindings === false)
-    log(`Ultra Round ${r}: ${answered.length}体応答, 収束=${converged}`)
-    if (converged) break
+    noNewFindings = answered.length > 0 && answered.every((x) => x.hasNewFindings === false)
+    log(`Ultra Round ${r}: ${answered.length}体応答, 新しい発見なし=${noNewFindings}`)
+    if (noNewFindings) break
   }
 
   const rounds = roundsRaw.map((rd) => rd.filter(Boolean)) // 統合/返却はクリーンな配列
+  const failures = {
+    crossReviews: [],
+    agents: roundsRaw.map((rd, i) => ({ round: i + 1, agents: missing(rd) })).filter((f) => f.agents.length),
+    integrate: false,
+  }
+  if (!rounds.some((rd) => rd.length)) {
+    return { error: '全エージェントが結果を返さなかった', kind: 'ultra', mode: MODE, failures }
+  }
+  // 最終ラウンドで落ちた専門家がいれば、答えた人だけの「発見なし」を全員の収束と数えない
+  const converged = noNewFindings && !missing(roundsRaw[roundsRaw.length - 1]).length
   phase('Ultra Integrate')
-  const integrated = await agent(ultraIntegratePrompt(rounds, TARGET), {
+  const integrated = await integrateOrNull(ultraIntegratePrompt(rounds, TARGET, converged, failures), {
     label: 'ultra-integrate',
     phase: 'Ultra Integrate',
     schema: ULTRA_INTEGRATED_SCHEMA,
   })
-  return { kind: 'ultra', mode: MODE, roundsRun: rounds.length, rounds, integrated }
+  failures.integrate = !integrated
+  return { kind: 'ultra', mode: MODE, roundsRun: rounds.length, converged, failures, rounds, integrated }
 }
 
 // ── investigate / review 共通: 専門家並行 → (クロスレビュー) → (統合) ──
@@ -559,45 +589,56 @@ const buildPrompt = isInvestigate ? investigatePrompt : reviewPrompt
 const findPhase = isInvestigate ? 'Investigate' : 'Review'
 
 let reviewed
+const failures = { agents: [], crossReviews: [], integrate: false }
 
 if (DO_CROSS_REVIEW) {
   // pipeline: 各専門家のレビュー完了次第、ペア相手がクロスレビュー (barrier なし)
-  reviewed = (
-    await pipeline(
-      roster,
-      (item) =>
-        agent(buildPrompt(item.name, TARGET), {
-          label: `${isInvestigate ? 'inv' : 'rev'}:${item.name}`,
-          phase: findPhase,
-          agentType: item.name,
-          schema: FINDINGS_SCHEMA,
-        }),
-      (findings, item) => {
-        if (!findings) return null
-        return agent(crossReviewPrompt(item.name, item.lens, KIND, findings), {
-          label: `xrev:${item.name}→${item.reviewer}`,
-          phase: 'Cross-Review',
-          agentType: item.reviewer,
-          schema: CROSS_VERDICT_SCHEMA,
-        }).then((verdict) => ({ agent: item.name, reviewer: item.reviewer, findings, verdict }))
-      },
-    )
-  ).filter(Boolean)
+  const settled = await pipeline(
+    roster,
+    (item) =>
+      agent(buildPrompt(item.name, TARGET), {
+        label: `${isInvestigate ? 'inv' : 'rev'}:${item.name}`,
+        phase: findPhase,
+        agentType: item.name,
+        schema: FINDINGS_SCHEMA,
+      }),
+    (findings, item) => {
+      if (!findings) return null
+      const withVerdict = (verdict) => ({ agent: item.name, reviewer: item.reviewer, findings, verdict: verdict || null })
+      // 例外を外へ出すと pipeline がこの項目ごと null にし、終わっている専門家の指摘まで失う
+      return agent(crossReviewPrompt(item.name, item.lens, KIND, findings), {
+        label: `xrev:${item.name}→${item.reviewer}`,
+        phase: 'Cross-Review',
+        agentType: item.reviewer,
+        schema: CROSS_VERDICT_SCHEMA,
+      }).then(withVerdict, (e) => {
+        log(`${item.name} のクロスレビューが落ちた: ${e && e.message}`)
+        return withVerdict(null)
+      })
+    },
+  )
+  failures.agents = missing(settled)
+  reviewed = settled.filter(Boolean)
+  failures.crossReviews = reviewed.filter((x) => !x.verdict).map((x) => x.agent)
 } else {
   // Minimum: クロスレビューなし。専門家の出力をそのまま使う (modes.md)
-  const found = (
-    await parallel(
-      roster.map((item) => () =>
-        agent(buildPrompt(item.name, TARGET), {
-          label: `${isInvestigate ? 'inv' : 'rev'}:${item.name}`,
-          phase: findPhase,
-          agentType: item.name,
-          schema: FINDINGS_SCHEMA,
-        }),
-      ),
-    )
-  ).filter(Boolean)
-  reviewed = found.map((findings) => ({ agent: findings.agent, findings, verdict: null }))
+  const found = await parallel(
+    roster.map((item) => () =>
+      agent(buildPrompt(item.name, TARGET), {
+        label: `${isInvestigate ? 'inv' : 'rev'}:${item.name}`,
+        phase: findPhase,
+        agentType: item.name,
+        schema: FINDINGS_SCHEMA,
+      }),
+    ),
+  )
+  failures.agents = missing(found)
+  reviewed = found.filter(Boolean).map((findings) => ({ agent: findings.agent, findings, verdict: null }))
+}
+
+if (failures.agents.length) log(`結果を返さなかった専門家: ${failures.agents.join(', ')}`)
+if (!reviewed.length) {
+  return { error: '全エージェントが結果を返さなかった', kind: KIND, mode: MODE, failures }
 }
 
 if (!DO_INTEGRATE) {
@@ -605,6 +646,7 @@ if (!DO_INTEGRATE) {
   return {
     kind: KIND,
     mode: MODE,
+    failures,
     integrated: null,
     raw: reviewed.map((x) => x.findings),
   }
@@ -612,10 +654,12 @@ if (!DO_INTEGRATE) {
 
 // 統合 (barrier 後): 重複排除・矛盾検出・優先度ソート
 phase('Integrate')
-const integrated = await agent(integratePrompt(KIND, reviewed), {
+const integrated = await integrateOrNull(integratePrompt(KIND, reviewed, failures), {
   label: 'integrate',
   phase: 'Integrate',
   schema: INTEGRATED_SCHEMA,
 })
 
-return { kind: KIND, mode: MODE, agents: roster.map((r) => r.name), integrated, reviewed }
+failures.integrate = !integrated
+
+return { kind: KIND, mode: MODE, agents: roster.map((r) => r.name), failures, integrated, reviewed }
