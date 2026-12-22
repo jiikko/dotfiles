@@ -1,5 +1,7 @@
 # 1221 (bug): glogx の `u` / `p` と `bin/mp` の pull が、同じ checkout の別の fetch と重なると止まる
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-23〜）
+
 起票日: 2026-12-23
 
 ## 概要
