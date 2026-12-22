@@ -1,0 +1,5 @@
+---
+# actionlint が知らない runner のラベル。足さないと、使っている workflow が全部 runner-label の指摘になる
+self-hosted-runner:
+  labels:
+    - xcode-27

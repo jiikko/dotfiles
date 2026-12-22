@@ -602,12 +602,12 @@ test-yaml:
 	else \
 		echo "yamllint not found; falling back to ruby -ryaml syntax check"; \
 		for file in $(YAML_FILES); do \
-			ruby -ryaml -e "YAML.safe_load(File.read(ARGV.first))" "$$file"; \
+			ruby -ryaml -e "YAML.safe_load(File.read(ARGV.first))" "$$file" || exit 1; \
 		done; \
 	fi
 
 test-json:
-	@for file in $(JSON_FILES); do jq empty "$$file"; done
+	@for file in $(JSON_FILES); do jq empty "$$file" || exit 1; done
 
 # karabiner.json の意味レベルの lint。karabiner_cli の探し方・無いときの扱いは scripts/lint_karabiner.sh
 test-karabiner:
@@ -618,7 +618,7 @@ test-karabiner:
 # actionlint 未インストール環境では skip (lint.yml が公式バイナリを入れるので CI では走る)。
 test-actionlint:
 	@if command -v actionlint >/dev/null 2>&1; then \
-		actionlint; \
+		actionlint || exit 1; \
 		echo "[actionlint] .github/workflows OK"; \
 	else \
 		echo "[actionlint] actionlint not found; skipping"; \
