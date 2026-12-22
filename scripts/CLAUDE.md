@@ -95,6 +95,15 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 (`test-src` に含まれ、CI は `unused.yml`。全 push の lint.yml で Go 解析を回さないため test-lint に入れない)。
 `check_assert_reaches_exit.sh` は `make test-assert-reaches-exit` を棚卸しのときに手で叩く (所要が長く、当面は赤いのが正常。tests/CLAUDE.md)。
 
+## 変えたファイルから回すテストを選ぶ道具 (`test_scope.py`)
+
+- `scripts/test_scope.py` が、差 (引数なしは push 先との merge-base から作業ツリーまで。`--base <commit>`・`--paths <パス>…` でも渡せる) から
+  回すテスト・Go の module・make の target と、選んだ理由を出す。全部に切り替えるときも理由を出す。規則・出力の読み方・rc は `--help`
+- いつ使う: 変更がどのテストに掛かるかを先に読みたいとき (`scripts/test_scope.py --paths <パス>…`)。実行までするのは `make test-changed PATHS="…"` (`test_changed.sh`)
+- **選び方の規則はこの 1 本だけに置く** (`test_changed.sh` などの実行する側に対応表を写さない)。規則を変えたら `tests/selftest/test_test_scope.sh` に入力と期待する選択を足す
+- 新しい Go の module・workflow の paths・`tests/` の dir を足しても登録は要らない (workflow の paths とテストの本文から導く)。
+  導けない依存 (repo 全体の走査など) はテストの中の `# test-scope:` の宣言で持つ (tests/CLAUDE.md)
+
 ## Ruby のスクリプト (golangci_ruleguard_key.rb・nvim/ruby-refs-index/measure.rb ほか)
 
 - 日本語を含む入力を JSON.parse するスクリプトは、冒頭で `Encoding.default_external = Encoding::UTF_8` にする (golangci_config.rb は YAML を読むだけで、落ちないので付けていない)。LANG・LC_ALL が空のシェル

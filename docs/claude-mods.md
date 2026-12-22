@@ -91,7 +91,7 @@ dispatcher が claude を起こす環境から `CLAUDE_CODE_PLUGIN_DIRS` を落�
   `claude plugin validate` と `claude plugin test` をかける。manifest の無いディレクトリ・mod が 0 件・テストが 0 件、はどれも失敗
   (mod を消した後に ignore 済みの生成物だけが残ったディレクトリも赤になる。そのときは消してよい)
 - **CI では claude の要る検査を skip する (exit 77)**。runner に claude が無く、入れると毎回その時点の最新バージョンになって、手元で動いている engine とバージョンが揃わない。手元の `make test` が正本
-- `make test-changed` は `_claude/mods/` と `_claude/settings.json` の変更で tests/claude を回す
+- `make test-changed` は `_claude/` の下の変更で tests/claude を回す (規則は `scripts/test_scope.py` の `DIR_RULES`)
 - `claude plugin test` の `$` は engine そのもので、テストの `on` が engine の役 (plugin の下) に座る。engine の既定の答えは無いので、mod が呼ぶ `$` の口
   (`session.start` / `process.run` …) はテスト側で答える。`$` の口 (op のイベント: `process.run` / `session.id` …) は `{ value: … }` で包んで返す
   (素の値を返すと「result object ではない」として捨てられ、その口を呼んだ plugin の hook ごとスキップされる)。engine のイベント (`session.start` / `tool.call`) は結果の形のまま返す

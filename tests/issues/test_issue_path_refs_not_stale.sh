@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# issues/ の外の全部のファイルを grep する。変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
+# test-scope: always
 # issues/ の **外** (コード・docs・_claude/rules*) から issue を「裸のパス」で参照している箇所が、
 # issue の移動で腐っていないかを検査する。
 #

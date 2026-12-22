@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 下の dir の中のファイルを git grep で数え上げる。変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
+# test-scope: reads bin scripts
 # scripts/lib/tmux_float_geometry.sh の tt_float_new_pane を本物の tmux (隔離したサーバ) で確かめる。
 #   - zoom していない window には floating pane を作り、pane id を返す
 #   - zoom 中の window には作らず、何も出さずに rc=0 を返す (作ると、その pane が消えるときに tmux 3.7b のサーバが落ちる)

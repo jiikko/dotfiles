@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# 下の dir の中のファイルを git ls-files で数え上げる。変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
+# test-scope: reads bin scripts githooks _claude/hooks
 # bin/lib/git_location_env.sh の git_location_env_unset が、git の挙げる「repo の場所を決める環境変数」を全部外し、
 # 外せなかったときは rc≠0 を返すことを pin する。
 # 正解役は本物の git (`git rev-parse --local-env-vars`) で、helper の字面は読まない。GIT_NAMESPACE は一覧に出ないが helper が足す。

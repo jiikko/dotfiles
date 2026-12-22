@@ -199,9 +199,9 @@ if PATH="$TMP_DIR/bin:$PATH" ./scripts/test_changed.sh \
 else
   note "test_changed.sh: 失敗を返す"
 fi
-# 3 種のループ (targets / test_dirs / go_dirs) が全部最後まで回ること。
+# 3 種のループ (target / テスト / Go の module) が全部最後まで回ること。
 # go は lint と test を**別々に**呼ぶ (1 make 2 goal だと lint の失敗で test が走らない)
-for expected in 'test-json' 'test-dir DIR=tests/claude' '-C src/glogx lint' '-C src/glogx test'; do
+for expected in 'test-lint' 'test-syntax' 'test-dir DIR=tests/' '-C src/glogx lint' '-C src/glogx test'; do
   # -- を付ける: 期待文字列が "-C ..." で始まるとオプションとして食われる (実際に踏んだ)
   grep -qF -- "$expected" "$TMP_DIR/tc_calls" \
     || bad "test_changed.sh: '$expected' が呼ばれていない (途中で止まった):"$'\n'"$(cat "$TMP_DIR/tc_calls")"

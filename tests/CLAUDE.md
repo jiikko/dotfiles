@@ -9,10 +9,10 @@
 - **`tests/selftest/` だけは `make test` から外れ、`make test-self` と CI の self の job が回す**。置くのは検査の仕組みそのもののテスト
   (lint の `check_*.sh`・Makefile の runner・CI の構成・golangci の設定・`verified_trees` などの道具の配線)。
   利用者向けの道具 (`bin/`・`scripts/` で人が打つもの) のテストと、src の規約を pin するテスト (`test_git_calls_hardened.sh` など) は `tests/scripts/` などに置く (`make test` で守るため)。
-  仕組みを変えたら `make test-self` も回す (`make test-changed` は `tests/selftest/` を参照で辿るので、渡したパスの名前を含むテストは拾う)
+  仕組みを変えたら `make test-self` も回す (`make test-changed` は、渡したパスを名指す自己テストだけを回し、仕組みのファイルを変えていれば「`make test-self` も回すこと」と出す)
 - ヘルパーは `lib/` か `test_` で始まらない名前に置く。`.bats` も自動発見 (bats 未導入環境は skip を表示して通る)
 - lint は shebang で方言判別する: zsh shebang → `zsh -n`、それ以外 → `shellcheck -S warning`。shebang を忘れると zsh 構文のまま shellcheck に回って落ちる
-- 単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分だけは `make test-changed PATHS="..."` (写像は `scripts/test_changed.sh --help`)
+- 単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分だけは `make test-changed PATHS="..."` (何が選ばれるかは `scripts/test_scope.py --paths <パス>…` で先に読める。規則は `--help`)
 - 🚨 **`bash tests/.../test_x.sh` の直接実行はしない**。zsh のテストを bash で回すと
   `source "${0:A:h}/test_helper.sh"` が空パスに潰れて helper が 1 行も走らず、`cd` の失敗を
   見ていない経路が **repo root に fixture を書く** (実測 2026-09-03。残骸 3 件 / issue 204)。
@@ -77,14 +77,13 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 - **普段は、変えた範囲だけを回す** (手順は `.claude/rules/worktree-per-session.md` の「全部入りの `make test` を毎回は回さない」)。全部入りの `make test` は
   1 回約 15 分 (2026-12-16〜22 の serial-run の列での中央値 876 秒、23 本) で、共通の部品を変えたときだけ回す
 - **Makefile・`scripts/check_*.sh`・CI の workflow・golangci の設定など検査の仕組みを触ったら、`make test-self` も回す** (`make test` には入っていない)
-- 変えた範囲だけを回したときは、**全体を回していない事実を報告に書く**
-- 🚨 **`test-lint` の発見式ゲート (`check_*.sh`。一覧は `scripts/CLAUDE.md`) は `test-changed` からは一度も入らない**
-  (写像に無い。実測 2026-09-03: `.github/workflows/tests.yml` を渡しても
-  `test-workflow-action-pins` は入らず、`scripts/check_skip_exit_code.sh` を渡してもそれ自身は
-  走らない)。**shell / テストスクリプト / workflow / Makefile / CI の構造を触ったら
-  `make test-lint` を明示的に回す**
-- 🚨 写像の穴として既知: `_claude/rules-rationale/*.md` と `_claude/rules-checklists/*.md` は「テスト対象なし」になる
-  (issue 188 の発火元がまさに rules-rationale の新設だった)
+- **`make test-changed PATHS="<触ったファイル>"` で代替してよいのは、時間が取れないときだけ**。
+  その場合は**全体を回していない事実を報告に書く** (「docs だけだから省いた」を前例として
+  積まない。issue 185 項目 4 / issue 188)
+- `make test-changed` は `test-lint` と `test-syntax` を毎回回す。共通の部品 (Makefile・`make/`・`tests/lib/`・`bin/lib/` など) と、
+  名指すテストが 1 本も無い道具を渡すと、理由を 1 行出して `make test` に切り替える。選ばれるものと理由は `DRY_RUN=1` で先に読める
+- 🚨 テストが repo 全体・dir の中身を走査するのに、ファイル名を本文に書かない形 (変数で組んだパスの `find`・道具の中での走査) は選び方から見えない。
+  そういうテストには 2 行目あたりに `# test-scope: always` (毎回回す) か `# test-scope: reads <dir>…` (その dir の下を変えたら回す) を書く
 
 ## 負荷でだけ落ちるテストは、帰属を確かめる前に記録を数える
 

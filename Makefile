@@ -138,8 +138,8 @@ test-guarded:
 test-all:
 	@+$(call run_all_targets,test-lint test-runtime test-src)
 
-# 変更したパスだけ検証する (CI の paths filter のローカル対応物)。写像とヘルプの
-# 正本は scripts/test_changed.sh (--help)。共有 working tree では dirty に並行
+# 変更したパスだけ検証する (CI の paths filter のローカル対応物)。何を選ぶかの規則は scripts/test_scope.py (--help) だけが持ち、
+# scripts/test_changed.sh (--help) は選ばれたものを実行する。共有 working tree では dirty に並行
 # セッションの変更が混ざるため、PATHS は自動推定せず必ず明示で渡す。
 # DRY_RUN は 1 のときだけ有効 (非空 truthy にすると DRY_RUN=0 が「無効の
 # つもりでテスト未実行のまま green」になるため filter で厳密一致させる)。
@@ -147,7 +147,7 @@ test-all:
 test-changed:
 	@./scripts/test_changed.sh $(if $(filter 1,$(DRY_RUN)),--dry-run) $(PATHS)
 
-# tests/ 配下の任意ディレクトリを単体実行する汎用入口 (test-changed の写像先)。
+# tests/ 配下の任意ディレクトリを単体実行する汎用入口 (test-changed が選んだテストの並びもここへ渡す)。
 # test-nvim 等の名前付きターゲットと同じ run_tests を使うため挙動は等価
 test-dir:
 	@[ -n "$(DIR)" ] || { echo "✗ DIR を指定してください (例: make test-dir DIR=tests/claude)" >&2; exit 1; }
@@ -272,7 +272,7 @@ test-runtime:
 # 隔離が消えたまま緑が続く (fail-open)。
 define run_tests
 tests=$$(find $(1) -type f -name 'test_*.sh' ! -name '*helper*' -print | sort); \
-[ -n "$$tests" ] || { echo "✗ $(1) 配下にテストが見つかりません (find 失敗 or 0 件)。本当に test_*.sh が無いディレクトリなら、テストを足すか scripts/test_changed.sh の写像の振り先を直す (issue 063 の同型)" >&2; exit 1; }; \
+[ -n "$$tests" ] || { echo "✗ $(1) 配下にテストが見つかりません (find 失敗 or 0 件)。本当に test_*.sh が無いディレクトリなら、テストを足すか scripts/test_scope.py の規則の振り先を直す" >&2; exit 1; }; \
 fails=$$(mktemp); skips=$$(mktemp); \
 suite_td=$$(mktemp -d) && [ -n "$$suite_td" ] || { echo "✗ 使い捨て TMPDIR を作れない (mktemp -d 失敗)。隔離なしで走らせない" >&2; exit 1; }; \
 trap 'rm -rf "$$suite_td"' EXIT; $(call record_interrupt_trap,rm -rf "$$suite_td"); \
@@ -327,7 +327,7 @@ esac
 endef
 define run_tests_parallel
 tests=$$(find $(1) -type f -name 'test_*.sh' ! -name '*helper*' -print | sort); \
-[ -n "$$tests" ] || { echo "✗ $(1) 配下にテストが見つかりません (find 失敗 or 0 件)。本当に test_*.sh が無いディレクトリなら、テストを足すか scripts/test_changed.sh の写像の振り先を直す (issue 063 の同型)" >&2; exit 1; }; \
+[ -n "$$tests" ] || { echo "✗ $(1) 配下にテストが見つかりません (find 失敗 or 0 件)。本当に test_*.sh が無いディレクトリなら、テストを足すか scripts/test_scope.py の規則の振り先を直す" >&2; exit 1; }; \
 $(call test_shard_filter); \
 fails=$$(mktemp); skips=$$(mktemp); ran=$$(mktemp); exp=$$(mktemp); miss=$$(mktemp); xrc=0; rc=0; \
 suite_td=$$(mktemp -d) && [ -n "$$suite_td" ] || { echo "✗ 使い捨て TMPDIR を作れない (mktemp -d 失敗)。隔離なしで走らせない" >&2; exit 1; }; \

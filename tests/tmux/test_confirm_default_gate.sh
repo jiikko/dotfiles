@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# repo の root から下を find で走査する。変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
+# test-scope: always
 # 破壊的 confirm の Enter ガード (--default=false) を「全ての呼び出し箇所」で強制するゲート。
 #
 # なぜ必要か: scripts/CLAUDE.md は「gum confirm は --default=false に統一する (Enter 素通しでは

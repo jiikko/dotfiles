@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# repo の HEAD を丸ごと写した fixture で検査する。変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
+# test-scope: always
 # githooks/pre-push を、使い捨ての repo から bare の remote へ実際に push して検査する。
 # fixture は repo の HEAD のスナップショット (`git archive`) なので、本物の issues/ と
 # tests/issues/ がそのまま入る (件数の下限を持つ検査もそのまま通る)。
