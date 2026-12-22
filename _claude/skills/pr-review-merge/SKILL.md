@@ -15,20 +15,31 @@ PR のコードやスクリプトは、差分を最後まで読んでから実�
 
 ## 0. 準備
 
-1. PR を読む。`gh pr view <N> -R <owner>/<repo> --json title,body,author,state,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeable,files,comments,reviews,statusCheckRollup`
+1. PR を読む。`gh pr view <N> -R <owner>/<repo> --json title,body,author,state,isDraft,isCrossRepository,baseRefName,headRefName,headRefOid,mergeable,files,comments,reviews,labels,statusCheckRollup`
    - 差分の行に付いたコメントは上に出ない。`gh api repos/<owner>/<repo>/pulls/<N>/comments` でも読む
    - 以後の `gh pr` には必ず `-R <owner>/<repo>` を付ける (付けないと、cwd の repo の同じ番号の PR に書き込む)
    - open でなければ、そのことを伝えて終わる
    - `baseRefName` を `<base>`、`headRefOid` を `<head>` として控える。以後の確認は全部この commit についてのもの
-2. 手元の checkout を探す。無ければ clone せずにユーザーに聞く。cwd がその repo でなければ、repo の `CLAUDE.md`・`AGENTS.md`・`.claude/rules/` を先に Read する。下のコマンドの `origin` は PR の repo を指す remote のこと。URL を見て、違えば読み替える
-3. PR 用の worktree を作る。repo の規約が道具 (`bin/wt create --ref <head>` など) を定めていれば、最後の行の代わりにそれを使う。本体の checkout でブランチを切り替えない
+2. PR にラベル「レビュー中」を付ける (ユーザー指示 2026-12-22)。ほかの作業より先に付け、レビューを始めたことを PR の一覧から見えるようにする
+   - 既に付いていたら、別のセッションがレビューしているか、前のレビューが外し忘れたもの。付いた日時を添えて、始めてよいかをユーザーに聞く
+     ```bash
+     gh api --paginate repos/<owner>/<repo>/issues/<N>/events --jq '.[] | select(.event=="labeled" and .label.name=="レビュー中") | .created_at' | tail -1
+     ```
+   - 付いていなければ付ける。1 行目は、repo にラベルが無いときだけ作る
+     ```bash
+     gh label list -R <owner>/<repo> --limit 1000 --json name -q '.[].name' | grep -Fx 'レビュー中' || gh label create 'レビュー中' -R <owner>/<repo> --color FBCA04 --description 'Claude がレビューしている'
+     gh pr edit <N> -R <owner>/<repo> --add-label 'レビュー中'
+     ```
+   - 権限が無くて付けられなければ、そのことを報告に書いて続ける
+3. 手元の checkout を探す。無ければ clone せずにユーザーに聞く。cwd がその repo でなければ、repo の `CLAUDE.md`・`AGENTS.md`・`.claude/rules/` を先に Read する。下のコマンドの `origin` は PR の repo を指す remote のこと。URL を見て、違えば読み替える
+4. PR 用の worktree を作る。repo の規約が道具 (`bin/wt create --ref <head>` など) を定めていれば、最後の行の代わりにそれを使う。本体の checkout でブランチを切り替えない
    ```bash
    git -C <checkout> fetch origin <base> "+refs/pull/<N>/head:refs/review/<N>"
    git -C <checkout> rev-parse refs/review/<N>            # <head> と一致すること
    git -C <checkout> merge-base origin/<base> refs/review/<N>   # 以下 <mb>
    git -C <checkout> worktree add --detach <worktree> <head>
    ```
-4. ログと下書きは `skill-tmpdir pr-review-merge` が返す dir の下に、PR の番号の dir を作って置く
+5. ログと下書きは `skill-tmpdir pr-review-merge` が返す dir の下に、PR の番号の dir を作って置く
 
 ### レビューに codex-review を使うかを、1 日 1 回聞く
 
@@ -168,12 +179,13 @@ fork からの PR (`isCrossRepository` が true) は push せず、コメント�
 
 ## 8. 片付け
 
-**どこで止まった場合も行う** (ユーザーの返事を待つ間だけは残す)。5 で自分が起動したアプリやサーバを止め、次の順で消す。
+**どこで止まった場合も行う** (ユーザーの返事を待つ間だけは、ラベルも worktree も残す)。5 で自分が起動したアプリやサーバを止め、次の順で片付ける。
 
 ```bash
 git -C <worktree> switch --detach <head>      # 4 の merge commit を外す
 git -C <checkout> worktree remove <worktree>  # 道具で作ったなら、その道具の remove。--force は付けない
 git -C <checkout> update-ref -d refs/review/<N>
+gh pr edit <N> -R <owner>/<repo> --remove-label 'レビュー中'   # 自分が付けたか、ユーザーに聞いて引き継いだときだけ。マージした PR からも外す
 ```
 
 汚れていて消せなければ、残っているものを見てから決める。消さなかったら、パスを報告に書く。
