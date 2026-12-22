@@ -2,6 +2,9 @@
 
 起票日: 2026-12-04
 
+**待っているもの**: 観測 (`~/.cache/claude-ja-lint.log`。1220 で足した) が入った後の再発。テストの失敗の出力に、検査を終えられなかった段の名前・rc・所要が出る。
+rc=124 なら上限での停止なので、テストの側の上限の扱いを決める。記録が無ければ、依存やビルドが無い扱いか、hook ごと殺されたかを調べる
+
 ## 概要
 
 CI の Tests の run 47332407288 (commit faaac4d69、issues/ の移動だけの commit) で、`tests/claude/test_ja_textlint_on_edit.sh` の
