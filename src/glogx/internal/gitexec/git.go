@@ -141,8 +141,7 @@ var (
 	}
 	// runGitRestoreWorktree は作業ツリーの変更を捨てる (index の内容へ戻す)。復元手段は無い。
 	RunGitRestoreWorktree = func(paths []string) error {
-		_, err := RunGitTimeout(append([]string{"restore", "--"}, paths...)...)
-		return err
+		return runGitIndexWrite(gitOpTimeout, append([]string{"restore", "--"}, paths...)...)
 	}
 	// runGitCleanUntracked は untracked を削除する。-d はディレクトリ行 ("dir/" に畳まれた
 	// エントリ) のために必要で、-f は clean の既定が「何もしない」ため必要。

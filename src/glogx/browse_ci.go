@@ -75,7 +75,7 @@ const (
 	// ciPollMaxInterval は取得の失敗が続く間に延ばす間隔の上限 (rate limit・認証切れ・圏外で 3 秒ごとに叩き続けない)。
 	ciPollMaxInterval = 30 * time.Second
 	// ciAwaitMaxAttempts は「push したのに CI が 1 つも現れない」ケースを諦めるまでの回数
-	// (3s × 40 = 最長 2 分)。workflow を持たない repo で永久にポーリングしないための上限で、
+	// (3s × 40 = 2 分。取得の失敗が続く間は間隔と一緒に延びる)。workflow を持たない repo で永久にポーリングしないための上限で、
 	// pending が一度見えたら対象は awaitCI を卒業するのでこの上限は掛からない (完了まで追う)。
 	ciAwaitMaxAttempts = 40
 )
