@@ -221,7 +221,14 @@ func hlEscapeFor(t chroma.TokenType) string {
 // (生成物・minify) は色を諦める。
 const maxLineBytes = 1024
 
-func codeLine(lex chroma.Lexer, code string) string {
+// 🚨 chroma の lexer は入力によって panic する (v2.27.0 の YANG の `/* a /* b`・Spade の `'a`。定義に無い状態へ移る)。
+// 描画の中で落ちると画面ごと終わるので、受け止めて色なしで出す。
+func codeLine(lex chroma.Lexer, code string) (out string) {
+	defer func() {
+		if recover() != nil {
+			out = code
+		}
+	}()
 	if lex == nil || code == "" || len(code) > maxLineBytes {
 		return code
 	}
@@ -232,7 +239,7 @@ func codeLine(lex chroma.Lexer, code string) string {
 	var b strings.Builder
 	b.Grow(len(code) * 2)
 	// 1 行から出るトークンは行の長さを大きくは超えない。超えたら終わらない lexer とみなして素通しする: chroma v2.27.0 の
-	// JSONata と Jungle は、行の終わりで同じ位置に留まってトークンを出し続ける (呼び出し側は描画の中なので画面が固まる)。
+	// JSONata・Jungle (入力によっては SquidConf も) は、行の終わりで同じ位置に留まってトークンを出し続ける (呼び出し側は描画の中なので画面が固まる)。
 	rest := 4*len(code) + 64
 	for token := it(); token != chroma.EOF; token = it() {
 		if rest--; rest < 0 {

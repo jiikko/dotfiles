@@ -212,3 +212,12 @@ func TestLangReturnsWhenLexerNeverEnds(t *testing.T) {
 		}
 	}
 }
+
+// lexer が panic する行も素のまま出る。
+func TestLangSurvivesLexerPanic(t *testing.T) {
+	for lang, code := range map[string]string{"yang": "/* a /* b", "spade": "fn f<'a>(x: &'a T)"} {
+		if got := Lang(lang, code); got != code {
+			t.Errorf("%s: 素のまま出ていない: %q", lang, got)
+		}
+	}
+}
