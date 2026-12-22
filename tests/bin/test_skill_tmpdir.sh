@@ -66,6 +66,22 @@ got=$(cd "$WORK/sep" && CLAUDE_CODE_SESSION_ID=s3 "$SUT" x 2>"$WORK/sep-main.err
 expect "$got" "$WORK/sep/tmp/x/s3" "separate-git-dir の本体 checkout ではその checkout を返す"
 if [ ! -s "$WORK/sep-main.err" ]; then ok "本体にいるときは警告しない"; else fail "本体で警告した: $(cat "$WORK/sep-main.err")"; fi
 
+mkdir "$WORK/X"
+git init -q --separate-git-dir "$WORK/X/.git" "$WORK/dot"
+got=$(cd "$WORK/dot" && CLAUDE_CODE_SESSION_ID=s3 "$SUT" x)
+expect "$got" "$WORK/dot/tmp/x/s3" "git の dir の名前が .git でも、その親ではなく checkout を返す"
+git clone -q --bare "$SUBSRC" "$WORK/bare.git"
+got=$(cd "$WORK/bare.git" && CLAUDE_CODE_SESSION_ID=s3 "$SUT" x 2>"$WORK/bare.err")
+expect "$got" "$WORK/bare.git/tmp/x/s3" "bare の repo そのものでは cwd の tmp/ を返す"
+if [ ! -s "$WORK/bare.err" ]; then ok "bare の repo そのものでは警告しない"; else fail "bare の repo で警告した: $(cat "$WORK/bare.err")"; fi
+
+# 本体を求める道具が動かないときは、worktree の中に作って黙って続けない
+mkdir "$WORK/broken"
+cp -RL "$ROOT_DIR/bin/lib" "$SUT" "$WORK/broken/" # -L: lib の中の相対の symlink は、写し先からは辿れない
+rc=0; got=$(cd "$WORK/wt" && CLAUDE_CODE_SESSION_ID=s3 "$WORK/broken/skill-tmpdir" x 2>/dev/null) || rc=$?
+expect "$rc:$got" "2:" "main-checkout が無ければ rc=2 で何も返さない"
+if [ ! -e "$WORK/wt/tmp" ]; then ok "main-checkout が無ければ worktree に tmp/ を作らない"; else fail "worktree に tmp/ ができた"; fi
+
 # 2c. 継承した GIT_DIR は無視して cwd で決める
 mkdir "$WORK/other"
 git init -q "$WORK/other"

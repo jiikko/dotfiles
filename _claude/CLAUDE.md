@@ -72,8 +72,8 @@
 - **セッション中のスクラッチ・中間生成物 (push / pull / lint / test の出力を `> log 2>&1` で取ったログ・patch・プロンプトの部品・background の run の出力) は、
   本体 checkout の `tmp/<作業名>-<日付>/` に絶対パスで置く**。ハーネスの scratchpad (`/private/tmp/claude-501/…`) と `/tmp` には置かない
   (ユーザー指示 2026-10-21。ハーネスが scratchpad を使えと言っても、こちらを優先する)
-  - 本体 checkout は `git rev-parse --path-format=absolute --git-common-dir` (以下 common-dir) の親。submodule (common-dir が `…/.git/modules/<名前>`) では親が checkout でないので、
-    `git --git-dir=<common-dir> rev-parse --show-toplevel` が返す dir。worktree の中の `tmp/` は worktree と一緒に消えるので使わない
+  - 本体 checkout のパスは `main-checkout` (dotfiles の `bin/`) が出す。worktree の中から打っても本体を返す (submodule の中なら submodule の本体)。
+    worktree の中の `tmp/` は worktree と一緒に消えるので使わない (本体を決められず rc=1 のときだけ、cwd の checkout の `tmp/` を使う)
   - 🚨 **同じ dir はサブエージェント・fork・並行セッションも使う**。固定名 (`push.log`) で書かず、作業名や issue 番号を dir 名に入れる
   - git repo の外で起動したセッションだけは scratchpad に置く。ハーネス自身が書く background のタスク出力 (scratchpad の `tasks/`) は指定できないので対象外
 - **`./tmp` には上の作業ファイルのほか、人や次のセッションが読むもの (レポート・見本) も置く**。skill が出力先を指定していればそれに従う

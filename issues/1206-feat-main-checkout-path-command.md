@@ -53,12 +53,12 @@
    - `dot` に足した worktree からは誤った答えを返す。見分ける手段が無いので、`--help` に書いて受け入れる
    - **本体を決められないときは、stdout に何も出さず rc≠0 で終わり、理由を stderr に出す**。代わりの場所で続けるかは呼ぶ側が決める (今は 4 か所で代わりの場所が違い、気づかないまま別の場所に書く)
    - 継承した `GIT_DIR` などは、`bin/skill-tmpdir` と同じく `bin/lib/git_location_env.sh` で外してから求める
-2. `bin/skill-tmpdir` はこのコマンドを呼び、rc≠0 のときだけ今と同じ代わりの場所 (cwd の toplevel か cwd) を使う。
+2. `bin/skill-tmpdir` はこのコマンドを呼び、rc=1・3 のときだけ今と同じ代わりの場所 (cwd の toplevel か cwd) を使う。ほかの rc (コマンドが無い・動かない) では、別の場所へ書かずに止まる。
    利用者に見せる警告は今の 1 行のままにし、コマンドの stderr は重ねて出さない
 3. codex-review と refresh-on-session は、`case` を消してコマンドを呼ぶ。rc≠0 のときの扱い (bare の repo なら `<repo>` に bare の repo を使う、など) だけを手順書に残す
 4. `_claude/CLAUDE.md` は、求め方の説明をコマンドの名前に置き換える
 
-### 着手のときに決めること
+### 着手のときに決めること (下の「結果」で決めた)
 
 - `n-wt/sm` の扱い。git から見た本体はここだが、親の worktree を消すと一緒に消えるので、一時ファイルの置き場としては残らない
   - そのまま返す: `skill-tmpdir` の今の挙動と同じ。出力が消えうることを `--help` に書く
@@ -72,12 +72,12 @@
 
 ## 受け入れ条件
 
-- [ ] 上の表の形を全部テストで作り、コマンドの答え (決められない形では rc≠0 と空の stdout) を確かめる
-- [ ] `tests/bin/test_skill_tmpdir.sh` が、期待値を変えずに通る
-- [ ] 4 か所が新しいコマンドを呼び、本体のパスを自分で求める形 (`git-common-dir`・`worktree list` の 1 行目・`core.worktree`) が残っていない。
-      `--show-toplevel` は、代わりの場所を決めるための呼び出しだけが残る
-- [ ] 直した 2 つの skill で `bin/skill-eval` を回す
-- [ ] `_claude/CLAUDE.md`「一時ファイルの配置」と、skill を書くときに読む文書から、コマンドへたどり着ける
+- [x] 上の表の形を全部テストで作り、コマンドの答え (決められない形では rc≠0 と空の stdout) を確かめる
+- [x] `tests/bin/test_skill_tmpdir.sh` が、期待値を変えずに通る
+- [x] 4 か所が新しいコマンドを呼び、本体のパスを自分で求める形 (`git-common-dir`・`worktree list` の 1 行目・`core.worktree`) が残っていない。
+      rc=1 のときの代わりの場所を決める所には、`--show-toplevel` (skill-tmpdir・refresh-on-session) と `worktree list` の 1 行目 (codex-review) が残る
+- [x] 直した 2 つの skill で `bin/skill-eval` を回す
+- [x] `_claude/CLAUDE.md`「一時ファイルの配置」と、skill を書くときに読む文書から、コマンドへたどり着ける
 
 ## 関連
 
@@ -90,3 +90,23 @@
 - P1 (git の dir の名前が `.git` の `--separate-git-dir`) は一時の repo で再現し、表と対応方針に足した
 - bare の repo に足した worktree で警告が出ない、という記述は誤りだった (実際は出る)
 - 採らなかった 1 件: 表の `n-wt/sm` の codex-review のセルが、コードと合わない。打ち直すと、`git worktree list` の 1 行目が `n/.git/worktrees/n-wt/modules/sm` を返し、セルのとおりだった
+
+## 結果 (2026-12-22)
+
+「feat(bin): 本体の checkout のパスを出す main-checkout を作り、手順書と skill-tmpdir から呼ぶ」で入れた。使い方と終了コードの正本は `main-checkout --help`。
+
+- `n-wt/sm` では、その場の submodule を返す。親の worktree を消すと一緒に消えることは `--help` に書いた。
+  親の本体の submodule を返す案は、そこに submodule が取得されていないことがあり、worktree を足す先にも使えないので採らなかった
+- PATH に無いとき: `skill-tmpdir` は止まり、refresh-on-session は root を空のまま使わずに止まる
+- 名前が `.git` の bare の repo (`hub/.git` + `hub/wt`) では、`skill-tmpdir` の答えが `hub` から cwd の worktree (警告つき) に変わった。`hub` は checkout ではなく、ほかの bare の形と揃う
+- 本体が消えた・動いた submodule の worktree では rc=1 で、そのことを理由に出す。相対の `core.worktree` の先が無いと git が設定も返さずに落ちるので、「設定が無い」と分けて読む
+- 確かめ: 実装を壊す変異 14 本が、どれも狙ったテストで赤。`bin/skill-eval` は codex-review 3/3・refresh-on-session 1/1 で PASS (refresh-on-session は、rc の扱いを直した後にもう 1 回)
+
+### 敵対的レビュー (codex、読み取りのみ) の指摘 6 件
+
+- 直した 2 件: refresh-on-session が、コマンドが無い・bare の repo そのもののときも cwd の checkout へ進む / stdout が空かを見るテストが、改行だけの出力を見逃す
+- issue の文を実装に合わせた 1 件: `skill-tmpdir` が、コマンドが無いときに止まる (対応方針 2)
+- 採らなかった 3 件
+  - `GIT_CONFIG_COUNT` で `core.worktree` を注入すると違うパスを返す: 打つと正しい答えだった。`GIT_CONFIG_COUNT` と `GIT_CONFIG_PARAMETERS` は `git rev-parse --local-env-vars` に入っていて、起動直後に外れる
+  - codex-review の rc=1 の代わりの場所が、`--separate-git-dir` では git の dir になる: そこを `-C` に渡した `worktree add`・`worktree remove` は、どちらも rc=0 で通った
+  - checkout のパスが改行で終わると、改行の欠けたパスを返す: そういう名前の checkout を作る場面が無い。実在したら、改行を含むパスを rc≠0 で断る

@@ -25,27 +25,23 @@ sid=${CLAUDE_CODE_SESSION_ID:-}
 case $sid in
 '' | .* | *[!A-Za-z0-9._-]*) sid="nosession-$(date +%Y%m%d-%H%M%S)-$$" ;;
 esac
+bin=$(dirname "$(readlink -f "$0")")
 # 継承した GIT_DIR / GIT_WORK_TREE (hook から起動された経路) は cwd と別の repo を指しうるので、cwd だけで決める
 # shellcheck source=bin/lib/git_location_env.sh
-. "$(dirname "$(readlink -f "$0")")/lib/git_location_env.sh"
+. "$bin/lib/git_location_env.sh"
 git_location_env_unset || { echo "skill-tmpdir: 継承した git の場所の環境変数 (GIT_DIR など) を外せない" >&2; exit 2; }
-# 本体 checkout: common-dir の末尾が .git ならその親。submodule は common-dir の core.worktree が本体を指す。
-# bare repo と repo の外は cwd の toplevel / cwd (旧 ./tmp と同じ基準)。--separate-git-dir の worktree は本体の場所を git が
-# 持たないので、cwd の toplevel に倒して警告する (worktree を消すと中の出力も消える)
-root=
-if common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
-	if [ "${common##*/}" = .git ]; then
-		root=${common%/.git}
-	elif wt=$(git --git-dir="$common" config core.worktree 2>/dev/null) && [ -n "$wt" ]; then
-		root=$(cd "$common" && cd "$wt" && pwd -P) || root=
-	elif [ "$(git rev-parse --is-bare-repository 2>/dev/null)" != true ] &&
-		[ "$(git rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$common" ]; then
-		echo "skill-tmpdir: 本体 checkout を特定できない ($common)。cwd の checkout の tmp/ を使う" >&2
-	fi
-fi
-if [ -z "$root" ]; then
+# 本体を決められない worktree (rc=1) では cwd の checkout に置き、worktree と一緒に消えるので警告する。
+# checkout の外 (rc=3) は、残る場所が他に無いだけなので警告しない。ほかの rc は main-checkout が動いていない。別の場所へ書かずに止める
+rc=0
+root=$("$bin/main-checkout" 2>/dev/null) || rc=$?
+case $rc in
+0) ;;
+1 | 3)
 	root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$(pwd -P)
-fi
+	[ "$rc" -ne 1 ] || echo "skill-tmpdir: 本体 checkout を特定できない。cwd の checkout の tmp/ を使う ($root)" >&2
+	;;
+*) echo "skill-tmpdir: main-checkout が失敗した (rc=$rc)" >&2; exit 2 ;;
+esac
 dir="$root/tmp/$name/$sid"
 # repo の外・check-ignore の失敗 (tmp が symlink で rc=128 等) も「ignore されていない」に倒す。
 # dir だけを見て、中に作る印 (.skill-tmpdir) を個別に否定する .gitignore (`tmp/x/*` + `!tmp/x/.skill-tmpdir`) は見ない。

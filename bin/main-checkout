@@ -1,0 +1,71 @@
+#!/bin/bash
+# 本体の checkout (git worktree add で足した worktree ではない、元の checkout) の絶対パスを 1 行で出す。
+#
+#   main-checkout            # cwd の repo の本体
+#   main-checkout <dir>      # <dir> の repo の本体
+#
+# いつ使う: worktree を消しても残る場所 (本体の tmp/ など) へ書く・worktree を足す先や消す元の repo を決めるとき。
+#   skill の成果物の置き場なら skill-tmpdir が本体の tmp/ の下の dir まで作って返すので、そちらを使う。
+#   求め方を手順書やスクリプトに書かない。common-dir の親は、submodule では checkout ではない。
+#
+# 終了コード (0 以外では stdout に何も出さず、理由を stderr に出す。代わりの場所で続けるかは呼ぶ側が決める):
+#   0  本体のパスを出した
+#   1  worktree の中だが、本体を決められない (bare の repo の worktree、git init --separate-git-dir の worktree など)
+#   2  使い方の誤り、<dir> へ入れない、継承した git の環境変数を外せない
+#   3  checkout の中ではない (git の repo の外、bare の repo そのもの)
+#
+# 知っておくこと:
+#   - submodule の中では、親の repo ではなく submodule の本体を返す。親の worktree の中で取得した submodule なら、その場の
+#     submodule を返すので、親の worktree を消すと一緒に消える
+#   - git init --separate-git-dir=X/.git の checkout に足した worktree では、checkout ではない X を返す。
+#     git が checkout の場所を記録せず、普通の clone と見分けられない (checkout そのものの中からは正しく返す)
+
+set -u
+unset CDPATH
+case "${1:-}" in
+-h | --help) awk 'NR >= 2 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
+esac
+die() { echo "main-checkout: $2" >&2; exit "$1"; }
+# 空の <dir> を cwd と読まない (呼ぶ側の変数が空のとき、無関係な repo の本体を返す)
+if [ $# -gt 1 ]; then die 2 "引数が多い (使い方は main-checkout --help): $*"; fi
+if [ $# -eq 1 ]; then
+	case $1 in
+	'' | -*) die 2 "<dir> が不正 (使い方は main-checkout --help): '$1'" ;;
+	esac
+	cd "$1" 2>/dev/null || die 2 "<dir> へ入れない: $1"
+fi
+
+# shellcheck source=bin/lib/git_location_env.sh
+. "$(dirname "$(readlink -f "$0")")/lib/git_location_env.sh"
+git_location_env_unset || die 2 "継承した git の場所の環境変数 (GIT_DIR など) を外せない"
+
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) ||
+	die 3 "git の repo の中ではない ($PWD): $(git rev-parse --git-common-dir 2>&1)"
+gitdir=$(git rev-parse --path-format=absolute --git-dir) || die 3 "git の dir を読めない ($PWD)"
+
+# 本体の中なら git に聞くだけで決まる。common-dir の名前からは決めない: --separate-git-dir=X/.git の親は checkout ではない
+if [ "$gitdir" = "$common" ] && top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ]; then
+	printf '%s\n' "$top"
+	exit 0
+fi
+
+# ここから先は、足した worktree の中か、git の dir の中
+main=
+rc=0
+wt=$(git --git-dir="$common" config core.worktree 2>/dev/null) || rc=$?
+case $rc in
+0) main=$(cd "$common" && cd "$wt" 2>/dev/null && pwd -P) || die 1 "本体の checkout が消えたか動いた ($common の core.worktree): $wt" ;;
+1) # 設定が無い
+	if [ "${common##*/}" = .git ] && [ "$(git --git-dir="$common" config --type=bool core.bare)" != true ]; then
+		main=${common%/.git}
+	fi
+	;;
+*) # 相対パスの指す先が無いと、git は設定を返さずに落ちる (絶対パスなら返すので、上の cd が落ちる)
+	die 1 "本体の checkout が消えたか動いた ($common の core.worktree): $(git --git-dir="$common" config core.worktree 2>&1)"
+	;;
+esac
+if [ -z "$main" ]; then
+	[ "$gitdir" != "$common" ] || die 3 "checkout の中ではない ($PWD)"
+	die 1 "本体の checkout を決められない (bare の repo か、git が checkout の場所を記録していない): $common"
+fi
+printf '%s\n' "$main"

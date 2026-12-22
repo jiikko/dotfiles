@@ -32,12 +32,9 @@ description: このブランチ、またはこのセッションで書いた差�
 ブランチで決める。session モードと detached HEAD はその回限りなので、`skill-tmpdir` の dir (`<本体 checkout>/tmp/refresh-on-session/<session-id>/`) を使う。
 
 ```sh
-common=$(git rev-parse --path-format=absolute --git-common-dir)
-case "$common" in   # worktree からでも本体 checkout
-  */.git) root=${common%/.git} ;;
-  */.git/modules/*) root=$(git --git-dir="$common" rev-parse --show-toplevel) ;;   # submodule
-  *) root=$(git rev-parse --show-toplevel) ;;
-esac
+rc=0; root=$(main-checkout) || rc=$?      # worktree からでも本体 checkout (dotfiles の bin/)
+[ "$rc" -ne 1 ] || root=$(git rev-parse --show-toplevel)   # 本体を決められない形 (bare の repo の worktree など) では cwd の checkout
+[ -n "$root" ] || echo "🚨 作業 dir を決められない (main-checkout の rc=$rc)。以降を打たずに止める" >&2   # 空のまま進むと /tmp へ書く
 branch=$(git symbolic-ref --short -q HEAD)
 if [ "$mode" = branch ] && [ -n "$branch" ]; then
   d="$root/tmp/refresh-on-session/branch-$(printf '%s' "$branch" | tr '/ ' '__')"
@@ -53,7 +50,7 @@ fi
 # $d/grep/                照合の grep の出力 ┘
 ```
 
-- `skill-tmpdir` が無い環境では `$root/tmp/refresh-on-session/<日時>/` を作って使う
+- `main-checkout` と `skill-tmpdir` が無い環境 (rc=127) では、本体 checkout の toplevel を自分で確かめて `root` に入れ、`$root/tmp/refresh-on-session/<日時>/` を作って使う
 - repo の `tmp/` が ignore されているかを `git check-ignore -q tmp/` で確かめ、されていなければ中のファイルを commit に含めない
 
 ### README.md を毎回書き直す (残骸を他のセッションが消せるように)

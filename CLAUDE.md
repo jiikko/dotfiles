@@ -11,7 +11,8 @@
 - bin のスクリプトの定型は手で書かない (issue 775): 秒数などの整数の引数の検査は `bin/lib/uint.sh` の `uint_ok`
   (`[!0-9]` は bash 3.2 の ja_JP で全角数字を通す)、自分の実体の置き場 (symlink 越し) は `readlink -f "$0"` (BSD の readlink も持つ)、
   cwd の repo を相手にする道具の起動直後に継承した GIT_DIR などを外すのは `bin/lib/git_location_env.sh` の `git_location_env_unset`
-  (一覧を手で写さない。git の `--local-env-vars` から取る)
+  (一覧を手で写さない。git の `--local-env-vars` から取る)、
+  本体の checkout のパスは `bin/main-checkout` (common-dir の親を取らない。submodule では checkout ではない)
 
 ## ドキュメント
 
