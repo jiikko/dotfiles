@@ -3,7 +3,7 @@
 #
 # 守るもの: 宣言した target が Makefile に在り、recipe が scripts/check_*.sh 1 本だけで prerequisite を持たず、test-lint が回している。
 #   target の改名 (宣言が効かなくなり、また列に並ぶ) と、重い処理や別の make を recipe に足すこと (列の外でテストと重なる) を落とす。
-# 検出しない形: script 自身が遅くなること。足す・直すときは単独で測り、5 秒を超えるなら宣言から外す (issue 1211 の実測の表)。
+# 検出しない形: script 自身が遅くなること。足す・直すときは単独で測り、5 秒を超えるなら宣言から外す。
 set -uo pipefail
 unset CDPATH
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
