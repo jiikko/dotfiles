@@ -34,6 +34,11 @@ echo "gh $*" >> "$GH_LOG"
 case "$1 $2" in
   "run list")
     case "$*" in
+      *"--branch"*)   # -w -f が後の run を探す。最初の GH_NEXT_FAIL_N 回は 502、続く GH_NEXT_ABSENT_N 回は空を返す
+                      n=$(($(cat "$GH_LOG.nn" 2>/dev/null || echo 0) + 1)); echo "$n" > "$GH_LOG.nn"
+                      [ "$n" -le "${GH_NEXT_FAIL_N:-0}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
+                      [ "$n" -le $((${GH_NEXT_FAIL_N:-0} + ${GH_NEXT_ABSENT_N:-0})) ] && exit 0
+                      [ -n "${GH_NEXT_ROWS:-}" ] && printf '%b\n' "$GH_NEXT_ROWS"; exit 0 ;;
       *"--workflow"*) [ -n "${GH_FAIL_ID:-}" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
                       # gh 2.101.0 の実測の文言
                       [ -n "${GH_NO_WF:-}" ] && { echo "could not find any workflows named ${GH_NO_WF}" >&2; exit 1; }
@@ -50,7 +55,11 @@ case "$1 $2" in
     esac ;;
   "run view")
     case "$*" in
-      *"--json"*)   # -w が状態を読む。GH_VIEW_SEQ の n 回目 ('|' 区切り。尽きたら最後を繰り返す) を返す
+      *"--json headBranch,event"*) printf 'topic\tpush\n'; exit 0 ;;
+      *"--json"*)   # -w が状態を読む。GH_VIEW_<ID> があれば、その run の状態と結論はいつもそれ。無ければ
+        eval "fixed=\${GH_VIEW_$3:-}"
+        [ -n "$fixed" ] && { printf '%s\t%s\n' "${fixed%%:*}" "${fixed#*:}"; exit 0; }
+        # GH_VIEW_SEQ の n 回目 ('|' 区切り。尽きたら最後を繰り返す) を返す
         # 本物の gh と同じく、ID が違えば別の run なので、そのケースの run (GH_VIEW_ID) 以外は答えない
         [ "$3" = "${GH_VIEW_ID:-555}" ] || { echo "HTTP 404: Not Found (run $3)" >&2; exit 1; }
         n=$(($(cat "$GH_LOG.vn" 2>/dev/null || echo 0) + 1)); echo "$n" > "$GH_LOG.vn"
@@ -63,6 +72,10 @@ case "$1 $2" in
         esac ;;
       *) echo "失敗ログ of $3"; exit 0 ;;
     esac ;;
+  "api repos/{owner}/{repo}/compare/"*)   # 右側の commit が GH_CONTAINS (空白区切り) にあれば、左側の commit を含む
+    [ -n "${GH_COMPARE_FAIL:-}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
+    case " ${GH_CONTAINS:-} " in *" ${2##*...} "*) echo ahead ;; *) echo "${GH_NOT_CONTAINS:-diverged}" ;; esac
+    exit 0 ;;
   "api repos/{owner}/{repo}/commits/"*)   # -i が push 済みかを聞く。GH_API=missing / fail で GitHub に無い / 失敗を演じる
     case "${GH_API:-found}" in
       missing) echo '{"message":"No commit found"}'; echo "gh: No commit found for SHA: ${2##*/} (HTTP 422)" >&2; exit 1 ;;
@@ -89,7 +102,7 @@ for sh in bash /bin/bash; do
     local name
     name="$1.$(basename "$sh")"; shift
     LOG="$WORK/$name.gh"; : > "$LOG"
-    rm -f "$LOG.vn" "$LOG.idn"   # 偽の gh の呼び出し回数 (bash と /bin/bash でケース名が同じになるので、前の回の数を持ち越さない)
+    rm -f "$LOG.vn" "$LOG.idn" "$LOG.nn"   # 偽の gh の呼び出し回数 (bash と /bin/bash でケース名が同じになるので、前の回の数を持ち越さない)
     OUT="$WORK/$name.out"; ERR="$WORK/$name.err"
     RC=0
     (cd "$REPO" && GH_LOG="$LOG" PATH="$WORK/fakebin:$PATH" "$sh" "$SUT" "$@" > "$OUT" 2> "$ERR") || RC=$?
@@ -239,6 +252,60 @@ for sh in bash /bin/bash; do
     ok "[$sh] -w は cancelled を rc=7 で分ける"
   else
     fail "[$sh] -w の cancelled: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  # -w -f: 取り消されたら、commit を含む後の run へ移る
+  if ! grep -q -- '--branch' "$LOG"; then
+    ok "[$sh] -w は -f が無ければ後の run を探さない"
+  else
+    fail "[$sh] -f なしで後の run を探した: $(cat "$LOG")"
+  fi
+  sha_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  sha_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  sha_c=cccccccccccccccccccccccccccccccccccccccc
+  export GH_VIEW_555=completed:cancelled
+  f() { local name="$1"; shift; w "$name" "$@" -f; }
+  # 前の run (400)・取り消された run (600)・commit を含まない run (700) を飛ばし、含むもののうち古い方 (800) を待つ
+  GH_NEXT_ROWS="400\t$sha_a\tsuccess\n555\t$head_sha\tcancelled\n600\t$sha_a\tcancelled\n700\t$sha_b\tsuccess\n800\t$sha_a\t\n900\t$sha_c\tsuccess" \
+    GH_CONTAINS="$sha_a $sha_c" GH_VIEW_800=completed:failure f f_pick
+  if [[ $RC -eq 3 && "$(cat "$OUT")" == failure ]] && grep -q 'run 800 へ移る.*aaaaaaaaa' "$ERR" \
+       && grep -q -- '--workflow Tests --branch topic --event push' "$LOG"; then
+    ok "[$sh] -w -f は同じブランチと event の、commit を含む後の run のうち、取り消されていない古いものへ移る"
+  else
+    fail "[$sh] -w -f の移る先: rc=$RC out=$(cat "$OUT") log=$(cat "$LOG") err=$(cat "$ERR")"
+  fi
+  # 移った先も取り消されたら、さらに後の run へ移る (一覧ではまだ走っていた run が、読んだときに取り消されている)
+  GH_NEXT_ROWS="600\t$sha_a\t\n700\t$sha_c\t" GH_CONTAINS="$sha_a $sha_c" \
+    GH_VIEW_600=completed:cancelled GH_VIEW_700=completed:success f f_twice
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q 'run 600 へ移る' "$ERR" && grep -q 'run 700 へ移る' "$ERR"; then
+    ok "[$sh] -w -f は移った先が取り消されたら、さらに後へ移る"
+  else
+    fail "[$sh] -w -f の 2 回目: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  GH_NEXT_FAIL_N=1 GH_NEXT_ABSENT_N=2 GH_NEXT_ROWS="600\t$sha_a\t" GH_CONTAINS="$sha_a" GH_VIEW_600=completed:success f f_late
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q 'HTTP 502\|gh の失敗 (1 回' "$ERR"; then
+    ok "[$sh] -w -f は後の run が現れるまで待ち、一時的な gh の失敗を読み直す"
+  else
+    fail "[$sh] -w -f の現れるまでの待ち: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  GH_NEXT_ROWS="600\t$sha_b\tsuccess" GH_NOT_CONTAINS=behind CI_LOG_WAIT_APPEAR=0 f f_none
+  if [[ $RC -eq 7 && "$(cat "$OUT")" == cancelled ]] && grep -q '後の「Tests」の run が現れない' "$ERR"; then
+    ok "[$sh] -w -f は commit を含む後の run が期限までに現れなければ rc=7"
+  else
+    fail "[$sh] -w -f の移る先なし: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  GH_NEXT_ROWS="600\t$sha_a\tsuccess" GH_COMPARE_FAIL=1 CI_LOG_WAIT_GH_RETRIES=2 f f_gh_fail
+  if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q '緑とは読まない' "$ERR"; then
+    ok "[$sh] -w -f は commit を含むかを聞けない失敗が続けば rc=1 で、結論を出さない"
+  else
+    fail "[$sh] -w -f の gh の失敗: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  unset GH_VIEW_555
+  run_case f_alone -f Tests; rc_fa=$RC
+  run_case f_with_id -i -f Tests
+  if [[ $rc_fa -eq 2 && $RC -eq 2 ]] && [[ ! -s "$LOG" ]]; then
+    ok "[$sh] -f は -w が無ければ rc=2"
+  else
+    fail "[$sh] -f だけ: rc=$rc_fa / -i と: rc=$RC $(cat "$ERR")"
   fi
   GH_VIEW_SEQ='completed:' CI_LOG_WAIT_GH_RETRIES=1 w w_empty_concl
   if [[ $RC -eq 1 && ! -s "$OUT" && "$(cat "$LOG.vn")" == 2 ]]; then

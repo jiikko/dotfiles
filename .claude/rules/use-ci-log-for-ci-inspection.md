@@ -6,6 +6,8 @@
 - 引数なしの `ci-log` は **HEAD コミットに紐づく全 run のうち失敗したものすべて**の失敗ログを出す。1 回の push で複数 workflow (Lint / Bench / Tests / src_* 等) が同時に落ちても取りこぼさない
 - 主なオプション: `ci-log <run-id>` = 指定 run の失敗ログ / `ci-log -a <run-id>` = 全 job ログ (成功含む) / `ci-log -l` = run 一覧
 - **CI の完了を待つときは `ci-log -w <workflow> [<commit>]` で run を名指しして待つ** (その commit の run を headSha で照合して引き、終わるまで待って結論で rc を返す。commit を省くと HEAD)。
+  **並行して push する人がいるなら `-f` を付ける** (`ci-log -w -f <workflow> [<commit>]`)。後の push に取り消されたとき (rc=7)、その commit を含む後の run へ移って待つ。
+  手で run を探し直さない。移った先の赤は、間に入った他の commit が原因のこともある (issue 1208)。
   rc は 0 = success / 3 = それ以外の結論 / 7 = cancelled / 4 = run が現れない (paths filter で起動しない) / 5 = GitHub に無い (push していない) commit / 6 = 期限切れ / 1 = gh の失敗が続いて判定できない。
   `gh run watch` で待たない: jobs の API を読むので、その API の一時的な 502 で途中で抜ける (retro 1155: 1 本の run の待ちで 4 回)。`-w` は jobs を読まず、gh の失敗を間隔を空けて読み直す。
   `gh run list --limit 1` のように「最新」で選ぶと、別の commit の run を拾うことがある (2026-10-02 に 2026-09-04 の run の success を拾いかけた。issue 634)。

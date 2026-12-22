@@ -32,6 +32,11 @@
 #                     rc=5: その commit が GitHub に無い / rc=6: 期限までに run が終わらない
 #                     rc=1: gh の失敗が続いて判定できない (run の ID を引けないまま期限が来て、直前の読み取りが gh の失敗だったときも。
 #                           rc=4 にはしない) / workflow が見つからない (読み直さずに抜ける) / rc=2: 引数・環境変数の誤り
+#   ci-log -w -f <workflow> [<commit>]
+#                     -w と同じ。ただし run が取り消されたら、その commit を含む後の run へ移って待ち続ける (並行して push する人がいるときに使う)。
+#                     移る先は、同じブランチ・同じ event の、取り消されていない run のうち、いちばん古いもの (他の人の commit が混ざる量を抑える)。
+#                     rc は移った先の run の結論。移った先の commit は stderr に出す。赤 (rc=3) は、間に入った他の commit が原因のこともある。
+#                     rc=7: 移る先が CI_LOG_WAIT_APPEAR 秒のうちに現れない。CI_LOG_WAIT_TIMEOUT は、移っても数え直さない
 #                     環境変数 (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
 #                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。3600) / CI_LOG_WAIT_APPEAR (run が現れるまで待つ上限。300) /
 #                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
@@ -46,8 +51,10 @@ list_only=false
 run_id=""
 id_mode=false
 wait_mode=false
+follow=false
 id_args=()
 for arg in "$@"; do
+  case "$arg" in -f|--follow) follow=true; continue ;; esac
   if $id_mode || $wait_mode; then id_args+=("$arg"); continue; fi
   case "$arg" in
     -a|--all) all=true ;;
@@ -59,6 +66,8 @@ for arg in "$@"; do
     *) run_id="$arg" ;;
   esac
 done
+
+if $follow && ! $wait_mode; then echo "-f は -w と一緒に使う: ci-log -w -f <workflow の名前> [<commit>]" >&2; exit 2; fi
 
 gh_failed_msg() {
   echo "gh run list に失敗しました (認証切れ・ネットワーク断なら \`gh auth status\` で確かめる。-i / -w なら workflow の名前の誤りもある)。CI の状態は分かりません" >&2
@@ -129,6 +138,31 @@ resolve_id() {
   return 0
 }
 
+# resolve_next <workflow> <完全な SHA> <取り消された run の ID>: その commit を含む後の run の ID を RID に、commit を RID_SHA に入れる。
+# rc 0 = 見つかった / 4 = まだ無い / 1 = gh の失敗 (理由は stderr に出してある)
+resolve_next() {
+  local wf="$1" sha="$2" old="$3" meta branch event rows rid rsha concl rel
+  RID=""
+  RID_SHA=""
+  meta=$(gh_call run view "$old" --json headBranch,event --jq '"\(.headBranch)\t\(.event)"') \
+    || { echo "gh run view が rc=$? で終わった (run $old のブランチを読めない)" >&2; return 1; }
+  branch="${meta%%$'\t'*}"
+  event="${meta#*$'\t'}"
+  [ -n "$branch" ] && [ -n "$event" ] || { echo "run $old のブランチか event が空で返った" >&2; return 1; }
+  rows=$(gh_call run list --workflow "$wf" --branch "$branch" --event "$event" --limit 50 --json databaseId,headSha,conclusion \
+    --jq 'sort_by(.databaseId) | .[] | "\(.databaseId)\t\(.headSha)\t\(.conclusion)"') \
+    || { echo "gh run list が rc=$? で終わった (後の run を探せない)" >&2; return 1; }
+  while IFS=$'\t' read -r rid rsha concl; do
+    [ -n "$rid" ] && [ "$rid" -gt "$old" ] && [ "$concl" != cancelled ] || continue
+    # 祖先かは手元の git でなく GitHub に聞く (後の push は手元に fetch していないことが多い)
+    rel=$(gh_call api "repos/{owner}/{repo}/compare/$sha...$rsha" --jq .status) \
+      || { echo "gh api compare が rc=$? で終わった (run $rid が commit を含むか分からない)" >&2; return 1; }
+    case "$rel" in ahead|identical) RID="$rid"; RID_SHA="$rsha"; return 0 ;; esac
+  done <<< "$rows"
+  echo "取り消された run $old の後に、commit $(git rev-parse --short "$sha") を含む「${wf}」の run がまだありません" >&2
+  return 4
+}
+
 if $id_mode || $wait_mode; then
   if $id_mode; then opt=-i; else opt=-w; fi
   [ "${#id_args[@]}" -ge 1 ] && [ "${#id_args[@]}" -le 2 ] && [ -n "${id_args[0]}" ] \
@@ -178,6 +212,8 @@ if $wait_mode; then
   start=$SECONDS
   gh_fails=0
   rid=""
+  cancelled_rid=""         # -f で、最後に取り消された run。空でなければ、その後の run を探している
+  appear_start=$SECONDS    # run が現れるのを待ち始めた時刻 (-f で移るたびに数え直す)
   last=""
   told_absent=false
   id_failed=false   # 最後に run の ID を引いた回が gh の失敗だったか (期限で「run が現れない」と「判定できない」を分ける)
@@ -196,16 +232,29 @@ if $wait_mode; then
       echo "ci-log: $1 秒の期限が来たとき、commit ${short} の「${wf}」の run の ID を引く直前の読み取りが gh の失敗だった。run があるかは分からない (緑とは読まない)" >&2
       exit 1
     fi
+    if [ -n "$cancelled_rid" ]; then
+      echo cancelled
+      echo "ci-log: run $cancelled_rid は取り消された。$1 秒待っても、commit ${short} を含む後の「${wf}」の run が現れない" >&2
+      exit 7
+    fi
     echo "ci-log: $1 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
     exit 4
   }
   while :; do
     if [ -z "$rid" ]; then
       rc=0
-      resolve_id "$wf" "$sha" 2>"$errf" || rc=$?
+      if [ -n "$cancelled_rid" ]; then
+        resolve_next "$wf" "$sha" "$cancelled_rid" 2>"$errf" || rc=$?
+      else
+        resolve_id "$wf" "$sha" 2>"$errf" || rc=$?
+      fi
       case "$rc" in
         0) rid="$RID"; gh_fails=0; id_failed=false; cat "$errf" >&2
-           echo "ci-log: run $rid を待つ ($wf / $short)" >&2 ;;
+           if [ -n "$cancelled_rid" ]; then
+             echo "ci-log: run $rid へ移る ($wf / ${RID_SHA:0:9}。commit $short を含む)" >&2
+           else
+             echo "ci-log: run $rid を待つ ($wf / $short)" >&2
+           fi ;;
         4) gh_fails=0; id_failed=false
            $told_absent || { cat "$errf" >&2; echo "ci-log: 現れるまで最大 $wait_appear 秒待つ" >&2; told_absent=true; } ;;
         5) cat "$errf" >&2; exit 5 ;;
@@ -218,7 +267,7 @@ if $wait_mode; then
            fi
            note_gh_fail "$(head -n 1 "$errf")" ;;  # gh 自身のエラー (502 など) か rc の行が先頭。後ろは gh_failed_msg の一般的な案内
       esac
-      if [ -z "$rid" ] && [ $((SECONDS - start)) -ge "$wait_appear" ]; then
+      if [ -z "$rid" ] && [ $((SECONDS - appear_start)) -ge "$wait_appear" ]; then
         give_up_without_id "$wait_appear"
       fi
     fi
@@ -241,8 +290,17 @@ if $wait_mode; then
             case "$concl" in
               success) echo success; exit 0 ;;
               cancelled)
+                if $follow; then
+                  echo "ci-log: run $rid は取り消された。commit $short を含む後の run を探す" >&2
+                  cancelled_rid="$rid"
+                  rid=""
+                  last=""
+                  told_absent=false
+                  appear_start=$SECONDS
+                  continue
+                fi
                 echo cancelled
-                echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る)" >&2
+                echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)" >&2
                 exit 7 ;;
               *)
                 echo "$concl"
