@@ -29,7 +29,7 @@ ok=0; fail=0
 # .textlintignore の照合から外れ、「ignore に消されない」の検査が何も確かめなくなる
 TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P) || exit 1; trap 'rm -rf "$TMP_ROOT"' EXIT
 
-# 検査を終えられなかった理由の記録 (lib/ja_lint.sh の ja_lint_warn)。人の記録に混ぜず、知らせが出なかったときにここで読む (issue 1161)
+# 検査を終えられなかった理由の記録 (lib/ja_lint.sh の ja_lint_warn)。人の記録に混ぜず、知らせが出なかったときにここで読む
 export JA_LINT_LOG="$TMP_ROOT/ja-lint.log"
 why_silent() { # 知らせが空のときに、hook が残した理由を出す
   [ -z "$1" ] || return 0

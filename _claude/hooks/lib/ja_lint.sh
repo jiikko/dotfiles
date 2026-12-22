@@ -29,7 +29,7 @@ ja_lint_init() {
   [ -x "$JA_LINT_BIN" ] && [ -x "$JA_LINT_RUNTIMEOUT" ]
 }
 
-# ja_lint_warn <段> <rc> <始めた時の SECONDS>: 検査を終えられずに知らせを出さないとき、理由をログに残す (issue 1161)。
+# ja_lint_warn <段> <rc> <始めた時の SECONDS>: 検査を終えられずに知らせを出さないとき、理由をログに残す。
 # hook は rc=0・stderr なしの約束なので、ここに残さないと「当たりが無い」と見分けられない。
 # 依存やビルドが無いだけのとき (一度手で打つまで続く) には呼ばない
 ja_lint_warn() {

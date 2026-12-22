@@ -62,7 +62,7 @@ run() { # run <cwd> <command> [event] [session] → $out
   rc=$?
   out=$(cat "$TMP_ROOT/out")
   # 知らせだけの hook は、どの入力でも rc=0・stderr は空
-  if [ "$rc" -ne 0 ] || [ -s "$TMP_ROOT/err" ]; then ng "hook が rc=$rc・stderr=$(head -c 200 "$TMP_ROOT/err")"; fi
+  if [ "$rc" -ne 0 ] || [ -s "$TMP_ROOT/err" ]; then ng "hook が rc=${rc}・stderr=$(head -c 200 "$TMP_ROOT/err")"; fi
 }
 ctx() { printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null; }
 # grep -F で照合しない: 改行を含む文字列は「どれか 1 行」の一致になり、見出しと指摘の組を確かめられない
