@@ -1,7 +1,5 @@
 # 1221 (bug): glogx の `u` / `p` と `bin/mp` の pull が、同じ checkout の別の fetch と重なると止まる
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-23〜）
-
 起票日: 2026-12-23
 
 ## 概要
@@ -30,14 +28,14 @@ glogx はどの repo でも開くので、分けると `git pull --rebase` と�
 - glogx (`src/glogx/external_commands.go` の `gitPullRebase`): `git pull --rebase` のまま、この競合の文で止まったときだけ、合わせて 3 回まで打ち直す。
   どの文も commit と作業ツリーを変える前に出るので、打ち直しても失うものは無い
 - `make pull` と `bin/mp`: `git fetch` と `git rebase` に分けた。相手が dotfiles だけなので、上の差は当たらない。
-  `scripts/pull_main_checkout.sh` は通さない: lockman は子を別のプロセスグループで起こすので、ssh が端末でパスフレーズを聞くと止まったままになり、Ctrl-C も効かない (敵対的レビューが pty で再現した)
+  `scripts/pull_main_checkout.sh` は通さない: lockman は子を別のプロセスグループで起こすので、ssh が端末でパスフレーズを聞くと止まったままになり、Ctrl-C でも終わらない (敵対的レビューが pty で再現した)
 
 ## 進捗
 
 - [x] 実装とテスト (`src/glogx/pull_rebase_real_test.go`・`tests/scripts/test_mp_pull.sh`)。競合は hook で FETCH_HEAD に行を足して必ず起こす
 - [x] 敵対的レビュー (opus): 分けた形に 9 件 (P1 1・P2 3・P3 5)。どれも旧と並べて再現があった。glogx は分けるのをやめ、`mp` は lock を通すのをやめたので、9 件とも当たらなくなった
 - [x] 実装をわざと壊すと、狙ったテストが落ちる (打ち直さない・分けた形に戻す・競合の文を 1 つずつ外す・`make pull` と `mp` を元に戻す の 7 本)
-- [ ] land
+- [x] `make test` と `make test-self` が通り、master へ入れた (commit「fix(glogx,mp): pull が別の fetch と重なって止まらないようにする (issue 1221)」)
 
 ## 残る制約
 
