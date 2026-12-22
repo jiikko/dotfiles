@@ -10,7 +10,7 @@
 #   wts_create [<commit-ish>]          # 既定 HEAD。作成に失敗したら非 0
 #   ... $WTS_PATH で作業 ...
 #   (EXIT で自動的に消える。明示するなら wts_remove "$WTS_PATH")
-# 呼び出し側が `set -e` を使い、/bin/bash (3.2) で動くなら、wts_init の前に finished=0、最後まで来た所に finished=1 を書く。
+# 呼び出し側が `set -e` を使い、/bin/bash (3.2) で動くなら、wts_init の前に WTS_FINISHED=0、最後まで来た所に WTS_FINISHED=1 を書く。
 # 3.2 は展開のエラーで落ちても rc=0 で EXIT trap へ来るので、目印が 0 のままなら wts_cleanup が失敗に変える。宣言しなければ rc をそのまま返す
 #
 # 🚨 後始末の保証は「起動時の掃除」が持つ。trap は中断 (SIGKILL・電源断) では走らないので、
@@ -118,7 +118,7 @@ wts_cleanup() {
   # 呼び出し側の追加後始末 (EXIT trap は 1 本しか持てないのでここから呼ぶ)
   if [ -n "${WTS_ON_CLEANUP:-}" ]; then "$WTS_ON_CLEANUP" || true; fi
   wts_remove "$WTS_PATH" || echo "[$WTS_PREFIX] 🚨 worktree を消せなかった: $WTS_PATH" >&2
-  if [ "$rc" -eq 0 ] && [ "${finished:-1}" -ne 1 ]; then echo "[$WTS_PREFIX] 最後まで走らずに終わった" >&2; rc=1; fi
+  if [ "$rc" -eq 0 ] && [ "${WTS_FINISHED:-1}" = 0 ]; then echo "[$WTS_PREFIX] 最後まで走らずに終わった" >&2; rc=1; fi
   exit "$rc"
 }
 

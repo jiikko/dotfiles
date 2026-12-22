@@ -69,16 +69,23 @@ shebang が `env bash` のものは、PATH に Homebrew の bash があれば 5 
 
 `tests/devtool/test_mutate_verify_list.sh` は `set -e` を付けておらず、この形にならないので、例外の印だけを付けた。
 
-## レビューの結果 (2026-12-22、opus の敵対的レビュー 1 周目)
+## レビューの結果 (2026-12-22、opus の敵対的レビュー 2 周)
 
-直したもの:
+1 周目で直したもの:
 - `scripts/with_fresh_worktree.sh` の見落とし。EXIT trap を source 先の `wts_init` が張るので、lint が対象に数えていなかった。`make test-fresh` の入口で、
   途中で落ちるとテストを 1 本も回さずに成功していた。`wts_cleanup` が目印を見るようにし、lint は `wts_init` も EXIT trap と数える
 - trap の書き方 (小文字・引用符付きの signal 名・`trap : EXIT`)、同じ行の 2 つ目の `set -e`、行末コメントの中の目印の見落とし
 - `set -- a -e` を `set -e` と読む誤検出
 - 対象が 0 件でも緑になる形と、本番の発見の経路を selftest が通していなかったこと
 
+2 周目 (直した差分だけ) で直したもの:
+- 1 周目の直しで入れた退行 2 件。`trap … 0 1 2 15` のように数字の signal やリダイレクトが続く trap の素通りと、trap の次の行の `exit 0` を EXIT trap と読む誤検出
+- lib の目印の名前を `WTS_FINISHED` に変えた。`finished` という環境変数を持つ環境で、目印を使わない `mutate-verify` の rc が変わりうるため
+- 行頭でない `wts_init` の見落とし、selftest 2 本が人の git の設定と継承した `GIT_DIR` に左右されること
+
 直さないもの:
+- 文字列の中の ` # ` を行末コメントと読む: 対策済みのものが赤になるだけで、素通りではない
+- root で回すと「読めないファイル」のテストが赤になるはず (未確認): 手元も CI も root では回さない
 - 引用符の連結・行継続をまたぐ trap・`shopt -so errexit`: repo に 1 件も無く、字句では決まらない。検出しない形に書いた
 - lint 自身を `/bin/bash` で起こすと構文エラーになる: rc=2 で赤になり、素通りではない (`check_var_before_multibyte.sh` も同じ)
 - 存在しない locale で「走査に失敗」になる: 赤になるだけで、素通りではない
@@ -91,4 +98,4 @@ shebang が `env bash` のものは、PATH に Homebrew の bash があれば 5 
 ## 進捗
 
 - 2026-12-22: 起票した。スクリプトは変えていない (issue 1208 で直した `bin/ci-log` を除く)
-- 2026-12-22: lint を足し、3.2 で動く 8 本を直した。敵対的レビュー 1 周目の指摘を反映した
+- 2026-12-22: lint を足し、3.2 で動く 8 本を直した。敵対的レビュー 2 周の指摘を反映した

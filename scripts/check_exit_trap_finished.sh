@@ -15,12 +15,13 @@
 #
 # 対象: git が管理する (未追跡で ignore されていないものも含む) ファイルのうち、shebang が /bin/bash・/bin/sh・`env sh` のもの。vendor/ は除く。
 #   `set -e` (shebang の引数・`-o errexit` を含む) と EXIT trap の両方を持つものについて、`finished=1` の代入と、`$finished` を読む式の両方があるかを見る。
-#   scripts/lib/worktree_scratch.sh の wts_init も EXIT trap と数える (`$finished` を読む式は lib が持つので、`finished=0` と `finished=1` があるかを見る)。
+#   scripts/lib/worktree_scratch.sh の wts_init も EXIT trap と数える (目印は `WTS_FINISHED`。読む式は lib が持つので、`WTS_FINISHED=0` と `WTS_FINISHED=1` があるかを見る)。
 # 検出しない形:
 #   - shebang が `env bash` のもの。PATH の bash (Homebrew の 5 系) で動き、この形にならない。`/bin/bash <script>` と名指しで起こすと 3.2 で動くが、見ない
 #   - 目印を立てる位置の誤り (trap の直後に finished=1 と書く)・読む式が trap の外にある形。ファイルに在るかだけを見る
 #   - wts_init 以外の、source した lib が張る trap。EXIT trap を張る lib を足したら、下の $lib_trap に関数名を足す
 #   - eval や変数で組んだ trap / set、引用符を連結した trap の本文 ('rm "'"$x"'"')・行継続をまたぐ trap、`shopt -so errexit`
+#   - 逆に、文字列の中の ` # ` より後ろは行末コメントと見なして目印を数えない (対策済みでも赤になる。目印を別の行に書けば通る)
 #   - 字下げした `set -e` (サブシェルや関数の中だけで付けることが多いので、行頭のものだけを見る)
 #   - heredoc の本文 (別のスクリプトを書き出すことが多いので読まない)
 set -uo pipefail
@@ -40,8 +41,8 @@ fi
 prog="$(cat <<'PERL'
 use strict; use warnings;
 my ($seen, $target, $bad) = (0, 0, 0);
-my $lib_trap = qr/^\s*wts_init\s/m;
-my $sig = qr/(["']?)(?:SIG)?[A-Za-z][A-Za-z0-9]*\g{-1}/;
+my $lib_trap = qr/(?:^|[;&|!]|\bif\b)[ \t]*wts_init\s/m;
+my $sig = qr/(["']?)(?:[A-Za-z][A-Za-z0-9]*|\d+)\g{-1}/;
 while (my $f = <STDIN>) {
   chomp $f;
   next if $f eq "" || -l $f || !-f $f;
@@ -66,13 +67,13 @@ while (my $f = <STDIN>) {
   }
   if (@tags) { print "$f: heredoc ($tags[0][0]) の終わりが見つからない。検査が途中で状態を見失った可能性がある\n"; $bad++; next; }
   my $errexit = $opts =~ /(?:^|\s)-\w*e/ || $code =~ /^(?:set\s[^\n#]*[;&]\s*)?set\s(?!--\s)(?:[^\n;&#]*\s)?-(?:[a-zA-Z]*e[a-zA-Z]*\b|\w*o\s+errexit)/m;
-  my $trap = $code =~ /\btrap\s+(?:--\s+)?(?:'[^']*'|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|:)\s+(?:$sig\s+)*(["']?)(?:EXIT|0)\g{-1}(?:\s+$sig)*\s*(?:$|[;&|)}#])/im;
+  my $trap = $code =~ /\btrap\s+(?:--\s+)?(?:'[^']*'|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|:)[ \t]+(?:$sig[ \t]+)*(["']?)(?:EXIT|0)\g{-1}(?:[ \t]+$sig)*[ \t]*(?:$|[;&|)}#<>]|\d+[<>])/im;
   my $lib = $code =~ $lib_trap;
   next unless $errexit && ($trap || $lib);
   $target++;
   next if $allow;
-  $code =~ s/\s#\s.*$//mg;   # 行末コメントの中の目印を数えない
-  next if $lib && $code =~ /\bfinished=0\b/ && $code =~ /\bfinished=1\b/;
+  $code =~ s/[ \t]#.*$//mg;   # 行末コメントの中の目印を数えない
+  next if $lib && $code =~ /\bWTS_FINISHED=0\b/ && $code =~ /\bWTS_FINISHED=1\b/;
   next if $code =~ /\bfinished=1\b/ && $code =~ /\$\{?finished\b|\(\([^)]*\bfinished\b(?!=[^=])/;
   print "$f:" . ($trap_line // 1) . "\n"; $bad++;
 }

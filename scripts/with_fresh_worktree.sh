@@ -24,7 +24,7 @@ root="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/worktree_scratch.sh
 . "$root/scripts/lib/worktree_scratch.sh"
 
-finished=0
+WTS_FINISHED=0
 wts_init "$root" "dotfiles-fresh"
 wts_create HEAD
 
@@ -33,4 +33,4 @@ cd "$WTS_PATH" || exit 1
 unset MAKEFLAGS MAKELEVEL
 "$@"
 # shellcheck disable=SC2034  # worktree_scratch.sh の wts_cleanup が読む
-finished=1
+WTS_FINISHED=1

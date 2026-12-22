@@ -13,6 +13,9 @@ ok() { echo "✓ $*"; }
 td=$(mktemp -d) || exit 1
 trap 'rm -rf "$td"' EXIT
 td=$(cd "$td" && pwd -P) || exit 1
+# fixture の init / commit を、継承した GIT_DIR の repo へ向けない。人の global の設定 (署名・hook) からも切り離す
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 # A は道具を自分の中から読む (with_fresh_worktree.sh は $root/scripts/lib/worktree_scratch.sh を読む) ので、道具ごと commit する
 for r in A B; do
