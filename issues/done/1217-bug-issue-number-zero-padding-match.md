@@ -29,7 +29,9 @@
 - [x] 寄せ (ユーザー指示 2026-12-22): commit「refactor(issues): issue_find_by_number を番号の関数の置き場 (issue_numbers.sh) へ移す (issue 1217)」と
   「test(issues): shell と Go の番号の照合を同じ表で確かめ、1 桁の番号の扱いを揃える (issue 1217)」。shell の先頭の 0 を除く行を消すと表の 5 行、
   Go の比較を字面に戻すと 6 行が落ちる
-- [ ] land して本体へ取り込む (寄せの分)
+- [x] land して本体へ取り込む (寄せの分。2026-12-22 に master で確認)
+- [x] 足した `tests/issues/test_issue_find_by_number.sh` が `githooks/pre-push` の一覧に無く、CI の Tests が `tests/githooks/test_pre_push.sh` で赤だった (run 51047055746)。
+  道具自身のテストなので `EXCLUDED` に足した。直した後、`test_pre_push.sh` は全ケース通る。`tests/issues/` にテストを足した変更で `test_pre_push.sh` が選ばれない問題は issue 1212 が扱う
 
 ## 残る制約
 
