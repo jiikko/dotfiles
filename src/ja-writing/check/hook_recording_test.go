@@ -3,6 +3,7 @@ package check
 import (
 	"encoding/base64"
 
+	"ja-writing/cmdenv"
 	"ja-writing/internal/pyjson"
 	"ja-writing/internal/pyshlex"
 	"ja-writing/oracle"
@@ -32,6 +33,11 @@ func (e *interp) hookCall(c oracle.Call) (outcome, bool) {
 			return outcome{value: pyjson.Strings(shellSegments(e.str(c.Args[0])))}, true
 		case "_bash_command":
 			return outcome{value: bashCommand(jsonValue(e.t, c.Args[0]))}, true
+		case "_reason":
+			h.cwd = e.str(c.Args[3])
+			h.env = cmdenv.Env{Cwd: h.cwd, Environ: isolatedEnviron(e.t)}
+			return outcome{value: h.reason(mapStrings(jsonValue(e.t, c.Args[0]), e.sub).(*pyjson.Object), e.str(c.Args[1]), jsonValue(e.t, c.Args[2]).(*pyjson.Object),
+				e.str(c.Kwargs["state"]), c.Kwargs["replaced"].(bool))}, true
 		case "_paths":
 			h.cwd = e.str(c.Args[1])
 			return outcome{value: pyjson.Strings(h.paths(e.str(c.Args[0])))}, true

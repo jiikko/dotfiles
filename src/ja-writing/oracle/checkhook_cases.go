@@ -14,7 +14,7 @@ const CheckHookFile = "check-hook.json"
 const HookModule = "yomiyasu_hook"
 
 // CheckHookFunctions は記録の対象の関数 (main は hook の main)。
-var CheckHookFunctions = []string{"main", "_shell_segments", "_bodies", "_paths", "_invocation", "_bash_command", "split", "quote", "join"}
+var CheckHookFunctions = []string{"main", "_shell_segments", "_bodies", "_paths", "_invocation", "_bash_command", "_reason", "split", "quote", "join"}
 
 // hookMain は本家の hook の main を、data を JSON にした標準入力で呼ぶ (data が nil なら標準入力は raw)。
 func hookMain(f *fixtureCase, data any, raw string, args ...string) {
@@ -58,7 +58,7 @@ func hookFn(f *fixtureCase, fn string, args ...any) {
 // CheckHookCases は check-hook.json の case。
 func CheckHookCases() []VisCase {
 	cases := []VisCase{hookArgsCase(), hookStopCase(), hookCheckedCase(), hookPretoolCase(), hookBindCase(), hookWordsCase(), hookCodexCase(), hookBudgetCase(), hookStatesCase(), hookPartsCase(),
-		hookGuideCase(), hookAgainCase(), hookLineEndCase(), hookExportCase()}
+		hookGuideCase(), hookReasonCase(), hookAgainCase(), hookSameFinalCase(), hookLineEndCase(), hookExportCase()}
 	for i := range cases {
 		scopeRefs(&cases[i])
 	}

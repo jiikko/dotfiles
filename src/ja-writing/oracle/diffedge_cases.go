@@ -10,7 +10,7 @@ type diffEdgeInput struct {
 	args           []string
 }
 
-// diffEdgeInputs は、わざと壊しても記録が緑のまま通った分かれ目に当たる入力。
+// diffEdgeInputs は、わざと壊しても記録が緑のまま通った分かれ目に当たる入力と、検出の種類ごとの短い組 (diffKindInputs)。
 //   - cm・so: 読点の増えの境 (3 文以上・0.3 ちょうど・5 件の上限・つなぐ文は 4 文まで・前後どちらからつなぐか・見出しや引用の行)。固定の入力を手で並べたもの
 //   - c-*・d-*・hq3: 1 つの分かれ目だけを突く最小の入力 (読点の数え方・文のつなぎ・書き直しだけの差・外した推量の印と慎重表現)。名前の前半が突く分かれ目
 func diffEdgeInputs() []diffEdgeInput {
@@ -137,8 +137,8 @@ func diffEdgeInputs() []diffEdgeInput {
 // 全文差分が 0 の組 (改行コード・BOM・末尾の改行だけが違う) で突く。
 const reportMixed = "これは**「重要」**です。\nまた、そのため結果が出ました。だから次も試します。\n"
 
-// diffKindInputs は、入力の集まりにも手で作った入力にも出てこない検出の種類 (DiffDetectionKinds) を 1 つずつ出す短い組。種類の指定なしと、
-// 文書の種類・--fail-on を渡す形の両方で通す。
+// diffKindInputs は、検出の種類 (DiffDetectionKinds) を 1 つずつ出す短い組。文書の種類の指定なしと、文書の種類・--fail-on を渡す形の両方で通す。
+// 種類を足したら、ほかの入力に出なければここに組を足す。
 func diffKindInputs() []diffEdgeInput {
 	pairs := [][3]string{
 		{"choice-all-to-one", "AとBの両方を選ぶ。", "AかBを選ぶ。"},

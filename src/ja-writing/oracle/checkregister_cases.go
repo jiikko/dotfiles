@@ -133,6 +133,49 @@ func hookGuideCase() VisCase {
 	return f.done()
 }
 
+// hookReasonCase は続けさせる文 (_reason) を、照合の状態ごとに、状態フォルダが違うとき・同じときで直接呼ぶ (道具が変わった記録は、
+// 記録の書き換えを写せない hook の再生では作れない)。
+func hookReasonCase() VisCase {
+	f := newFixtureCase("hook-reason")
+	f.write("src.md", vSource)
+	chdir(f)
+	entry := map[string]any{"run_id": "r1", "targets": map[string]any{"source": map[string]any{"path": f.dir("src.md")}},
+		"limits": map[string]any{"max_stop_blocks": 2}, "counters": map[string]any{"stop_blocks": 1}}
+	missing := func(names ...string) []any {
+		var out []any
+		for _, name := range names {
+			out = append(out, map[string]any{"code": "missing_check", "detail": name + " の結果がありません"})
+		}
+		return out
+	}
+	for _, v := range []map[string]any{
+		{"status": "no_record"}, {"status": "final_changed"}, {"status": "tool_changed"}, {"status": "record_damaged", "message": "記録が壊れています。"},
+		{"status": "incomplete", "problems": missing("diff", "lint")}, {"status": "incomplete", "problems": []any{map[string]any{"code": "check_target", "detail": "materials の target"}}},
+	} {
+		for _, state := range []string{"my state", ".yomiyasu"} {
+			for _, replaced := range []bool{false, true} {
+				f.call(Call{Module: HookModule, Function: "_reason", Args: []any{entry, f.dir("final.md"), v, f.dir()},
+					Kwargs: map[string]any{"state": f.dir(state), "replaced": replaced}, Digest: true, Keep: true})
+			}
+		}
+	}
+	return f.done()
+}
+
+// hookSameFinalCase は、start --final に原稿と同じパスを渡した登録: 照合を終えた後に原稿を直しても、登録し直さない。
+func hookSameFinalCase() VisCase {
+	f := newFixtureCase("hook-same-final")
+	f.write("src.md", vSource)
+	chdir(f)
+	writeArmed(f, "e1", "src.md", vSource, map[string]any{"host": "claude-code", "session_id": "s1", "status": "checked",
+		"targets": map[string]any{"source": map[string]any{"path": f.dir("src.md"), "sha256": sha256Hex(vSource), "text_sha256": sha256Hex(vSource),
+			"snapshot": "inputs/" + sha256Hex(vSource) + ".bin"}, "final": f.dir("src.md")}})
+	f.write("src.md", vFinal)
+	hookSubmit(f, "s1", "/yomiyasu src.md", "--host", "claude-code")
+	snapshot(f)
+	return f.done()
+}
+
 // hookAgainCase は同じ原稿をもう一度頼まれたとき: 照合を終えた登録で原稿が変わっていれば登録し直す・変わっていなければそのまま・
 // 照合の途中と、原稿を直接直した登録はそのまま・別の候補のフォルダの登録はそのまま。変わった原稿のまま最終稿が書き換わった Stop は start を案内する。
 func hookAgainCase() VisCase {
@@ -165,7 +208,7 @@ func hookAgainCase() VisCase {
 	f.write("doc.md", vOther)
 	again("doc.md")
 	snapshot(f)
-	// 上限で未確認になった登録も、変わった原稿なら登録し直す。読めない原稿・原稿と同じ --final はそのまま
+	// 上限で未確認になった登録も、変わった原稿なら登録し直す
 	writeArmed(f, "u1", "act.md", vSourceB, map[string]any{"host": "claude-code", "session_id": "s1", "status": "unverified", "status_reason": "deadline", "notified": true})
 	again("act.md")
 	f.write("act.md", vRichSource)

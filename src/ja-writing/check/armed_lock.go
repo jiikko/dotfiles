@@ -119,7 +119,8 @@ var takeOverOpened = func() {}
 // takeOver は _take_over (古く見えるロックを確かめる)。持っていたプロセスが終わっていれば消して真。使用中なら偽。
 // 消す前に、OS のロックを取ったファイルが今もその名前のファイルかを確かめ (ほかのプロセスが先に作り直していれば消さない)、ロックを持ったまま消す。
 func (l *armedLock) takeOver() (bool, error) {
-	file, err := pyos.Open(l.path)
+	// O_NONBLOCK が無いと、ロックの名前が FIFO のとき書き手を待って止まり、締め切りもシグナルも受けない (本家は止まるが、シグナルでは抜ける)
+	file, err := pyos.OpenFile(l.path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	// ほかの OS ユーザーのロックは開けない。古さだけで消す
 	if err != nil && !errors.Is(err, fs.ErrPermission) {
 		return false, err

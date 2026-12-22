@@ -209,7 +209,7 @@ func writeString(b *strings.Builder, s string) {
 	b.WriteByte('"')
 }
 
-// writeEscape は UTF-16 の 1 単位を \\uXXXX で書く。日本語の文書では出力のほとんどの字がここを通るので、fmt を使わない。
+// writeEscape は UTF-16 の 1 単位を \uXXXX で書く。日本語の文書では出力のほとんどの字がここを通るので、fmt を使わない。
 func writeEscape(b *strings.Builder, r rune) {
 	const hex = "0123456789abcdef"
 	b.Write([]byte{'\\', 'u', hex[r>>12&0xF], hex[r>>8&0xF], hex[r>>4&0xF], hex[r&0xF]})

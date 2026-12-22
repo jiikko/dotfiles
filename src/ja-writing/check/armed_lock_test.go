@@ -105,6 +105,43 @@ func TestUnreadableStaleArmedLockIsTakenOver(t *testing.T) {
 	}
 }
 
+// ロックの名前が FIFO でも、開く所で書き手を待たずに取り直す。
+func TestStaleFIFOArmedLockIsTakenOver(t *testing.T) {
+	state, rt := armedState(t)
+	path := state + "/armed/a1.lock"
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- touchA1(state, rt) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("FIFO のロックを開く所で止まった")
+	}
+}
+
+// 持っている間にほかのプロセスが作り直したロックは、外すときに消さない。
+func TestReleaseKeepsRecreatedLock(t *testing.T) {
+	state, rt := armedState(t)
+	path := state + "/armed/a1.lock"
+	if _, err := ArmedUpdate(context.Background(), rt, state, "a1", func(*pyjson.Object) (bool, error) {
+		return false, errors.Join(os.Remove(path), os.WriteFile(path, []byte("新しい持ち主"), 0o600))
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "新しい持ち主" {
+		t.Fatalf("新しい持ち主のロックを消した: %q %v", data, err)
+	}
+}
+
 // 確かめている間にほかのプロセスが作り直したロックは消さない。
 func TestTakeOverKeepsRecreatedLock(t *testing.T) {
 	state, rt := armedState(t)
