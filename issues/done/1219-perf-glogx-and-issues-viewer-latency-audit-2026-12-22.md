@@ -57,7 +57,7 @@ index を書く git の時間切れは SIGTERM で止める (SIGKILL だと `ind
 - **codex の利用枠の取得に、全プロセスの頻度をまとめる所が無い** (`browse_usage.go` の `usageRefreshTick`・`ratelimit/usage/codex.go` の `FetchCodexPart`):
   利用枠の画面を開いている間、glogx 1 つにつき毎分 2 プロセス (`codex app-server`・`codex --version`) が起きる。Claude の側は `FetchShared` でまとめている。
   実害は未実測。再提起には、codex のサーバの制限に当たった記録か、複数の glogx での所要の実測が要る
-- 長い CI は、成功している間 3 秒ごとに問い合わせ続ける (1 画面で 1 時間 1,200 回の見積もり。GitHub の GraphQL の上限は 1 時間 5,000): 延ばすと結果の表示が遅れるので、ユーザーの判断待ち
+- 長い CI は、成功している間 3 秒ごとに問い合わせ続ける (1 画面で 1 時間 1,200 回の見積もり。GitHub の GraphQL の上限は 1 時間 5,000): 延ばすと結果の表示が遅れるのでユーザーに聞き、10 分を超えたら 15 秒おきにした (上の追記)
 - 待機中に毎秒約 270 回起きる (CPU 約 0.3%): 原因は未確定。CPU が小さいので追わない
 - リンクの一覧で `j` / `k` のたびに本文を整形し直す (最大の issue で 16ms・15MB): 1 フレーム以内
 - `b` (push の確認) が git を 5 本直列に呼ぶ: 29〜32ms。遅い FS では未実測

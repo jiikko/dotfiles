@@ -298,7 +298,8 @@ func (m *browseModel) onCIPoll(msg ciPollMsg) (tea.Model, tea.Cmd) {
 		// ⚠️ 打ち切り (awaitAttempts) を早期 return の前へ動かしても効かない: この分岐は
 		// ciPolling=false でチェーンごと止めるため、1 回数えても次の周期が来ない。
 		m.awaitCI, m.awaitAttempts = nil, 0
-		m.ciPolling = false // 追従対象なし: チェーンを止める (次の開始点で再アーム)
+		m.ciFollowSince = nil // 決着した待ちの時刻を、同じ SHA の次の待ち (再実行など) に持ち込まない
+		m.ciPolling = false   // 追従対象なし: チェーンを止める (次の開始点で再アーム)
 		return m, nil
 	}
 	if m.panelGrace > 0 {
@@ -366,15 +367,13 @@ func (m *browseModel) onRerun(msg rerunMsg) (tea.Model, tea.Cmd) {
 	m.toast.Show("CI を再実行します", true)
 	// パネルを開いたままなら猶予つきで追従対象に留める (rerun が GraphQL に映るまでのラグは
 	// rerunPollGrace のコメント参照)。映れば StatePending になり、以降は通常の追従へ
-	// 自然に引き継がれる。パネルが閉じられていれば何もしない (次の開き直しで最新を取る)
-	var poll tea.Cmd
+	// 自然に引き継がれる。パネルが閉じられていれば猶予は張らない (次の開き直しで最新を取る)
 	if msg.sha == m.panelSHA && m.panelSHA != "" {
 		m.panelGrace = rerunPollGrace
-		delete(m.ciFollowSince, msg.sha) // 再実行は新しい待ち
-		m.dropCIPollTimer()
-		poll = m.ensureCIPoll()
 	}
-	return m, tea.Batch(poll, m.maybeTick())
+	delete(m.ciFollowSince, msg.sha) // 再実行は新しい待ち
+	m.dropCIPollTimer()
+	return m, tea.Batch(m.ensureCIPoll(), m.maybeTick())
 }
 
 // handlePanelKey は job パネル表示中のキー操作。j/k はパネル内のフォーカス移動になる。
@@ -808,7 +807,8 @@ func (m *browseModel) dropCIPollTimer() {
 func (m *browseModel) scheduleCIPoll() tea.Cmd {
 	gen := m.ciPollGen
 	delay := ciPollDelay(m.ciPollFails)
-	if m.trackCIFollow(m.ciPollTargets()) {
+	// awaitCI の間は延ばさない。ciAwaitMaxAttempts は回数で数えるので、延ばすと諦めるまでの時間も延びる
+	if m.trackCIFollow(m.ciPollTargets()) && len(m.awaitCI) == 0 {
 		delay = max(delay, ciPollLongInterval)
 	}
 	return ciPollTick(delay, func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
@@ -819,7 +819,11 @@ func (m *browseModel) scheduleCIPoll() tea.Cmd {
 // (起動時の ciResultMsg / detailMsg / refetchAfterPush / rerunMsg / openPanel) チェーンが
 // 二重化してポーリング頻度が倍にならないのはこのガードによる。
 func (m *browseModel) ensureCIPoll() tea.Cmd {
-	if m.ciPolling || len(m.ciPollTargets()) == 0 {
+	if m.ciPolling { // 延ばした間隔で予約済みなら、新しく加わった対象の最初の 1 回はその予約を待つ
+		return nil
+	}
+	if len(m.ciPollTargets()) == 0 {
+		m.ciFollowSince = nil // onCIPoll の停止と同じ (読み直しで周期を捨てた後に対象が無くなると、あちらを通らない)
 		return nil
 	}
 	m.ciPolling = true

@@ -181,6 +181,7 @@ func TestCIPollReturnsToBaseIntervalAfterPushAndRerun(t *testing.T) {
 			m.panelSHA = m.commits[0].SHA
 			m.Update(rerunMsg{sha: m.panelSHA})
 		},
+		"パネルを閉じた後に届いた再実行": func(m *browseModel) { m.Update(rerunMsg{sha: m.commits[0].SHA}) },
 	}
 	for name, act := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -198,7 +199,11 @@ func TestCIPollReturnsToBaseIntervalAfterPushAndRerun(t *testing.T) {
 				t.Fatalf("前提: 間隔 = %v, want %v", d, ciPollLongInterval)
 			}
 			n := len(*got)
+			m.ciPollInFlight = true
 			act(m)
+			if !m.ciPollInFlight {
+				t.Error("飛んでいる取得の札まで下ろした (同じ SHA を並行して取り、古い結果が勝ちうる)")
+			}
 			if len(*got) != n+1 || (*got)[n] != ciPollInterval {
 				t.Errorf("直後の予約 = %v, want [%v]", (*got)[n:], ciPollInterval)
 			}
@@ -207,6 +212,49 @@ func TestCIPollReturnsToBaseIntervalAfterPushAndRerun(t *testing.T) {
 				t.Errorf("捨てたはずの周期が次を張った: %v", (*got)[n:])
 			}
 		})
+	}
+}
+
+// 決着して追うのをやめた commit を後でまた追うときは、前に追い始めた時刻から数えない。
+func TestCIPollForgetsFollowTimeAfterSettled(t *testing.T) {
+	cases := map[string]func(m *browseModel){
+		"周期の中で決着": func(m *browseModel) { m.Update(ciPollMsg{gen: m.ciPollGen}) },
+		"読み直しで周期を捨てた後に決着": func(m *browseModel) {
+			m.dropCIPollTimer()
+			m.ensureCIPoll()
+		},
+	}
+	for name, settle := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := captureCIPollDelays(t)
+			now := time.Unix(1000, 0)
+			testenv.StubClockFrom(t, &now)
+			m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+			m.statuses = statusesFor(m, gitdata.StatePending)
+			m.ensureCIPoll()
+			m.statuses = statusesFor(m, gitdata.StateSuccess)
+			settle(m)
+			now = now.Add(time.Hour)
+			m.statuses = statusesFor(m, gitdata.StatePending)
+			if m.ensureCIPoll(); len(*got) != 2 || (*got)[1] != ciPollInterval {
+				t.Errorf("また追い始めたときの間隔 = %v, want 2 回目も %v", *got, ciPollInterval)
+			}
+		})
+	}
+}
+
+// push した CI がまだ現れない間は、長く追っていても間隔を延ばさない (諦めるまでを回数で数えている)。
+func TestCIPollKeepsBaseIntervalWhileAwaitingCI(t *testing.T) {
+	got := captureCIPollDelays(t)
+	now := time.Unix(1000, 0)
+	testenv.StubClockFrom(t, &now)
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	m.awaitCI = map[string]bool{m.commits[0].SHA: true}
+	m.ensureCIPoll()
+	now = now.Add(ciFollowLongAfter + time.Second)
+	m.Update(ciPollMsg{gen: m.ciPollGen})
+	if d := (*got)[len(*got)-1]; d != ciPollInterval {
+		t.Errorf("間隔 = %v, want %v", d, ciPollInterval)
 	}
 }
 
