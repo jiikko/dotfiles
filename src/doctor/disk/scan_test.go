@@ -977,7 +977,7 @@ func TestContainerIsUndiagnosable(t *testing.T) {
 
 // symlink を辿るようにしたので巡回検出が要る。同じディレクトリを指す
 // symlink を n 個並べると、bundleMaxDepth (深さ) は縛っても**幅**が無制限なので n^8 に膨らむ
-// (実測: n=4 は 8 秒でも終わらなかった)。collectBundleIDs には ctx が無くキャンセルもできない。
+// (実測: n=4 は 8 秒でも終わらなかった)。
 //
 // 判定は**壁時計でなく訪問回数**で行う (avoid-wall-clock-assertions)。正常側は「実ディレクトリ数」
 // ぴったりで、巡回検出が無い側は n^8 に発散するので、閾値をどこに置いても桁で判別できる。
@@ -1009,7 +1009,7 @@ func TestCollectBundleIDsStopsOnSymlinkLoops(t *testing.T) {
 	var visits int64
 	done := make(chan struct{})
 	go func() {
-		visits, _ = collectBundleIDsCounted(base, 0, ids)
+		visits, _ = collectBundleIDsCounted(t.Context(), base, 0, ids)
 		close(done)
 	}()
 	// 訪問回数で判定できない (終わらない) 形。安全網であって合否の基準ではない
@@ -1023,6 +1023,52 @@ func TestCollectBundleIDsStopsOnSymlinkLoops(t *testing.T) {
 	if !ids["com.example.real"] {
 		t.Errorf("巡回検出が効きすぎて実体の bundle id を取り逃した: visits=%d ids=%v", visits, ids)
 	}
+}
+
+// cancelAfter は Err を n 回聞かれた後に取り消し済みになる ctx (走査のどの時点の取り消しも、時間に頼らず作る)。
+type cancelAfter struct {
+	context.Context
+	n int
+}
+
+func (c *cancelAfter) Err() error {
+	if c.n--; c.n < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// 途中で取り消された走査は、どの時点でも error を返す。集めかけの集合を返すと、残りのアプリのデータが孤児に数えられる。
+func TestInstalledBundleIDsCancelNeverReturnsPartialSet(t *testing.T) {
+	base := t.TempDir()
+	for _, n := range []string{"A", "B"} {
+		c := filepath.Join(base, "Vendor", n+".app", "Contents")
+		if err := os.MkdirAll(c, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := "<plist><dict><key>CFBundleIdentifier</key><string>com.example." + n + "</string></dict></plist>"
+		if err := os.WriteFile(filepath.Join(c, "Info.plist"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env := Env{AppDirs: []string{base}}
+	want, err := installedBundleIDs(t.Context(), env)
+	if err != nil || len(want) != 2 {
+		t.Fatalf("前提が崩れた: ids=%v err=%v", want, err)
+	}
+	for n := range 100 {
+		ids, err := installedBundleIDs(&cancelAfter{t.Context(), n}, env)
+		if err == nil {
+			if n < 3 || len(ids) != len(want) {
+				t.Fatalf("%d 回目の確認で取り消したのに成功を返した: %v", n, ids)
+			}
+			return // 走査が取り消しより先に終わる回数まで試した
+		}
+		if ids != nil || !errors.Is(err, context.Canceled) {
+			t.Fatalf("%d 回目の確認で取り消した: ids=%v err=%v", n, ids, err)
+		}
+	}
+	t.Fatal("取り消しの確認が 100 回を超えた (fixture に対して多すぎる)")
 }
 
 // fakeRunner の応答選択はトークン境界まで見る。
@@ -1192,7 +1238,7 @@ func TestConcurrentScansDoNotShareState(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			ids := map[string]bool{}
-			v, _ := collectBundleIDsCounted(dir, 0, ids)
+			v, _ := collectBundleIDsCounted(t.Context(), dir, 0, ids)
 			got[i] = out{visits: v, ids: ids}
 		}(i)
 	}

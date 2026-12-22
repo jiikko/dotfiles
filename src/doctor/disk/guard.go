@@ -187,7 +187,8 @@ func simRuntimes(ctx context.Context, run runner.Runner) ([]simRuntime, error) {
 // Adobe Acrobat.app` のようにフォルダに入った app、app 内蔵の appex / XPC / LoginItems は別の bundle id で
 // コンテナを持つ。走査は深さ上限つきで bundle の中にも入る。
 // 走査できないディレクトリがあれば error (fail-closed: 孤児判定をしない)。存在しない dir は無視。
-func installedBundleIDs(env Env) (map[string]bool, error) {
+// 🚨 ctx の取り消しも必ず error で返す: 途中までの集合を返すと、まだ見ていないアプリのコンテナを孤児と判定する。
+func installedBundleIDs(ctx context.Context, env Env) (map[string]bool, error) {
 	ids := map[string]bool{}
 	for _, dir := range env.AppDirs {
 		if _, err := os.Stat(dir); err != nil {
@@ -196,7 +197,7 @@ func installedBundleIDs(env Env) (map[string]bool, error) {
 			}
 			return nil, err
 		}
-		if err := collectBundleIDs(dir, 0, ids); err != nil {
+		if err := collectBundleIDs(ctx, dir, 0, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -215,8 +216,8 @@ const bundleMaxDepth = 8
 // 共有状態を入れる変異が doctor 全体で素通り**する (実験で確認済み。
 // 走査の並行性と巡回検出が production 経路では機械的に未検査になる)。
 // 委譲にすれば、Counted を検査するテストがそのまま production 経路を守る。
-func collectBundleIDs(dir string, depth int, ids map[string]bool) error {
-	_, err := collectBundleIDsCounted(dir, depth, ids)
+func collectBundleIDs(ctx context.Context, dir string, depth int, ids map[string]bool) error {
+	_, err := collectBundleIDsCounted(ctx, dir, depth, ids)
 	return err
 }
 
@@ -227,9 +228,9 @@ func collectBundleIDs(dir string, depth int, ids map[string]bool) error {
 // 数えない。数えると、テストは `Store(0)` してから絶対値を見ることになり、「同 package に並行して
 // 走る走査が無い」ことを暗黙に前提にするので、`t.Parallel()` を 1 つ足した瞬間に flaky になる
 // (幅が 9 しかないので当たりやすい)。呼び出しごとに数えれば前提そのものが消える。
-func collectBundleIDsCounted(dir string, depth int, ids map[string]bool) (int64, error) {
+func collectBundleIDsCounted(ctx context.Context, dir string, depth int, ids map[string]bool) (int64, error) {
 	var visits int64
-	err := collectBundleIDsSeen(dir, depth, ids, map[[2]uint64]struct{}{}, &visits)
+	err := collectBundleIDsSeen(ctx, dir, depth, ids, map[[2]uint64]struct{}{}, &visits)
 	return visits, err
 }
 
@@ -249,8 +250,8 @@ func dirKey(fi os.FileInfo) ([2]uint64, bool) {
 // 循環防止をノーガードで捨ててはいけない。`bundleMaxDepth` は深さしか縛らず**幅は無制限**なので、
 // 同じディレクトリを指す symlink を n 個並べると n^8 に膨らむ。実測 (2026-09-03、
 // ユーザー書き込み可能な ~/Applications で成立): n=2 で 67ms / n=3 で 1.32s / n=4 は 8 秒でも
-// 終わらない。ここには ctx が無いのでキャンセルもできない。
-func collectBundleIDsSeen(dir string, depth int, ids map[string]bool, seen map[[2]uint64]struct{}, visits *int64) error {
+// 終わらない。
+func collectBundleIDsSeen(ctx context.Context, dir string, depth int, ids map[string]bool, seen map[[2]uint64]struct{}, visits *int64) error {
 	if depth > bundleMaxDepth {
 		return nil
 	}
@@ -262,6 +263,9 @@ func collectBundleIDsSeen(dir string, depth int, ids map[string]bool, seen map[[
 		return nil // bundle 内の読めない dir は無視 (判定は続ける)
 	}
 	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		p := filepath.Join(dir, e.Name())
 		// e.IsDir() で絞らない: DirEntry.IsDir は symlink に false を返すので、symlink の .app が
 		// 走査から落ちる。os.Stat で解決先を見る。解決先が AppDirs の外でも
@@ -280,7 +284,10 @@ func collectBundleIDsSeen(dir string, depth int, ids map[string]bool, seen map[[
 		if isBundleName(e.Name()) {
 			readBundleID(p, ids)
 		}
-		_ = collectBundleIDsSeen(p, depth+1, ids, seen, visits)
+		// 返る error は取り消しだけ (読めない dir は上で無視する)
+		if err := collectBundleIDsSeen(ctx, p, depth+1, ids, seen, visits); err != nil {
+			return err
+		}
 	}
 	return nil
 }

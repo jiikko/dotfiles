@@ -255,7 +255,7 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 			return m != nil && !g.udids[strings.ToUpper(m[1])]
 		})
 	case GuardOrphanApp:
-		g.do("apps", func() { g.apps, g.appsErr = installedBundleIDs(opt.Env) })
+		g.do("apps", func() { g.apps, g.appsErr = installedBundleIDs(ctx, opt.Env) })
 		if g.appsErr != nil {
 			return failed(e, "/Applications を走査できず (孤児判定をしない): "+g.appsErr.Error())
 		}
