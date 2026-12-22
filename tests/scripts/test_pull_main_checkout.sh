@@ -81,7 +81,7 @@ else
   bad "同じ checkout の fetch と重なって ${race_fail}/20 回止まった: $(cat "$TMP_DIR/race-err")"
 fi
 
-# 4. 引数は取らない (以前は pull へ素通しした。fetch と rebase のどちらの引数かが決まらない)
+# 4. 引数は取らない (fetch と rebase のどちらの引数かが決まらない)
 rc=0; DOTFILES_DIR="$TMP_DIR/main" PULL_MAIN_LOCKMAN="$LM" "$ROOT_DIR/scripts/pull_main_checkout.sh" origin master > /dev/null 2> "$TMP_DIR/err" || rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'usage' "$TMP_DIR/err"; then
   note "引数を渡すと rc 2 で断る"

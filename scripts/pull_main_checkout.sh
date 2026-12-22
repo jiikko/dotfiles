@@ -19,6 +19,7 @@ dir="$common/dotfiles-locks/pull-main"
 mkdir -p "$dir" || exit 2
 [ $# -eq 0 ] || { echo "usage: pull_main_checkout.sh (引数は取らない)" >&2; exit 2; }
 # 引数なしの rebase は pull --rebase と同じく upstream の fork-point から rebase する
+# shellcheck disable=SC2016 # $1 は sh -c の中で展開する
 "$lockman" with "$dir" --wait "${PULL_MAIN_WAIT:-2m}" --ttl 10m --label "pull $main" -- \
   sh -c 'git -C "$1" fetch && git -C "$1" rebase' pull_main_checkout "$main"
 rc=$?
