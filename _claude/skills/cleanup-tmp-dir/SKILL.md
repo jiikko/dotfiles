@@ -65,7 +65,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    一時領域か DerivedData が選ばれていたら `tmpclean plan -kinds <種類> -out <D> > <D>/plan-out.txt 2>&1; echo rc=$?` (何も動かさない)。
    種類は一時領域なら `session,tmpdir`、DerivedData なら `derived-data` (両方なら `session,tmpdir,derived-data`)。どちらも選ばれていなければ plan は作らない。候補は 1 件 1 行で出るので
    ファイルに落とし、`id:` と `plan:` の行、`candidates.<種類>:` の件数、`kept (<理由>): <件数>` を読む。`lsof` の全体を取るので 30〜60 秒かかる。
-   DerivedData の候補が少ない (0 件を含む) ときは、`-kinds derived-data -kept-detail` で別の plan を作り `<D>/plan-kept-detail-out.txt` に取ると (ほかの種類と一緒だと、残した理由が種類をまたいで混ざる)、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
+   DerivedData の候補が少ない (0 件を含む) ときは、`-kinds derived-data -kept-detail -out <D>` で別の plan を作り `<D>/plan-kept-detail-out.txt` に取ると (ほかの種類と一緒だと、残した理由が種類をまたいで混ざる)、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
    (持ち主が「在る」か「分からない」かも理由で分かれる)。残したものを全部歩くので、DerivedData が大きいと数分かかり (Bash の `timeout` を 10 分にして打つ)、その間も plan の 1 時間の期限は進む。
    質問の直前に、apply 用の plan を元の `-kinds` で作り直す。
    DerivedData の候補が 0 件なら、その分は「移す / 移さない」を聞かず (手順 5)、`kept_detail` の bytes の大きい理由と件数・上位のパスを、手順 5 のほかの質問か、
@@ -104,7 +104,8 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    - 手順 3 で Preferences が選ばれていたら**別の質問**にする。形ごとの表 (形・件数・空・中身あり・判定できない・一番新しい日付・根拠の出典) と、その下に根拠なしの形の件数を、
      Preferences の最初の問いの質問文に出し、根拠なしの形には「候補にしていない。移すなら Other に形を書く」と添える。空のものの選択肢は「根拠ありの形の空の plist を移す (plan の ID・件数)」と「移さない」
      (Other に形が書かれたら、その形の根拠を確かめ直して手順 4 から plan を作り直し、承認を取り直す。production のコードがその形の名前を組み立てている・組み立てていたなら、
-     本物の設定なので plan を作らず、その箇所を見せて断る。どこにも出てこないだけなら plan に入れ、「作った元が分からない」と質問に書く)。
+     本物の設定なので plan を作らず、その箇所を見せて断る。それ以外の根拠なしの形は、
+     その形だけの plan (`-prefs-nonempty` を付けず、空のものだけ) を別に作って別の問いにし、「作った元が分からない。ほかのアプリの本物の設定かもしれない」と書く。中身のあるものは移さない)。
      空のものの plan が 0 件なら、空のものの問いは出さない (中身ありの plan があれば、その問いが最初の問いになり、表もそこに出す)。どちらも 0 件なら質問を出さず、同じ表と「移したい形があれば形を書いてほしい」を手順 7 の報告に書く。
      中身ありの plan を作ったなら、それを**さらに別の問い**にし、「空のものに加えて、中身のある plist (テストの値) も移す (plan の ID・件数)」と「移さない」から選ばせる (空のものが 0 件なら「空のものに加えて、」を外す)。
      この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、`prefs-shapes` の `unknown` が 0 件でなければ、その件数を「最大 N 件 (新しくて移さないものも含む)」と質問に書く。
@@ -116,6 +117,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    - 手順 3 で Apple container が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す** (戻せない)。`<D>/container-before.txt` から
      停止中の container の名前と、使われていない image の名前・容量を見せる。使われていない image は、`container ls -a` の IMAGE の列に出てこないもの (`image ls` の `NAME:TAG` と照らす)、
      タグの無い image は TAG が `<none>` のもの、容量は `image ls -v` の FULL SIZE。停止中の container が使う image も分けて並べ、「container も消すと、使われていない image に変わる」と書く。
+     停止中の container が在るなら、`--all` の選択肢にも「停止中の container が使う image も消えることがある (使用中に数えるかは未確認)」と書く。
      問いは `multiSelect: true` にし、対象が 0 件の選択肢は出さない。全部 0 件なら質問を出さず、下の volume のことだけを手順 7 の報告に書く:
      「停止中の container を消す (`container prune`。volume に置いていない、container の中に書いたものも消える)」「タグの無い image を消す (`container image prune`)」
      「使われていない image を全部消す (`container image prune --all`。次に使うときに pull し直す。手元でビルドした image は build し直す)」「消さない」(いつも出す。ほかと一緒に選ばれたら、消さずに聞き直す)。
@@ -129,13 +131,13 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      両方 0 件ならこの問いを出さず、下の `unique` の問いだけを聞く)。候補を 1 件ずつ選択肢に並べない (4 つまでなので)。一部だけ消したいときは Other に path を書いてもらう:
      - 「表の worktree を全部消す」: `candidate` と `unique` が 0 の `ask` を、repo・path・最後に触った日・容量の表にして質問文に出す
      - 「実体の無い登録を全部消す」: `prunable` の件数と path を質問文に並べ、「外付けの volume を外しているだけ・根の外へ移した worktree の登録も入りうる。消すと `git worktree repair` で戻せない」と書く
-     - 「消さない」: いつも出す (選択肢は 2 つ以上要る)。ほかと一緒に選ばれたら、消さずに聞き直す
+     - 「消さない」: いつも出す (選択肢は 2 つ以上要る)。ほかと一緒に選ばれたら、消さずに聞き直す (Other の path と「全部消す」が一緒に来たときも、どちらかを聞き直す)
 
-     どちらも 20 件を超えるなら 20 件 (表は容量の大きい順) と残りの件数 (表は容量の合計も) を出し、全件は `<D>/worktrees-before.json` にあり、「全部消す」は出していない行にも及ぶと書く。
+     どちらも 20 件を超えるなら 20 件 (表は容量の大きい順) と残りの件数 (表は容量の合計も) を出し、全件は `<D>/worktrees-before.json` にあり、「全部消す」は出していない行にも及ぶと書く (出していない行の `.env` のような作り直せないものも、下のとおり名指しする)。
      無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) も表に入れ、
      `ignored` の件数と中身の列を足す (中身は下の「worktree の数え方と分け方」の `git status --ignored` の行。件数は dir を 1 件に数えるので、大きいものは `du -sh` で測る。`.env` のような作り直せないものは名指しする)。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
      Xcode の DerivedData も。`ignored` のある行は無視されたファイルの中身も (`git worktree remove` は `--force` なしでも消す)。中身の commit は branch か remote に在る」と書く。残すものは理由ごとの件数を添える。
-     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は上の 2 つに含めず、**1 件ずつさらに別の問い**にし (4 件を超えるなら呼び出しを分ける)、`ignored` があればその件数と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
+     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は上の 2 つに含めず、**1 件ずつさらに別の問い**にし (4 件を超えるなら呼び出しを分ける)、`ignored` があればその件数・中身 (上の表と同じ見せ方) と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
      添えて、「`attic/<ディレクトリ名>` の branch に残して消す」と「残す」から選ばせる。branch を作らずに消す選択肢は出さない (branch は容量を取らず、
      `bin/wt remove` は参照の無くなる commit を持つ worktree を `--discard-commits` 無しでは消さない)
 
