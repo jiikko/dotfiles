@@ -174,7 +174,10 @@ if ISSUES_DIR="$d2/issues" "$SCRIPT" 999 > "$work/missing.log" 2>&1; then fail "
 # 探した場所を出す (他の repo から呼んだとき、どの issues/ を見たかが分からないと取り違えに気づけない)。道具は物理パスで出す
 grep -qF "探した場所: $(cd "$d2/issues" && pwd -P)" "$work/missing.log" ||
   { cat "$work/missing.log" >&2; fail "見つからないときに探した場所を出していない"; }
-if ISSUES_DIR="$d2/issues" "$SCRIPT" 12 >/dev/null 2>&1; then fail "3 桁でない番号を受け付けた"; fi
+for bad_num in 12 3a1; do
+  rc=0; ISSUES_DIR="$d2/issues" "$SCRIPT" "$bad_num" > "$work/badnum.log" 2>&1 || rc=$?
+  [ "$rc" -eq 2 ] && grep -qF '3 桁以上の数字で指定する' "$work/badnum.log" || { cat "$work/badnum.log" >&2; fail "番号でない引数 $bad_num を断らない (rc=$rc)"; }
+done
 
 # 2.5 追跡外の claim symlink でも通る (glogx の `n` が作る通常の状態)
 d25="$work/untracked"; mkdir -p "$d25"; make_fixture_untracked_claim "$d25"
@@ -432,12 +435,15 @@ grep -qF '番号の衝突' "$work/zeropad-dup.log" || { cat "$work/zeropad-dup.l
 d5="$work/nested"; make_fixture "$d5"
 mkdir -p "$d5/macOS/issues" "$d5/vendor"
 printf '# 950 (feat): n\n' > "$d5/macOS/issues/950-feat-n.md"
+printf '# 0951 (feat): p\n' > "$d5/macOS/issues/0951-feat-p.md"
 git -C "$d5" add -A && git -C "$d5" -c user.email=t@t -c user.name=t commit -qm nested
 git -C "$d5/vendor" init -q && mkdir -p "$d5/vendor/issues" && printf '# 950 (feat): v\n' > "$d5/vendor/issues/950-feat-v.md"
 if ISSUES_DIR="$d5/issues" "$SCRIPT" 950 > "$work/nested.log" 2>&1; then fail "入れ子の issues/ にしか無い issue を受け付けた"; fi
 grep -q '^macOS/issues/950-feat-n.md$' "$work/nested.log" || { cat "$work/nested.log" >&2; fail "入れ子の issue の場所を出していない"; }
 ! grep -q 'vendor/issues' "$work/nested.log" || { cat "$work/nested.log" >&2; fail "別の repo の issues/ の issue を出した"; }
 [ -f "$d5/macOS/issues/950-feat-n.md" ] || fail "入れ子の issue を動かした"
+if ISSUES_DIR="$d5/issues" "$SCRIPT" 951 > "$work/nested-pad.log" 2>&1; then fail "入れ子の issues/ にしか無い 0951 を受け付けた"; fi
+grep -q '^macOS/issues/0951-feat-p.md$' "$work/nested-pad.log" || { cat "$work/nested-pad.log" >&2; fail "入れ子のゼロ埋めの issue の場所を 951 で出していない"; }
 
 # repo が自分の完了の道具 (bin/issue-done) を持つなら、cwd から呼んだときはそれを案内して何も動かさない。ISSUES_DIR を指定したら案内しない
 d6="$work/owntool"; make_fixture "$d6"

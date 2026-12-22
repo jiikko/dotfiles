@@ -421,9 +421,6 @@ if ! run_link_tests; then
 fi
 
 for num in "$@"; do
-  case "$num" in "" | ? | ?? | *[!0123456789]*) printf '✗ issue の番号は 3 桁以上の数字で指定する: %s (何も動かしていない)\n' "$num" >&2; exit 2 ;; esac
-done
-for num in "$@"; do
   # --- 実体を 1 件に確定させる (done/ に在るものは対象外) ---------------------------------
   # 🚨 `grep -v '/done/'` を絶対パスに当てない。**repo の置き場所**に /done/ が含まれていると
   # 実体を全部落として「見つからない」になる。判定は ISSUES_DIR からの相対で行う
