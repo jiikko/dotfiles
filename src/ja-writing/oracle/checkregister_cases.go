@@ -175,16 +175,24 @@ func hookAgainCase() VisCase {
 	again("far.md")
 	f.op(Op{Kind: "restoreenv"})
 	snapshot(f)
-	// 改行の形だけが変わった原稿は、変わった原稿に数えない (登録し直さず、start も案内しない)
-	f.write("crlf.md", vSource).write("final.md", vFinal)
-	again("crlf.md")
-	run(f, "--source", "crlf.md", "--final", "final.md")
-	stop("s1")
-	f.write("crlf.md", crlf(vSource))
-	again("crlf.md")
+	return f.done()
+}
+
+// hookLineEndCase は、改行の形だけが変わった原稿: 変わった原稿に数えない (同じ原稿をもう一度頼まれても登録し直さず、最終稿が書き換わった Stop も start を案内しない)。
+func hookLineEndCase() VisCase {
+	f := newFixtureCase("hook-line-end")
+	f.write("src.md", vSource).write("final.md", vFinal)
+	chdir(f)
+	clock(f, "2026-01-01T00:00:00Z")
+	stop := func() { hookMain(f, hookEvent(f, "Stop", "s1", "", nil), "", "--host", "claude-code") }
+	hookSubmit(f, "s1", "/yomiyasu src.md", "--host", "claude-code")
+	run(f, "--source", "src.md", "--final", "final.md")
+	stop()
+	f.write("src.md", crlf(vSource))
+	hookSubmit(f, "s1", "/yomiyasu src.md", "--host", "claude-code")
 	snapshot(f)
 	f.write("final.md", vFinal2)
-	stop("s1")
+	stop()
 	snapshot(f)
 	return f.done()
 }
