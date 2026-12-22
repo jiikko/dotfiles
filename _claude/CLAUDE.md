@@ -30,8 +30,8 @@
 - **worktree で作業したら、元のブランチ (worktree を切った起点のブランチ) の remote へ push するまでが担当範囲**。
   commit して「統合はお任せ」で止めない。`git push origin HEAD:<元のブランチ>` が non-fast-forward で弾かれたら
   worktree 内で `git fetch` + rebase して検証をやり直し、push し直す
-- **worktree を残さない**。push の成功を確認してから `git worktree remove` する (`&&` で繋ぐ。push が弾かれたまま消すと未 push の commit を失う)。
-  本体の checkout が同じブランチなら、そちらも `git -C <本体> pull --rebase` して追い付かせる
+- **worktree を残さない**。push の rc と、自分の commit が remote の ref に載ったことを確かめてから `git worktree remove` する (rc=0 でも空振りがある。`commit-with-pathspec.md`。確かめずに消すと未 push の commit を失う)。
+  本体の checkout が同じブランチなら、そちらも追い付かせる (repo が手順を定めていればそれに従う。無ければ `git -C <本体> fetch` の後に `git -C <本体> rebase`。`pull --rebase` は別の fetch と重なると止まる)
 - 共有 working tree に留まるなら `commit-with-pathspec.md` に従う。書き込み権限のエージェントを 2 体以上並行させるときは `parallel-write-agents-need-worktree-isolation.md`
 
 ## 他セッションからの問い合わせに答えるとき
@@ -140,7 +140,7 @@
 - **直したバグは「同じ間違いが別の場所にもある」前提で grep する**。テストで見つけたら production を、production で見つけたらテスト・別モジュールを見る。関数の契約変更 (返し方・シグネチャ) の呼び残しも同じ扱い
   - grep は直した行の字面ではなく**失敗の仕組み**で書く (SIGPIPE なら生産側を問わず `| grep -q` を探す)。字面で探すと、引数や生産側が違う同じ仕組みの変種を取りこぼす
 - **効果がなかった修正は必ず revert する**
-- 次の rule は `~/.claude/rules/` にある。新しい値・フラグ・経路を既存の呼び出しに通すなら `survey-receiver-guards-before-passing-new-values.md`。UI / デバイス / 環境の問題は `check-other-platform-reference.md` / `no-ios-simulator-verification.md`。Apple のプロジェクトの次の rule は `paths:` で Swift / Xcode のファイルを Read・Write・Edit したときだけ読み込まれる: UI 確認 (`no-osascript-for-ui-verification.md`)・xcodebuild 中の `swift build` / `swift test` (`no-concurrent-spm-build-during-xcodebuild.md`)・別の thread から呼ばれる callback (`swift-off-actor-callback-outside-actor.md`)・id だけで等しくなる型を SwiftUI の差分に使う (`swiftui-id-only-equatable-skips-redraw.md`)。**読み込まれていなければ、その作業の前に直接 Read する**
+- 次の rule は `~/.claude/rules/` にある。新しい値・フラグ・経路を既存の呼び出しに通すなら `survey-receiver-guards-before-passing-new-values.md`。UI / デバイス / 環境の問題は `check-other-platform-reference.md` / `no-ios-simulator-verification.md`。Apple のプロジェクトの次の rule は `paths:` で Swift / Xcode のファイルを Read・Write・Edit したときだけ読み込まれる: UI 確認 (`no-osascript-for-ui-verification.md`)・xcodebuild 中の `swift build` / `swift test` (`no-concurrent-spm-build-during-xcodebuild.md`)・別の thread から呼ばれる callback (`swift-off-actor-callback-outside-actor.md`)・id だけで等しくなる型を SwiftUI の差分に使う (`swiftui-id-only-equatable-skips-redraw.md`)・多数の view が要素ごとに読む状態 (`swiftui-observe-collection-per-element.md`)。**読み込まれていなければ、その作業の前に直接 Read する**
 
 ## レビュー方針
 

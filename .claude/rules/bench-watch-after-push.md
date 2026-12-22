@@ -65,7 +65,7 @@ paths:
    CI 実測ベースで追従させる。予算の根拠コメント (実測値・margin) も同時に更新する
    (追従漏れで master が赤くなった実例が bench.yml ヘッダにある)
 3. **flake の疑い (共有 runner の混雑)** → Bench だけ再実行 (workflow_dispatch / rerun)。
-   min-of-3 + 混雑補正 (startup の rel) を突き破る単発ノイズは稀なので、再実行でも赤なら
+   複数回の min (回数は `tests/run_bench.sh` の BENCH_RUNS) + 混雑補正 (startup の rel) を突き破る単発ノイズは稀なので、再実行でも赤なら
    flake と断定せず 1/2 に戻る
 
 ## watch の実務

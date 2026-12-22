@@ -88,3 +88,29 @@ skill `claude-assets-health` を 9666d8768 に対して全観点 (古い記述�
 - [x] Step 6 の claude-md-compact (2026-12-02): mutation-verify の rule から、ハーネスを書くときだけ要る 3 項目 (guard・判定式・サマリ行) を checklist の「ハーネスを書くとき」へ移した。
   global 層 110687 → 110315 字 (残り 685 字。目安の 2,000 字には届かない)。はじめ 6 項目を移したが、反証レビュー (opus) で
   クリーンビルド・実行件数・timeout は mutate-verify が守らないと分かり rule に戻した。残りを増やすには「スキルファイル参照」の表 (issue 414 で残すと決めた) か規範そのものを動かす必要がある
+
+## 追記: 2026-12-23 の再点検 (rule と CLAUDE.md だけ)
+
+fable のサブエージェント 1 体が、CLAUDE.md 2 本と rule を全部読んだ (skill・agent・hook が注入する文は対象外)。
+候補 11 件のうち 8 件を直し、3 件はユーザーに聞く。`claude -p` を起こす手順と `paths:` の発火は測り直していない。
+
+直した 8 件:
+
+- `verify-execution`: 狭い範囲の検査の後は CI を待て、という項が、CI の確認を後回しにしてよい dotfiles の決定と逆だった (`make test` が差の分だけになって、いつも当てはまるようになった)
+- `_claude/CLAUDE.md`: 本体を `pull --rebase` で追い付かせる記述。1216 の実測で、別の fetch と重なると止まる。
+  上の「却下・記録」の「本体の pull はスクリプトが中で同じ pull を打つ」は、スクリプトが fetch と rebase に分かれたので成り立たない
+- `_claude/CLAUDE.md`: worktree を消す前の確認が `&&` だけだった。push は rc=0 で空振りすることがある
+- `_claude/CLAUDE.md`: Swift のファイルで読み込まれる rule の一覧に `swiftui-observe-collection-per-element.md` が無かった
+- `tmux-probe`: kill-server は対話 TTY でも `bin/tmux` が拒否する
+- `bench-watch`: 「min-of-3」は今の回数と違う
+- `commit-with-pathspec`: 「下の節」が指す規範は上にある
+- `move-report-conclusions`: `tmp/` はセッションの終わりには消えない
+
+聞く 3 件: `git stash` の代わりに勧める「別ブランチにコミット」と、無断のブランチ作成の禁止 / CLAUDE.md を作るかの問いで、返事を待つか / skill の整合チェック 3 回に、typo だけの直しを含めるか
+
+却下 (再提起するなら、理由を崩す実測を添える):
+
+- Stop hook `ci-pushed-tip-check` が赤で止めるのは「CI の赤で止める仕組みは作らない」と逆: 後のユーザー決定 (2026-12-04) が hook の冒頭にある
+- `escalate-to-forge` の「必ず forge」と 5h 枠の警告での確認: 聞いてから起こす順で両立する
+- root の CLAUDE.md の「`やること` 系は 5 ファイル」: 日付つきの測定値
+- 参照の候補 14 件: 例のパス・別の repo・実在するもの
