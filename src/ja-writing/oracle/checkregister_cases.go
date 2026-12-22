@@ -172,8 +172,8 @@ func hookAgainCase() VisCase {
 	again("act.md")
 	setenv(f, "CLAUDE_PROJECT_DIR", f.dir("proj"))
 	writeArmed(f, "z1", "far.md", vSourceB, map[string]any{"host": "claude-code", "session_id": "s1", "status": "checked"})
-	f.op(Op{Kind: "restoreenv"})
 	again("far.md")
+	f.op(Op{Kind: "restoreenv"})
 	snapshot(f)
 	return f.done()
 }
