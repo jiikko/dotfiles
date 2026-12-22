@@ -210,8 +210,16 @@ func BenchmarkFinderRefilter(b *testing.B) {
 		rel.WriteString(words[rng.IntN(len(words))] + itoa(i%997) + exts[rng.IntN(len(exts))])
 		paths = append(paths, finderPath{rel: rel.String(), shown: rel.String()})
 	}
-	for _, q := range []string{"t", "tr", "mdl", "model", "Model", "zzzz"} {
-		b.Run(q, func(b *testing.B) {
+	deep := func(dir, ext string) []finderPath { // 全件が名前の末尾で一致する、長いパス
+		out := make([]finderPath, 0, cap(paths))
+		for i := range cap(out) {
+			p := dir + fmt.Sprintf("%06d", i) + ext
+			out = append(out, finderPath{rel: p, shown: p})
+		}
+		return out
+	}
+	run := func(name, q string, paths []finderPath) {
+		b.Run(name, func(b *testing.B) {
 			f := &finderState{active: true, paths: paths}
 			f.line.Insert(q)
 			b.ReportAllocs()
@@ -221,4 +229,9 @@ func BenchmarkFinderRefilter(b *testing.B) {
 			}
 		})
 	}
+	for _, q := range []string{"t", "tr", "mdl", "model", "Model", "zzzz"} {
+		run(q, q, paths)
+	}
+	run("deep-ascii", "go", deep(strings.Repeat("internal/component/", 10), ".go"))
+	run("deep-ja", "md", deep(strings.Repeat("日本語のフォルダ/", 4), ".md"))
 }

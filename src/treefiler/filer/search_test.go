@@ -249,7 +249,7 @@ func TestSearchClosesOnEmptyCtrlH(t *testing.T) {
 
 // ふるい (inOrder) は fuzzy が段を返す名前だけを通す: 食い違うと、/ の候補から一致が落ちるか、落とせるものを落とさない。
 func TestInOrderAgreesWithFuzzy(t *testing.T) {
-	alphabet := []string{"a", "b", "A", "B", "-", "/", ".", "Ⱥ", "ⱥ", "İ", "日", "\xff"}
+	alphabet := []string{"a", "z", "A", "Z", "-", "/", ".", "Ⱥ", "ⱥ", "İ", "日", "\xff"}
 	rng := rand.New(rand.NewPCG(7, 11))
 	word := func(max int) string {
 		s := ""

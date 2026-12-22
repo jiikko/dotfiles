@@ -173,11 +173,11 @@ func (f *finderState) match(p *finderPath) {
 		f.dirty = true
 		return
 	}
-	if !inOrder(p.shown, f.query) {
-		return // パスの全体に順に含まれない語は、名前にも含まれない (上限の 10 万件の大半を、位置を作る fuzzy 2 回に通さずに落とす)
-	}
+	// 🚨 ふるい (inOrder) を先にパスの全体へ 1 回だけ掛ける形にしない。名前で一致する候補でもパスを先頭から読むことになり、
+	// 長いパスや日本語のパスでは、ふるいが無いときより数倍遅い (BenchmarkFinderRefilter の deep-*)。
 	base := strings.LastIndexByte(p.shown, '/') + 1
-	if r, spans := fuzzy(p.shown[base:], f.query); r < rankNone {
+	if name := p.shown[base:]; inOrder(name, f.query) {
+		r, spans := fuzzy(name, f.query)
 		for i := range spans {
 			spans[i][0] += base
 			spans[i][1] += base
@@ -186,7 +186,8 @@ func (f *finderState) match(p *finderPath) {
 		f.dirty = true
 		return
 	}
-	if r, spans := fuzzy(p.shown, f.query); r < rankNone {
+	if inOrder(p.shown, f.query) {
+		r, spans := fuzzy(p.shown, f.query)
 		f.tiers[rankNone+r] = append(f.tiers[rankNone+r], finderHit{p: p, spans: spans})
 		f.dirty = true
 	}
