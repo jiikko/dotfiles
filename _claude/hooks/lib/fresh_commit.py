@@ -1,7 +1,7 @@
 """commit の後に走る hook が、いま作った commit と、それが変えたファイルを読む。
 
 commit の前 (PreToolUse) に対象を決めない: commit の種類 (stage・pathspec・-a・-i・-p) ごとに読む木が違い、`git add … && git commit` では
-まだ揃っていない時点を読む。commit の後に HEAD の commit の差分 (実際に入った中身) を読む。
+まだ揃っていない時点を読む。commit の後に、できた commit の差分 (実際に入った中身) を読む。
 見ない commit: merge・commit 以外で HEAD を作る操作 (cherry-pick・rebase・am)・FRESH_SECONDS より前のもの。
 """
 import os
@@ -9,7 +9,7 @@ import re
 import subprocess
 import time
 
-# reflog の先頭が commit で、この秒数より新しいときだけ「今の commit」とみなす (heredoc の本文の `git -C … commit` が行き先を足しても、
+# reflog の commit の行のうち、この秒数より新しいものだけを「今の commit」とみなす (heredoc の本文の `git -C … commit` が行き先を足しても、
 # その repo で今 commit していなければ何もしない)
 FRESH_SECONDS = 120
 

@@ -33,7 +33,7 @@ TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P) || exit 1; trap 'rm -rf "$TMP_ROOT"' EXI
 export JA_LINT_LOG="$TMP_ROOT/ja-lint.log"
 why_silent() { # 知らせが空のときに、hook が残した理由を出す
   [ -z "$1" ] || return 0
-  if [ -s "$JA_LINT_LOG" ]; then echo "  hook の記録:"; sed 's/^/    /' "$JA_LINT_LOG"; else echo "  hook の記録: なし (時間切れ・異常終了ではない)"; fi
+  if [ -s "$JA_LINT_LOG" ]; then echo "  hook の記録:"; sed 's/^/    /' "$JA_LINT_LOG"; else echo "  hook の記録: なし (依存やビルドが無い扱いか、hook ごと殺されたかを疑う)"; fi
 }
 
 # hook は依存を入れないので、先に手で 1 回打って入れておく (本番も同じ: 一度手で打てば入る)

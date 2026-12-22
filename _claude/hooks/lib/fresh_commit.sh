@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # commit の後に走る PostToolUse / PostToolUseFailure(Bash) の hook の入口。commit の呼び出しを見つけ、行き先の dir を集める
-# (そのうちどの repo の HEAD が「いま作った commit」かは lib/fresh_commit.py が決める)。
+# (そのうちどの repo のどれが「いま作った commit」かは lib/fresh_commit.py が決める)。
 #
 # 🚨 heredoc の本文を落としてから判定しない (lib/hook_io.sh の hook_strip_heredocs)。コメントの中の `<<EOF` を heredoc の始まりと読み、本物の
 #    `git commit` の行まで落とす。本文に書いた `git -C … commit` を呼び出しと読む誤りは、その repo の reflog が新しいときだけ表に出るので受け入れる
