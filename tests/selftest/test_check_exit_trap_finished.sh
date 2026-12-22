@@ -86,7 +86,9 @@ R="$WORK/repo"; mkdir -p "$R/scripts" "$R/deep/er"; cp "$CHECK" "$R/scripts/"
 unset CHECK_EXIT_TRAP_FILES
 run_repo() { RC=0; OUT="$("$R/scripts/check_exit_trap_finished.sh" 2>&1)" || RC=$?; }
 expect() { if [ "$RC" -eq 1 ] && [[ "$OUT" == *"$2"* ]]; then ok "$1"; else bad "$1: rc=$RC $OUT"; fi; }
-for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+# shellcheck source=bin/lib/git_location_env.sh
+. "$ROOT_DIR/bin/lib/git_location_env.sh"
+git_location_env_unset || { echo "✗ git の場所の環境変数を外せない"; exit 1; }
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_CEILING_DIRECTORIES="$WORK"
 run_repo; expect "git の外なら緑にしない" "git ls-files が失敗"
