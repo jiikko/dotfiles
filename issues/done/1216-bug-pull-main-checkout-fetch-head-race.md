@@ -41,4 +41,4 @@
 ## 残る制約
 
 - 本体の外 (他の repo の本体の checkout) で素の `git pull` を打つと、同じ競合で止まりうる。道具で直せるのはこのスクリプトを通る経路だけ
-- glogx の `u` / `p` (`src/glogx/external_commands.go` の pull) と `bin/mp` も `git pull --rebase` を lock なしで打つ。`~/dotfiles` で開いて打つと同じ文言で止まりうる (推論。再現していない)。どの repo でも使う画面の操作の挙動を変えることになるので、この issue では直していない
+- glogx の `u` / `p` (`src/glogx/external_commands.go` の pull) と `bin/mp` も `git pull --rebase` を lock なしで打つ。`~/dotfiles` で開いて打つと同じ文言で止まりうる (推論。再現していない)。どの repo でも使う画面の操作の挙動を変えることになるので、この issue では直していない → 1221 で直した

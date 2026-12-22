@@ -223,6 +223,192 @@ func TestPullRebaseWorksInPartialClone(t *testing.T) {
 	}
 }
 
+// pushFromOther は別の clone から branch へ 1 commit 積んで push する。
+func pushFromOther(t *testing.T, work, branch, file string) {
+	t.Helper()
+	base := filepath.Dir(work)
+	other := filepath.Join(base, "other-"+file)
+	gitIn(t, base, "clone", "-q", "-b", branch, filepath.Join(base, "origin.git"), other)
+	gitIn(t, other, "config", "user.email", "t@example.com")
+	gitIn(t, other, "config", "user.name", "t")
+	writeFileIn(t, other, file, "theirs\n")
+	gitIn(t, other, "add", file)
+	gitIn(t, other, "commit", "-q", "-m", "theirs "+file)
+	gitIn(t, other, "push", "-q", "origin", branch)
+}
+
+func headSubject(t *testing.T, work string) string {
+	t.Helper()
+	return strings.TrimSpace(gitIn(t, work, "log", "-1", "--format=%s"))
+}
+
+// 同じ checkout の別の fetch が FETCH_HEAD を書き換えて pull が止まったら、打ち直して通す。
+func TestPullRebaseRetriesWhenAnotherFetchRewritesFetchHead(t *testing.T) {
+	work := pullSandbox(t)
+	pushFromOther(t, work, "master", "m")
+	// 重なりを時間に頼らずに作る: pull の中の fetch が ref を更新する直前に、別の fetch が書く行を FETCH_HEAD へ足す。
+	// 2 回目の pull では更新する ref が無く、hook は何も足さない
+	ran := filepath.Join(filepath.Dir(work), "hook-ran")
+	writeHook(t, work, "reference-transaction", `[ "$1" = prepared ] && grep -q refs/remotes/ || exit 0
+: > '`+ran+`'
+printf "%s\t\tbranch 'other' of x\n" "$(git rev-parse HEAD)" >> "$(git rev-parse --git-dir)/FETCH_HEAD"`)
+
+	if err := runGitPullRebase(context.Background()); err != nil {
+		t.Fatalf("別の fetch と重なった pull が通らない: %v", err)
+	}
+	if _, err := os.Stat(ran); err != nil {
+		t.Fatal("前提: hook が走っていない (重なりを作れていない)")
+	}
+	if got := headSubject(t, work); got != "theirs m" {
+		t.Errorf("HEAD = %q", got)
+	}
+}
+
+func TestPullHitConcurrentFetch(t *testing.T) {
+	for out, want := range map[string]bool{
+		"fatal: Cannot rebase onto multiple branches.":                                        true,
+		"from the remote, but no such ref was fetched.":                                       true,
+		"merge: 0d80b6a - not something we can merge":                                         true,
+		"error: could not apply 0d80b6a... fix: Cannot rebase onto multiple branches で止まる":    false,
+		"CONFLICT (content): Merge conflict in a":                                             false,
+		"fatal: Could not read from remote repository.":                                       false,
+		"There is no tracking information for the current branch.":                            false,
+		"fatal: unable to access 'https://example.com/': Could not resolve host: example.com": false,
+	} {
+		if got := pullHitConcurrentFetch(out); got != want {
+			t.Errorf("pullHitConcurrentFetch(%q) = %v", out, got)
+		}
+	}
+}
+
+func writeHook(t *testing.T, work, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(work, ".git", "hooks", name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 今の branch だけでなく、ほかの branch の remote-tracking の ref と tag も更新する。fast-forward では post-merge hook が走る。
+func TestPullRebaseFastForwardUpdatesOtherRefsAndRunsPostMerge(t *testing.T) {
+	work := pullSandbox(t)
+	gitIn(t, work, "push", "-q", "origin", "HEAD:refs/heads/side")
+	gitIn(t, work, "fetch", "-q")
+	pushFromOther(t, work, "side", "s")
+	pushFromOther(t, work, "master", "m")
+	gitIn(t, filepath.Join(filepath.Dir(work), "other-m"), "push", "-q", "origin", "HEAD:refs/tags/v1")
+	marker := filepath.Join(filepath.Dir(work), "post-merge-ran")
+	writeHook(t, work, "post-merge", ": > '"+marker+"'")
+
+	if err := runGitPullRebase(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := headSubject(t, work); got != "theirs m" {
+		t.Errorf("HEAD = %q", got)
+	}
+	if got := strings.TrimSpace(gitIn(t, work, "log", "-1", "--format=%s", "origin/side")); got != "theirs s" {
+		t.Errorf("origin/side = %q (ほかの branch が更新されていない)", got)
+	}
+	if got := strings.TrimSpace(gitIn(t, work, "tag")); got != "v1" {
+		t.Errorf("tag = %q", got)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Error("post-merge hook が走っていない")
+	}
+}
+
+// remote で消えた branch を「pull できた」にしない (手元には古い remote-tracking の ref が残っている)。打ち直しは上限で終わり、
+// 失敗しても、ほかの branch の remote-tracking の ref は更新する。
+func TestPullRebaseFailsWhenUpstreamBranchIsGone(t *testing.T) {
+	work := pullSandbox(t)
+	base := filepath.Dir(work)
+	gitIn(t, work, "checkout", "-q", "-b", "side")
+	gitIn(t, work, "push", "-q", "-u", "origin", "side")
+	gitIn(t, filepath.Join(base, "origin.git"), "branch", "-D", "side")
+	pushFromOther(t, work, "master", "m")
+	count, script := filepath.Join(base, "fetches"), filepath.Join(base, "upload-pack.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho x >> '"+count+"'\nexec git-upload-pack \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, work, "config", "remote.origin.uploadpack", script)
+
+	err := runGitPullRebase(context.Background())
+	if err == nil {
+		t.Fatal("remote で消えた branch の pull が成功と出た")
+	}
+	if got := strings.TrimSpace(gitIn(t, work, "log", "-1", "--format=%s", "origin/master")); got != "theirs m" {
+		t.Errorf("origin/master = %q (ほかの branch が更新されていない)", got)
+	}
+	fetches, _ := os.ReadFile(count)
+	if got := strings.Count(string(fetches), "x"); got != pullAttempts {
+		t.Errorf("fetch の回数 = %d (上限 %d)", got, pullAttempts)
+	}
+}
+
+// remote が force-push で捨てた commit を、rebase.forkPoint=false の repo でも手元に残さない。
+func TestPullRebaseDropsCommitsRemovedByForcePush(t *testing.T) {
+	work := pullSandbox(t)
+	writeFileIn(t, work, "mine", "mine\n")
+	gitIn(t, work, "add", "mine")
+	gitIn(t, work, "commit", "-q", "-m", "mine")
+	other := filepath.Join(filepath.Dir(work), "other")
+	gitIn(t, filepath.Dir(work), "clone", "-q", filepath.Join(filepath.Dir(work), "origin.git"), other)
+	gitIn(t, other, "push", "-q", "-f", "origin", "HEAD~1:master")
+	gitIn(t, work, "config", "rebase.forkPoint", "false")
+
+	if err := runGitPullRebase(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(gitIn(t, work, "log", "--format=%s")); strings.Join(got, " ") != "mine b a" {
+		t.Errorf("log = %v (remote が捨てた c が残っている)", got)
+	}
+}
+
+// branch の remote が URL (gh pr checkout で取った fork の PR) だと remote-tracking の ref が無い。それでも pull できる。
+func TestPullRebaseWorksWhenRemoteIsURL(t *testing.T) {
+	work := pullSandbox(t)
+	gitIn(t, work, "config", "branch.master.remote", filepath.Join(filepath.Dir(work), "origin.git"))
+	pushFromOther(t, work, "master", "m")
+
+	if err := runGitPullRebase(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := headSubject(t, work); got != "theirs m" {
+		t.Errorf("HEAD = %q", got)
+	}
+}
+
+// submodule.recurse=true の repo では、pull が submodule の作業ツリーも更新する。
+func TestPullRebaseUpdatesSubmodulesWhenRecurse(t *testing.T) {
+	work := pullSandbox(t)
+	base := filepath.Dir(work)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
+	origin, sub := filepath.Join(base, "origin.git"), filepath.Join(base, "sub.git")
+	gitIn(t, base, "clone", "-q", "--bare", origin, sub)
+	gitIn(t, work, "submodule", "--quiet", "add", sub, "sub")
+	gitIn(t, work, "commit", "-q", "-m", "add sub")
+	gitIn(t, work, "push", "-q", "origin", "master")
+	other := filepath.Join(base, "other")
+	gitIn(t, base, "clone", "-q", "--recurse-submodules", origin, other)
+	for _, dir := range []string{filepath.Join(other, "sub"), other} {
+		gitIn(t, dir, "config", "user.email", "t@example.com")
+		gitIn(t, dir, "config", "user.name", "t")
+	}
+	writeFileIn(t, filepath.Join(other, "sub"), "n", "new\n")
+	gitIn(t, filepath.Join(other, "sub"), "add", "n")
+	gitIn(t, filepath.Join(other, "sub"), "commit", "-q", "-m", "n")
+	gitIn(t, filepath.Join(other, "sub"), "push", "-q", "origin", "HEAD:master")
+	gitIn(t, other, "commit", "-q", "-am", "bump sub")
+	gitIn(t, other, "push", "-q", "origin", "master")
+	gitIn(t, work, "config", "submodule.recurse", "true")
+
+	if err := runGitPullRebase(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "sub", "n")); err != nil {
+		t.Errorf("submodule の作業ツリーが更新されていない: %v", err)
+	}
+}
+
 // push が remote に先を越されて拒否されたとき、理由の行 (! [rejected]) を選び、u で pull する次の手を添える。
 // git の出力の 1 行目 (To <remote>) は理由にならない。
 func TestPushRejectedNamesTheReasonAndTheNextStep(t *testing.T) {

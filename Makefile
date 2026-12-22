@@ -109,9 +109,12 @@ clean-tmp:
 # 残りのキーをソートしてから pull する。設定変更の直後やセッション開始時には
 # 自動で書き戻さない。ほかのセッションが設定を変更していないときに実行する。
 # pull せずに正規化だけ行うには _claude/hooks/normalize-settings.sh --apply。
+# `git pull --rebase` にしない: 同じ checkout の別の fetch と重なると止まる (理由は scripts/pull_main_checkout.sh の冒頭)。
+# そのスクリプトも呼ばない: lockman は子を別のプロセスグループで起こすので、ssh が端末でパスフレーズを聞くと止まったままになる。
 pull:
 	@_claude/hooks/normalize-settings.sh --apply
-	@git pull --rebase
+	@git fetch
+	@git rebase
 
 # test-src (= go lint + test) を含める。test-go (テストのみ) にすると、
 # CI (_go-project.yml) と test-changed の src 腕は lint + test を回すため、部分実行の

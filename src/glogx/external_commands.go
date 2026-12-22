@@ -220,7 +220,7 @@ var runGitPullRebase = func(ctx context.Context) error {
 	// 🚨 検査は fetch の前の 1 回だけ。fetch の最中 (ネットワークの数秒) に別の端末で rebase を始めると、その rebase を
 	// pull のものと区別できず、pull が conflict すると後始末が abort しうる (2026-10-02 に指摘された。同じ repo で
 	// u を押した数秒のうちに手で rebase を始めた場合だけで、記録に留める)
-	out, err := noPromptGitCmd(ctx, "pull", "--rebase").CombinedOutput()
+	out, err := gitPullRebase(ctx)
 	if err == nil {
 		return nil
 	}
@@ -236,6 +236,44 @@ var runGitPullRebase = func(ctx context.Context) error {
 		}
 	}
 	return newGitOutputError(gitFailureLine(string(out)), out, err)
+}
+
+// pullAttempts は別の fetch と重なって止まった pull を打つ回数の上限 (最初の 1 回を含む)。
+const pullAttempts = 3
+
+// gitPullRebase は git pull --rebase を打ち、同じ checkout の別の fetch と重なって止まったときだけ打ち直す。
+//
+// 打ち直さずに済むように fetch と rebase へ分けることはしない。git pull と結果が変わる repo が多い:
+//   - remote で消えた branch: 手元に残った古い ref への rebase が成功し、pull できたように見える
+//   - branch の remote が URL (`gh pr checkout` で取った fork の PR): remote-tracking の ref が無く rebase できない
+//   - fast-forward: merge ではなく rebase になり、post-merge hook (git-lfs・husky) が走らない
+//   - submodule.recurse=true: submodule の作業ツリーが更新されない
+//   - rebase.forkPoint=false: remote が force-push で捨てた commit が手元に残る (pull はこの設定を見ない)
+//   - 途中で glogx を終える: checkout をする git が直接の子になって SIGKILL され、index.lock が残る
+func gitPullRebase(ctx context.Context) (out []byte, err error) {
+	for range pullAttempts {
+		out, err = noPromptGitCmd(ctx, "pull", "--rebase").CombinedOutput()
+		if err == nil || ctx.Err() != nil || !pullHitConcurrentFetch(string(out)) {
+			break
+		}
+	}
+	return out, err
+}
+
+// pullHitConcurrentFetch は、pull が別の fetch と重なって止まったときの文が出力にあるかを返す。git pull は fetch が書いた
+// .git/FETCH_HEAD を読み直して rebase 先を決めるので、間に書き換えられるとこのどれかで止まる。どれも commit と作業ツリーを
+// 変える前なので、打ち直してよい。「no such ref was fetched」は remote で消えた branch でも出る (そのときは打ち直しても同じ文で終わる)。
+func pullHitConcurrentFetch(out string) bool {
+	for l := range strings.Lines(out) {
+		l = strings.TrimSpace(l)
+		// 行の形で見る: 衝突した commit の件名 (`error: could not apply …`) に同じ文があっても拾わない
+		if strings.HasPrefix(l, "fatal: Cannot rebase onto multiple branches") ||
+			strings.HasPrefix(l, "from the remote, but no such ref was fetched") ||
+			strings.HasPrefix(l, "merge: ") && strings.HasSuffix(l, "not something we can merge") {
+			return true
+		}
+	}
+	return false
 }
 
 // rebaseInProgress は今の repo で rebase が途中で止まっているか (git dir の下に rebase-merge / rebase-apply があるか)。
