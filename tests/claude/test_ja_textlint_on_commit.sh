@@ -151,6 +151,8 @@ r=$(new_repo)
 ( cd "$r" && b=$(git symbolic-ref --short HEAD) && git checkout -q -b t && git commit -q --allow-empty -m t && git checkout -q "$b" && git commit -q --allow-empty -m m &&
   git merge -q --no-ff --no-commit t >/dev/null 2>&1; git commit -q -m '黙って合わせる' )
 run "$r" "git commit -m x"; quiet "merge の commit では出さない"
+( cd "$r" && git commit -q --amend -m '黙って合わせ直す' )
+run "$r" "git commit --amend -m x"; quiet "merge の commit を amend しても出さない"
 r=$(new_repo); printf '問題の無い件名\n' | commit_all "$r"
 run "$r" "git commit -m x"; quiet "当たりが無ければ何も出さない"
 
