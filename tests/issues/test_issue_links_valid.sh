@@ -11,6 +11,9 @@
 # 「issue を別の状態ディレクトリへ**移したせいで**本文のリンクが切れる」を止める。うっかり
 # 起きる典型形が対象で、意図的な迂回 (リンクを文字列連結で組む等) は相手にしない。
 #
+# 行番号で指す相対リンク (`x.sh#L17-L24`) も止める。指す先のコードが動くと、リンクは解決したまま別の行を指す。
+# commit に固定した GitHub の permalink は URL なので対象外 (行がずれない)
+#
 # ## 検出しない形 (意図的。ここに該当するものは review の責務)
 #
 #   - コードフェンス (``` 〜 ```) の中とインラインコード (`…`) の中 — 例示であって参照ではない。
@@ -18,6 +21,8 @@
 #     書式の説明)。これを検出すると「直せない指摘」が毎回出る
 #   - 外部 URL (`http://` 等) とアンカーのみ (`#…`)。`x.md#sec` のようなアンカー付きは
 #     **アンカーを落として** ファイルの実在を見る (書けば無検査になる穴を残さないため)
+#   - 拡張子の無いファイルへの切れリンク (行番号つきなら、拡張子が無くても行番号の側で止める)
+#   - リンクにしていない行番号 (`x.sh:17`)・小文字の `#l10`・参照形式 (`[a]: x.sh#L10`) の行番号
 #   - **symlink** (`-type f` が落とす)。`issues/next/` の claim がこれで、実体は issue ディレクトリ
 #     直下にある。symlink の置き場所を基準に解決すると全部切れて見える (実測 6 件が偽陽性)。
 #     next/ の健全性は tests/issues/test_next_links_valid.sh が別に検査している。
@@ -69,7 +74,8 @@ fi
 MIN_FILES=100
 MIN_LINKS=100
 
-# scan_files は stdin に 1 行 1 本で渡した md の各リンクを "OK|file|link" / "BAD|file|link" で出す
+# scan_files は stdin に 1 行 1 本で渡した md の各リンクを "OK|file|link" / "BAD|file|link" / "LINEREF|file|link" で出す
+# (LINEREF は行番号で指すリンク。同じリンクが OK か BAD としても出る)
 # (読めないファイルは "UNREADABLE|file|")。検査対象のリンクだけを抜く (コードフェンス / インラインコードを除く)。
 # 🚨 canary と本走査の**両方**がこの関数を通る。ここを直したら canary が落ちる
 # 全ファイルを 1 回の awk で読む。1 ファイルごとに dirname / awk / grep / sed を起こすと、
@@ -124,6 +130,13 @@ scan_files() {
         print FILENAME "\t" link
         t = substr(t, RSTART + RLENGTH)
       }
+      # 行番号つきは # を残して出す (上の行は # を落とすので、受け側が見分けられる)。上の形より広く取る:
+      # 拡張子の無いファイル (bin/land#L10) と、?plain=1 や題名の付いた形も拾う。「:」を除くので URL は当たらない
+      t = $0
+      while (match(t, /\]\([^):]*#L[0-9][^)]*\)/)) {
+        print FILENAME "\t" substr(t, RSTART + 2, RLENGTH - 3)
+        t = substr(t, RSTART + RLENGTH)
+      }
     }
   ' "${readable[@]}") || rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -132,7 +145,9 @@ scan_files() {
   [ -n "$hits" ] || return 0
   while IFS=$'\t' read -r f link; do
     [ -n "$link" ] || continue
-    if [ -e "${f%/*}/$link" ]; then
+    if [[ "$link" == *"#"* ]]; then
+      printf 'LINEREF|%s|%s\n' "$f" "$link"
+    elif [ -e "${f%/*}/$link" ]; then
       printf 'OK|%s|%s\n' "$f" "$link"
     else
       printf 'BAD|%s|%s\n' "$f" "$link"
@@ -161,6 +176,8 @@ cat > "$canary_dir/done/011-feat-canary.md" <<'CANARY'
 - フェンス判定が反転していたら、この先は全部読み飛ばされる: [after](../nonexistent-after.md)
 - .md 以外も見る: [script](../nonexistent.sh)
 - アンカー付きは落として見る: [anchor](../010-feat-target.md#section)
+- 行番号で指す: [lines](../010-feat-target.md#L17-L24) と、拡張子の無い [noext](../../bin/land#L10)
+- permalink は行がずれない: [permalink](https://github.com/o/r/blob/0123abc/x.sh#L15-L25)
 - 1 行に 2 つ: [ok2](../010-feat-target.md) と [bad2](nope-same-line.md)
 CANARY
 # 🚨 深さで絞らないことを canary で固定する (issues/epic/<name>/done/ は 4 段目。
@@ -176,8 +193,8 @@ printf '\377\376 [ok3](../../../010-feat-target.md)\n' > "$canary_dir/epic/x/don
 canary_out=$(find "$canary_dir" -name '*.md' -type f -print | sort | scan_files)
 canary_all=$(printf '%s' "$canary_out" | grep -c . || true)
 canary_bad=$(printf '%s' "$canary_out" | grep -c '^BAD|' || true)
-if [ "$canary_all" -ne 9 ]; then
-  printf '✗ canary で数えたリンクが 9 件でない (フェンス / インラインコード / 深さの扱いがずれている): %d (フェンス / インラインコードの除去がずれている)\n%s\n' \
+if [ "$canary_all" -ne 12 ]; then
+  printf '✗ canary で数えたリンクが 12 件でない (フェンス / インラインコード / 深さの扱いがずれている): %d (フェンス / インラインコードの除去がずれている)\n%s\n' \
     "$canary_all" "$canary_out" >&2
   exit 1
 fi
@@ -188,6 +205,12 @@ if [ "$canary_bad" -ne 5 ] ||
   ! grep -q '^BAD|.*|nope-same-line.md$' <<< "$canary_out" ||
   ! grep -q '^BAD|.*|\.\./\.\./\.\./nonexistent-deep.md$' <<< "$canary_out"; then
   printf '✗ canary の判定が想定と違う (切れている 5 件だけを検出するはず):\n%s\n' "$canary_out" >&2
+  exit 1
+fi
+
+if [ "$(grep '^LINEREF|' <<< "$canary_out")" != "LINEREF|$canary_dir/done/011-feat-canary.md|../010-feat-target.md#L17-L24
+LINEREF|$canary_dir/done/011-feat-canary.md|../../bin/land#L10" ]; then
+  printf '✗ canary の行番号つきのリンクの判定が想定と違う (2 件だけを検出するはず):\n%s\n' "$canary_out" >&2
   exit 1
 fi
 
@@ -211,6 +234,16 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
     rm -rf "$deep_dir"; exit 1
   fi
   rm -rf "$deep_dir"
+
+  # 行番号つきのリンクの対照: 切れリンクは無く、行番号で指すリンクだけがある fixture
+  lineref_dir=$(mktemp -d)
+  : > "$lineref_dir/010-feat-target.md"
+  printf '[lines](010-feat-target.md#L3)\n' > "$lineref_dir/011-feat-lineref.md"
+  if ISSUE_LINKS_SELFTEST=1 "$0" "$lineref_dir" >/dev/null 2>&1; then
+    printf '✗ 行番号で指すリンクを合格にしている\n' >&2
+    rm -rf "$lineref_dir"; exit 1
+  fi
+  rm -rf "$lineref_dir"
 
   # 0 件の対照: 対象が 1 件も無いのを合格にしていないか (抽出が壊れたときの形)
   empty_dir=$(mktemp -d)
@@ -237,7 +270,7 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
   clean_dir=$(mktemp -d)
   mkdir -p "$clean_dir/done"
   : > "$clean_dir/010-feat-target.md"
-  printf '[ok](../010-feat-target.md)\n' > "$clean_dir/done/011-feat-ok.md"
+  printf '[ok](../010-feat-target.md) [節](../010-feat-target.md#section)\n' > "$clean_dir/done/011-feat-ok.md"
   if ! ISSUE_LINKS_SELFTEST=1 "$0" "$clean_dir" >/dev/null 2>&1; then
     printf '✗ 陰性対照が赤になった (正しいリンクを落としている)\n' >&2
     rm -rf "$clean_dir"; exit 1
@@ -272,6 +305,7 @@ files=$(find "$issues_dir" -name '*.md' -type f -print | sort) ||
 file_count=$(printf '%s' "$files" | grep -c . || true)
 
 bad=0
+linerefs=0
 checked_links=0
 while IFS= read -r hit; do
   [ -n "$hit" ] || continue
@@ -280,6 +314,9 @@ while IFS= read -r hit; do
     BAD\|*)
       printf '✗ リンクが解決しない: %s\n' "${hit#BAD|}" >&2
       bad=$((bad + 1)) ;;
+    LINEREF\|*)
+      printf '✗ 行番号で指すリンク: %s\n' "${hit#LINEREF|}" >&2
+      linerefs=$((linerefs + 1)) ;;
     UNREADABLE\|*)
       printf '✗ ファイルを読めない (判定不能。合格にはしない): %s\n' "${hit#UNREADABLE|}" >&2
       bad=$((bad + 1)) ;;
@@ -305,7 +342,11 @@ if [ "$bad" -gt 0 ]; then
     "$bad" "$file_count" "$checked_links" >&2
   printf '  直し方: リンクは**そのファイルの位置**からの相対で書く。issues/done/NNN.md から\n' >&2
   printf '  _claude/rules/x.md を指すなら ../../_claude/rules/x.md (issues/epic/<name>/done/ なら 4 段)\n' >&2
-  exit 1
 fi
-printf '✓ issue の相対リンク: md %d 本 / リンク %d 本を検査、切れなし (%s)\n' \
+if [ "$linerefs" -gt 0 ]; then
+  printf '✗ 行番号で指す相対リンク: %d 件 (コードが動くと別の行を指す)\n' "$linerefs" >&2
+  printf '  直し方: #L<行> を外し、リンクの文に関数・節の名前を書く。その時点の行を残すなら commit に固定した GitHub の permalink にする\n' >&2
+fi
+[ "$bad" -eq 0 ] && [ "$linerefs" -eq 0 ] || exit 1
+printf '✓ issue の相対リンク: md %d 本 / リンク %d 本を検査、切れ・行番号つきなし (%s)\n' \
   "$file_count" "$checked_links" "$issues_dir"
