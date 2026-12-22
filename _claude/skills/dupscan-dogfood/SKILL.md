@@ -62,7 +62,7 @@ skill dupscan の 1〜4 節に従う。**grep より先に dupscan を試す場�
 - 寄せるときは skill dupscan の 4 節 (ドメインの境界) を先に確かめる。
 - **テストの helper に寄せるときは、手書きの写しを grep でも探す**。`sweep` の節 5 は Go の `Test…` 関数の中を見ず、本体が文 1 個の関数 (`if err := os.WriteFile(…); err != nil { t.Fatal(err) }` の helper など) も寄せる先として見ない。
   写しが一番多いのはテスト関数の中なので、helper の本体の呼び出し (`os.WriteFile`・`os.ReadFile` など) で grep する (2026-10-29 の treefiler: 寄せた 6 か所のうち 5 か所が Test 関数の中、1 か所は文 1 個の helper への寄せで、どれも節 5 に出なかった。issue 965 の F1)。grep に戻した回数と理由は 2 節で記録する
-- **タスクの変更を commit する前に、その repo の全体の検査を回す** (dotfiles ならルートの `make test`。test-lint・test-runtime・test-src を含む)。直した module の `test` / `lint` と `make test-lint` だけで代えない
+- **タスクの変更を commit する前に、その repo の root の検査を回す** (dotfiles ならルートの `make test`。`test-lint` と、差に関係するテスト・変えた module とそれを使う module の検査を回す)。直した module の `test` / `lint` と `make test-lint` だけで代えない
   (2026-10-29 の treefiler では、それだけで commit と push を済ませ、ルートの `make test` を後から回した)。
   規約で実行を禁じた検査 (iOS のシミュレータのテストなど) はビルドまで回し、実行はユーザーに委ねると報告に書く
 - **既存の fixture・helper に寄せるときは、本体が同じに見えても、省略したときの値と副作用が同じかを確かめてから置き換える**。今回、IA / PikPak の接続は fixture が指定なしで使う endpoint が違い (`https://mypikpak.com/webdav` と `PikPakWebDAVProviderConfig.defaultEndpointString`)、`makeBrowserUseCase()` は `InMemoryFileWriter` を足すが private の方は `StorageBrowserUseCase` を引数なしで作ったときの `UnsupportedFileWriter` だった。違うなら引数を明示して挙動を保つ (置き換えて緑でも、省略したときの値が違うと検査していたものが変わる)。

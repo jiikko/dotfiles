@@ -718,7 +718,7 @@ test-lint:
 
 # Go プロジェクトの静的解析とテスト。実体は各ディレクトリの Makefile の lint / test
 # ターゲットに閉じており、ここはそれへ委譲するだけ (ローカルのコミット前検証用。root の
-# `make test` に test-go を含める = Go テストの漏れ防止)。CI ではプロジェクトごとの専用
+# `make test-full` に test-go を含める = Go テストの漏れ防止)。CI ではプロジェクトごとの専用
 # workflow (.github/workflows/src_*.yml、paths filter 付き) が同じ lint / test を回す。
 # 各 src_*.yml は再利用 workflow _go-project.yml を呼ぶだけの薄い caller。
 # どちらも Go 未インストール環境では skip する。Go プロジェクトを追加したら
@@ -819,7 +819,7 @@ test-go:
 	@+$(call run_go_projects,test)
 
 # src/ 配下の全プロジェクトを lint + test 一括で回す集約ターゲット (人間の選択実行用)。
-# root の `make test` もこれを含む (test-lint + test-runtime + test-src)。src/ だけを触った後は、これ 1 発で
+# root の `make test-full` もこれを含む (test-lint + test-runtime + test-src)。src/ だけを触った後は、これ 1 発で
 # CI (src_*.yml の lint / test 両 job) と揃う。各 src の lint は scripts/go_module_graph.sh (go mod tidy -diff / go list -m all) も回す。
 # 🚨 ここも集約。prerequisite に並べると lint の失敗で test が走らない
 test-src:

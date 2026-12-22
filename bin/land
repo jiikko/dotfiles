@@ -220,7 +220,7 @@ if [ "$n_own0" -gt 0 ]; then
       1)
         printf '%s\n' "$vout" >&2
         die "push する木 (${mytree:0:9}) を、最後に緑で終わった検査が見ていない。worktree で make test を回してから打ち直す
-  (make test は差に関係するテストだけを回す。回した後に origin/$branch との分岐点が変わった (rebase した) なら回し直す。全部を回すなら make test-full)。
+  (make test は差に関係するテストだけを回す。回した後に、文書 (issues/ の md) 以外の commit が入った origin/$branch へ rebase したなら回し直す。全部を回すなら make test-full)。
   (代わりの組の記録も数える: make test-lint test-unused-excluding-tests test-dupscan-gate と、変えた Go の module とそれを replace で使う module ごとに make test-module M=src/<m>)。
   検査を回さずに push するなら --untested '<理由>' (何も push していない)" 1
         ;;

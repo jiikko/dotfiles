@@ -59,7 +59,7 @@ Claude Code で package を探すときは [PACKAGES.md](PACKAGES.md) を引く�
    go build / go test / golangci-lint では落ちず、ここでだけ落ちる (replace は依存元へ伝わらない。issue 787)。呼び忘れは `test-go-project-lanes` が落とす
 2. **`go.mod` と `go.sum` をプロジェクト直下に置く** (登録作業は無い。依存が無くても `go.sum` は空のファイルを置く)
    root [Makefile](../Makefile) の `GO_PROJECT_DIRS` は `src/*/go.mod` の存在で自動発見する
-   (issue 080)。ローカルの `make test`（コミット前検証）に自動で組み込まれる。`go.sum` は CI のキャッシュの復元に使うので、
+   (issue 080)。ローカルの `make test-full` と、そのプロジェクトを変えた差の `make test`（コミット前検証）に自動で組み込まれる。`go.sum` は CI のキャッシュの復元に使うので、
    無いと CI の Lint (`test-go-project-lanes`) が落ちる (issue 641 で漏らした)
 3. **`.github/workflows/src_<name>.yml` を作成**
    paths filter 付きの専用 workflow で lint / test を回す（プロジェクトに触れた push だけで起動）。
@@ -93,7 +93,7 @@ Claude Code で package を探すときは [PACKAGES.md](PACKAGES.md) を引く�
   (golangci-lint 自身はどれもエラーにせず、共通の linter が気づかないうちに消える)。lint は `make -C src/<module> lint` (モジュールの根) から起動する。
   🚨 素の `golangci-lint run` やエディタの連携は合成を通らず、親の `src/.golangci.yml` (共通の塊) だけを読む (差分の除外も depguard も適用されない)。
   合成の規則 (map は再帰的に合わせる・一覧はベースの後に差分の新しい要素・鍵の並びは固定) は script の冒頭、
-  規則のテストは `tests/selftest/test_golangci_config.sh`。`allow-parallel-runners: true` (root の `make test` が全プロジェクトの lint を並列に回すため) と
+  規則のテストは `tests/selftest/test_golangci_config.sh`。`allow-parallel-runners: true` (root の `make test-full` が全プロジェクトの lint を並列に回すため) と
   `relative-path-mode: gomod` (設定をモジュールの外のファイルで渡すと除外のパスの基準がずれるため) は共通の塊が持ち、`tests/selftest/test_golangci_parallel_runners.sh` が
   合成した結果で見る。カスタム lint は任意で、実例は glogx
 - **tuikit を使う module (go.mod に `src/tuikit` を持つもの) は、x/ansi と bubbletea を tuikit と同じバージョンにし、`.golangci.local.yml` の forbidigo に折り返しの禁止 `^ansi\.(Hardwrap|Wrap|Wordwrap)$` を入れる**（`tests/scripts/test_tuikit_consumers_aligned.sh` がずれを落とす。issue 603）。新しく tuikit を使う module を切るときも同じ
