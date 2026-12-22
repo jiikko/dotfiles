@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"glogx/internal/app"
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
 	"glogx/internal/statusview"
@@ -135,7 +134,8 @@ func TestCIPollNewChainStartsAtBaseInterval(t *testing.T) {
 // 追っているコミットの全部を長く追い続けている間だけ間隔を延ばす。1 つでも追い始めたばかりなら元の間隔。
 func TestCIPollSlowsDownWhenEveryTargetIsFollowedLong(t *testing.T) {
 	got := captureCIPollDelays(t)
-	now := fakeClock(t)
+	now := time.Unix(1000, 0)
+	testenv.StubClockFrom(t, &now)
 	m := newTestBrowse(t, 2, map[string]gitdata.CIState{}, nil)
 	m.statuses = map[string]gitdata.CIState{m.commits[1].SHA: gitdata.StatePending}
 	tick := func() time.Duration {
@@ -144,11 +144,11 @@ func TestCIPollSlowsDownWhenEveryTargetIsFollowedLong(t *testing.T) {
 		return (*got)[len(*got)-1]
 	}
 	m.ensureCIPoll()
-	*now = now.Add(ciFollowLongAfter)
+	now = now.Add(ciFollowLongAfter)
 	if d := tick(); d != ciPollInterval {
 		t.Errorf("ちょうど %v の間隔 = %v, want %v", ciFollowLongAfter, d, ciPollInterval)
 	}
-	*now = now.Add(time.Second)
+	now = now.Add(time.Second)
 	if d := tick(); d != ciPollLongInterval {
 		t.Errorf("%v を超えた後の間隔 = %v, want %v", ciFollowLongAfter, d, ciPollLongInterval)
 	}
@@ -185,11 +185,12 @@ func TestCIPollReturnsToBaseIntervalAfterPushAndRerun(t *testing.T) {
 	for name, act := range cases {
 		t.Run(name, func(t *testing.T) {
 			got := captureCIPollDelays(t)
-			now := fakeClock(t)
+			now := time.Unix(1000, 0)
+			testenv.StubClockFrom(t, &now)
 			m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
 			m.statuses = statusesFor(m, gitdata.StatePending)
 			m.ensureCIPoll()
-			*now = now.Add(ciFollowLongAfter + time.Second)
+			now = now.Add(ciFollowLongAfter + time.Second)
 			m.Update(ciPollMsg{gen: m.ciPollGen})
 			m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
 			stale := m.ciPollGen
@@ -221,14 +222,4 @@ func captureCIPollDelays(t *testing.T) *[]time.Duration {
 	}
 	ciPollFetch = func(gitdata.Repo, []string, func(gitdata.CIBatch, *gitdata.GHError) tea.Msg) tea.Cmd { return nil }
 	return got
-}
-
-// fakeClock は app.TimeNow を差し替え、進めるための時刻を返す。
-func fakeClock(t *testing.T) *time.Time {
-	t.Helper()
-	orig := app.TimeNow
-	t.Cleanup(func() { app.TimeNow = orig })
-	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	app.TimeNow = func() time.Time { return now }
-	return &now
 }

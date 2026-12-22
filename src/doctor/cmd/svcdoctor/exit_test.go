@@ -88,4 +88,11 @@ func TestSvcEmitCountsSanitizerDropsAsUndiagnosed(t *testing.T) {
 	if !strings.Contains(out.String(), "制御文字") {
 		t.Errorf("落としたことが出力に残っていない: %q", out.String())
 	}
+	out.Reset()
+	if got := emit(rep, true, &out, &errBuf); got != exitcode.Undiagnosed {
+		t.Errorf("-json で落とした対象があるのに rc=%d (want %d)", got, exitcode.Undiagnosed)
+	}
+	if s := errBuf.String(); !strings.Contains(s, "制御文字") || strings.Count(s, "\n") != 1 {
+		t.Errorf("-json の rc=2 の理由が stderr に 1 行で出ていない: %q", s)
+	}
 }

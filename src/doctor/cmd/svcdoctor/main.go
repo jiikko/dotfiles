@@ -64,7 +64,7 @@ func emit(rep svc.Report, jsonOut bool, stdout, stderr io.Writer) int {
 	// 🚨 終了コードは**人が見た内容**から決める (diskdoctor 側の emit と同じ理由)。
 	// 無害化は名前に制御文字を含む Finding を落とし、その件数を DirErrs に残す。svcExitCode は
 	// DirErrs を見て「診断できず」へ倒すので、落としたことが終了コードにも出る。
-	// 🚨 -json は生の Report (encoder が escape する。機械の読み手から何も欠けない)。
+	// 🚨 -json は生の Report (encoder が escape する。機械の読み手から何も欠けない)。落とした理由は JSON に現れないので stderr に出す。
 	disp := svc.SanitizeForDisplay(rep)
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
@@ -72,6 +72,9 @@ func emit(rep svc.Report, jsonOut bool, stdout, stderr io.Writer) int {
 		if err := enc.Encode(rep); err != nil {
 			_, _ = fmt.Fprintln(stderr, "svcdoctor:", err)
 			return exitcode.EnvFailure
+		}
+		for _, e := range disp.DirErrs[len(rep.DirErrs):] {
+			_, _ = fmt.Fprintln(stderr, "svcdoctor:", e)
 		}
 	} else {
 		_, _ = fmt.Fprint(stdout, svc.Format(disp)) // Format 側の関門は冪等 (二度通しても同じ)
