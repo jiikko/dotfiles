@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# issue の番号を数える関数 (issue_next_number.sh・issue_number_drafts.sh が source する)。cwd は repo の root。
+# issue の番号を数える・引く関数 (issue_next_number.sh・issue_number_drafts.sh・repo_issue_tools.sh が source する)。cwd は repo の root。
 #
 # 番号はファイル名の先頭の「3 桁以上の数字 + - + 英字 (種別)」。既存の 3 桁も引き続き数える。
 # 🚨 「-」の後の英字まで見る: 日付で始まる記録 (`2026-02-20-….md`。issues/ の下に置く repo がある) を番号 2026 と読まない。
@@ -9,6 +9,19 @@
 # issue_format_new_number <10 進の番号>: 新規採番は最低 4 桁にゼロ埋めする。
 issue_format_new_number() {
   printf '%04d\n' "$1"
+}
+
+# issue_find_by_number <dir> <NNN>: <dir> の下 (深さを切らない) で、番号が <NNN> と同じ数の issue (`<番号>-*.md`) のパスを 1 行ずつ出す。
+# 新規は 4 桁にゼロ埋めし既存の 3 桁は変えないので、316 と 0316 を同じ番号として扱う。数に直さず先頭の 0 を除いた字面で比べる (桁が多くても折り返さない)
+issue_find_by_number() {
+  local want="${2#"${2%%[!0]*}"}" m lead
+  while IFS= read -r -d '' m; do
+    lead="${m##*/}"
+    lead="${lead%%-*}"
+    case "$lead" in '' | *[!0123456789]*) continue ;; esac
+    lead="${lead#"${lead%%[!0]*}"}"
+    if [ "$lead" = "$want" ]; then printf '%s\n' "$m"; fi
+  done < <(find "$1" -type f -name '[0123456789]*-*.md' -print0)
 }
 
 # issue_default_ref: ref を渡さないときに数える ref (origin/HEAD が指すブランチ。無い・指す先が消えているなら origin/master)。
