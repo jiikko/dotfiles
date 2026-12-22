@@ -34,6 +34,13 @@ expect_wrap test-unused-excluding-tests test-unused-excluding-tests scripts/chec
 expect_wrap test-dupscan-gate test-dupscan-gate '$(MAKE)'
 grep -qE '^test-dupscan-gate-run:' "$MK" || { printf '✗ test-dupscan-gate が包む test-dupscan-gate-run が Makefile に無い\n'; fail=1; }
 expect_wrap test-module 'module:$(patsubst ./%,%,$(patsubst %/,%,$(M)))' '$(MAKE)'
+# 差に関係するテストだけを回す本体は、label を自分で決めるので run-scoped で包む
+checked=$((checked + 1))
+if grep -qF 'verified_trees.sh run-scoped -- env MAKE="$(MAKE) --no-print-directory" ./scripts/test_scoped.sh' <<<"$(sed -n '/^test-scoped-guarded:/,/^$/p' "$MK")"; then
+  printf '✓ test-scoped-guarded: run-scoped -- scripts/test_scoped.sh\n'
+else
+  printf '✗ test-scoped-guarded: verified_trees.sh run-scoped -- で scripts/test_scoped.sh を包んでいない\n'; fail=1
+fi
 # test-lint の並べた target が 1 つ以上あり、どれも Makefile の target であること (語が繋がると存在しない target になる)
 targets=$(sed -n '/^test-lint:/,/^$/p' "$MK" | grep -F 'run_make_targets_parallel.sh' | sed -E 's/.*run_make_targets_parallel\.sh //')
 n=0

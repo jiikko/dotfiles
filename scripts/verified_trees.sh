@@ -2,10 +2,17 @@
 # verified_trees.sh — 検査が緑で終わったときに、その run が見ていた作業ツリー全体の木を記録し、bin/land が push する木と照合する。
 #
 #   verified_trees.sh run <label> -- <cmd...>   # cmd を回す。rc=0 で、走っている間に作業ツリーが変わっていなければ木を記録する。rc は cmd の rc
+#   verified_trees.sh run-scoped -- <cmd...>    # cmd を回す。label は cmd が決める (下の「label を cmd が決める run」)。rc は cmd の rc
 #   verified_trees.sh tree                      # 今の作業ツリー全体の木 (tracked と untracked。tmp/ と ignored を除く) を出す
 #   verified_trees.sh check <tree> <base>       # <tree> が検査済みかを判定する (bin/land が使う。下の「判定」)。rc=0 = 検査済み / 1 = 未検査 / 2 = 判定できない
 #
-# いつ使う: 直接打つことは無い。root の Makefile (test・test-lint・test-unused-excluding-tests・test-dupscan-gate・test-module) が run で包み、bin/land が check を呼ぶ。
+# いつ使う: 直接打つことは無い。root の Makefile (test-full・test-lint・test-unused-excluding-tests・test-dupscan-gate・test-module) が run で、
+#   test-scoped (差に関係するテストだけ) が run-scoped で包み、bin/land が check を呼ぶ。
+#
+# label を cmd が決める run (run-scoped): 何を回したかは cmd (scripts/test_scoped.sh) が走ってから決まるので、cmd が
+#   環境変数 VERIFIED_TREES_RECORD のファイルに「<label><TAB><選んだときの木>」を 1 行書く。label は `test-scope:<起点の木>`
+#   (起点からその木までの差に関係するテストが緑) か `test` (全部を回した)。記録しないもの: cmd が何も書かなかった run (差が空・
+#   選んだテストが全部 skip)・形の違う label・`test-scope:` なのに木が書かれていないか、検査の前に取った木と違う run。
 #
 # 記録の置き場: git の共通 dir の verified-trees (worktree をまたいで読む)。1 行 = <tree>\t<label>\t<epoch>\t<worktree>。
 #   古い行は 4000 行を超えたら後ろの 2000 行に詰める。記録を書けなくても、git の外で回しても、cmd の rc は変えない (warn を出す)。
@@ -18,11 +25,13 @@
 #
 # 判定 (check):
 #   1. <tree> に label `test` の記録がある → 検査済み
+#   1.5 <tree> に label `test-scope:<base の木>` の記録がある → 検査済み (<base> からの差に関係するテストを、その木で回して緑だった)。
+#      <base> が違う記録は数えない (別の起点からの差で選んだテストは、この差に関係するテストと同じとは限らない)
 #   2. 代わりの組 (memory の「root の make test が重いときの組」): <base> からの差に Go の module (src/<m>/go.mod を持つ dir) の変更が 1 つ以上あり、
 #      module の外の差が文書だけで、<tree> に `test-lint`・`test-unused-excluding-tests`・`test-dupscan-gate` と、要る module ごとの `module:src/<m>` が全部ある → 検査済み。
 #      test-runtime の中で Go を動かすテスト (tests/glogx/・tests/pro-con/ の e2e など) はこの組では回らない (make test でだけ見る。memory が許した組の射程)
 #      要る module = 変えた module と、go.mod の replace (`=> ../<m>`) でそれを使う module (辿った先も)。消した module の中の差は module の外の差に数える
-#   3. 1 か 2 を満たす記録の木 R のどれか (新しい方から 50 本) と <tree> の差が文書だけ → 検査済み
+#   3. 1・1.5・2 のどれかを満たす記録の木 R のどれか (新しい方から 50 本) と <tree> の差が文書だけ → 検査済み
 #   どれも無ければ、最後に 1 を満たした木との差のファイルを出して rc=1。
 #
 # 文書だけとみなすパス (DOC_RE): issues/ の md・.keep・audit-log (pre-push と CI の Issues が見る。md 以外は issues.yml が落とす形と揃える)。
@@ -157,10 +166,20 @@ doc_only() {
 }
 
 case "${1:-}" in
-  run)
-    label=${2:-}
-    [ -n "$label" ] && [ "${3:-}" = -- ] && [ $# -ge 4 ] || die "使い方: verified_trees.sh run <label> -- <cmd...>" 64
-    shift 3
+  run | run-scoped)
+    mode=$1
+    rec=""
+    if [ "$mode" = run ]; then
+      label=${2:-}
+      [ -n "$label" ] && [ "${3:-}" = -- ] && [ $# -ge 4 ] || die "使い方: verified_trees.sh run <label> -- <cmd...>" 64
+      shift 3
+    else
+      [ "${2:-}" = -- ] && [ $# -ge 3 ] || die "使い方: verified_trees.sh run-scoped -- <cmd...>" 64
+      shift 2
+      label="差に関係するテスト"
+      rec=$(mktemp "${TMPDIR:-/tmp}/verified-trees-record.XXXXXX") || rec=""
+      trap '[ -z "$rec" ] || rm -f "$rec"' EXIT
+    fi
     before="" pre=""
     if (repo_init); then
       before=$("$self_dir/tree_fingerprint.sh" print 2>/dev/null) || before=""
@@ -169,8 +188,26 @@ case "${1:-}" in
       if [ -n "$pre" ] && ! "$self_dir/tree_fingerprint.sh" check "$before" >/dev/null 2>&1; then pre=""; fi
     fi
     rc=0
-    (cd "$orig" && "$@") || rc=$?
+    # run のときは空で渡す (外から残った値のファイルへ、包まれた cmd が書かないように)
+    (cd "$orig" && export VERIFIED_TREES_RECORD="$rec" && "$@") || rc=$?
     [ "$rc" -eq 0 ] || exit "$rc"
+    want_tree=""
+    if [ "$mode" = run-scoped ]; then
+      wrote=""
+      [ -z "$rec" ] || wrote=$(head -1 "$rec" 2>/dev/null) || wrote=""
+      # 書かなかった run は、cmd が記録しないと決めた run (理由は cmd が出している)
+      [ -n "$wrote" ] || exit 0
+      label=${wrote%%$'\t'*}
+      case "$wrote" in *$'\t'*) want_tree=${wrote#*$'\t'} ;; esac
+      if ! grep -qE '^(test|test-scope:[0123456789abcdef]{40,64})$' <<<"$label"; then
+        warn "緑だが、cmd が書いた label の形が違う ($label) ので、木を記録しない"
+        exit 0
+      fi
+      if [ "$label" != test ] && [ -z "$want_tree" ]; then
+        warn "$label は緑だが、テストを選んだときの木が書かれていないので、木を記録しない"
+        exit 0
+      fi
+    fi
     # make が検査を回さずに緑を返すフラグ (-n・-t・-q は `+` の行だけを走らせ、-i は失敗を無視する。-e は環境の値で変数を上書きする) と、
     # 命令行で変数を上書きした make (TEST_SHARD=1/2・GO_PROJECT_DIRS:=…) は記録しない。M (test-module の対象) だけは label に入っている。
     # GNU Make 3.81 の MAKEFLAGS は `sn -- M=x` / ` -ni` / ` - --jobserver-fds=3,4 -j` / (フラグが無いと `--` も無く) `M=x X=1` の形。
@@ -205,6 +242,10 @@ case "${1:-}" in
       warn "$label は緑だが、走っている間に作業ツリーが変わったか、前の木か指紋を取れなかったので、木を記録しない"
       exit 0
     fi
+    if [ -n "$want_tree" ] && [ "$want_tree" != "$pre" ]; then
+      warn "$label は緑だが、テストを選んだときの木 (${want_tree:0:9}) が検査の前に取った木 (${pre:0:9}) と違うので、木を記録しない"
+      exit 0
+    fi
     append "$pre" "$label" || warn "$label は緑だが、木を記録できなかった ($log)。bin/land はこの木を未検査とみなす"
     exit 0
     ;;
@@ -220,6 +261,8 @@ case "${1:-}" in
     git cat-file -e "$tree^{tree}" 2>/dev/null || die "木が無い: $tree"
     git cat-file -e "$base^{tree}" 2>/dev/null || die "基点が無い: $base"
     if has "$tree" test; then echo "検査済み: make test が緑だった木"; exit 0; fi
+    scope="test-scope:$(git rev-parse -q --verify "$base^{tree}")"
+    if has "$tree" "$scope"; then echo "検査済み: 分岐点からの差に関係するテストが緑だった木"; exit 0; fi
     if alt_ok "$tree" "$base"; then echo "検査済み: 代わりの組 (test-lint・test-unused-excluding-tests・test-dupscan-gate・変えた module とそれを使う module) が緑だった木"; exit 0; fi
     # 緑の記録のある木との差が文書だけか。新しい順に 50 本まで見る (記録の木は gc で消えうるので、読めないものは飛ばす)
     n=0
@@ -227,11 +270,11 @@ case "${1:-}" in
       [ -n "$r" ] || continue
       n=$((n + 1)); [ "$n" -le 50 ] || break
       git cat-file -e "$r^{tree}" 2>/dev/null || continue
-      if { has "$r" test || alt_ok "$r" "$base"; } && doc_only "$r" "$tree"; then
+      if { has "$r" test || has "$r" "$scope" || alt_ok "$r" "$base"; } && doc_only "$r" "$tree"; then
         echo "検査済み: 緑だった木 (${r:0:9}) との差が文書だけ"
         exit 0
       fi
-    done < <({ trees_with test; trees_with test-lint; } | awk '!seen[$0]++')
+    done < <({ trees_with test; trees_with "$scope"; trees_with test-lint; } | awk '!seen[$0]++')
     last=$(trees_with test | while IFS= read -r r; do git cat-file -e "$r^{tree}" 2>/dev/null && { echo "$r"; break; }; done)
     if [ -n "$last" ]; then
       echo "未検査: 最後に make test が緑だった木 (${last:0:9}) との差 (文書だけではない):"
@@ -245,6 +288,6 @@ case "${1:-}" in
     sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
     ;;
   *)
-    die "使い方: verified_trees.sh run <label> -- <cmd...> | tree | check <tree> <base> (--help)" 64
+    die "使い方: verified_trees.sh run <label> -- <cmd...> | run-scoped -- <cmd...> | tree | check <tree> <base> (--help)" 64
     ;;
 esac

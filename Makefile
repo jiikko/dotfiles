@@ -133,12 +133,13 @@ test-full:
 	@+$(serial_run) $(MAKE) --no-print-directory test-guarded
 
 # 作業ツリーの差に関係するテストだけを回す。何を選ぶかは scripts/test_scope.py (--help)、回し方は scripts/test_scoped.sh の冒頭。
-# 選ぶのは待ちの後 (test-scoped-guarded の中): 待っている間の編集も選び方に入る
+# 選ぶのは待ちの後 (test-scoped-guarded の中): 待っている間の編集も選び方に入る。
+# 緑で終わったら、scripts/verified_trees.sh が test-scope:<起点の木> の label で木を記録する (bin/land が分岐点の木と照合する)
 test-scoped:
 	@+$(serial_run) $(MAKE) --no-print-directory test-scoped-guarded
 
 test-scoped-guarded:
-	@+$(call with_tree_guard,MAKE="$(MAKE) --no-print-directory" ./scripts/test_scoped.sh)
+	@+$(call with_tree_guard,./scripts/verified_trees.sh run-scoped -- env MAKE="$(MAKE) --no-print-directory" ./scripts/test_scoped.sh)
 
 # 緑で終わったら、見ていた木を scripts/verified_trees.sh が記録する (bin/land が push する木と照合する)
 define with_tree_guard

@@ -584,6 +584,84 @@ git -C "$work/vt_red/wt" checkout -q -- mine.txt
 land_raw vt_red
 expect_rc "走っている間に作業ツリーが変わった run の木は記録しない" vt_red 1
 
+# 21g. 差に関係するテストだけを回した run (run-scoped): cmd が書いた label で記録し、分岐点の木が同じ記録だけを数える
+# vscoped <name> <sh の式>: wt で run-scoped を回す。式は VERIFIED_TREES_RECORD に書く (本物では scripts/test_scoped.sh が書く)
+vscoped() { local n=$1; (cd "$work/$n/wt" && export VT && "$VT" run-scoped -- sh -c "$2") >"$work/$n.scoped.log" 2>&1; }
+# shellcheck disable=SC2016 # sh -c の中で展開する
+scope_line='printf "test-scope:%s\t%s\n" "$(git rev-parse "origin/master^{tree}")" "$("$VT" tree)" >"$VERIFIED_TREES_RECORD"'
+setup vt_scope
+printf 'x\n' >"$work/vt_scope/wt/later.sh"
+vscoped vt_scope "$scope_line"
+git -C "$work/vt_scope/wt" add later.sh && git -C "$work/vt_scope/wt" commit -qm later
+land_raw vt_scope
+expect_rc "分岐点からの差で選んだテストが緑だった木を届ける" vt_scope 0
+grep -q '検査済み: 分岐点からの差に関係するテストが緑だった木' "$work/vt_scope.log" || fail "部分の記録: 検査済みと出していない"
+# 記録の後に origin が進んでも、分岐点は同じなので通る
+setup vt_scope_adv
+vscoped vt_scope_adv "$scope_line"
+advance vt_scope_adv theirs.txt theirs
+land_raw vt_scope_adv
+expect_rc "部分の記録の後に origin が進んでも届ける" vt_scope_adv 0
+# 記録の後に issues/ の md だけを足しても通る
+setup vt_scope_docs
+vscoped vt_scope_docs "$scope_line"
+mkdir -p "$work/vt_scope_docs/wt/issues"
+printf 'i\n' >"$work/vt_scope_docs/wt/issues/1-x.md"
+git -C "$work/vt_scope_docs/wt" add issues && git -C "$work/vt_scope_docs/wt" commit -qm docs
+land_raw vt_scope_docs
+expect_rc "部分の記録の後に文書だけを足すと通る" vt_scope_docs 0
+# 記録の後に .sh を変えると止まる
+setup vt_scope_edit
+vscoped vt_scope_edit "$scope_line"
+printf 'y\n' >"$work/vt_scope_edit/wt/tool.sh"
+git -C "$work/vt_scope_edit/wt" add tool.sh && git -C "$work/vt_scope_edit/wt" commit -qm tool
+land_raw vt_scope_edit
+expect_rc "部分の記録の後に .sh を変えると止まる" vt_scope_edit 1
+# 起点が分岐点と違う記録は数えない (別の差で選んだテスト)
+setup vt_scope_base
+# shellcheck disable=SC2016
+vscoped vt_scope_base 'printf "test-scope:%s\t%s\n" "$(git rev-parse "HEAD^{tree}")" "$("$VT" tree)" >"$VERIFIED_TREES_RECORD"'
+land_raw vt_scope_base
+expect_rc "起点が分岐点と違う部分の記録では止まる" vt_scope_base 1
+# cmd が書かなかった run (差が空・全部 skip) は記録しない
+setup vt_scope_none
+vscoped vt_scope_none 'true'
+land_raw vt_scope_none
+expect_rc "cmd が label を書かなかった run は記録しない" vt_scope_none 1
+# 選んだときの木が、検査の前に取った木と違う・書かれていない run は記録しない
+setup vt_scope_tree
+# shellcheck disable=SC2016
+vscoped vt_scope_tree 'printf "test-scope:%s\t%s\n" "$(git rev-parse "origin/master^{tree}")" 1111111111111111111111111111111111111111 >"$VERIFIED_TREES_RECORD"'
+land_raw vt_scope_tree
+expect_rc "選んだときの木が違う run は記録しない" vt_scope_tree 1
+grep -q '違うので、木を記録しない' "$work/vt_scope_tree.scoped.log" || fail "選んだときの木が違う: 理由を出していない"
+setup vt_scope_notree
+# shellcheck disable=SC2016
+vscoped vt_scope_notree 'printf "test-scope:%s\n" "$(git rev-parse "origin/master^{tree}")" >"$VERIFIED_TREES_RECORD"'
+land_raw vt_scope_notree
+expect_rc "選んだときの木を書かなかった部分の run は記録しない" vt_scope_notree 1
+# 赤で終わった run は、書いてあっても記録しない
+setup vt_scope_red
+vscoped vt_scope_red "$scope_line; exit 1" || true
+land_raw vt_scope_red
+expect_rc "赤で終わった部分の run は記録しない" vt_scope_red 1
+# 全部に切り替えた run は label test で記録する
+setup vt_scope_full
+# shellcheck disable=SC2016
+vscoped vt_scope_full 'printf "test\t%s\n" "$("$VT" tree)" >"$VERIFIED_TREES_RECORD"'
+land_raw vt_scope_full
+expect_rc "全部に切り替えた run の木を届ける" vt_scope_full 0
+grep -q '検査済み: make test が緑だった木' "$work/vt_scope_full.log" || fail "全部に切り替えた run: label test で記録していない"
+# 形の違う label は書かない。run (label を引数で渡す方) は、外から残った記録先へ cmd に書かせない
+setup vt_scope_label
+# shellcheck disable=SC2016
+vscoped vt_scope_label 'printf "module:src/m\t%s\n" "$("$VT" tree)" >"$VERIFIED_TREES_RECORD"'
+vt_log="$(git -C "$work/vt_scope_label/wt" rev-parse --path-format=absolute --git-common-dir)/verified-trees"
+if [ -f "$vt_log" ] && grep -q 'module:src/m' "$vt_log"; then fail "形の違う label を記録した"; fi
+# shellcheck disable=SC2016
+(cd "$work/vt_scope_label/wt" && VERIFIED_TREES_RECORD="$work/vt_leak" "$VT" run test-lint -- sh -c '[ -z "$VERIFIED_TREES_RECORD" ] || echo leak >"$VERIFIED_TREES_RECORD"') >/dev/null 2>&1
+[ ! -e "$work/vt_leak" ] || fail "run が、外から残った記録先を cmd に渡した"
+
 # make のフラグ・命令行の変数の上書きで検査を回さないか範囲を絞った run は記録しない。M だけは label に入るので記録する。
 # MAKEFLAGS の形は GNU Make 3.81 の実測。場面ごとに未追跡のファイルを 1 つ置いて木を変え、前の場面の記録を引き継がない
 setup vt_flags
