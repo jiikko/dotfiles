@@ -67,16 +67,19 @@ func TestReadUsagePrices(t *testing.T) {
 	}
 }
 
-// キャッシュの読み 100 万トークンの料金は model ごとに違う (Opus 5.5 $0.20 = 入力の 0.05 倍、Sonnet 5 / 5.5 $0.20、Haiku 4.5 $0.10 = 0.1 倍)。
+// キャッシュの読み 100 万トークンの料金は model ごとに違う (同じ Sonnet でも、5 は入力の 0.1 倍、5.5 / 5.6 は 0.05 倍)。
 // 5 時間枠の % はどの model も入力の 0.1 倍の重みで数える。
 func TestReadUsageCacheReadPricePerModel(t *testing.T) {
 	for _, tc := range []struct {
 		model    string
 		usd, pct float64
 	}{
-		{"claude-opus-5-5", 0.2, 0.11},           // 5 時間枠: $0.40 / 3.5
+		{"claude-opus-5-6", 0.2, 0.11}, // 5 時間枠: $0.40 / 3.5
+		{"claude-opus-5-5", 0.2, 0.11},
+		{"claude-fable-5-2", 0.2, 0.23}, // $0.80 / 3.5
+		{"claude-sonnet-5-6", 0.1, 0.06},
 		{"claude-sonnet-5", 0.2, 0.06},           // $0.20 / 3.5
-		{"claude-sonnet-5-5", 0.2, 0.06},         // claude-sonnet-5 の頭で当たる (単価は同じ)
+		{"claude-sonnet-5-5", 0.1, 0.06},         // 読みの料金は claude-sonnet-5 の半分、% の重みは同じ
 		{"claude-haiku-4-5-20251001", 0.1, 0.03}, // $0.10 / 3.5
 	} {
 		p := filepath.Join(t.TempDir(), "s.jsonl")

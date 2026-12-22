@@ -42,8 +42,8 @@ const (
 var SettingKeys = []string{SettingLimit, SettingUsage, SettingPM, SettingReview, SettingSchedule, SettingModel, SettingEffort}
 
 // Models は model に書ける値 (先頭が既定)。claude の --model にそのまま渡す。
-// 🚨 Claude Code の既定に任せない: 既定が変わると、PG・PM・取り込みの係のモデルと料金の形 (Opus 5.5 は cache の読みが 0.05 倍) が黙って変わる
-var Models = []string{"claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5"}
+// 🚨 Claude Code の既定に任せない: 既定が変わると、PG・PM・取り込みの係のモデルと料金の形 (cache の読みの倍率は model ごとに違う) が黙って変わる
+var Models = []string{"claude-opus-5-6", "claude-fable-5-2", "claude-sonnet-5-6", "claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5"}
 
 // Efforts は effort に書ける値 (claude --effort が受ける順。画面の ← → はこの順に巡る)。既定は DefaultEffort
 var Efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -101,7 +101,7 @@ const (
 )
 
 // SessionSource は設定の値 v と、実際に渡す値 used (SessionModelOf / SessionEffortOf) から出どころを決める。
-// 🚨 生の値どうしで比べる (「claude-」を外して比べると、手で書いた "opus-5-5" が既定の claude-opus-5-5 と一致して「設定」に見える)
+// 🚨 生の値どうしで比べる (「claude-」を外して比べると、手で書いた "opus-5-6" が既定の claude-opus-5-6 と一致して「設定」に見える)
 func SessionSource(v, used string) Source {
 	switch v {
 	case "":

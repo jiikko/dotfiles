@@ -18,8 +18,8 @@ func TestModelsArePriced(t *testing.T) {
 func TestModelEffortSetting(t *testing.T) {
 	t.Run("既定", func(t *testing.T) {
 		var s Settings
-		if s.SessionModel() != "claude-opus-5-5" || s.SessionEffort() != "medium" {
-			t.Fatalf("既定が %q / %q (claude-opus-5-5 / medium のはず)", s.SessionModel(), s.SessionEffort())
+		if s.SessionModel() != "claude-opus-5-6" || s.SessionEffort() != "medium" {
+			t.Fatalf("既定が %q / %q (claude-opus-5-6 / medium のはず)", s.SessionModel(), s.SessionEffort())
 		}
 	})
 	t.Run("設定した値を使う", func(t *testing.T) {
@@ -36,7 +36,7 @@ func TestModelEffortSetting(t *testing.T) {
 		}
 	})
 	t.Run("選べない値を受けない", func(t *testing.T) {
-		for _, c := range []struct{ key, value string }{{SettingModel, "opus"}, {SettingModel, "opus-5-5"}, {SettingModel, "claude-haiku-4-5"}, {SettingEffort, "mid"}} {
+		for _, c := range []struct{ key, value string }{{SettingModel, "opus"}, {SettingModel, "opus-5-6"}, {SettingModel, "claude-haiku-4-5"}, {SettingEffort, "mid"}} {
 			if _, err := CheckSetting(c.key, c.value); err == nil {
 				t.Errorf("%s に %q を受けた", c.key, c.value)
 			}
@@ -60,12 +60,12 @@ func TestModelEffortSetting(t *testing.T) {
 	})
 }
 
-// 出どころの判定は生の値どうしで比べる (「claude-」を付けずに書いた "opus-5-5" は選べない値。claude には既定を渡す)。
+// 出どころの判定は生の値どうしで比べる (「claude-」を付けずに書いた "opus-5-6" は選べない値。claude には既定を渡す)。
 func TestSessionSource(t *testing.T) {
 	for _, c := range []struct {
 		v    string
 		want Source
-	}{{"", SourceDefault}, {"claude-opus-5-5", SourceSet}, {"claude-fable-5-1", SourceSet}, {"opus-5-5", SourceInvalid}, {"opus", SourceInvalid}} {
+	}{{"", SourceDefault}, {"claude-opus-5-6", SourceSet}, {"claude-opus-5-5", SourceSet}, {"claude-fable-5-1", SourceSet}, {"opus-5-6", SourceInvalid}, {"opus", SourceInvalid}} {
 		if got := SessionSource(c.v, SessionModelOf(c.v)); got != c.want {
 			t.Errorf("SessionSource(%q) = %d, want %d", c.v, got, c.want)
 		}

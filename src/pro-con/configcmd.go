@@ -23,8 +23,8 @@ const configUsage = `usage: pro-con config <操作> ...   (受付の箱に依頼
                      敵対的レビューの担い手 (既定 claude。~/.config/pro-con/config.toml の review より優先。起動済みの PG の指示は変わらない)
   set schedule on|off
                      予定 (決まった時刻に pro-con worktree clean --yes 等を dispatcher が回す) を回すか (既定 on。今の予定は show に出る)
-  set model claude-opus-5-5|claude-fable-5-1|claude-sonnet-5-5
-                     PG・PM・取り込みの係の claude に渡す --model (既定 claude-opus-5-5)
+  set model claude-opus-5-6|claude-fable-5-2|claude-sonnet-5-6|claude-opus-5-5|claude-fable-5-1|claude-sonnet-5-5
+                     PG・PM・取り込みの係の claude に渡す --model (既定 claude-opus-5-6)
   set effort low|medium|high|xhigh|max
                      PG・PM・取り込みの係の claude に渡す --effort (既定 medium)。model も effort も次の起動・再開から効く
                      (動いている session は、変えた直後の再開で会話全体を書き直す。モデルを替えると前の思考も引き継がない)

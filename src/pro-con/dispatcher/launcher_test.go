@@ -14,7 +14,7 @@ import (
 
 // 既定のモデルと effort (store.Models[0] / store.DefaultEffort から作らない: 作ると既定を変える変更をテストが追いかける)。
 const (
-	defaultModel       = "claude-opus-5-5"
+	defaultModel       = "claude-opus-5-6"
 	defaultEffort      = "medium"
 	defaultModelEffort = defaultModel + " " + defaultEffort
 )
@@ -491,7 +491,7 @@ func TestRestartMarksOnlyStopFailure(t *testing.T) {
 }
 
 // PG・PM・取り込みの係の --model / --effort は pro-con の設定 (状態の置き場の settings.json) から起動・再開・起動し直しのたびに読む。
-// 設定が無い・壊れているなら既定 (Opus 5.5 / medium) で起動する (Claude Code の既定やユーザーの settings.json の model に任せない)。
+// 設定が無い・壊れているなら既定 (Opus 5.6 / medium) で起動する (Claude Code の既定やユーザーの settings.json の model に任せない)。
 func TestLauncherModelAndEffortFromSettings(t *testing.T) {
 	user := writeSettings(t, `{"model": "sonnet", "effortLevel": "max"}`) // ユーザーの settings.json の model / effortLevel は写さない
 	dir := t.TempDir()

@@ -437,11 +437,11 @@ func TestSettingsTogglesScheduleCheckbox(t *testing.T) {
 	}
 }
 
-// PG・PM・取り込みの係のモデルと effort は ← → で並びを巡り、受付の箱に置く。設定が無ければ既定 (opus-5-5 / medium) を出す。
+// PG・PM・取り込みの係のモデルと effort は ← → で並びを巡り、受付の箱に置く。設定が無ければ既定 (opus-5-6 / medium) を出す。
 func TestSettingsStepsModelAndEffort(t *testing.T) {
 	be := newInspSpy()
 	m := openSettingsFor(t, be)
-	if s := setScreen(m); !strings.Contains(s, "‹ opus-5-5 ›") || !strings.Contains(s, "‹ medium ›") || !strings.Contains(s, "設定なし (既定 opus-5-5)") {
+	if s := setScreen(m); !strings.Contains(s, "‹ opus-5-6 ›") || !strings.Contains(s, "‹ medium ›") || !strings.Contains(s, "設定なし (既定 opus-5-6)") {
 		t.Fatalf("既定のモデル・effort を出さない:\n%s", s)
 	}
 	cursorTo(t, m, backend.ConfigModel)
@@ -454,7 +454,7 @@ func TestSettingsStepsModelAndEffort(t *testing.T) {
 			got = append(got, sc.Key+"="+sc.Value)
 		}
 	}
-	if strings.Join(got, ",") != "model=claude-fable-5-1,effort=high,effort=medium" {
+	if strings.Join(got, ",") != "model=claude-fable-5-2,effort=high,effort=medium" {
 		t.Fatalf("置いた設定 = %v", got)
 	}
 }
@@ -492,14 +492,14 @@ func screenLine(t *testing.T, m *Model, name string) string {
 }
 
 // 設定した model / effort を出し、出どころを「設定」と言う。手で直した選べない値は、既定に倒して渡すことを出す (黙って既定に見せない)。
-// 「claude-」を付けずに書いた "opus-5-5" も選べない値 (claude には既定の claude-opus-5-5 を渡す)。
+// 「claude-」を付けずに書いた "opus-5-6" も選べない値 (claude には既定の claude-opus-5-6 を渡す)。
 func TestSettingsShowsSetModelAndEffort(t *testing.T) {
 	be := newInspSpy()
 	m := openSettingsFor(t, be)
 	for _, c := range []struct{ model, effort, wantModel, wantEffort string }{
 		{"claude-fable-5-1", "high", "‹ fable-5-1 ›    次の起動・再開から効く · 設定 ", "‹ high ›         次の起動・再開から効く · 設定 "},
-		{"opus", "hgih", "‹ opus-5-5 ›     次の起動・再開から効く · 設定の opus は選べない → 既定 opus-5-5", "‹ medium ›       次の起動・再開から効く · 設定の hgih は選べない → 既定 medium"},
-		{"opus-5-5", "", "‹ opus-5-5 ›     次の起動・再開から効く · 設定の opus-5-5 は選べない → 既定 opus-5-5", "‹ medium ›       次の起動・再開から効く · 設定なし (既定 medium)"},
+		{"opus", "hgih", "‹ opus-5-6 ›     次の起動・再開から効く · 設定の opus は選べない → 既定 opus-5-6", "‹ medium ›       次の起動・再開から効く · 設定の hgih は選べない → 既定 medium"},
+		{"opus-5-6", "", "‹ opus-5-6 ›     次の起動・再開から効く · 設定の opus-5-6 は選べない → 既定 opus-5-6", "‹ medium ›       次の起動・再開から効く · 設定なし (既定 medium)"},
 	} {
 		be.snap.Config.Model, be.snap.Config.Effort = c.model, c.effort
 		m.setSnap(be.Snapshot())

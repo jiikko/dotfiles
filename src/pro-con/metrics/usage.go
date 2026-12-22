@@ -42,16 +42,21 @@ const FiveHourUSDPerPct = 3.5
 const fiveHourReadRate = 0.1
 
 // price は 100 万トークンあたりの入力・出力の単価 ($) と、キャッシュの読みの入力に対する倍率。書き込みはどの model も入力の
-// 5 分で 1.25 倍・1 時間で 2 倍 (claude-api skill の表。この表の model では、読みは Opus 5.5 が 0.05 倍 (= $0.20)・Fable 5.1 が 0.025 倍 (= $0.25) で他は 0.1 倍)。
+// 5 分で 1.25 倍・1 時間で 2 倍 (claude-api skill の表。この表の model では、読みは Opus 5.5 / 5.6 と Sonnet 5.5 / 5.6 が 0.05 倍・Fable 5.1 / 5.2 が 0.025 倍で他は 0.1 倍)。
 type price struct{ in, out, readRate float64 }
 
-// prices は model の名前の頭 → 単価 (日付の付いた名前も頭で当てる。claude-sonnet-5 は claude-sonnet-5-5 にも当たる。単価は同じ)。
+// prices は model の名前の頭 → 単価 (日付の付いた名前も頭で当てる)。
+// 🚨 上から順に当てるので、長い名前を先に置く (claude-sonnet-5 は claude-sonnet-5-5 / 5-6 にも当たるが、読みの倍率が違う)。
 var prices = []struct {
 	prefix string
 	p      price
 }{
+	{"claude-opus-5-6", price{in: 4, out: 20, readRate: 0.05}},
 	{"claude-opus-5-5", price{in: 4, out: 20, readRate: 0.05}},
+	{"claude-fable-5-2", price{in: 8, out: 40, readRate: 0.025}},
 	{"claude-fable-5-1", price{in: 10, out: 50, readRate: 0.025}},
+	{"claude-sonnet-5-6", price{in: 2, out: 10, readRate: 0.05}},
+	{"claude-sonnet-5-5", price{in: 2, out: 10, readRate: 0.05}},
 	{"claude-sonnet-5", price{in: 2, out: 10, readRate: 0.1}},
 	{"claude-haiku-4-5", price{in: 1, out: 5, readRate: 0.1}},
 }

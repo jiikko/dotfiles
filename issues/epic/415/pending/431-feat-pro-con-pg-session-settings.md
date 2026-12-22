@@ -8,6 +8,9 @@
 > `pro-con config set schedule off`** (完了したカードの transcript を毎日 04:00 の clean が消すため。数え終えたら on に戻す。「進捗」の「残タスク」)。
 > 今の形の 7 本で見えた外れは PM・取り込みの係の TTL 切れで、431 の範囲外 ([581](../done/581-perf-pro-con-role-resume-after-ttl-rewrites-whole-conversation.md))。
 > 581 で解消 (2026-10-01): 前の応答から 55 分以上空いた役は再開せずに同じ worktree で起動し直す。計測で PM・取り込みの係の TTL 切れの外れを数えるときは、起動し直しの書き込み (約 2.2 万の見込み) に置き換わっているはず。
+> **計測の条件が変わった (2026-12-22、ユーザー決定)**: 設定が無いときのモデルを Opus 5.5 から Opus 5.6 に変えた (commit「pro-con: 新しい 3 モデルを選べるようにし、設定が無いときは Opus 5.6 で起動する」)。
+> 残りの計測を Opus 5.5 で続けるなら、dogfooding を再開する前に `pro-con config set model claude-opus-5-5` を打つ。打たないと Opus 5.6 の計測になるので、449 や今の形の 7 本と同じ群に入れない
+> (料金の単価と読みの倍率は 5.5 と 5.6 で同じ。トークンの使い方が同じかは未実測)。
 
 親: [415](../415-design-claude-pm-worker-orchestration.md)  
 実測: [449](../done/449-research-pro-con-pg-startup-cost.md) / [525](525-perf-pro-con-pg-resume-cache-miss-tools-order.md) / [546](546-research-pro-con-endconversation-gate-resume-cache.md)
@@ -595,7 +598,7 @@ Claude Code upstream が background / interactive session に対応したら、�
 commit「pro-con: Opus 5.5 のキャッシュの読みを料金 0.05 倍で数え、PG・PM・取り込みの係の起動と再開の session の形を 1 箇所に寄せる (431)」。
 実装順 1〜6 と、受け入れ条件のうち計測以外。
 
-- **単価** (claude-api skill 2.1.284 の表): Opus 5.5 は入力 $4 / 出力 $20 / 読み $0.20 (入力の 0.05 倍)、Sonnet 5・5.5 は $2 / $10 / $0.20、
+- **単価** (claude-api skill 2.1.284 の表): Opus 5.5 は入力 $4 / 出力 $20 / 読み $0.20 (入力の 0.05 倍)、Sonnet 5・5.5 は $2 / $10 / $0.20 (2026-12-22 訂正: 5.5 の読みは $0.10 = 0.05 倍)、
   Haiku 4.5 は $1 / $5 / $0.10。書き込みはどの model も 5 分 1.25 倍・1 時間 2 倍。449 は Opus 5.5 の読みを 0.1 倍と置いていた
   (Sonnet / Haiku の読みは書いていない。当時の同梱の表は未確認)。
   `metrics/usage.go` の `price` は読みを入力に対する倍率 (`readRate`) で持つ
@@ -674,7 +677,7 @@ commit「pro-con: Opus 5.5 のキャッシュの読みを料金 0.05 倍で数�
 
 ### 残タスク (計測待ち)
 
-- [ ] 今の形 (Opus 5.5) の PG の起動 10 本・再開 10 回を数える (実装順 7・8)。**再開の条件**: dogfooding を再開して今の形の起動・再開がたまったとき。
+- [ ] 今の形 (Opus 5.5。2026-12-22 からは `config set model claude-opus-5-5` が要る。冒頭) の PG の起動 10 本・再開 10 回を数える (実装順 7・8)。**再開の条件**: dogfooding を再開して今の形の起動・再開がたまったとき。
   **dogfooding を再開する前に `pro-con config set schedule off`** (上の 🚨。dispatcher が止まっていても、次の起動の最初の tick で予定より先に適用される。
   数え終えたら on に戻す)。起動ごとに、起動時刻の前 60 分に同じ tools の session が動いていたか (冷えた起動を分ける) と tools のハッシュを、
   再開ごとに `diagnostics.cache_miss_reason` を添える
