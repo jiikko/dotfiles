@@ -50,6 +50,11 @@ func hookSubmit(f *fixtureCase, session, prompt string, args ...string) {
 	hookMain(f, hookEvent(f, "UserPromptSubmit", session, "", map[string]any{"prompt": prompt}), "", args...)
 }
 
+// hookStop は作業フォルダで Claude Code の Stop を本家の hook の main に渡す。args は --host の後に足す引数。
+func hookStop(f *fixtureCase, session string, args ...string) {
+	hookMain(f, hookEvent(f, "Stop", session, "", nil), "", append([]string{"--host", "claude-code"}, args...)...)
+}
+
 // hookFn は hook の中の関数を直接呼ぶ (bytes と tuple は objects で JSON にする)。
 func hookFn(f *fixtureCase, fn string, args ...any) {
 	f.call(Call{Module: HookModule, Function: fn, Args: args, Digest: true, Keep: true, Objects: true})
@@ -111,7 +116,7 @@ func hookStopCase() VisCase {
 		hookMain(f, hookEvent(f, "Stop", "s1", "", extra), "", "--host", "claude-code")
 	}
 	stop(nil)
-	hookMain(f, hookEvent(f, "Stop", "other", "", nil), "", "--host", "claude-code")
+	hookStop(f, "other")
 	f.write("notes.md", vFinal)
 	stop(nil)
 	snapshot(f)
@@ -131,22 +136,21 @@ func hookCheckedCase() VisCase {
 	f.write("src.md", vSource).write("final.md", vFinal).write("src2.md", vSourceB).write("final2.md", vOther)
 	chdir(f)
 	clock(f, "2026-01-01T00:00:00Z")
-	stop := func() { hookMain(f, hookEvent(f, "Stop", "s1", "", nil), "", "--host", "claude-code") }
 	hookMain(f, hookEvent(f, "UserPromptExpansion", "s1", "", map[string]any{"command_name": "yomiyasu", "command_args": "src.md"}), "", "--host", "claude-code")
 	run(f, "--source", "src.md", "--final", "final.md")
-	stop()
+	hookStop(f, "s1")
 	snapshot(f)
 	f.write("final.md", vFinal2)
-	stop()
-	stop()
+	hookStop(f, "s1")
+	hookStop(f, "s1")
 	snapshot(f)
 	hookMain(f, hookEvent(f, "UserPromptExpansion", "s1", "", map[string]any{"command_name": "yomiyasu:yomiyasu", "command_args": "src2.md"}), "", "--host", "claude-code")
 	run(f, "--source", "src2.md", "--final", "final2.md")
 	f.op(Op{Kind: "remove", Path: f.dir("final2.md")})
-	stop()
+	hookStop(f, "s1")
 	f.op(Op{Kind: "remove", Path: f.dir("src2.md")})
 	clock(f, "2026-01-01T01:00:00Z")
-	stop()
+	hookStop(f, "s1")
 	snapshot(f)
 	return f.done()
 }
@@ -220,7 +224,7 @@ func hookWordsCase() VisCase {
 		"limits": map[string]any{"max_stop_blocks": 5, "max_runs": 3, "deadline_min": 30}})
 	f.write("src.md", vFinal)
 	for _, args := range [][]string{{"--no-words"}, {"--words", "words"}, {"--words", "missing"}, {"--words", "bad"}, {"--words", "words", "--no-words"}} {
-		hookMain(f, hookEvent(f, "Stop", "s1", "", nil), "", append([]string{"--host", "claude-code"}, args...)...)
+		hookStop(f, "s1", args...)
 	}
 	snapshot(f)
 	return f.done()
@@ -254,7 +258,7 @@ func hookBudgetCase() VisCase {
 	hookMain(f, hookEvent(f, "UserPromptSubmit", "s1", "", map[string]any{"prompt": "x"}), "", "--host", "claude-code")
 	hookMain(f, hookEvent(f, "SessionEnd", "s1", "", nil), "", "--host", "claude-code")
 	f.write("src.md", vFinal)
-	hookMain(f, hookEvent(f, "Stop", "s1", "", nil), "", "--host", "claude-code")
+	hookStop(f, "s1")
 	f.op(Op{Kind: "monotonic", Value: ""})
 	snapshot(f)
 	return f.done()

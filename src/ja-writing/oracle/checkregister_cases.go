@@ -184,27 +184,24 @@ func hookAgainCase() VisCase {
 	chdir(f)
 	clock(f, "2026-01-01T00:00:00Z")
 	again := func(name string) { hookSubmit(f, "s1", "/yomiyasu "+name, "--host", "claude-code") }
-	stop := func(session string) {
-		hookMain(f, hookEvent(f, "Stop", session, "", nil), "", "--host", "claude-code")
-	}
 	again("src.md")
 	run(f, "--source", "src.md", "--final", "final.md")
-	stop("s1")
+	hookStop(f, "s1")
 	again("src.md")
 	f.write("src.md", vOther)
 	f.write("final.md", vFinal2)
-	stop("s1") // 原稿も最終稿も変わった: start を案内する
+	hookStop(f, "s1") // 原稿も最終稿も変わった: start を案内する
 	again("src.md")
 	snapshot(f)
 	f.write("final.md", vFinal)
-	stop("s1") // 検査した最終稿に戻した: checked に戻る
+	hookStop(f, "s1") // 検査した最終稿に戻した: checked に戻る
 	again("src.md")
 	snapshot(f)
 	again("doc.md")
 	f.write("doc.md", vFinal)
 	again("doc.md")
 	run(f, "--source", "doc.md", "--final", "doc.md")
-	stop("s1")
+	hookStop(f, "s1")
 	f.write("doc.md", vOther)
 	again("doc.md")
 	snapshot(f)
@@ -227,15 +224,14 @@ func hookLineEndCase() VisCase {
 	f.write("src.md", vSource).write("final.md", vFinal)
 	chdir(f)
 	clock(f, "2026-01-01T00:00:00Z")
-	stop := func() { hookMain(f, hookEvent(f, "Stop", "s1", "", nil), "", "--host", "claude-code") }
 	hookSubmit(f, "s1", "/yomiyasu src.md", "--host", "claude-code")
 	run(f, "--source", "src.md", "--final", "final.md")
-	stop()
+	hookStop(f, "s1")
 	f.write("src.md", crlf(vSource))
 	hookSubmit(f, "s1", "/yomiyasu src.md", "--host", "claude-code")
 	snapshot(f)
 	f.write("final.md", vFinal2)
-	stop()
+	hookStop(f, "s1")
 	snapshot(f)
 	return f.done()
 }
