@@ -100,3 +100,4 @@ shebang が `env bash` のものは、PATH に Homebrew の bash があれば 5 
 
 - 2026-12-22: 起票した。スクリプトは変えていない (issue 1208 で直した `bin/ci-log` を除く)
 - 2026-12-22: lint を足し、3.2 で動く 8 本を直した。敵対的レビュー 2 周の指摘を反映した
+- 2026-12-22: master へ載せた (先端は「refactor(tests): /bin/sh のテスト 5 本の後始末を tests/lib/cleanup_on_exit.sh にまとめる」)。`make test`・`make test-self` は rc=0、最後に足した変異 2 本も想定どおり赤
