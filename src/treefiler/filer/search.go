@@ -184,6 +184,37 @@ func fuzzy(name, query string) (int, [][2]int) {
 	return rankNone, nil
 }
 
+// inOrder は query の文字が name に順に含まれるか。fuzzy が段を返す (rankNone でない) 条件と同じで、位置を作らずに答える
+// (大量の名前を 1 つずつ fuzzy に通す前のふるい。同じであることは TestInOrderAgreesWithFuzzy が見る)。
+func inOrder(name, query string) bool {
+	if query == "" {
+		return false
+	}
+	fold := strings.ToLower(query) == query
+	want, size := utf8.DecodeRuneInString(query)
+	for i := 0; i < len(name); {
+		r, w := rune(name[i]), 1
+		switch {
+		case r >= utf8.RuneSelf:
+			if r, w = utf8.DecodeRuneInString(name[i:]); fold {
+				r = unicode.ToLower(r)
+			}
+		case fold && 'A' <= r && r <= 'Z': // ASCII は関数を呼ばずに小文字にする (10 万件のパスの全部の文字を通る)
+			r += 'a' - 'A'
+		}
+		i += w
+		if r != want {
+			continue
+		}
+		query = query[size:]
+		if query == "" {
+			return true
+		}
+		want, size = utf8.DecodeRuneInString(query)
+	}
+	return false
+}
+
 // isWordStart は name の i バイト目が語の先頭か (英数字でない文字の直後・小文字の直後の大文字)。
 func isWordStart(name string, i int) bool {
 	if i == 0 {

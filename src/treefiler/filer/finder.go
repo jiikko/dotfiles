@@ -173,6 +173,9 @@ func (f *finderState) match(p *finderPath) {
 		f.dirty = true
 		return
 	}
+	if !inOrder(p.shown, f.query) {
+		return // パスの全体に順に含まれない語は、名前にも含まれない (上限の 10 万件の大半を、位置を作る fuzzy 2 回に通さずに落とす)
+	}
 	base := strings.LastIndexByte(p.shown, '/') + 1
 	if r, spans := fuzzy(p.shown[base:], f.query); r < rankNone {
 		for i := range spans {

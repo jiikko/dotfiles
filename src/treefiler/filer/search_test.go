@@ -1,6 +1,7 @@
 package filer
 
 import (
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -243,5 +244,32 @@ func TestSearchClosesOnEmptyCtrlH(t *testing.T) {
 	m.HandleInput("ctrl+h", "")
 	if m.search.active {
 		t.Fatal("空欄の ctrl+h で検索が閉じない")
+	}
+}
+
+// ふるい (inOrder) は fuzzy が段を返す名前だけを通す: 食い違うと、/ の候補から一致が落ちるか、落とせるものを落とさない。
+func TestInOrderAgreesWithFuzzy(t *testing.T) {
+	alphabet := []string{"a", "b", "A", "B", "-", "/", ".", "Ⱥ", "ⱥ", "İ", "日", "\xff"}
+	rng := rand.New(rand.NewPCG(7, 11))
+	word := func(max int) string {
+		s := ""
+		for range rng.IntN(max + 1) {
+			s += alphabet[rng.IntN(len(alphabet))]
+		}
+		return s
+	}
+	matched := 0
+	for range 200000 {
+		name, q := word(12), word(4)
+		r, _ := fuzzy(name, q)
+		if got, want := inOrder(name, q), r < rankNone; got != want {
+			t.Fatalf("inOrder(%q, %q) = %v, fuzzy の段は %d", name, q, got, r)
+		}
+		if r < rankNone {
+			matched++
+		}
+	}
+	if matched < 1000 {
+		t.Fatalf("一致する組が %d 件しか出ていない (比べたのがほぼ不一致だけ)", matched)
 	}
 }

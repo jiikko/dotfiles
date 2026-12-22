@@ -2,6 +2,7 @@ package filer
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -190,4 +191,34 @@ func BenchmarkLiveUpdateAllChangedHugeFolder(b *testing.B) {
 			m.applyChange(dirChange{dir: big.abs, changed: names})
 		}
 	})
+}
+
+// BenchmarkFinderRefilter は `/` で上限 (10 万件) まで集めた候補を、語を打ち替えて絞り直す 1 打鍵。語ごとに一致する割合が違う
+// (t はほぼ全部・zzzz は 0 件・Model は大文字小文字を区別する)。パスは深さ 1〜7 の作りもの (種は固定)。
+func BenchmarkFinderRefilter(b *testing.B) {
+	words := []string{"src", "internal", "model", "filer", "treefiler", "README", "tools", "docs", "node_modules", "pkg", "cmd", "test",
+		"util", "handler", "config", "main", "index", "render", "layout", "walk", "watch", "git", "diff", "preview", "tile",
+		"Library", "Application Support", "Caches", "日本語のフォルダ", "vendor"}
+	exts := []string{".go", ".md", ".ts", ".json", ".txt", "_test.go", ".swift", ""}
+	rng := rand.New(rand.NewPCG(1, 2))
+	paths := make([]finderPath, 0, 100000)
+	for i := range cap(paths) {
+		var rel strings.Builder
+		for range rng.IntN(7) {
+			rel.WriteString(words[rng.IntN(len(words))] + "/")
+		}
+		rel.WriteString(words[rng.IntN(len(words))] + itoa(i%997) + exts[rng.IntN(len(exts))])
+		paths = append(paths, finderPath{rel: rel.String(), shown: rel.String()})
+	}
+	for _, q := range []string{"t", "tr", "mdl", "model", "Model", "zzzz"} {
+		b.Run(q, func(b *testing.B) {
+			f := &finderState{active: true, paths: paths}
+			f.line.Insert(q)
+			b.ReportAllocs()
+			for b.Loop() {
+				f.refilter()
+				_ = f.list()
+			}
+		})
+	}
 }
