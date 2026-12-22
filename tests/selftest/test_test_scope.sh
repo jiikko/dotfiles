@@ -97,6 +97,12 @@ true'
 t tests/bin/test_m1path.sh '(cd "$ROOT/src/m1" && go vet ./...)'
 t tests/bin/test_m1tool.sh 'go_tool_resolve M1 "$ROOT" m1/cmd/x x help'
 t tests/nvim/test_via.sh '. "$D/m1_helper.sh"'
+t tests/bin/test_fixture_bin.sh 'd=$(mktemp -d); mkdir -p "$d/bin"; PATH="$d/bin:$PATH" true'
+t tests/bin/test_binscan.sh 'HERE=$(cd "$(dirname "$0")" && pwd)
+TOP="$HERE/../.."
+ls "$TOP/bin"'
+t tests/bin/test_binenv.sh '. ./helper.sh
+ls "$DOTFILES_DIR/bin"'
 t tests/bin/test_fixture_src.sh 'd=$(mktemp -d); mkdir -p "$d/src/x"; ROOT=$d; ls "$ROOT/src"'
 t tests/bin/test_srcscan.sh 'TOP=$(cd "$(dirname "$0")/../.." && pwd)
 find "$TOP/src" -name "*.go"'
@@ -229,6 +235,11 @@ hasnt "src/<m> の語を含むだけの道具を名指すテストは選ばな�
 hasnt "コメントで shim を名指すだけのテストは選ばない" test tests/bin/test_m1comment.sh
 hasnt "paths で広がった利用側の module の shim を起こすテストは選ばない" test tests/bin/test_m2.sh
 hasnt "一時の repo の src/ を作るテストは選ばない" test tests/bin/test_fixture_src.sh
+scope "$F" --paths bin/m1run
+hasnt "一時の dir に作る bin/ を、この repo の bin/ の数え上げに数えない" test tests/bin/test_fixture_bin.sh
+has "テストの中で代入していない変数 (helper が入れる root) の下の bin/ は数える" test tests/bin/test_binenv.sh
+has "自分の置き場から辿った変数の下の bin/ は数える" test tests/bin/test_binscan.sh
+scope "$F" --paths src/m1/main.go
 has "この repo の src/ を走査するテスト" test tests/bin/test_srcscan.sh
 hasnt "宣言で src/ の下を名指したテストは、src/ 全体の数え上げで選ばない" test tests/bin/test_srclink.sh
 scope "$F" --paths src/m2/main.go

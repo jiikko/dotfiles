@@ -26,7 +26,8 @@
   - テストの本文が名指すファイル (basename の一致)。変えた道具を呼ぶ道具までを 1 段辿る (Makefile・setup.sh・_zshrc・_tmux.conf・_claude/settings.json は辿らない)
     消したファイル (rename の旧パスを含む) も同じに引く。文書 (.md) は basename でなく、repo の root からのパスをコメントでない行に書いたテストを引く
   - ディレクトリを数え上げるテスト (コメントでない行で、中のファイルを名指さずに参照する) は、その中のファイルが変わったら回す。
-    src/ だけは、変数が自分の置き場から代入したもの (`$0`・BASH_SOURCE・--show-toplevel) のときに限る (一時の repo に作る src/ を数えない)。
+    変数の下の dir (`$X/bin`) は、変数が自分の置き場から代入したもの (`$0`・BASH_SOURCE・--show-toplevel と、それを使って代入した変数) の
+    ときと、テストの中で代入していない変数 (helper が入れる) のときに限る (一時の repo に作る bin/・src/ を数えない)。
     宣言でその下のパスを名指したテストは、祖先の dir の数え上げでは選ばない
   - テストの中の宣言: `# test-scope: always` (repo 全体を見る。差があれば毎回) / `# test-scope: reads <path>...` (名指さずに読むパス) /
     `# test-scope: local <理由>` (走査の語はあるがこの repo を走査しない。選び方は変えない。宣言の有無は scripts/check_test_scope_decl.sh が見る)
@@ -95,6 +96,7 @@ DECL = re.compile(r"^#\s*test-scope:\s*(always\s*$|local\s+\S.*$|reads\s+(\S.*)$
 CONF_LOAD = re.compile(r"^\s*(?:if-shell|run-shell|if|run)\s")
 COMMENT = re.compile(r"^\s*#.*$", re.M)
 ROOT_ASSIGN = re.compile(r"^\s*(?:local\s+|typeset\s+|export\s+|readonly\s+)?(\w+)=.*(?:\$0|BASH_SOURCE|\$\{0:|\$\{\(%\):|--show-toplevel)", re.M)
+ASSIGN = re.compile(r"(?:^|[;&|(]|\bthen\b|\bdo\b)\s*(?:local\s+|typeset\s+|export\s+|readonly\s+)?(\w+)=([^;\n]*)", re.M)
 VAR_BEFORE = re.compile(r"\$\{?(\w+)\}?\"?/$")
 SHIM = re.compile(r"bin/[^/]+$")
 CONF_SCRIPT = re.compile(r"/((?:scripts|bin)/[A-Za-z0-9_.\-]+)")
@@ -109,6 +111,19 @@ def is_test(path):
 
 def is_selftest(path):
     return path.startswith("tests/selftest/")
+
+
+def rootvars(text):
+    """自分の置き場から代入した変数と、それを使って代入した変数の名前。"""
+    got = set(ROOT_ASSIGN.findall(text))
+    grew = True
+    while grew:
+        grew = False
+        for name, rhs in ASSIGN.findall(text):
+            if name not in got and any(re.search(r"\$\{?%s\b" % re.escape(v), rhs) for v in got):
+                got.add(name)
+                grew = True
+    return got
 
 
 class Repo:
@@ -131,7 +146,8 @@ class Repo:
         self.candset = set(self.cands)
         self.text = {f: self._read(f) for f in self.cands + self.tests}
         self.code = {t: COMMENT.sub("", self.text[t]) for t in self.tests}
-        self.rootvars = {t: set(ROOT_ASSIGN.findall(self.text[t])) for t in self.tests}
+        self.rootvars = {t: rootvars(self.text[t]) for t in self.tests}
+        self.assigned = {t: {n for n, _ in ASSIGN.findall(self.text[t])} for t in self.tests}
         self.names = {}    # basename → それを語として含むテスト
         self.tokens = {}   # テスト → 語
         for t in self.tests:
@@ -209,6 +225,10 @@ class Repo:
             return True
         return path not in self.files and not path.startswith(NO_GRAPH) and not is_test(path)
 
+    def scratch_var(self, test, name):
+        # テストの中で代入していない変数 (helper・環境が入れる root) は、一時の dir と決めない
+        return name in self.assigned[test] and name not in self.rootvars[test]
+
     def enumerates(self, test, d):
         """テストのコメントでない行が、ディレクトリ d を中のファイルを名指さずに参照しているか。"""
         txt = self.code[test]
@@ -224,8 +244,8 @@ class Repo:
                     continue
             elif not re.search(r"(?:\$\{?\w+\}?\"?/|\.\./|(?<![\w.])\./)$", before):
                 continue
-            elif d == "src" and VAR_BEFORE.search(before) and VAR_BEFORE.search(before).group(1) not in self.rootvars[test]:
-                # 一時の repo の中に作る src/ (fixture) を、この repo の src/ の数え上げに数えない。
+            elif VAR_BEFORE.search(before) and self.scratch_var(test, VAR_BEFORE.search(before).group(1)):
+                # 一時の repo の中に作る dir (fixture の bin/・src/) を、この repo の dir の数え上げに数えない。
                 # 変数の名前では決めない (ROOT を fixture に使うテストがある)。自分の置き場から代入した変数だけを root と読む
                 continue
             rest = txt[i + len(d):]
