@@ -3,7 +3,12 @@
 # 「untracked working tree files would be overwritten」で止まる (2026-09-26 に 2 つの session が 1.2 秒差で pull した)。
 # 本体を pull する人 (取り込みの係・worktree の後始末をする session・人) は全員ここを通し、決まった lock で 1 つずつにする。
 #
-#   scripts/pull_main_checkout.sh            # ~/dotfiles (DOTFILES_DIR があればそこ) を pull --rebase する
+#   scripts/pull_main_checkout.sh            # ~/dotfiles (DOTFILES_DIR があればそこ) を fetch して upstream へ rebase する
+#
+# `git pull --rebase` は使わない。pull は fetch が書いた .git/FETCH_HEAD を読み直して rebase 先を決めるので、同じ checkout で
+# 別の `git fetch` (issue_next_number.sh・claim の確認・人の手) が間に FETCH_HEAD を書き換えると「Cannot rebase onto multiple
+# branches」で止まる (lock はこのスクリプトを通る pull どうししか並べない)。rebase は remote-tracking の ref (@{upstream}) を
+# 読むので、間の fetch は ref を進めるだけになる。
 #
 # 止まったら何もせずに rc と git の出力を返す。🚨 git が案内する `git reset --hard` はしない (他の session の作業を消しうる)。
 set -u
@@ -12,7 +17,10 @@ lockman=${PULL_MAIN_LOCKMAN:-$main/bin/lockman} # テストは差し替える (b
 common=$(git -C "$main" rev-parse --path-format=absolute --git-common-dir) || { echo "pull_main_checkout: $main は git の checkout ではない" >&2; exit 2; }
 dir="$common/dotfiles-locks/pull-main"
 mkdir -p "$dir" || exit 2
-"$lockman" with "$dir" --wait "${PULL_MAIN_WAIT:-2m}" --ttl 10m --label "pull $main" -- git -C "$main" pull --rebase "$@"
+[ $# -eq 0 ] || { echo "usage: pull_main_checkout.sh (引数は取らない)" >&2; exit 2; }
+# 引数なしの rebase は pull --rebase と同じく upstream の fork-point から rebase する
+"$lockman" with "$dir" --wait "${PULL_MAIN_WAIT:-2m}" --ttl 10m --label "pull $main" -- \
+  sh -c 'git -C "$1" fetch && git -C "$1" rebase' pull_main_checkout "$main"
 rc=$?
 case $rc in
   0) ;;

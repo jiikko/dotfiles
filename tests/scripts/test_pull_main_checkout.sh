@@ -10,7 +10,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR" || exit 1
 TMP_DIR="$(mktemp -d)"
 holder=""
-trap '[ -n "$holder" ] && kill "$holder" 2>/dev/null; rm -rf "$TMP_DIR"' EXIT
+fetcher=""
+trap '[ -n "$holder" ] && kill "$holder" 2>/dev/null; [ -n "$fetcher" ] && kill "$fetcher" 2>/dev/null; rm -rf "$TMP_DIR"' EXIT
 
 fail=0
 note() { printf '✓ %s\n' "$1"; }
@@ -53,12 +54,37 @@ touch "$TMP_DIR/release"; wait "$holder" || true; holder=""
 # 2. lock が空いていれば pull する
 rc=0; run || rc=$?
 if [ "$rc" -eq 0 ] && [ "$(git -C "$TMP_DIR/main" rev-parse HEAD)" = "$want" ]; then
-  note "lock が空いていれば pull --rebase する"
+  note "lock が空いていれば fetch して upstream へ rebase する"
 else
   bad "空いているのに pull しない (rc=$rc): $(cat "$TMP_DIR/err")"
 fi
 
-# 3. git の checkout でない所を指したら rc 2 で断る
+# 3. 同じ checkout で別の git fetch が走っていても止まらない (FETCH_HEAD を読み直さない)。
+#    pull --rebase は、間の fetch が FETCH_HEAD を書き換えると「Cannot rebase onto multiple branches」で止まる。
+#    branch が多いほど FETCH_HEAD を書く時間が延び、重なりやすい
+(cd "$TMP_DIR/other" && for i in $(seq 1 150); do echo "create refs/heads/b$i HEAD"; done | git update-ref --stdin && git push -q origin 'refs/heads/b*:refs/heads/b*' 2>/dev/null)
+(while [ ! -f "$TMP_DIR/stop-fetch" ]; do git -C "$TMP_DIR/main" fetch -q origin 2>/dev/null; done) &
+fetcher=$!
+race_fail=0
+for _ in $(seq 1 20); do
+  run || { race_fail=$((race_fail + 1)); cp "$TMP_DIR/err" "$TMP_DIR/race-err"; }
+done
+touch "$TMP_DIR/stop-fetch"; wait "$fetcher" || true; fetcher=""
+if [ "$race_fail" -eq 0 ]; then
+  note "同じ checkout の fetch と重なっても 20 回とも止まらない"
+else
+  bad "同じ checkout の fetch と重なって ${race_fail}/20 回止まった: $(cat "$TMP_DIR/race-err")"
+fi
+
+# 4. 引数は取らない (以前は pull へ素通しした。fetch と rebase のどちらの引数かが決まらない)
+rc=0; DOTFILES_DIR="$TMP_DIR/main" PULL_MAIN_LOCKMAN="$LM" "$ROOT_DIR/scripts/pull_main_checkout.sh" origin master > /dev/null 2> "$TMP_DIR/err" || rc=$?
+if [ "$rc" -eq 2 ] && grep -q 'usage' "$TMP_DIR/err"; then
+  note "引数を渡すと rc 2 で断る"
+else
+  bad "引数を断らない (rc=$rc)"
+fi
+
+# 5. git の checkout でない所を指したら rc 2 で断る
 rc=0; DOTFILES_DIR="$TMP_DIR/nowhere" PULL_MAIN_LOCKMAN="$LM" "$ROOT_DIR/scripts/pull_main_checkout.sh" > /dev/null 2> "$TMP_DIR/err" || rc=$?
 if [ "$rc" -eq 2 ] && grep -q 'git の checkout ではない' "$TMP_DIR/err"; then
   note "git の checkout でない所は rc 2 で断る"
