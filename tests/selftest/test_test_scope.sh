@@ -217,6 +217,7 @@ has "未 commit の変更を読む" test tests/bin/test_gate.sh
 has "未追跡のテストを読む" test tests/bin/test_new.sh
 has "削除は tests/issues を選ぶ" test tests/issues/test_i.sh
 has "起点を出す" base "$(git -C "$F" rev-parse HEAD)"
+has "差を取った作業ツリーの木を出す" tree "$(cd "$F" && "$ROOT_DIR/scripts/verified_trees.sh" tree)"
 scope "$F"
 why "origin が無ければ切り替える" full "起点を決められない"
 has "起点を決められなくても毎回の target は出す" always test-lint

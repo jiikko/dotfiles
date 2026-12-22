@@ -13,6 +13,8 @@
 - ヘルパーは `lib/` か `test_` で始まらない名前に置く。`.bats` も自動発見 (bats 未導入環境は skip を表示して通る)
 - lint は shebang で方言判別する: zsh shebang → `zsh -n`、それ以外 → `shellcheck -S warning`。shebang を忘れると zsh 構文のまま shellcheck に回って落ちる
 - 単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分だけは `make test-changed PATHS="..."` (何が選ばれるかは `scripts/test_scope.py --paths <パス>…` で先に読める。規則は `--help`)
+- 作業ツリーの差に関係するものだけを回すのは `make test-scoped` (`scripts/test_scoped.sh`。選ぶのは列を抜けた後。差が無い・選んだテストが全部 skip の run は検査の記録に書かない)。
+  全部を回すのは `make test-full`。一覧のファイルを渡して回す入口は `make test-listed TEST_LIST=<ファイル>` (tests/selftest と一覧に無いテストは回さない)
 - 🚨 **`bash tests/.../test_x.sh` の直接実行はしない**。zsh のテストを bash で回すと
   `source "${0:A:h}/test_helper.sh"` が空パスに潰れて helper が 1 行も走らず、`cd` の失敗を
   見ていない経路が **repo root に fixture を書く** (実測 2026-09-03。残骸 3 件 / issue 204)。

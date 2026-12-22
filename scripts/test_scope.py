@@ -11,6 +11,7 @@
 
 出力の種類 (--tsv の 1 列目。指定しないときは同じ内容を見出しつきで出す):
   base      差の起点の commit
+  tree      差を取った作業ツリーの木 (git から差を取ったときだけ。この木を見て選んだ)
   full      全部に切り替える (名前は `make test`)。理由は 3 列目。この行があるとき test / module / target は出さない
   empty     差が無い (毎回回すものだけ。全部は `make test-full`)
   always    差に関わらず毎回回す make の target (test-lint・test-syntax)
@@ -239,7 +240,7 @@ class Plan:
     def rows(self):
         """(種類, 名前, 理由) を出す順に返す。"""
         out = []
-        kinds = ("base", "full", "empty", "always", "self") if self.full else ("base", "empty", "always", "test", "target", "module", "selftest", "self", "notest")
+        kinds = ("base", "tree", "full", "empty", "always", "self") if self.full else ("base", "tree", "empty", "always", "test", "target", "module", "selftest", "self", "notest")
         for kind in kinds:
             if kind == "full":
                 out.append(("full", "make test", self.full))
@@ -360,7 +361,7 @@ def select(repo, changes):
 
 
 def changes_from_git(root, base):
-    """→ (起点の commit, [(状態, パス)]) か (None, 理由)。"""
+    """→ (起点の commit, 作業ツリーの木, [(状態, パス)]) か (None, 理由, None)。"""
     def run(*cmd):
         return subprocess.run(cmd, cwd=root, capture_output=True, text=True)
 
@@ -369,33 +370,33 @@ def changes_from_git(root, base):
         r = run("bash", "-c", '. "$1" && origin_push_branch "$2"', "_", lib, root)
         branch = r.stdout.strip()
         if r.returncode != 0 or not branch:
-            return None, "push 先のブランチを決められない"
+            return None, "push 先のブランチを決められない", None
         r = run("git", "merge-base", "HEAD", "origin/" + branch)
         base = r.stdout.strip()
         if r.returncode != 0 or not base:
-            return None, "HEAD と origin/%s の merge-base が無い" % branch
+            return None, "HEAD と origin/%s の merge-base が無い" % branch, None
     else:
         r = run("git", "rev-parse", "--verify", "-q", base + "^{commit}")
         if r.returncode != 0:
-            return None, "起点の commit が無い: %s" % base
+            return None, "起点の commit が無い: %s" % base, None
         base = r.stdout.strip()
     r = run(os.path.join(TOOLS, "scripts/verified_trees.sh"), "tree")
     tree = r.stdout.strip()
     if r.returncode != 0 or not tree:
-        return None, "作業ツリーの木を作れない"
+        return None, "作業ツリーの木を作れない", None
     r = run("git", "-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", base, tree)
     if r.returncode != 0:
-        return None, "git diff が失敗した"
+        return None, "git diff が失敗した", None
     changes = []
     for line in r.stdout.split("\n"):
         if line:
             st, p = line.split("\t", 1)
             changes.append((st[:1], p))
-    return base, changes
+    return base, tree, changes
 
 
 def render(rows, changes):
-    heads = {"base": "起点", "full": "🚨 全部に切り替える", "empty": "差が無い", "always": "毎回回す target", "test": "テスト", "target": "target",
+    heads = {"base": "起点", "tree": "作業ツリーの木", "full": "🚨 全部に切り替える", "empty": "差が無い", "always": "毎回回す target", "test": "テスト", "target": "target",
              "module": "Go の module (lint と test)", "selftest": "自己テスト (make test-self の側)", "self": "make test-self も要る", "notest": "対応するテストが無い差"}
     lines = ["[test-scope] 差 %d 本" % len(changes)]
     last = None
@@ -461,7 +462,7 @@ def main(argv):
             changes.append(("M" if os.path.lexists(os.path.join(root, p)) else "D", p))
         plan = select(repo, changes)
     else:
-        start, got = changes_from_git(root, base)
+        start, got, changes = changes_from_git(root, base)
         if start is None:
             changes = []
             plan = select(repo, [])
@@ -469,9 +470,9 @@ def main(argv):
             plan.order.remove(("empty", "差が無い"))
             plan.full = "起点を決められない: %s" % got
         else:
-            changes = got
             plan = select(repo, changes)
             plan.add("base", start, "ここから作業ツリーの木までの差")
+            plan.add("tree", got, "差を取った作業ツリーの木")
     rows = plan.rows()
     if tsv:
         for row in rows:

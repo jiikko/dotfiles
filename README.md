@@ -70,6 +70,8 @@ make test-lint   # aggregate lint target (shellcheck + zsh syntax + YAML + JSON 
 make test-src    # lint + unused check + dupscan gate + test for all Go projects under src/ (same coverage as CI's src_*.yml)
 make test-dupscan-gate # only the dupscan gate (duplicated code added since the base; also part of test-src)
 make test-runtime # aggregate runtime target (syntax + auto-discovered tests/**/test_*.sh except tests/selftest + bats)
+make test-full   # everything (same as make test today)
+make test-scoped # only what the working-tree diff touches (scripts/test_scope.py picks; lint always runs)
 make test-self # self-tests of the lint/test/CI machinery in tests/selftest (not part of make test; CI runs them every push)
 make test-bats   # bats tests (skips if bats is not installed)
 make test-pro-con-slow # pro-con e2e that take a minute or more (not part of make test; CI runs them in src_pro-con.yml)

@@ -77,7 +77,8 @@ if [ "$rc" = 2 ]; then echo "✓ 前の指紋が無ければ比べられない (
 # make test が待ちの後に test-guarded を通り、その中で前後を比べていること
 test_rule=$(sed -n '/^test:/,/^$/p' "$ROOT_DIR/Makefile")
 guard_rule=$(sed -n '/^test-guarded:/,/^$/p' "$ROOT_DIR/Makefile")
-if [[ "$test_rule" == *test-guarded* && "$guard_rule" == *"tree_fingerprint.sh check"* ]]; then
+guard_def=$(sed -n '/^define with_tree_guard$/,/^endef$/p' "$ROOT_DIR/Makefile")
+if [[ "$test_rule" == *test-guarded* && "$guard_rule" == *'$(call with_tree_guard,'* && "$guard_def" == *"tree_fingerprint.sh check"* ]]; then
   echo "✓ make test は test-guarded を通り、前後の指紋を比べる"; ok=$((ok+1))
 else
   echo "✗ make test が test-guarded / tree_fingerprint.sh check を通らない"; fail=$((fail+1))
@@ -86,7 +87,7 @@ fi
 # test-guarded の rc: 本体の赤を潰さない・変わったら赤・比べられなくても赤 (本体を差し替えた Makefile で実際に走らせる)
 guarded_rc() { # $1=本体の rc $2=本体の間にすること → test-guarded の rc
   { printf 'test-all:\n\t@%s; exit %s\n\n' "$2" "$1"
-    sed -n '/^test-guarded:/,/^$/p' "$ROOT_DIR/Makefile" | sed -e "s#\./scripts/tree_fingerprint\.sh#$FP#g" -e "s#\./scripts/verified_trees\.sh#$ROOT_DIR/scripts/verified_trees.sh#g"
+    { sed -n '/^define with_tree_guard$/,/^endef$/p' "$ROOT_DIR/Makefile"; sed -n '/^test-guarded:/,/^$/p' "$ROOT_DIR/Makefile"; } | sed -e "s#\./scripts/tree_fingerprint\.sh#$FP#g" -e "s#\./scripts/verified_trees\.sh#$ROOT_DIR/scripts/verified_trees.sh#g"
   } > "$WORK/Makefile" # $(MAKE) は -f を引き継がないので、本体の差し替えは既定の名前で置く
   local rc=0
   ( cd "$WORK" && make -s test-guarded >/dev/null 2>&1 ) || rc=$?

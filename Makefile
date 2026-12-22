@@ -79,7 +79,7 @@ JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 # YAML_FILES に入れず test-ruby-syntax 側で ruby -ryaml パースする。
 RUBY_SYNTAX_FILES := Brewfile _pryrc
 
-.PHONY: ci-commands-heavy ci-commands-rest pull test test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
+.PHONY: ci-commands-heavy ci-commands-rest pull test test-full test-scoped test-scoped-guarded test-listed test-listed-parallel test-listed-serial test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
 
 # ./tmp のスクラッチを掃除する (既定は 30 日より古いトップレベルのエントリ。中に新しい更新があるフォルダは残す。
 # skill の dir (bin/skill-tmpdir の印 .skill-tmpdir がある tmp/<skill名>/) は中の session ごとの dir を単位にする)。
@@ -128,12 +128,27 @@ pull:
 test:
 	@+$(serial_run) $(MAKE) --no-print-directory test-guarded
 
+# 差に関わらず全部を回す (CI が job に分けて回している範囲と同じ)。
+test-full:
+	@+$(serial_run) $(MAKE) --no-print-directory test-guarded
+
+# 作業ツリーの差に関係するテストだけを回す。何を選ぶかは scripts/test_scope.py (--help)、回し方は scripts/test_scoped.sh の冒頭。
+# 選ぶのは待ちの後 (test-scoped-guarded の中): 待っている間の編集も選び方に入る
+test-scoped:
+	@+$(serial_run) $(MAKE) --no-print-directory test-scoped-guarded
+
+test-scoped-guarded:
+	@+$(call with_tree_guard,MAKE="$(MAKE) --no-print-directory" ./scripts/test_scoped.sh)
+
 # 緑で終わったら、見ていた木を scripts/verified_trees.sh が記録する (bin/land が push する木と照合する)
+define with_tree_guard
+before=$$(./scripts/tree_fingerprint.sh print) || before=""; \
+rc=0; $(1) || rc=$$?; \
+./scripts/tree_fingerprint.sh check "$$before" || rc=1; \
+exit $$rc
+endef
 test-guarded:
-	@+before=$$(./scripts/tree_fingerprint.sh print) || before=""; \
-	rc=0; ./scripts/verified_trees.sh run test -- $(MAKE) --no-print-directory test-all || rc=$$?; \
-	./scripts/tree_fingerprint.sh check "$$before" || rc=1; \
-	exit $$rc
+	@+$(call with_tree_guard,./scripts/verified_trees.sh run test -- $(MAKE) --no-print-directory test-all)
 
 test-all:
 	@+$(call run_all_targets,test-lint test-runtime test-src)
@@ -181,7 +196,7 @@ endef
 # MAKEFLAGS なども空にする: 外側の make がコマンド行で受けた値 (CI の TEST_SHARD=1/2 など) は MAKEFLAGS に乗り、
 # テストの中の make に届いて、偽の suite を組で割る (tests/selftest/test_no_failfast_entrypoints.sh が落ちた)。
 # コマンド行の値は環境変数としても子へ渡るので TEST_SHARD も空にする (本物の Makefile を読まない make や make -e が拾う)。
-TEST_CHILD_ENV := TEST_FAIL_LEDGER= TEST_FAILS_SUMMARY= TEST_SKIPS_SUMMARY= MAKEFLAGS= MFLAGS= MAKELEVEL= TEST_SHARD= PATH="$$TEST_PATH"
+TEST_CHILD_ENV := TEST_FAIL_LEDGER= TEST_FAILS_SUMMARY= TEST_SKIPS_SUMMARY= TEST_RAN_OUT= MAKEFLAGS= MFLAGS= MAKELEVEL= TEST_SHARD= PATH="$$TEST_PATH"
 
 # TEST_CHILD_ENV の PATH を用意する。bin にしか無い道具を素の名前で呼ぶと、手元でも CI と同じく rc=127 で落ちる
 # (CI の PATH には dotfiles の bin/ が無い。仕組みと検出しない形は scripts/test_bare_bin_guard.sh の冒頭)。
@@ -201,6 +216,11 @@ if [ -n "$${interrupted:-}" ]; then echo "[記録] 中断した run なので、
 else ./scripts/test_fail_ledger.sh record $(1) "$(2)" || echo "✗ 落ちたテストの記録を書けなかった (テストの結果は変えない)" >&2; fi
 endef
 # $(1) は中断のときに一緒に走らせる後始末 (空でもよい)。EXIT の後始末は呼ぶ側が別に張る。
+# 結果を出したテスト $(2) と rc $(1) を、TEST_RAN_OUT (追記先のファイル。scripts/test_scoped.sh が渡す) があれば 1 行「rc 名前」で足す。
+# 選んだテストが本当に走ったかを、呼んだ側が一覧と突き合わせる。runner の中で打ち切られたテストは行が出ない
+define note_test_ran
+[ -z "$${TEST_RAN_OUT:-}" ] || echo "$(1) $(2)" >> "$$TEST_RAN_OUT"
+endef
 define record_interrupt_trap
 interrupted=; trap 'interrupted=1; $(1)' INT TERM HUP
 endef
@@ -280,7 +300,8 @@ $(call bare_bin_guard,$$suite_td/bare-bin-stubs); \
 durs="$$suite_td/durations"; i=0; \
 printf '%s\n' "$$tests" | while IFS= read -r t; do echo "[run] $$t"; \
 	i=$$((i+1)); td="$$suite_td/$$i"; mkdir -p "$$td"; st=$$(date +%s); \
-	if $(TEST_CHILD_ENV) TMPDIR="$$td" "$$t" </dev/null; then :; else rc=$$?; if [ "$$rc" -eq 77 ]; then echo "$$t" >> "$$skips"; else echo "$$t" >> "$$fails"; fi; fi; \
+	rc=0; $(TEST_CHILD_ENV) TMPDIR="$$td" "$$t" </dev/null || rc=$$?; \
+	if [ "$$rc" -eq 77 ]; then echo "$$t" >> "$$skips"; elif [ "$$rc" -ne 0 ]; then echo "$$t" >> "$$fails"; fi; $(call note_test_ran,$$rc,$$t); \
 	echo "$$(( $$(date +%s) - st )) $$t" >> "$$durs"; rm -rf "$$td"; done; \
 $(call print_slowest_tests,$$durs); \
 $(call record_failed_tests,sh,$$fails); $(call append_test_summary,$$fails,$$skips); \
@@ -336,7 +357,7 @@ $(call bare_bin_guard,$$suite_td/bare-bin-stubs); \
 durs="$$suite_td/durations"; \
 printf '%s\n' "$$tests" | FAILS="$$fails" SKIPS="$$skips" RAN="$$ran" DURS="$$durs" SUITE_TD="$$suite_td" xargs -P $(NPROC) -n 1 sh -c \
 	'out=$$(mktemp); td=$$(mktemp -d "$$SUITE_TD/XXXXXX") || exit 1; st=$$(date +%s); $(TEST_CHILD_ENV) TMPDIR="$$td" "$$0" >"$$out" 2>&1; rc=$$?; \
-	d=$$(( $$(date +%s) - st )); rm -rf "$$td"; echo "$$0" >> "$$RAN"; echo "$$d $$0" >> "$$DURS"; \
+	d=$$(( $$(date +%s) - st )); rm -rf "$$td"; echo "$$0" >> "$$RAN"; echo "$$d $$0" >> "$$DURS"; $(call note_test_ran,$$rc,$$0); \
 	if [ "$$rc" -eq 0 ]; then echo "[ok] $$0 ($${d}s)"; \
 	elif [ "$$rc" -eq 77 ]; then echo "[skip] $$0 ($${d}s)"; cat "$$out"; echo "$$0" >> "$$SKIPS"; \
 	else echo "[FAIL] $$0 ($${d}s)"; cat "$$out"; echo "$$0" >> "$$FAILS"; rm -f "$$out"; exit 1; fi; rm -f "$$out"' || xrc=$$?; \
@@ -389,6 +410,28 @@ test-self:
 
 test-discovered:
 	@+$(call run_test_arms,test-discovered-parallel test-discovered-serial)
+
+# 一覧のテストだけを回す (scripts/test_scoped.sh が使う)。TEST_LIST は、回すテストを 1 行 1 本 (repo の root からの相対パス) で書いたファイル。
+# 命令行でだけ渡せる: 環境変数の値は下の := が捨てる。全部を回す target (test-discovered* など) はこの変数を読まないので、
+# 漏れて残った値で全部の run が狭まることは無い。腕の分け方は test-discovered と同じで、tests/selftest は一覧にあっても回さない。
+# 一覧にあるのに発見の規約 (test_*.sh・helper を含まない) に合わないパスは黙って落ちるので、呼ぶ側が TEST_RAN_OUT と突き合わせる
+TEST_LIST :=
+empty :=
+space := $(empty) $(empty)
+listed_serial_re = ^($(subst $(space),|,$(strip $(SERIAL_TEST_DIRS))))/
+listed_self_re = ^($(subst $(space),|,$(strip $(SELF_TEST_DIRS))))/
+listed_none = case "$$l" in *[!\ ]*) ;; *) echo "[一覧] $(1)で回すテストは無い"; exit 0 ;; esac
+test-listed:
+	@[ -n "$(TEST_LIST)" ] && [ -s "$(TEST_LIST)" ] || { echo "✗ 回すテストを 1 行 1 本で書いたファイルを命令行で渡す (make test-listed TEST_LIST=<ファイル>。空のファイルと環境変数は受けない)" >&2; exit 1; }
+	@+$(call run_test_arms,test-listed-parallel test-listed-serial)
+
+test-listed-parallel:
+	@l=$$(grep -vE '$(listed_serial_re)' "$(TEST_LIST)" | grep -vE '$(listed_self_re)' | tr '\n' ' '); $(call listed_none,並列腕); \
+	$(call run_tests_parallel,$$l)
+
+test-listed-serial:
+	@l=$$(grep -E '$(listed_serial_re)' "$(TEST_LIST)" | tr '\n' ' '); $(call listed_none,直列腕); \
+	$(call run_tests,$$l)
 
 test-discovered-parallel:
 	@$(call run_tests_parallel,tests $(SERIAL_PRUNE) $(SELF_PRUNE))
@@ -571,7 +614,8 @@ test-bats:
 		fails=$$(mktemp); stubs=$$(mktemp -d) || exit 1; trap 'rm -rf "$$stubs"' EXIT; $(call record_interrupt_trap,rm -rf "$$stubs"); \
 		$(call bare_bin_guard,$$stubs); \
 		find tests -type f -name '*.bats' ! -name '*helper*' | sort | \
-			while IFS= read -r t; do echo "[run] $$t"; $(TEST_CHILD_ENV) bats "$$t" </dev/null || echo "$$t" >> "$$fails"; done; \
+			while IFS= read -r t; do echo "[run] $$t"; rc=0; $(TEST_CHILD_ENV) bats "$$t" </dev/null || rc=$$?; \
+				[ "$$rc" -eq 0 ] || echo "$$t" >> "$$fails"; $(call note_test_ran,$$rc,$$t); done; \
 		$(call record_failed_tests,bats,$$fails); \
 		if [ -s "$$fails" ]; then { echo ""; echo "✗ 失敗した bats:"; sed 's/^/  /' "$$fails"; } >&2; rm -f "$$fails"; exit 1; fi; \
 		rm -f "$$fails"; \

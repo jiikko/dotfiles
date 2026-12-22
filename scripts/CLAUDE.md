@@ -100,6 +100,8 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - `scripts/test_scope.py` が、差 (引数なしは push 先との merge-base から作業ツリーまで。`--base <commit>`・`--paths <パス>…` でも渡せる) から
   回すテスト・Go の module・make の target と、選んだ理由を出す。全部に切り替えるときも理由を出す。規則・出力の読み方・rc は `--help`
 - いつ使う: 変更がどのテストに掛かるかを先に読みたいとき (`scripts/test_scope.py --paths <パス>…`)。実行までするのは `make test-changed PATHS="…"` (`test_changed.sh`)
+- 選んだものを実際に回す本体は `scripts/test_scoped.sh` (`make test-scoped`。使い方と記録しない run は `--help`)。テストは `make test-listed TEST_LIST=<一覧のファイル>` で回し、
+  runner が結果を出したテストの報告 (`TEST_RAN_OUT`) と選んだ一覧を突き合わせて、欠けがあれば赤にする。全部を回すのは `make test-full` (今の `make test` と同じ)
 - **選び方の規則はこの 1 本だけに置く** (`test_changed.sh` などの実行する側に対応表を写さない)。規則を変えたら `tests/selftest/test_test_scope.sh` に入力と期待する選択を足す
 - 新しい Go の module・workflow の paths・`tests/` の dir を足しても登録は要らない (workflow の paths とテストの本文から導く)。
   導けない依存 (repo 全体の走査など) はテストの中の `# test-scope:` の宣言で持つ (tests/CLAUDE.md)
