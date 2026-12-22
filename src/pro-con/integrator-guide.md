@@ -66,7 +66,7 @@ pro-con (issue 415 の epic) の本物のモードで、取り込みの係 (PG �
 
 - 取り込みの係は dispatcher が作った worktree (`<repo>/.claude/worktrees/pc-int-<時刻>`) で動く。merge は上の取り込み用の worktree で行い、この worktree では行わない
   (dispatcher は次の知らせをここで再開する。消さない)
-- 🚨 **repo の checkout 本体 (例 `~/dotfiles`) で merge・編集をしない** (他の session の作業中の変更が常にある)。本体に打つのは、上の `pull --rebase` だけ
+- 🚨 **repo の checkout 本体 (例 `~/dotfiles`) で merge・編集をしない** (他の session の作業中の変更が常にある)。本体に打つのは、上の `pull_main_checkout.sh` だけ
 - 途中で落ちて再開されたら (前の応答から 55 分以上空いて新しい session で起動し直されたときも同じ)、残っている取り込み用の worktree (`<repo>/../merge-*`) は捨てて作り直す (中途の merge を続きから使わない)
 
 ## 規律

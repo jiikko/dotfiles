@@ -39,7 +39,7 @@
   `${DOTFILES_DIR:-$HOME/dotfiles}/scripts/...` / `.../bin/...` であって、worktree のコピーではない
 - **統合は「push して終わり」にしない**。`bin/land` (push → **`~/dotfiles/scripts/pull_main_checkout.sh`** → worktree の削除) →
   (conf を変えたなら reload) までで 1 セット
-  - 🚨 本体の pull は **このスクリプトを通す** (lock を取ってから `git -C ~/dotfiles pull --rebase` する)。素の `git -C ~/dotfiles pull` を並行して打つと、
+  - 🚨 本体の pull は **このスクリプトを通す** (lock を取ってから fetch して upstream へ rebase する。`pull --rebase` は同じ checkout の別の fetch と重なると止まる。issue 1216)。素の `git -C ~/dotfiles pull` を並行して打つと、
     片方がファイルを書き出している途中を見てもう片方が「untracked working tree files would be overwritten」で止まる (issue 544。2026-09-26 に 2 つの session が 1.2 秒差で pull した)。
     止まっても `git reset --hard` はしない (git がそう案内しても、他の session の作業を消しうる)
 - **設定を「消す」変更は、pull して reload しても稼働中のプロセスから消えない**。reload は書かれた行を足し直すだけで、
