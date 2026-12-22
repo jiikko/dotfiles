@@ -1,0 +1,18 @@
+# serial-run の順番待ちに入れない make の target (仕組みは src/serialrun/README.md)。
+# 単独で打つと数秒で終わる lint だけを書く。重いテストの後ろに並ぶと、数秒の検査が 10 分以上待つ。
+# 書いてよい条件 (所要 5 秒以内・recipe が scripts/check_*.sh 1 本だけ) は tests/selftest/test_light_lint_targets.sh の冒頭。
+. test-ci-test-shards
+. test-pipefail-grep-q
+. test-handrolled-timeout
+. test-test-sleeps
+. test-var-multibyte
+. test-exit-trap-finished
+. test-comment-provenance
+. test-instruction-budget
+. test-cd-rc
+. test-cdpath-capture
+. test-skip-exit-code
+. test-workflow-action-pins
+. test-go-project-lanes
+. test-devtool-boundary
+. test-skill-sparse-checkout

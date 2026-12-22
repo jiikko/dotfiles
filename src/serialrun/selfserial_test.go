@@ -203,7 +203,7 @@ func TestSelfSerializedMakeSkipsQueue(t *testing.T) {
 	if rc := exitCode(t, s); rc != 0 || !f.hasLog("make lint") {
 		t.Fatalf("宣言の run が待たされた / 走らなかった: rc=%d log=%q stderr=%q", rc, f.logText(), stderr.String())
 	}
-	if want := "serial-run: macOS の make lint は repo が自分で列に並べると宣言しているので、順番待ちに入れない (" + selfSerializedFile + ")\n"; stderr.String() != want {
+	if want := "serial-run: macOS の make lint は repo が列に入れないと宣言しているので、順番待ちに入れない (" + selfSerializedFile + ")\n"; stderr.String() != want {
 		t.Fatalf("stderr: %q want %q", stderr.String(), want)
 	}
 	if n := countTickets(t, q); n != 1 {

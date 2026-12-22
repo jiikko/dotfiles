@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// selfSerializedFile は、repo が「この make の target は重い部分を自分で列に並べる (中の xcodebuild が PATH の shim で並ぶ等) ので、
-// 丸ごと列に入れない」と宣言するファイル。git の toplevel に置く。1 行 1 件 `<toplevel からの dir> <target>`
+// selfSerializedFile は、repo が「この make の target は丸ごと列に入れない」と宣言するファイル。宣言してよいのは、重い部分を自分で列に並べる target
+// (中の xcodebuild が PATH の shim で並ぶ等) と、並べる必要のない軽い target (数秒の lint)。git の toplevel に置く。1 行 1 件 `<toplevel からの dir> <target>`
 // 丸ごと並べると、中のネットワーク待ち・軽い gate まで repo の列で 1 本ずつになり、並行する session が待つ
 const selfSerializedFile = ".serial-run-self-serialized"
 
@@ -110,7 +110,7 @@ func selfSerialized(cwd string, argv []string, warn io.Writer) (string, bool) {
 // runSelfSerialized は宣言で列から外れる run を、札を出さずに起こす (exec)。history には結末 self で 1 行残す
 func runSelfSerialized(q queue, dir, cwd string, argv []string, stderr io.Writer) int {
 	ma := readMakeArgs(argv[1:])
-	fmt.Fprintf(stderr, "serial-run: %s の make %s は repo が自分で列に並べると宣言しているので、順番待ちに入れない (%s)\n",
+	fmt.Fprintf(stderr, "serial-run: %s の make %s は repo が列に入れないと宣言しているので、順番待ちに入れない (%s)\n",
 		dir, strings.Join(ma.targets, " "), selfSerializedFile)
 	q.appendHistory(historyEntry{enq: time.Now(), ran: -1, rc: -1, outcome: "self", cwd: cwd, cmd: displayCmd(argv), session: os.Getenv(sessionEnv)})
 	return execDirect(argv, stderr)
