@@ -1,7 +1,5 @@
 # 1220 (feat): commit したメッセージと Markdown の行も、避ける語の検査に通す
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-22〜）
-
 起票日: 2026-12-22
 
 ## 概要
@@ -51,7 +49,7 @@ commit は書き方によらず通るので、commit の直後に見る。手で
   - merge の commit を見分ける処理: merge の commit を amend するテストが無かったので足した
   - 署名の表示を切る処理 (`log.showSignature=false`): 署名の無い commit で確かめていた。log と reflog の頭に行が混ざるのは署名つきの commit だけなので、署名つきの commit で確かめる形にした
 - [x] `make test` (差に関係するテスト 81 本) と `make test-self` (41 本) が緑 (2026-12-23)
-- [ ] land の後、本体の hook が実際の commit で知らせを出すことを確かめる
+- [x] land の後、本体の hook が実際の commit で知らせを出すことを確かめた (2026-12-23。使い捨ての repo で「黙って」を含むメッセージと Markdown を commit し、両方の行が 1 回の知らせに出た)
 - [x] 敵対的レビュー (下)
 
 ## 敵対的レビュー (2026-12-22、opus 1 体。P1 0 件・P2 3 件・P3 5 件)

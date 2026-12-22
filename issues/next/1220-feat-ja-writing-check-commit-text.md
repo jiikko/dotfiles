@@ -1,1 +1,0 @@
-../1220-feat-ja-writing-check-commit-text.md
