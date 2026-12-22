@@ -20,6 +20,7 @@ try:
     import session_marks
 except Exception:
     session_marks = None
+from fresh_commit import changed_files, find as fresh_commits, git_out
 # fix / ux の commit で写した設定の組を引く判定 (commit の入口だけが使う)。読めなければ dupscan の候補だけを出す
 try:
     import copied_knowledge
@@ -320,13 +321,6 @@ def emit(event, parts):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(parts)}}, ensure_ascii=False))
 
 
-def git_out(args, timeout=3):
-    """git の stdout (rc≠0 なら None)。バイトで受けて surrogateescape で読む: text モードは UTF-8 でないパスで例外を出して全体を黙らせ、
-    パスの CR を LF に変える。読んだパスはそのまま git の引数に戻せる (subprocess が同じ形でバイトに戻す)。"""
-    r = subprocess.run(["git"] + args, capture_output=True, timeout=timeout)
-    return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None
-
-
 def edit_main(d):
     ti = d.get("tool_input") or {}
     path = ti.get("file_path") or ""
@@ -377,57 +371,16 @@ def edit_main(d):
     emit("PreToolUse", parts)
 
 
-# reflog の先頭が commit で、この秒数より新しいときだけ「今の commit」とみなす (heredoc の本文の `git -C … commit` が行き先を足しても、
-# その repo で今 commit していなければ何もしない)
-FRESH_SECONDS = 120
-
 def commit_main(d, dirs):
     """dirs (commit の呼び出しの行き先。cwd は `.`) のうち、今 commit した repo の HEAD の差分から新しい関数を拾って引く。"""
     cwd = d.get("cwd") or os.getcwd()
-    roots, seen_dirs = [], set()
-    for x in dirs:
-        if not x:
-            continue
-        x = os.path.normpath(x if os.path.isabs(x) else os.path.join(cwd, x))
-        # 同じ行き先を何度も問い合わせない (heredoc の本文に git commit の行を並べると、行の数だけ rev-parse を打って時間の上限を使い切る)
-        if x in seen_dirs or not os.path.isdir(x) or left() <= 0.5:
-            continue
-        seen_dirs.add(x)
-        r = (git_out(["-C", x, "rev-parse", "--show-toplevel"]) or "").strip()
-        if r and r not in roots:
-            roots.append(r)
     marks = None
     commit_parts, type_parts, logged_all, copied_parts = [], [], [], []
-    for root in roots:
-        if left() <= 0.5:
-            break
-        entry = (git_out(["-C", root, "reflog", "-1", "--date=unix", "--format=%gd%x09%gs"]) or "").strip()
-        m = re.match(r"HEAD@\{(\d+)\}\t(commit(?: \((?:amend|initial)\))?):", entry)
-        # 未来の時刻 (GIT_COMMITTER_DATE を先の日付にした commit) も今の commit と読まない。数秒の時計のずれは許す
-        if not m or not -5 <= time.time() - int(m.group(1)) <= FRESH_SECONDS:
-            continue
-        info = (git_out(["-C", root, "rev-list", "--parents", "-n", "1", "HEAD"]) or "").split()
-        if not info or len(info) > 2:  # merge の commit は見ない
-            continue
-        sha, parent = info[0], (info[1] if len(info) == 2 else None)
+    for root, sha, parent in fresh_commits(cwd, dirs, left):
         marks = marks or Marks(d)
         if not marks.take("commit\t" + sha):
             continue
-        # 移動したファイルは移動元と比べる (-M。比べないと、移しただけの関数を足したものと読む)。
-        # -z で受け取る: 日本語・タブ・引用符を含むパスは、-z が無いと引用符で囲まれて出て、移動元を引けない
-        diff_args = ["-C", root, "diff-tree", "-r", "-M", "-z", "--no-commit-id", "--name-status", "--diff-filter=AMR"]
-        fields = (git_out(diff_args + ([parent, sha] if parent else ["--root", sha])) or "").split("\0")
-        rows, i = [], 0
-        while i < len(fields) and fields[i]:
-            status = fields[i]
-            if status.startswith("R") and i + 2 < len(fields):
-                rows.append((fields[i + 2], fields[i + 1]))
-                i += 3
-            elif i + 1 < len(fields):
-                rows.append((fields[i + 1], fields[i + 1]))
-                i += 2
-            else:
-                break
+        rows = changed_files(root, sha, parent)
         # dupscan の照合より先に回す: dupscan index は大きな repo で 1 回 10 秒を越え、予算を使い切る (後ろに置くと、新しい関数を含む commit で出ない)
         if copied_knowledge and parent and left() > 1.0:
             try:

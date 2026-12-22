@@ -8,12 +8,9 @@
 # commit は書き方によらず必ず通るので、push の前に知らせる。
 #
 # 🚨 止めない (additionalContext だけ)。どんな失敗も無音で rc=0 (fail-open)。
-# 🚨 commit の前 (PreToolUse) に対象を決めない: commit の種類 (stage・pathspec・-a・-i・-p) ごとに読む木が違い、`git add … && git commit` では
-#    まだ揃っていない時点を読む。commit の後に HEAD の commit の差分 (実際に入った中身) を読む。判定は lib/dupscan_inject.py の commit_main。
-#    見る repo は commit の呼び出しの行き先 (`cd` / `-C`。どちらも無ければ cwd) だけ。cwd を無条件に足さない (別の repo への `git -C` の commit で、
-#    cwd 側の新しい commit (他のセッションのものもありうる) を出す)。そのうち reflog の先頭が 2 分以内の commit の repo だけを見る。同じ commit は 1 回だけ見る
-# 🚨 heredoc の本文を落としてから判定しない (lib/hook_io.sh の hook_strip_heredocs)。コメントの中の `<<EOF` を heredoc の始まりと読み、本物の
-#    `git commit` の行まで落とす。本文に書いた `git -C … commit` を呼び出しと読む誤りは、その repo の reflog が新しいときだけ表に出るので受け入れる
+# 見る repo は commit の呼び出しの行き先 (`cd` / `-C`。どちらも無ければ cwd) だけ。cwd を無条件に足さない (別の repo への `git -C` の commit で、
+#    cwd 側の新しい commit (他のセッションのものもありうる) を出す)。呼び出しの見つけ方は lib/fresh_commit.sh、いま作った commit の決め方は lib/fresh_commit.py。
+#    同じ commit は 1 回だけ見る (lib/dupscan_inject.py の commit_main)
 # 🚨 足した定義そのものは候補から除く (commit の後は dupscan index が足した定義も読む)
 # 検出しない形 (silent): merge の commit・commit 以外で HEAD を作る操作 (cherry-pick・rebase・am)・2 分より前の commit・
 #   検出器が commit と読まない起動 (変数・alias・sh -c の中。lib/git_cmd_detect.sh の冒頭)・Edit の時点で引いた名前 (印を共有するので繰り返さない)・
@@ -39,24 +36,10 @@ command -v git >/dev/null 2>&1 || exit 0
 command -v dupscan >/dev/null 2>&1 || exit 0
 
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
-# shellcheck source=_claude/hooks/lib/hook_io.sh
-. "$here/lib/hook_io.sh" 2>/dev/null || exit 0
-hook_read_bash_command || exit 0
-# 全部の Bash の呼び出しで走るので、検出器の文字単位の走査の前に安く抜ける。長さはバイトで数える (多バイトの字が多いと、字数が上限の内でも走査が 10 秒を越える)
-case "$HOOK_CMD" in *commit*) ;; *) exit 0 ;; esac
-bytes=$(LC_ALL=C; printf '%s' "${#HOOK_CMD}")
-[ "$bytes" -le 20000 ] || exit 0
-# shellcheck source=_claude/hooks/lib/git_cmd_detect.sh
-. "$here/lib/git_cmd_detect.sh" 2>/dev/null || exit 0
-git_cmd_invokes "$HOOK_CMD" commit || exit 0
-
-# 行き先が空の行は cwd (git_cmd_invokes の約束)。lib には `.` で渡す。
-# here-string (<<<) で読まない: 各行が改行で終わるので、here-string の足す改行が空の行 (= cwd) を 1 つ増やし、別の repo への commit でも cwd を見る
-dirs=()
-while IFS= read -r d; do
-  dirs+=("${d:-.}")
-done < <(printf '%s' "$GIT_CMD_TARGET_DIRS")
+# shellcheck source=_claude/hooks/lib/fresh_commit.sh
+. "$here/lib/fresh_commit.sh" 2>/dev/null || exit 0
+fresh_commit_dirs "$here" || exit 0
 
 # exec しない: lib の読み込み・構文の失敗も rc=0 で黙らせる
-printf '%s' "$HOOK_INPUT" | python3 -I -B "$here/lib/dupscan_inject.py" commit "$here/lib" ${dirs[@]+"${dirs[@]}"} || true
+printf '%s' "$HOOK_INPUT" | python3 -I -B "$here/lib/dupscan_inject.py" commit "$here/lib" ${FRESH_COMMIT_DIRS[@]+"${FRESH_COMMIT_DIRS[@]}"} || true
 exit 0
