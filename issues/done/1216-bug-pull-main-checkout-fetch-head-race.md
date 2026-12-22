@@ -36,7 +36,7 @@
 - [x] 直した (commit「fix(scripts): 本体の pull を fetch と rebase に分け、FETCH_HEAD を読み直さない (issue 1216)」)
 - [x] テストを元の `pull --rebase` に戻すと 14/20 回落ちる。直した形は 20/20 回通る
 - [x] 反証レビュー (opus): P1 なし。引数なしの `git rebase` は `pull --rebase` と同じ upstream・fork-point・autostash を使い、upstream が無い・detached・rebase の途中・dirty では両方とも rc≠0 (違いは先に fetch するだけ)。bin/land は rc しか見ず、引数も渡さない。採った指摘: 競合が起きたことを数えていなかった・異常終了の後始末で fetch の子が残りうる・古い説明 2 か所。残した指摘は下の「残る制約」
-- [ ] land して本体へ取り込む
+- [x] land して本体へ取り込んだ (2026-12-22 に、4 つの commit が origin/master と `~/dotfiles` の HEAD の両方に入っていることを確かめた)
 
 ## 残る制約
 
