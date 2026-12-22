@@ -65,9 +65,9 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    一時領域か DerivedData が選ばれていたら `tmpclean plan -kinds <種類> -out <D> > <D>/plan-out.txt 2>&1; echo rc=$?` (何も動かさない)。
    種類は一時領域なら `session,tmpdir`、DerivedData なら `derived-data` (両方なら `session,tmpdir,derived-data`)。どちらも選ばれていなければ plan は作らない。候補は 1 件 1 行で出るので
    ファイルに落とし、`id:` と `plan:` の行、`candidates.<種類>:` の件数、`kept (<理由>): <件数>` を読む。`lsof` の全体を取るので 30〜60 秒かかる。
-   DerivedData の候補が少ない (0 件を含む) ときは、`-kept-detail` を足して作り直すと、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
+   DerivedData の候補が少ない (0 件を含む) ときは、`-kinds derived-data -kept-detail` で別の plan を作ると (ほかの種類と一緒だと、残した理由が種類をまたいで混ざる)、残した理由ごとの容量と大きい順のパス (`kept_detail` の行) が出る
    (持ち主が「在る」か「分からない」かも理由で分かれる)。残したものを全部歩くので、DerivedData が大きいと数分かかり、その間も plan の 1 時間の期限は進む。
-   内訳を見るための plan と、質問の直前に作る apply 用の plan は分けてよい。
+   質問の直前に、apply 用の plan を元の `-kinds` で作り直す。
    DerivedData の候補が 0 件なら、その分は「移す / 移さない」を聞かず (手順 5)、`kept_detail` の bytes の大きい理由と件数・上位のパスを、手順 5 のほかの質問か、
    質問が無ければ手順 7 の報告に書いて、tmpclean は移さないと添える。`DerivedData の entry の形でない` は `<名前>-<28 字の hash>` の形でない dir 全部に付く
    (Xcode のキャッシュの `CompilationCache.noindex`・`ModuleCache.noindex` のほか、人が置いた dir も入る)。持ち主が分からないものは、info.plist の有無で
@@ -81,11 +81,12 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    止まるのは `session` だけなので、`-kinds` から `session` を外して作り直してよい。手順 5 の質問に、`session` を外した理由 (止めた claude の pid と cwd) を書く。
    `止めた: session の種類は止める: 自分の scratchpad (<ID>) が根 (…) の下に 1 つだけ見つからない (<数> 個。見つかったパス: …)` も `session` だけを止める判定で、
    同じように `session` を外して作り直してよい (同じ session id の dir が 2 つの project の下に在る。デスクトップアプリのセッションで起きた。2026-11-27)。
+   `CLAUDE_CODE_SESSION_ID が空`・`祖先に claude が見つからない`・`scratchpad の根を使えない` も、`session` を選んだときだけの判定なので同じ扱いにする。
    質問には、その行の見つかったパスを書く。`session` を外した plan は scratchpad の根を見ない。
    worktree が選ばれていたら、下の「worktree の数え方と分け方」の区分 (`class`) で、候補 (`candidate`)・別に聞くもの (`ask`)・実体の無い登録 (`prunable`)・残すもの (`keep` と `orphans`) に分ける。
    Preferences が選ばれていたら、下の「Preferences の形の分け方」で形を「根拠あり」「根拠なし」に分け、根拠ありの形を `-prefs-shape <形>` で全部並べて
    `tmpclean plan -kinds prefs -prefs-shape <形> … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (空のものだけが候補になる)。
-   同じ形に中身あり・判定できないもの (`non_empty` + `unknown`) があれば、`-prefs-nonempty` を足した plan を別に作る (`<D>/plan-prefs-nonempty-out.txt`。空のものも含む)。
+   その出力の `kept (中身がある・空かを判定できない)` が 0 件でなければ (`prefs-shapes` の `non_empty`・`unknown` は、移さない新しいものも数えるので使わない)、`-prefs-nonempty` を足した plan を別に作る (`<D>/plan-prefs-nonempty-out.txt`。空のものも含む)。
    根拠ありの形が 1 つも無ければ plan を作らない (手順 5 では、空のものも中身ありも 0 件として扱う)。
    prefs は他の種類と同じ plan に混ぜない (承認の単位を分けるため)。全体の `lsof` を取るので 30〜60 秒かかる
 5. **見せて承認を取る**: AskUserQuestion で「この plan (ID と種類ごとの件数) を移してよいか」を聞く。選択肢は「移す」と「移さない」。
@@ -104,11 +105,12 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      (Other に形が書かれたら、その形の根拠を確かめ直して手順 4 から plan を作り直し、承認を取り直す)。
      空のものの plan が 0 件なら、空のものの問いは出さない (中身ありの plan があれば、その問いが最初の問いになり、表もそこに出す)。どちらも 0 件なら質問を出さず、同じ表と「移したい形があれば形を書いてほしい」を手順 7 の報告に書く。
      中身ありの plan を作ったなら、それを**さらに別の問い**にし、「空のものに加えて、中身のある plist (テストの値) も移す (plan の ID・件数)」と「移さない」から選ばせる (空のものが 0 件なら「空のものに加えて、」を外す)。
-     この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、0 件でなければ質問にその件数を書く。
+     この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、`prefs-shapes` の `unknown` が 0 件でなければ、その件数を「最大 N 件 (新しくて移さないものも含む)」と質問に書く。
      失うもの: テストが残した suite の値 (中身ありの plan だけ)。移し先は同じ `~/.Trash/tmpclean-<日時>-<ID>/prefs/`。
      所要: 1 件ずつの `lsof` を取らない (1 件ごとに移した記録を fsync する。1 万件での所要は未実測なので、数百件を超えるなら手順 6 のとおり背景で走らせる)
    - 手順 3 で dotfiles の `tmp/` (`repo-tmp`) が選ばれていたら**別の質問**にする。🚨 こちらはゴミ箱を経由せず**消す** (戻せない) と説明に書く。`make clean-tmp DRY_RUN=1` の件数と、
-     `grep -rn 'tmp/' <本体>/issues <本体>/_claude` で issue や doc が指しているパスを見せる。plan の ID に結び付かないので、承認の直後に打つ
+     `grep -rn 'tmp/' <本体>/issues <本体>/_claude` で issue や doc が指しているパスを見せる。
+     どこからも指されていないレポートは、結論と却下の理由が issue かコードへ移っているかを中身で確かめ、移っていないもの・確かめていないものを質問に書く。plan の ID に結び付かないので、承認の直後に打つ
    - 手順 3 で Apple container が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す** (戻せない)。`<D>/container-before.txt` から
      停止中の container の名前と、使われていない image の名前・容量を見せ、選択肢を分ける (`multiSelect: true`):
      「停止中の container を消す (`container prune`。volume に置いていない、container の中に書いたものも消える)」「タグの無い image を消す (`container image prune`)」
@@ -214,8 +216,9 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
   - `ask` (別に聞く): ほかは候補の条件を満たし、参照の無くなる commit (`unique`) か無視されたファイル (`ignored`) を持つ。`git worktree remove` は
     無視されたファイルを `--force` なしでも消すので、`ignored` だけのものも消す前に聞く (中身を見せる: `git -C <path> status --ignored=matching --untracked-files=normal --short`)。
     `unique` (HEAD と `refs/worktree/*` から辿れて、どの branch / remote にも無い commit) が 0 でないものは `target` (取り込む先)・`in_target` (HEAD がその祖先)・`cherry_plus` (`git cherry` で同じ patch が無い commit の数) を見せる。
-    衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
-    実体の無い登録でも、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れるもの) があれば `ask` に入る (`reason` が「実体の無い登録。…」。登録を消すと commit は参照を失う。外付けの volume が外れているだけかもしれない)
+    衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い。
+    実体の無い登録でも、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れるもの) があれば `ask` に入る (`reason` が「実体の無い登録。…」。登録を消すと commit は参照を失う。外付けの volume が外れているだけかもしれない)。
+    この行の `target`・`in_target`・`cherry_plus` は測らないので出ない (origin が無いとは読まない)。`path` の dir も無いので、取り込み済みかは `git --git-dir=<registration> log origin/HEAD --grep=<番号>` で引く
   - `prunable` (実体の無い登録): 登録の path に dir が無く、登録だけが持つ commit も無く、根の中に対になる worktree (移された先・名前が同じ登録を指す `.git`) も無い。消えるのは登録 (HEAD・index・reflog) だけ。
     外付けの volume が外れた・worktree を根の外へ移したときの登録もここに出る (消すと `git worktree repair` で戻せなくなる)。そのため手順 5 では、worktree の実体があるものと選択肢を分ける
   - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・中身のある未初期化の submodule の dir (`submodule_dirs`。中のファイルは status に出ず、`git worktree remove` は消す)・lock・プロセス・`days` 日未満・判定できない)。`git worktree repair` で戻る形も `keep` に入る: dir か repo ごと mv した worktree (移った先の行と元の登録の行の両方)・登録の `gitdir` のファイルが壊れた worktree・dir は在って `.git` だけが無い登録。`reason` に repair の打ち方が出る。消さずに repair を勧める。生きた worktree を写した dir (`コピー`) も `keep`。中に別の worktree・repo・残骸を持つ worktree と、path そのものが symlink の worktree も `keep` (`git worktree remove` は中ごと・link の先の中身ごと消す)
