@@ -135,6 +135,11 @@ const vRichSource = "会議は3月5日に開きます。参加者は12名です�
 // writeArmed は登録 armed/<実行ID>.json を、start が書く形の値に override を重ねて書く (op write なので Go のテストも同じものを書く。
 // driver だけが動かす pyedit を使わない)。原文は改行で終わる、BOM の無い文 (text_sha256 が sha256 と同じ)。
 func writeArmed(f *fixtureCase, runID, sourceRel, sourceText string, override map[string]any) {
+	writeArmedIn(f, ".yomiyasu", runID, sourceRel, sourceText, override)
+}
+
+// writeArmedIn は writeArmed の、状態フォルダを選べる形。
+func writeArmedIn(f *fixtureCase, state, runID, sourceRel, sourceText string, override map[string]any) {
 	digest := sha256Hex(sourceText)
 	entry := map[string]any{
 		"format": "yomiyasu-armed", "format_version": 1, "run_id": runID, "created_at": "2026-01-01T00:00:00Z",
@@ -153,7 +158,7 @@ func writeArmed(f *fixtureCase, runID, sourceRel, sourceText string, override ma
 	if err := enc.Encode(entry); err != nil {
 		panic(err)
 	}
-	f.write(".yomiyasu/armed/"+runID+".json", b.String())
+	f.write(state+"/armed/"+runID+".json", b.String())
 }
 
 // manageReserveCase は予約の後始末と、中身の無い予約の数え方: run が記録を書けない (状態フォルダの inputs がファイル) と確保した回を消す・
