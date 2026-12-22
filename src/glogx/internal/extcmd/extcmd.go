@@ -117,8 +117,8 @@ var CopyToClipboard = clipboard.Copy
 // issues_watch.go が別プロセスの編集も拾うため (閉じている間は次に開いた時点で必ず読み直す)。
 //
 // 🚨 遅れは「気づくまで」+「確かめるまで」の 2 段でできている。handleWatch は変化を見つけた
-// 1 回目では pending に置くだけで読まず (書きかけを読まないため)、次の観測で安定を確かめてから
-// 反映する。2 回目の周期は issuesWatchVerifyPoll = 300ms なので、どの経路でも +300ms 乗る:
+// 1 回目では pending に置くだけで読まず (書きかけを読まないため)、その指紋のために予約した確認で安定を
+// 確かめてから反映する。確認は issuesWatchVerifyPoll = 300ms 後なので、どの経路でも +300ms 乗る:
 //   - fsnotify が動く: イベント (issuesWatchDebounce = 200ms でバーストを畳む) + 300ms ≒ 0.5s。
 //     取りこぼしの保険が issuesWatchIdlePoll = 30s
 //   - watcher を作れない (fsnotify.NewWatcher 失敗 / 死んで閉じた後): issuesWatchBlindPoll = 1s
