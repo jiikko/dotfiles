@@ -32,7 +32,7 @@ fi
 work="$(mktemp -d)"
 fails=0
 cleanup() { rm -rf "$work"; }
-trap cleanup EXIT
+trap cleanup EXIT   # exit-trap: allow このファイルは set -e を付けない (下の LIST の文字列の中にあるだけ)
 fail() { echo "NG: $*"; fails=$((fails + 1)); }
 export MUTATE_VERIFY_LOG_ROOT="$work/logs"
 mkdir -p "$MUTATE_VERIFY_LOG_ROOT"
