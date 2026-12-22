@@ -4,7 +4,11 @@
 # usage:
 #   ja-textlint <file>...                  # Markdown / テキストのファイルを検査する
 #   ja-textlint --stdin --stdin-filename x.md < text   # 標準入力の文を検査する (コミットメッセージ・UI の文言の下書き)
-#   (残りの引数は textlint にそのまま渡る。--fix も効く)
+#   (残りの引数は textlint にそのまま渡る。--fix も使える)
+#   ja-textlint -f stylish <file>...       # 文の長さの指摘も 1 件ずつ出す
+#
+# 出力: 避ける語と表示されない太字を先に並べ、文の長さ (sentence-length) は最後に件数と行だけをファイルごとの 1 行にまとめる
+# (件数が多く、避ける語の指摘が埋もれるため。整形は _claude/skills/ja-writing/textlint/formatter.cjs)。rc は変わらない。
 #
 # バージョンと規則の正本: _claude/skills/ja-writing/textlint/ (package.json・package-lock.json・textlintrc.json と、自作の規則の rules/)。
 # 依存は ${XDG_CACHE_HOME:-~/.cache}/ja-textlint/<lock の hash>/ に npm ci で入れる。dotfiles の作業ツリーに node_modules を作らない
@@ -20,13 +24,13 @@
 #   `--fail-on error` を付けて起こすので、warn と info だけなら rc 0 (textlint の warning と同じ扱い)。
 #   textlint の出力だけを返し ja-writing lint を掛けない形 (標準エラーに 1 行出す): --fix / --dry-run / --profile・-f / --format が stylish 以外・-o・textlint が引数を読めないとき。
 #     --fix は ja-writing lint が直さないので、直した後にもう一度打つ。整形の指定は機械が読む出力で、別の形の文を混ぜると読めなくなる
-#     (_claude/hooks/ja-textlint-on-edit.sh は -f json を jq で読む)。
+#     (_claude/hooks/lib/ja_lint.sh は -f json を jq で読む)。
 #   -h・-v・--init・--print-config・--mcp は textlint だけで、何も足さない。
 #   JA_TEXTLINT_NO_INSTALL を付けると、ビルド済みで入力と合うバイナリだけを使い (go_autobuild_exec --no-build)、無ければ掛けずに rc 3。
 #   語の一覧: 検査するファイルの置かれた repo が自分の .yomiyasu-words/ を持つならそれを使い、
 #   無ければ dotfiles で定義した用語の一覧 (_claude/skills/ja-writing/words/) を --words で渡す (どの repo のファイルでも、定義した用語を指摘しない)。
 #   探す場所はファイルと標準入力で違う。ファイルは、そのファイルのフォルダで ja-writing lint を起こす (起動した cwd は見ない。
-#   ja-writing lint がそのフォルダの git の最上位かそのフォルダで見つける。_claude/hooks/ja-textlint-on-edit.sh と同じ)。
+#   ja-writing lint がそのフォルダの git の最上位かそのフォルダで見つける。_claude/hooks/lib/ja_lint.sh と同じ)。
 #   標準入力の文は置き場所が無いので、起動した cwd から探す (cwd の repo の一覧が当たる)。
 #
 # 見ないもの: 主語・目的語の抜け、語が機能を言い表しているか、直訳の硬さ (構文として整った文は素通りする)。
@@ -96,6 +100,10 @@ exec_textlint_only() {
   exec "$bin" "${textlint_args[@]}" "$@"
 }
 
+# 出力の形を指定しない textlint の実行に渡す整形 (避ける語を先に並べ、文の長さは 1 行にまとめる)。後ろの -f が優先されるので、
+# 利用者の -f stylish はそのまま textlint の整形になる。対象の判定 (ja_textlint_targets.cjs) と textlint だけの実行には渡さない
+view_args=(--format "$src/formatter.cjs")
+
 trc=0
 have_textlint=0
 if ensure_textlint; then have_textlint=1; else trc=$?; fi
@@ -138,9 +146,9 @@ if [ "$have_textlint" -eq 1 ]; then
     # 標準入力は 1 度しか読めないので、textlint と ja-writing lint の両方へ渡すためにいったんファイルに受ける
     stdin_file="$work/stdin"
     cat >"$stdin_file"
-    "$bin" "${textlint_args[@]}" "$@" <"$stdin_file" || trc=$?
+    "$bin" "${textlint_args[@]}" "${view_args[@]}" "$@" <"$stdin_file" || trc=$?
   else
-    "$bin" "${textlint_args[@]}" "$@" || trc=$?
+    "$bin" "${textlint_args[@]}" "${view_args[@]}" "$@" || trc=$?
   fi
   # textlint は標準入力が空でなければファイルを読まない (lib/src/cli.js の execute)
   if [ -n "$stdin_file" ] && [ -s "$stdin_file" ]; then

@@ -525,7 +525,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
 
 ## 本家のバージョンを上げるとき
 
-3.1.0 → 3.6.0 (issue 1201) で通した順。答えは本家と揃え、dotfiles に合わない動作は Go でなく設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) で調整する。
+3.1.0 → 3.6.0 (issue 1201) で通した順。答えは本家と揃え、dotfiles に合わない動作は Go でなく設定 (`_claude/skills/ja-writing/words/`・`_claude/hooks/lib/ja_lint.sh` の `JA_LINT_JW_RULES`) で調整する。
 `make golden` などの作業の間は `master` に載せず、worktree の中で commit を重ねて、全部が緑になってから 1 回で載せる。
 
 1. 上げる前の木で `make test` が緑なことを確かめ、比べるためのバイナリを残す (`go build -o <dir>/ja-writing-old .`)。

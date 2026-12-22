@@ -190,9 +190,12 @@ description: 人が読む日本語の文 (アプリの UI の文言・App Store 
    - `ja-textlint` は dotfiles の `bin/` にあり、PATH から呼べる (どの repo の中からでも同じ)
    - Claude Code が Markdown を書くと、hook が書いた行の指摘を知らせる。知らせるのは textlint の `ja-ai-vocabulary` と `ja-bold-not-rendered`、
      `ja-writing lint` の 5 規則 (`bold_not_rendered`・`translated_term`・`calque`・`metaphor_verb`・`slop_vocabulary`) だけで、textlint が知らせた行には
-     `ja-writing lint` の知らせを重ねない。hook の実体は `_claude/hooks/ja-textlint-on-edit.sh` (PostToolUse の Write / Edit。外した規則と理由は冒頭)。
+     `ja-writing lint` の知らせを重ねない。hook の実体は `_claude/hooks/ja-textlint-on-edit.sh` (PostToolUse の Write / Edit)。
+     commit した後にも、別の hook (`_claude/hooks/ja-textlint-on-commit.sh`) がコミットメッセージと、その commit が足した Markdown の行に同じ検査を掛けて知らせる
+     (Bash で書いた Markdown もここで見る)。見る規則と、外した規則の理由は `_claude/hooks/lib/ja_lint.sh` の冒頭。
      preset の指摘 (文の長さなど)・ほかの `ja-writing lint` の規則・前からある行の指摘は知らせないので、書き上げた後の全体の検査は手で打つ。
-     依存が未導入か `ja-writing` のビルドが無いと、その分の知らせは黙る (一度手で `ja-textlint` を打てば入る)
+     依存が未導入か `ja-writing` のビルドが無いと、その分の知らせは出ない (一度手で `ja-textlint` を打てば入る)。時間切れなどで検査を終えられなかったときは、理由が `~/.cache/claude-ja-lint.log` に残る
+   - 手で打ったときの出力は、避ける語と表示されない太字が先に並ぶ。文の長さの指摘は最後に件数と行だけが出る (1 件ずつ見るには `-f stylish`)
    - error と warning は直す。直さないなら、理由を報告に書く (例: 引用した原文・固有名詞)。info の候補は読んで決め、残した理由の報告は要らない
    - 常体の文書では、「である」で終わる本文に「"ですます"調でなければなりません」の error が出る (「だ」と動詞の終止形には出ない)。常体で書くと決めた文書なら直さず、報告も要らない
    - `ja-ai-vocabulary` の warning と `ja-writing lint` の warn・info は rc 0 のまま出る。rc だけを見ず、出力の warning と候補も読む

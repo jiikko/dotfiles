@@ -354,6 +354,38 @@ if [ "$rc" -eq 0 ] && grep -qF 'ja-ai-vocabulary' "$work/jst.out" && jw_ran "$wo
 else
   fail "-f stylish: rc=$rc: $(cat "$work/jst.out" "$work/jst.err")"
 fi
+# 出力の形を指定しないとき: 避ける語が先、文の長さは件数と行だけ。件数を落とすと「文の長さの指摘は無い」と読まれる
+long="$(printf 'とても長い文を書くために%.0s' 1 2 3 4 5 6 7 8 9 10)書いた。"
+printf '# 見出し\n\n%s\n\n彼は東京で朝で本を読む。\n\n新しい版を出す。\n\n%s\n' "$long" "$long" >"$work/view.md"
+rc=0
+"$BIN" "$work/view.md" >"$work/view.out" 2>&1 || rc=$?
+vocab_at=$(grep -n 'ja-ai-vocabulary' "$work/view.out" | head -1 | cut -d: -f1)
+joshi_at=$(grep -n 'no-doubled-joshi' "$work/view.out" | head -1 | cut -d: -f1)
+if [ "$rc" -eq 1 ] && [ -n "$vocab_at" ] && [ -n "$joshi_at" ] && [ "$vocab_at" -lt "$joshi_at" ]; then
+  ok "避ける語の指摘を、前の行の別の指摘より先に出す"
+else
+  fail "避ける語が先に出ない: rc=$rc: $(cat "$work/view.out")"
+fi
+if grep -qF 'view.md: 2 件 (行 3, 9)' "$work/view.out" && ! grep -qF 'exceeds the maximum' "$work/view.out"; then
+  ok "文の長さは件数と行だけを出す"
+else
+  fail "文の長さのまとめ: $(cat "$work/view.out")"
+fi
+printf '%s\n' "$long" >"$work/longonly.md"
+rc=0
+"$BIN" "$work/longonly.md" >"$work/lo.out" 2>&1 || rc=$?
+if [ "$rc" -eq 1 ] && grep -qF 'longonly.md: 1 件 (行 1)' "$work/lo.out"; then
+  ok "文の長さの指摘だけでも rc=1 で、件数を出す"
+else
+  fail "文の長さだけのとき: rc=$rc: $(cat "$work/lo.out")"
+fi
+rc=0
+"$BIN" -f stylish "$work/view.md" >"$work/vs.out" 2>&1 || rc=$?
+if [ "$rc" -eq 1 ] && [ "$(grep -cF 'exceeds the maximum' "$work/vs.out")" -eq 2 ] && ! grep -qF '長い文 (' "$work/vs.out"; then
+  ok "-f stylish は文の長さを 1 件ずつ出す"
+else
+  fail "-f stylish の文の長さ: rc=$rc: $(cat "$work/vs.out")"
+fi
 rc=0
 "$BIN" --format=json "$work/w.md" >"$work/jfj.out" 2>"$work/jfj.err" || rc=$?
 if python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$work/jfj.out" && grep -qF 'ja-writing lint は掛けない' "$work/jfj.err"; then
