@@ -172,3 +172,19 @@ func TestForPathFallsBackToShebang(t *testing.T) {
 		t.Fatal("名前で決まる言語を shebang で上書きした / 色が付かない")
 	}
 }
+
+// Lang は行ごとに呼ばれるので、言語の lexer を引く (知らない言語では全 lexer のファイル名の型と照合する) のは 1 言語に 1 回だけ。
+// 時間は測らず確保の回数で見る: 毎行引く形は 1 回で数百以上、引き直さない形は数回。
+func TestLangLooksUpLexerOncePerLanguage(t *testing.T) {
+	const unknown = "no-such-language"
+	if got := Lang(unknown, "x = 1"); got != "x = 1" {
+		t.Fatalf("知らない言語の行が変わった: %q", got)
+	}
+	if n := testing.AllocsPerRun(20, func() { Lang(unknown, "x = 1") }); n > 10 {
+		t.Fatalf("2 回目以降も lexer を引き直している: 1 行に %.0f 回の確保", n)
+	}
+	first := Lang("go", "var x = 1")
+	if second := Lang("go", "var x = 1"); second != first || !strings.Contains(second, "\x1b[") {
+		t.Fatalf("覚えた lexer で色が変わった: %q → %q", first, second)
+	}
+}

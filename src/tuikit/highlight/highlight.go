@@ -94,7 +94,24 @@ func Lang(lang, code string) string {
 	if lang == "" {
 		return code
 	}
-	return codeLine(lexers.Get(lang), code)
+	return codeLine(lexerForLang(lang), code)
+}
+
+// langLexers は言語名 → chroma.Lexer (知らない言語は nil) のメモ。
+//
+// Lang は行ごとに呼ばれるが、lexers.Get は名前と別名で決まらない言語だと、全 lexer のファイル名の型と照合する (1 回に約 4ms)。
+// 知らない言語のフェンス (閉じ忘れで後ろの本文まで含む形もある) が、行数の分だけそれを払わないようにする。
+// 鍵は開いた文書のフェンスの言語名だけなので、上限は置かない。
+var langLexers sync.Map
+
+func lexerForLang(lang string) chroma.Lexer {
+	if v, ok := langLexers.Load(lang); ok {
+		lex, _ := v.(chroma.Lexer) // nil は「知らない言語」
+		return lex
+	}
+	lex := lexers.Get(lang)
+	langLexers.Store(lang, lex)
+	return lex
 }
 
 // ForPath はファイル名 (拡張子・名前) で言語を選び、コード 1 行を色付けする関数を返す。名前で決まらなければ、
