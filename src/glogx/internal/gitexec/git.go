@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"subproc"
+	"syscall"
+	"time"
 )
 
 // GitExitError は git コマンド自体の失敗。stderr と終了コードをそのまま伝播する。
@@ -49,7 +51,7 @@ func RunGitTimeout(args ...string) (string, error) { //nolint:unparam // 出力�
 	ctx, cancel := context.WithTimeout(context.Background(), gitOpTimeout)
 	defer cancel()
 	out, err := RunGitCmd(exec.CommandContext(ctx, "git", subproc.GitArgs(args...)...))
-	return out, timeoutReason(ctx, err, args)
+	return out, timeoutReason(ctx, gitOpTimeout, err, args)
 }
 
 func RunGitCmd(cmd *exec.Cmd) (string, error) {
@@ -71,9 +73,24 @@ func RunGitCmd(cmd *exec.Cmd) (string, error) {
 	return stdout.String(), nil
 }
 
+// stageTimeout は stage / unstage の上限。未追跡のディレクトリや大きいファイルの add は中身の量だけかかるので、
+// 読み取りの上限 (gitOpTimeout) より長い。
+const stageTimeout = 10 * time.Minute
+
+// runGitIndexWrite は index を書く git を走らせる。時間切れは SIGTERM で止める
+// (SIGKILL だと .git/index.lock が残り、以後その repo の git が全部失敗する)。
+func runGitIndexWrite(limit time.Duration, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := subproc.CommandContext(ctx, "git", subproc.GitArgs(args...)...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	_, err := RunGitCmd(cmd)
+	return timeoutReason(ctx, limit, err, args)
+}
+
 // timeoutReason は ctx の時間切れで殺された git の失敗に、時間切れだと分かる原因を付ける。
 // 🚨 exec.ExitError かどうかでは分けられない: 時間切れの SIGKILL も ExitError (Code=-1) になる。ctx.Err() で見る
-func timeoutReason(ctx context.Context, err error, args []string) error {
+func timeoutReason(ctx context.Context, limit time.Duration, err error, args []string) error {
 	var ge *GitExitError
 	if err == nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) || !errors.As(err, &ge) {
 		return err
@@ -82,7 +99,7 @@ func timeoutReason(ctx context.Context, err error, args []string) error {
 	if len(args) > 0 {
 		name += " " + args[0]
 	}
-	ge.Err = fmt.Errorf("%s が %s 以内に終わりませんでした: %w", name, gitOpTimeout, ctx.Err())
+	ge.Err = fmt.Errorf("%s が %s 以内に終わりませんでした: %w", name, limit, ctx.Err())
 	ge.TimedOut = true
 	return ge
 }
@@ -103,26 +120,24 @@ func RunGitReadTimeout(args ...string) (string, error) {
 		return "", err
 	}
 	out, err := RunGitCmd(cmd)
-	return out, timeoutReason(ctx, err, args)
+	return out, timeoutReason(ctx, gitOpTimeout, err, args)
 }
 
 // status viewer (s キー) の write 操作。いずれもローカルの index / 作業ツリーだけを触るので
 // noPromptGitCmd (remote 用) ではなく runGitTimeout を使う。テストで実 git を叩かないための
 // 差し替え点として var にしてある。
 //
-// 🚨 呼び出しは status viewer のキー処理から同期で行う (issues viewer の MoveToSubdir と同じ作法)。
-// index への 1 回の書き込みは十分速く、非同期にすると「実行中に外部編集が入る」窓が開いて
-// 「確認に出した状態と実行時の状態が一致すること」(docs/status-viewer-spec.md 4 節) を守りにくい。
+// 🚨 捨てる操作 (RunGitRestoreWorktree / RunGitCleanUntracked) は status viewer のキー処理から同期で呼ぶ。非同期にすると
+// 照合から実行までの間に外部編集が入り、「確認に出した状態と実行時の状態が一致すること」(docs/status-viewer-spec.md 4 節)
+// を守りにくい。stage / unstage は作業ツリーを変えないのでその制約が無く、裏で走らせる (所要が中身の量に比例する)。
 var (
 	// runGitAdd は stage する (untracked の追加・削除の記録もこれで足りる)。
 	RunGitAdd = func(paths []string) error {
-		_, err := RunGitTimeout(append([]string{"add", "--"}, paths...)...)
-		return err
+		return runGitIndexWrite(stageTimeout, append([]string{"add", "--"}, paths...)...)
 	}
 	// runGitRestoreStaged は index から降ろす (作業ツリーは触らない)。
 	RunGitRestoreStaged = func(paths []string) error {
-		_, err := RunGitTimeout(append([]string{"restore", "--staged", "--"}, paths...)...)
-		return err
+		return runGitIndexWrite(stageTimeout, append([]string{"restore", "--staged", "--"}, paths...)...)
 	}
 	// runGitRestoreWorktree は作業ツリーの変更を捨てる (index の内容へ戻す)。復元手段は無い。
 	RunGitRestoreWorktree = func(paths []string) error {

@@ -120,6 +120,11 @@ git の XY は **X = index 側 / Y = 作業ツリー側**。この画面は 1 �
 - 全画面 pager は status viewer が自分で持つ (コミット diff の `commitview.DiffOverlay` とは別の状態)。
   ただしスクロールの語彙 (1 行 / 半ページ + glide / 端ジャンプ) は `internal/term/scroll_glide.go` の
   `term.PagerScrollKey` を共有するので、手触りは `d` のコミット diff と同じになる
+- **`Space` / `a` は裏で走る** (所要が中身の量に比例する。未追跡のディレクトリ 2 万ファイルで 8 秒ほど)。続けて押した分は
+  押した順に 1 本ずつ走り (並べると `index.lock` を取り合う)、同じ行の連打は 1 回にまとめる。0.3 秒を超えたらヘッダーに
+  「stage しています」を出す。途中では `X` と pull を断り、glogx の終了は 1 回目だけ断る (popup では終了と一緒に git も
+  止まり、stage が失われる)。viewer を閉じても続き、失敗は知らせる。上限は 10 分で、SIGTERM で止める
+  (SIGKILL だと `index.lock` が残って repo の git が全部失敗する)。`X` は 4 節の理由で同期のまま
 - 操作結果 (成功・失敗) は右下トーストで出す。キー待ちのモーダルは `X` の確認だけが使う
 
 ### 実機で固定していること

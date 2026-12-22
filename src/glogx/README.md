@@ -75,7 +75,8 @@ Date:   Thu Jul 16 14:03:21 2026 +0900
     `src/doctor/disk/delete.go` の冒頭が正本
 - **実行中の CI を追う**: 一覧に **pending (queued / in_progress) のコミットが 1 つでもあれば
   3 秒周期で状態を取り直す**。パネルを開いているか・push からどれだけ経ったかは問わず、
-  決着 (success / failure / neutral) するまで追い、決着したら止まる。push 直後に CI がまだ
+  決着 (success / failure / neutral) するまで追い、決着したら止まる。取得の失敗
+  (rate limit・認証切れ・圏外) が続く間は、間隔を最長 30 秒まで延ばす。push 直後に CI がまだ
   1 つも現れないケースだけは 2 分で打ち切る (workflow を持たない repo で回り続けないため)
 - 🚨 **pace 判定 (帯 25/10・超過/先行/適正/余裕/余剰) は `_claude/statusline-command.sh` と
   二重実装**。bash に浮動小数点が無いため shell 側は整数の切り捨てで判定するので、Go 側も

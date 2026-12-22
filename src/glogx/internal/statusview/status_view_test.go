@@ -25,8 +25,11 @@ func applyCmd(t *testing.T, v *StatusView, cmd tea.Cmd) {
 	if cmd == nil {
 		return
 	}
-	if msg, ok := cmd().(StatusLoadMsg); ok {
+	switch msg := cmd().(type) {
+	case StatusLoadMsg:
 		v.Receive(msg)
+	case StatusStageMsg:
+		applyCmd(t, v, v.ReceiveStage(msg))
 	}
 }
 
@@ -1832,5 +1835,117 @@ func TestStatusPagerFollowsXYChangeOfSameFile(t *testing.T) {
 	box := strings.Join(v.pagerBox(testStatusOpts(80, 20)), "\n")
 	if strings.Contains(box, "(diff はありません)") || !strings.Contains(box, "+new") {
 		t.Fatalf("XY が変わった後の diff を出していない:\n%s", box)
+	}
+}
+
+// git add の所要は中身の量に比例するので、キー処理の中では走らせない。
+func TestStatusStageRunsOutsideKeyHandler(t *testing.T) {
+	for _, key := range []string{" ", "a"} {
+		v := newTestStatusView(t, testenv.StatusRec("?? many/"))
+		calls := stubGitOps(t, nil)
+		cmd := v.HandleKey(key, testViewport())
+		if len(calls.add) != 0 {
+			t.Fatalf("%q: キー処理の中で git add が走った", key)
+		}
+		if cmd == nil || !v.Staging() {
+			t.Fatalf("%q: stage が始まっていない", key)
+		}
+		applyCmd(t, v, cmd)
+		if len(calls.add) != 1 || v.Staging() {
+			t.Fatalf("%q: add=%v staging=%v, want 1 回走って終わる", key, calls.add, v.Staging())
+		}
+	}
+}
+
+// 走っている間に押した stage は、押した順に 1 本ずつ走る (並べると index.lock を取り合う)。同じ行の連打は 1 回にまとめる。
+func TestStatusStageQueuesInOrder(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec("?? a.txt", "?? b.txt"))
+	stubWorktreeStatus(t, testenv.StatusRec("?? a.txt", "?? b.txt"), nil)
+	calls := stubGitOps(t, nil)
+	first := v.HandleKey(" ", testViewport())
+	if cmd := v.HandleKey(" ", testViewport()); cmd != nil {
+		t.Fatal("同じ行の連打で 2 本目が起きた")
+	}
+	v.HandleKey("j", testViewport())
+	if cmd := v.HandleKey(" ", testViewport()); cmd != nil {
+		t.Fatal("実行中に 2 本目を並べて起こした")
+	}
+	v.ReceiveStage(first().(StatusStageMsg)) // 1 本目が終わる。返る Cmd は読み直し + 2 本目
+	if !v.Staging() {
+		t.Fatal("待っていた 2 本目が消えた")
+	}
+	v.ReceiveStage(v.runStage()().(StatusStageMsg))
+	if v.Staging() || len(calls.add) != 2 || calls.add[0][0] != worktreePathspec("a.txt") || calls.add[1][0] != worktreePathspec("b.txt") {
+		t.Fatalf("add = %v (staging=%v), want a.txt → b.txt", calls.add, v.Staging())
+	}
+}
+
+func TestStatusReceiveStageStartsNext(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec("?? a.txt", "?? b.txt"))
+	calls := stubGitOps(t, nil)
+	first := v.HandleKey(" ", testViewport())
+	v.HandleKey("j", testViewport())
+	v.HandleKey(" ", testViewport())
+	msg := first().(StatusStageMsg)
+	v.shown = false // 閉じた後 (読み直しの Cmd が無いので、返るのは次の stage だけ)
+	next := v.ReceiveStage(msg)
+	if next == nil {
+		t.Fatal("次の stage を始めなかった")
+	}
+	if _, ok := next().(StatusStageMsg); !ok || len(calls.add) != 2 {
+		t.Fatalf("次の stage が走っていない: %v", calls.add)
+	}
+}
+
+// 失敗しても閉じても、待っている stage は残り、失敗は知らせる。
+func TestStatusStageSurvivesCloseAndReportsFailure(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec("?? a.txt"))
+	stubGitOps(t, errors.New("boom"))
+	cmd := v.HandleKey(" ", testViewport())
+	v.closeAnimOff = true
+	v.close()
+	if v.Visible() || !v.Staging() {
+		t.Fatalf("visible=%v staging=%v, want 閉じて stage は続く", v.Visible(), v.Staging())
+	}
+	if v.Fetching() {
+		t.Error("閉じているのにスピナーの tick を回す")
+	}
+	v.ReceiveStage(cmd().(StatusStageMsg))
+	if notice, kind := v.TakeNotice(); kind != app.NoticeError || !strings.Contains(notice, "boom") {
+		t.Errorf("notice = %q (kind=%v), want 失敗の理由", notice, kind)
+	}
+}
+
+// 捨てる操作は stage の途中では始めない (index が書き換わる途中で照合することになる)。
+func TestStatusDiscardRefusedWhileStaging(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec(" M a.go"))
+	stubGitOps(t, nil)
+	v.HandleKey(" ", testViewport())
+	v.HandleKey("X", testViewport())
+	if v.discarding {
+		t.Fatal("stage の途中で X の確認に入った")
+	}
+	if notice, kind := v.TakeNotice(); kind != app.NoticeRefused || !strings.Contains(notice, "stage が終わってから") {
+		t.Errorf("notice = %q (kind=%v)", notice, kind)
+	}
+}
+
+func TestStatusHeaderShowsLongStage(t *testing.T) {
+	now := time.Now()
+	testenv.StubClockFrom(t, &now)
+	v := newTestStatusView(t, testenv.StatusRec("?? many/"))
+	stubGitOps(t, nil)
+	cmd := v.HandleKey(" ", testViewport())
+	header := func() string { return v.Lines(testStatusOpts(120, 10))[0] }
+	if strings.Contains(header(), "stage しています") {
+		t.Error("始めた直後から出した (一瞬で終わる stage でちらつく)")
+	}
+	now = now.Add(statusStageNoticeAfter)
+	if !strings.Contains(header(), "stage しています") {
+		t.Errorf("長い stage を知らせていない: %q", header())
+	}
+	applyCmd(t, v, cmd)
+	if strings.Contains(header(), "stage しています") {
+		t.Error("終わった後も出ている")
 	}
 }

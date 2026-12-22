@@ -125,7 +125,7 @@ func TestRealOpsFromSubdirectory(t *testing.T) {
 	}
 
 	// stage できること
-	v.HandleKey(" ", StatusViewport{page: 20})
+	applyCmd(t, v, v.HandleKey(" ", StatusViewport{page: 20}))
 	if notice, ok := testenv.NoticeOKOf(v.TakeNotice()); notice != "" && !ok {
 		t.Fatalf("stage が失敗した: %s", notice)
 	}
@@ -140,7 +140,7 @@ func TestRealOpsFromSubdirectory(t *testing.T) {
 	// unstage で戻せること
 	v.Receive(StatusLoadMsg{st: st, gen: v.gen})
 	cursorTo(t, v, "src/deep/a.go")
-	v.HandleKey(" ", StatusViewport{page: 20})
+	applyCmd(t, v, v.HandleKey(" ", StatusViewport{page: 20}))
 	st, err = loadWorktreeStatus()
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestRealCleanRepoIsSafe(t *testing.T) {
 	if !v.st.clean() {
 		t.Fatalf("新品の repo が clean でない: %+v", v.st.rows)
 	}
-	v.HandleKey("a", StatusViewport{page: 20})
+	applyCmd(t, v, v.HandleKey("a", StatusViewport{page: 20}))
 	if notice, kind := v.TakeNotice(); kind != app.NoticeRefused || !strings.Contains(notice, "ありません") {
 		t.Errorf("notice = %q (kind=%v), want 断りの「stage するものがありません」", notice, kind)
 	}
@@ -225,7 +225,7 @@ func TestRealFailedOpIsReportedAsFailure(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "gone.txt")); err != nil {
 		t.Fatal(err)
 	}
-	v.HandleKey(" ", StatusViewport{page: 20}) // 消えたファイルを stage しようとする
+	applyCmd(t, v, v.HandleKey(" ", StatusViewport{page: 20})) // 消えたファイルを stage しようとする
 	notice, ok := testenv.NoticeOKOf(v.TakeNotice())
 	if notice == "" {
 		t.Fatal("失敗が黙って捨てられた (notice が空)")

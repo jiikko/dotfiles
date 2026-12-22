@@ -343,7 +343,7 @@ func (m *browseModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.confirmPush()
 	}
 	if key == "u" {
-		m.actModal.askPull()
+		m.askPull()
 		return m, nil
 	}
 	// w = 直近の警告/エラーをクリップボードへコピー。トーストは数秒で消えるが

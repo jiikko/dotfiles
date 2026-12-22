@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,7 +124,23 @@ type StatusView struct {
 	// pollArmed / gen は自動更新チェーンの single-flight と世代 (閉じ → 開き直しで古い tick を弾く)。
 	pollArmed bool
 	gen       int
+
+	// stageQueue は stage / unstage の待ち行列 (先頭が裏で実行中)。押した順に 1 本ずつ走らせる: 並べると index.lock を
+	// 取り合って失敗する。🚨 閉じても捨てない (押した操作は実行し、失敗も知らせる)
+	stageQueue []stageOp
+	stageSince time.Time // 行列が空でなくなった時刻
 }
+
+// stageOp は stage / unstage の 1 回分。
+type stageOp struct {
+	key  string // 同じ行の連打を 1 回にまとめる鍵
+	run  func() error
+	ok   string // 成功の通知 ("" = 出さない)
+	fail string // 失敗の通知の前置き
+}
+
+// StatusStageMsg は stage / unstage 1 回分の結果。
+type StatusStageMsg struct{ err error }
 
 const (
 	// statusOpenDuration / statusCloseDuration は開閉の所要。issues viewer の引き出し
@@ -135,6 +152,8 @@ const (
 	// (作業ツリー全体の再帰 watch は対象数が読めない一方、git status はシェルの prompt が
 	// 毎コマンド叩いている程度のコストしかない)。
 	statusPollInterval = 1500 * time.Millisecond
+	// statusStageNoticeAfter は「stage しています」を出すまでの猶予 (普通の stage は一瞬で終わり、出すとちらつく)。
+	statusStageNoticeAfter = 300 * time.Millisecond
 	// statusPreviewDebounce はプレビュー取得のデバウンス (カーソルが止まってから取る)。
 	statusPreviewDebounce = 120 * time.Millisecond
 	// statusPreviewMinWidth は 2 カラムにする下限幅。これ未満は一覧だけの 1 カラムに落ちる
@@ -227,7 +246,49 @@ func (v *StatusView) Visible() bool { return v.shown }
 func (v *StatusView) OwnsKeys() bool { return v.pagerKey != "" || v.discarding }
 
 // loading は git status / diff の取得中か (スピナー tick を回し続ける判定用)。
-func (v *StatusView) Fetching() bool { return v.loading || v.preview.Fetching() }
+func (v *StatusView) Fetching() bool {
+	return v.loading || v.preview.Fetching() || (v.shown && v.Staging())
+}
+
+// Staging は stage / unstage が終わっていないか。
+func (v *StatusView) Staging() bool { return len(v.stageQueue) > 0 }
+
+// enqueueStage は stage / unstage を行列に足し、走っているものが無ければ始める。
+func (v *StatusView) enqueueStage(op stageOp) tea.Cmd {
+	if slices.ContainsFunc(v.stageQueue, func(q stageOp) bool { return q.key == op.key }) {
+		return nil
+	}
+	v.stageQueue = append(v.stageQueue, op)
+	if len(v.stageQueue) > 1 {
+		return nil
+	}
+	v.stageSince = app.TimeNow()
+	return v.runStage()
+}
+
+func (v *StatusView) runStage() tea.Cmd {
+	if !v.Staging() {
+		return nil
+	}
+	run := v.stageQueue[0].run
+	return func() tea.Msg { return StatusStageMsg{err: run()} }
+}
+
+// ReceiveStage は終わった 1 回分を知らせ、一覧を読み直して次を始める。
+func (v *StatusView) ReceiveStage(msg StatusStageMsg) tea.Cmd {
+	if !v.Staging() {
+		return nil
+	}
+	op := v.stageQueue[0]
+	v.stageQueue = v.stageQueue[1:]
+	switch {
+	case msg.err != nil:
+		v.setNotice(op.fail+": "+app.FirstLine(msg.err.Error()), app.NoticeError)
+	case op.ok != "":
+		v.setNotice(op.ok, app.NoticeOK)
+	}
+	return tea.Batch(v.LoadCmd(), v.runStage())
+}
 
 // slideAnimating は開閉のスライド演出中か。tickInterval が 125fps へ上げる判定に使う
 // (pager glide は含めない: あちらは他の glide と同じ 60fps で足りる)。
@@ -944,16 +1005,12 @@ func (v *StatusView) toggleStage() tea.Cmd {
 		v.setNotice("conflict の解決はシェルで行ってください", app.NoticeRefused)
 		return nil
 	}
-	var err error
+	git := gitexec.RunGitAdd
 	if row.section == sectionStaged {
-		err = gitexec.RunGitRestoreStaged(row.pathspecs())
-	} else {
-		err = gitexec.RunGitAdd(row.pathspecs())
+		git = gitexec.RunGitRestoreStaged
 	}
-	if err != nil {
-		v.setNotice("失敗しました: "+app.FirstLine(err.Error()), app.NoticeError)
-	}
-	return v.LoadCmd()
+	paths := row.pathspecs()
+	return v.enqueueStage(stageOp{key: previewKey(row), run: func() error { return git(paths) }, fail: "失敗しました"})
 }
 
 // stageAll は Unstaged + Untracked をまとめて stage する。
@@ -974,12 +1031,11 @@ func (v *StatusView) stageAll() tea.Cmd {
 		v.setNotice("stage するものがありません", app.NoticeRefused) // 押したキーが効かなかった (✗。ガイド §9)
 		return nil
 	}
-	if err := gitexec.RunGitAdd(paths); err != nil {
-		v.setNotice("stage できませんでした: "+app.FirstLine(err.Error()), app.NoticeError)
-		return v.LoadCmd()
-	}
-	v.setNotice(strconv.Itoa(len(paths))+" 件を stage しました", app.NoticeOK)
-	return v.LoadCmd()
+	git := gitexec.RunGitAdd
+	return v.enqueueStage(stageOp{
+		key: "a", run: func() error { return git(paths) },
+		ok: strconv.Itoa(len(paths)) + " 件を stage しました", fail: "stage できませんでした",
+	})
 }
 
 // askDiscard は X の確認へ入る。
@@ -993,6 +1049,8 @@ func (v *StatusView) askDiscard() tea.Cmd {
 		return nil
 	}
 	switch {
+	case v.Staging():
+		v.setNotice("stage が終わってから X してください", app.NoticeRefused)
 	case !row.section.mutable():
 		v.setNotice("conflict の解決はシェルで行ってください", app.NoticeRefused)
 	case row.section == sectionStaged:
@@ -1212,6 +1270,9 @@ func (v *StatusView) headerLine(o StatusRenderOpts, width int) string {
 		left += " (" + v.st.track + ")"
 	}
 	var parts []string
+	if v.Staging() && app.TimeNow().Sub(v.stageSince) >= statusStageNoticeAfter {
+		parts = append(parts, o.Spinner+" stage しています")
+	}
 	if v.st.skipped > 0 {
 		// 一部だけ解釈できなかったケース (行はあるが取りこぼしている = 一覧が不完全)
 		parts = append(parts, fmt.Sprintf("🚨 %d 件解釈不能", v.st.skipped))

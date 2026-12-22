@@ -38,8 +38,10 @@ method StatusView.Receive
 method StatusView.ReceivePoll
 method StatusView.ReceivePreview
 method StatusView.ReceivePreviewTick
+method StatusView.ReceiveStage
 method StatusView.SettleClose
 method StatusView.SlideAnimating
+method StatusView.Staging
 method StatusView.StopGlides
 method StatusView.TakeNotice
 method StatusView.TakeWantCross
@@ -52,5 +54,6 @@ type StatusPollMsg
 type StatusPreviewMsg
 type StatusPreviewTickMsg
 type StatusRenderOpts
+type StatusStageMsg
 type StatusView
 type StatusViewport

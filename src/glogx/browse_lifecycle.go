@@ -4,6 +4,7 @@ import (
 	"github.com/jiikko/dotfiles/src/tuikit/confirm"
 
 	"glogx/internal/app"
+	"glogx/internal/statusview"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -267,6 +268,35 @@ func (m *browseModel) handleQuitKey(key string) (tea.Model, tea.Cmd) {
 	}
 }
 
+// holdQuitForStage は status viewer の stage が終わっていなければ、1 回目の終了を断る (2 回目は通す)。
+// tmux の popup では glogx の終了と一緒に裏の git も SIGHUP で止まり、押した stage が失われる。
+func (m *browseModel) holdQuitForStage() bool {
+	if !m.statusOv.Staging() || m.stageQuitArmed {
+		return false
+	}
+	m.stageQuitArmed = true
+	m.toast.Show("stage の途中です。もう一度押すと、stage を待たずに終了します", false)
+	return true
+}
+
+func (m *browseModel) onStage(msg statusview.StatusStageMsg) (tea.Model, tea.Cmd) {
+	cmd := m.statusOv.ReceiveStage(msg)
+	if !m.statusOv.Staging() {
+		m.stageQuitArmed = false
+	}
+	m.deliverNotice(m.statusOv.TakeNotice())
+	return m, tea.Batch(cmd, m.maybeTick())
+}
+
+// askPull は pull --rebase の確認へ入る。stage の実行中は index.lock を取り合うので断る。
+func (m *browseModel) askPull() {
+	if m.statusOv.Staging() {
+		m.toast.Show("stage が終わってから pull してください", false)
+		return
+	}
+	m.actModal.askPull()
+}
+
 // quit はアプリ全体を終了する (取得中断分は unknown へ落とす)。
 func (m *browseModel) quit() (tea.Model, tea.Cmd) { return m.quitWith(true) }
 
@@ -279,6 +309,9 @@ func (m *browseModel) quitNow() (tea.Model, tea.Cmd) { return m.quitWith(false) 
 // 🚨 後始末 (走行中 subprocess の cancel・issues の画面記憶) は演出の前に済ませる: 演出中に
 // 端末を閉じられても、止めるべきものは止まっている状態にしておく。
 func (m *browseModel) quitWith(animate bool) (tea.Model, tea.Cmd) {
+	if m.holdQuitForStage() {
+		return m, m.maybeTick()
+	}
 	m.issuesOv.RememberScreen(app.TimeNow()) // 出したまま終了したら次の起動で開き直す (出していなければ消す)
 	m.doctorOv.RememberScreen(app.TimeNow()) // 出したまま終了したら次の起動で開き直す (出していなければ消す)
 	m.rlDash.RememberScreen(app.TimeNow())   // 出したまま終了したら次の起動で開き直す (出していなければ消す)
@@ -310,6 +343,9 @@ func (m *browseModel) quitWith(animate bool) (tea.Model, tea.Cmd) {
 // 後始末 (走行中 subprocess の cancel・issues の画面記憶) は quit と共有する。画面記憶が乗るので、
 // issues viewer を開いたまま再起動すると同じ画面から再開する (issues_state.go の TTL 内)。
 func (m *browseModel) restartForNewBinary() (tea.Model, tea.Cmd) {
+	if m.holdQuitForStage() { // 予約を立てる前に見る: 立ててから断ると、次の普通の終了が再起動になる
+		return m, m.maybeTick()
+	}
 	m.restartRequested = true
 	return m.quit()
 }

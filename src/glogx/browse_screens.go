@@ -266,7 +266,7 @@ func (m *browseModel) routeKeyToIssues(key string) (tea.Model, tea.Cmd) {
 	}
 	// 一覧の u = git log 一覧と同じ pull --rebase の確認 (status viewer の p と同じく actModal が viewer の上に出す)
 	if m.issuesOv.TakeWantPull() {
-		m.actModal.askPull()
+		m.askPull()
 	}
 	// 横断 (s / R / D。表は CrossTarget。ユーザー要望 2026-08-06 / 2026-09-01)。閉じる演出は待たず即着地させる:
 	// 全画面 viewer は同時に 1 枚の前提で、閉じ演出と次の開き演出を重ねない
@@ -294,7 +294,7 @@ func (m *browseModel) routeKeyToStatus(key string) (tea.Model, tea.Cmd) {
 			// pull は viewer の中からも打てる (ユーザー要望 2026-08-05)。🚨 一覧の u とキーを
 			// 分けているのは spec 3 節の判断を残すため: staging 中に「隣のキー」で remote 操作へ
 			// 滑るのを防ぎつつ、明示的に p を押したときだけ通す。確認 (y/N) は actModal が出す。
-			m.actModal.askPull()
+			m.askPull()
 			return m, m.maybeTick()
 		}
 		if key == "b" {

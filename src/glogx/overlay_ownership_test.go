@@ -70,9 +70,10 @@ var overlayOwnershipTable = []overlayParticipant{
 	{
 		name: "statusOv", owns: true, uninterruptible: false,
 		// 🚨 破壊的操作 (runGitRestoreWorktree / runGitCleanUntracked) は **Update の中で同期に**
-		// 走るので相を跨がない。非同期は fetchDiff (読み取り専用) だけ。
+		// 走るので相を跨がない。非同期は fetchDiff (読み取り専用) と stage / unstage (作業ツリーを変えない。
+		// 途中の終了は holdQuitForStage が 1 回だけ断る)。
 		// **status に非同期の破壊的操作を足した瞬間に (b) 側へ移る**
-		whyNotUninterruptible: "破壊的操作は Update 内で同期に完了し、非同期は読み取り専用の fetchDiff だけ",
+		whyNotUninterruptible: "破壊的操作は Update 内で同期に完了し、非同期は読み取り専用の fetchDiff と、作業ツリーを変えない stage / unstage だけ",
 		// 🚨 既知の穴: cancelAll は statusOv を止めていないので、
 		// fetchDiff の git diff が終了時に残りうる。ここを true にするなら stop() の実装が要る
 		stoppedByCancelAll: false,

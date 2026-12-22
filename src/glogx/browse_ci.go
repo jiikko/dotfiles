@@ -72,6 +72,8 @@ type ciPollResultMsg struct {
 
 const (
 	ciPollInterval = 3 * time.Second
+	// ciPollMaxInterval は取得の失敗が続く間に延ばす間隔の上限 (rate limit・認証切れ・圏外で 3 秒ごとに叩き続けない)。
+	ciPollMaxInterval = 30 * time.Second
 	// ciAwaitMaxAttempts は「push したのに CI が 1 つも現れない」ケースを諦めるまでの回数
 	// (3s × 40 = 最長 2 分)。workflow を持たない repo で永久にポーリングしないための上限で、
 	// pending が一度見えたら対象は awaitCI を卒業するのでこの上限は掛からない (完了まで追う)。
@@ -326,6 +328,11 @@ func (m *browseModel) onCIPollResult(msg ciPollResultMsg) (tea.Model, tea.Cmd) {
 	// 着弾するまで in-flight を維持する」前提 (reloadAfterPull のコメント) なので、
 	// ここで下ろさないと以降の周期が永久に fetch を見送る
 	m.ciPollInFlight = false
+	if msg.ghErr == nil {
+		m.ciPollFails = 0
+	} else {
+		m.ciPollFails++
+	}
 	if msg.gen != m.ciPollGen {
 		// リロード前に投げた結果。マージすると入れ替わった statuses を古い観測で
 		// 巻き戻す (決着済みの SHA が pending に戻り、表示と追従が 1 周期ぶれる)
@@ -747,11 +754,20 @@ func (m *browseModel) ciPollTargets() []string {
 // 弾くガードをテストが回数で観測するために変数にしている (runJobRerun と同じ理由)。
 var ciPollFetch = fetchCIStatusesCmd
 
-// scheduleCIPoll は現世代の ciPollMsg を ciPollInterval 後に発火させる (チェーンの「継続」用)。
+// ciPollDelay は fails 回続けて失敗した後の次の間隔 (1 回ごとに倍)。
+func ciPollDelay(fails int) time.Duration {
+	d := ciPollInterval
+	for i := 0; i < fails && d < ciPollMaxInterval; i++ {
+		d = min(d*2, ciPollMaxInterval)
+	}
+	return d
+}
+
+// scheduleCIPoll は現世代の ciPollMsg を ciPollDelay 後に発火させる (チェーンの「継続」用)。
 // チェーンの「開始」は必ず ensureCIPoll を通す。
 func (m *browseModel) scheduleCIPoll() tea.Cmd {
 	gen := m.ciPollGen
-	return tea.Tick(ciPollInterval, func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
+	return tea.Tick(ciPollDelay(m.ciPollFails), func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
 }
 
 // ensureCIPoll は ciPollMsg の自己更新チェーンを single-flight で 1 本だけ張る (maybeTick と

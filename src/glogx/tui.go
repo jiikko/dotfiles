@@ -136,6 +136,7 @@ type browseModel struct {
 	awaitCI            map[string]bool // push 直後で CI がまだ 1 つも見えない SHA (見えたら外れる。上限は ciAwaitMaxAttempts)
 	awaitAttempts      int             // awaitCI の試行回数 (上限で諦める)
 	ciPolling          bool            // ciPollMsg の自己更新チェーンが 1 本生きているか (single-flight)
+	ciPollFails        int             // 続けて失敗した ciPoll の回数 (次の間隔を延ばす。ciPollDelay)
 	ciPollInFlight     bool            // ciPoll の再取得が in-flight (同一 SHA への GraphQL 並行を避ける)
 	ciPollGen          int             // ciPollMsg の世代 (reloadAfterPull で進めて残タイマーを無効化)
 	lastWarning        string          // w でコピーする直近の警告/エラー文字列 (トーストが消えても保持。issue 026)
@@ -178,6 +179,8 @@ type browseModel struct {
 	// 行う write 側の画面で、状態と描画は statusview.StatusView (internal/statusview/status_view.go) に切り出す。
 	// 読み書きの規約の一次情報は docs/status-viewer-spec.md。
 	statusOv statusview.StatusView
+	// stageQuitArmed は stage の実行中に終了を 1 回断ったか (holdQuitForStage)
+	stageQuitArmed bool
 	// restartPending は「裏ビルドが完成したので再起動を提案したい」= 保留中の印。
 	// 🚨 これは「出したい」であって「出ている」ではない。実際に出すかは restartPromptVisible()
 	// が決める (中断できない処理の最中は出さない)。表示と入力の両方が同じ述語を見る契約。
@@ -414,6 +417,8 @@ func (m *browseModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// ときだけ)。🚨 maybeTick も束ねる: 取得中スピナーを回していた場合、結果到着でそれを
 		// 下ろすフレームが要る (下ろさないと最後のスピナー姿で固まる)。
 		return m, tea.Batch(m.statusOv.Receive(msg), m.maybeTick())
+	case statusview.StatusStageMsg:
+		return m.onStage(msg)
 	case statusview.StatusPollMsg:
 		// viewer を開いている間だけ回る自動更新チェーン (spec 5 節)。🚨 maybeTick を束ねない:
 		// 反映は読み直しだけでアニメは動かないため (issuesWatchMsg と同じ理由)。
