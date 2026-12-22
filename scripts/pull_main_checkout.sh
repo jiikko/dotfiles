@@ -6,7 +6,7 @@
 #   scripts/pull_main_checkout.sh            # ~/dotfiles (DOTFILES_DIR があればそこ) を fetch して upstream へ rebase する
 #
 # `git pull --rebase` は使わない。pull は fetch が書いた .git/FETCH_HEAD を読み直して rebase 先を決めるので、同じ checkout で
-# 別の `git fetch` (issue_next_number.sh・claim の確認・人の手) が間に FETCH_HEAD を書き換えると「Cannot rebase onto multiple
+# 別の `git fetch` (人の手・ほかの道具) が間に FETCH_HEAD を書き換えると「Cannot rebase onto multiple
 # branches」で止まる (lock はこのスクリプトを通る pull どうししか並べない)。rebase は remote-tracking の ref (@{upstream}) を
 # 読むので、間の fetch は ref を進めるだけになる。
 #

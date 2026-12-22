@@ -11,7 +11,8 @@ cd "$ROOT_DIR" || exit 1
 TMP_DIR="$(mktemp -d)"
 holder=""
 fetcher=""
-trap '[ -n "$holder" ] && kill "$holder" 2>/dev/null; [ -n "$fetcher" ] && kill "$fetcher" 2>/dev/null; rm -rf "$TMP_DIR"' EXIT
+# fetch の輪は kill せずに止めの印で止めて待つ (kill は輪だけを止め、走っている git fetch が rm -rf と重なる)
+trap '[ -n "$holder" ] && kill "$holder" 2>/dev/null; [ -n "$fetcher" ] && { touch "$TMP_DIR/stop-fetch"; wait "$fetcher"; }; rm -rf "$TMP_DIR"' EXIT
 
 fail=0
 note() { printf '✓ %s\n' "$1"; }
@@ -63,15 +64,19 @@ fi
 #    pull --rebase は、間の fetch が FETCH_HEAD を書き換えると「Cannot rebase onto multiple branches」で止まる。
 #    branch が多いほど FETCH_HEAD を書く時間が延び、重なりやすい
 (cd "$TMP_DIR/other" && for i in $(seq 1 150); do echo "create refs/heads/b$i HEAD"; done | git update-ref --stdin && git push -q origin 'refs/heads/b*:refs/heads/b*' 2>/dev/null)
-(while [ ! -f "$TMP_DIR/stop-fetch" ]; do git -C "$TMP_DIR/main" fetch -q origin 2>/dev/null; done) &
+(while [ ! -f "$TMP_DIR/stop-fetch" ]; do git -C "$TMP_DIR/main" fetch -q origin 2>/dev/null && echo x >> "$TMP_DIR/fetched"; done) &
 fetcher=$!
 race_fail=0
 for _ in $(seq 1 20); do
   run || { race_fail=$((race_fail + 1)); cp "$TMP_DIR/err" "$TMP_DIR/race-err"; }
 done
 touch "$TMP_DIR/stop-fetch"; wait "$fetcher" || true; fetcher=""
-if [ "$race_fail" -eq 0 ]; then
-  note "同じ checkout の fetch と重なっても 20 回とも止まらない"
+# 重なったことの証拠: 輪の fetch が 1 回も通っていなければ、競合を作れていない
+fetched=$(wc -l < "$TMP_DIR/fetched" 2>/dev/null | tr -d " " || echo 0)
+if [ "$fetched" -eq 0 ]; then
+  bad "並べた fetch が 1 回も通っていない (競合を作れていない)"
+elif [ "$race_fail" -eq 0 ]; then
+  note "同じ checkout の fetch ($fetched 回) と重なっても 20 回とも止まらない"
 else
   bad "同じ checkout の fetch と重なって ${race_fail}/20 回止まった: $(cat "$TMP_DIR/race-err")"
 fi
