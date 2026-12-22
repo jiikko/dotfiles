@@ -57,6 +57,8 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    service が止まっている・worktree が 0 件・Preferences の `total` が 0) は選択肢に出さない。AskUserQuestion の選択肢は 4 つまでなので、5 つ以上になるときは worktree と Preferences を、同じ呼び出しの 2 問目
    (`questions` の 2 つ目。「次も対象にするか」、`multiSelect: true`、選択肢は「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」の
    うち手順 2 で在ったもの) に分ける。1 問目と 2 問目は 1 回の呼び出しで一緒に聞く。
+   選択肢は 1 問に 2 つ以上要る: 2 問目が worktree か Preferences の片方だけになるなら「dotfiles の `tmp/`」も 2 問目へ移す (5 つ在って片方が無い形なので、必ず在る)。
+   在る対象が全部で 1 つだけなら、その対象と「何も対象にしない」の 2 つで聞く。
    ここで選ばれたものだけを以降で扱う。何も選ばれない・回答が無いなら、何も消さずに、数えた結果と「数えて見せるだけの置き場」の表を報告して終える。
    「数えて見せるだけの置き場」は選択肢に入れず、表で見せるだけにする
 4. **候補を作る**: plan は作ってから 1 時間で使えなくなるので、時間のかかる分類 (Preferences の形・worktree) を先に済ませ、plan は手順 5 の質問の直前に作る。
@@ -100,6 +102,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    - 手順 3 で Preferences が選ばれていたら**別の質問**にする。形ごとの表 (形・件数・空・中身あり・判定できない・一番新しい日付・根拠の出典) を質問文に出し、
      選択肢は「根拠ありの形の空の plist を移す (plan の ID・件数)」と「移さない」。根拠なしの形は表の下に件数だけ並べ、「候補にしていない。移すなら Other に形を書く」と書く
      (Other に形が書かれたら、その形の根拠を確かめ直して手順 4 から plan を作り直し、承認を取り直す)。
+     空のものの plan が 0 件なら、この質問は出さない (中身ありの plan があればその問いだけを聞く)。どちらも 0 件なら質問を出さず、形の表を手順 7 の報告に書く。
      中身ありの plan を作ったなら、それを**さらに別の問い**にし、「空のものに加えて、中身のある plist (テストの値) も移す (plan の ID・件数)」と「移さない」から選ばせる。
      この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、0 件でなければ質問にその件数を書く。
      失うもの: テストが残した suite の値 (中身ありの plan だけ)。移し先は同じ `~/.Trash/tmpclean-<日時>-<ID>/prefs/`。
@@ -116,10 +119,11 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      要らないと確かめたものは `container volume rm <名前>` で 1 つずつ消す」と書く
    - 手順 3 で worktree が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す**。`candidate`・`prunable`・`ask` が全部 0 件なら質問を出さず、手順 7 に
      残したものを書く。`complete` が false なら、`failures` の枝は数に入っていないか `keep` の「判定できない」になっていると質問文に書く。表に載せるのは `candidate`・`prunable`・`unique` が 0 の `ask` で、
-     repo・path・最後に触った日・容量の表にして質問文に出し (20 件を超えるなら容量の大きい順に 20 件と残りの件数・合計を出し、全件は `<D>/worktrees-before.json` にあり「全部消す」は表に出ない行にも及ぶと書く)、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
+     repo・path・最後に触った日・容量の表にして質問文に出し (`prunable` は容量が無く大きい順の末尾に落ちるので、表と分けて件数と path を先に並べる。表は 20 件を超えるなら容量の大きい順に 20 件と残りの件数・合計を出し、`prunable` も 20 件を超えるなら 20 件と残りの件数を出す。全件は `<D>/worktrees-before.json` にあり「全部消す」は表に出ない行にも及ぶと書く)、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
      一部だけ消したいときは Other に path を書いてもらう)。無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) もこの表に入れ、
      件数の列を足す。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
      Xcode の DerivedData も。`ignored` のある行は無視されたファイルの中身も (`git worktree remove` は `--force` なしでも消す)。中身の commit は branch か remote に在る」と書く。残すものは理由ごとの件数を添える。
+     表に載せるものが 1 件も無ければ「全部消す / 消さない」の問いは出さず、次の別の問いだけを聞く。
      どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は表と「全部消す」に含めず、**さらに別の問い**にし、`ignored` があればその件数と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
      添えて、「`attic/<ディレクトリ名>` の branch に残して消す」と「残す」から選ばせる。branch を作らずに消す選択肢は出さない (branch は容量を取らず、
      `bin/wt remove` は参照の無くなる commit を持つ worktree を `--discard-commits` 無しでは消さない)
@@ -231,12 +235,13 @@ tmpclean の種類の外に溜まるもの。手順 2 で測り、表にして�
 diskdoctor -json > <D>/diskdoctor.json 2> <D>/diskdoctor.err; echo rc=$?
 ```
 
-rc 1 は候補あり。rc 2 でも結果は出るので表は作り、診断しきれなかった理由を表の下に書く。理由は次の 4 つのどれかで、決め方は `src/doctor/cmd/diskdoctor/exit.go` の `diskExitCode`:
+rc 1 は候補あり。rc 2 でも結果は出るので表は作り、診断しきれなかった理由を表の下に書く。理由は次の 5 つのどれかで、決め方は `src/doctor/cmd/diskdoctor/exit.go` の `diskExitCode`:
 
 - `partial`
 - `status` が `failed` の entry
 - `failures` のある entry
 - `entry.Unverified` があって `items` が 0 件の entry。これは検出の条件が未実測で、0 件でも「無い」と言えない。
+- `diskdoctor.err` の `diskdoctor: <entry の ID>: <理由>` の行 (名前に制御文字を含む対象など。JSON の `failures` には現れない)
 
 `status` が `blocked` の entry は rc に関わらない。`reason` を添えて「今は対象外」と書く。rc 3 は JSON が出ていないので、`diskdoctor.err` を見せて表を作らない。
 `results` のうち `size` が 0 でない entry を大きい順に並べ、各 entry の `Label`・大きさ・`Risk`・`Recover`・`DeleteVia` を見せる。

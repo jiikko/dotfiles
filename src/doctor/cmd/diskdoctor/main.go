@@ -56,7 +56,8 @@ func emit(rep disk.Report, env disk.Env, jsonOut bool, now time.Time, stdout, st
 	// 隠したものがあるのに rc=1 (候補あり) になり、「検査できなかったを緑にしない」が崩れる
 	// (落としたことは Failures に残るので、その Failures を diskExitCode が見る形にする)。
 	// 🚨 -json は**生の Report** を出す: encoder が制御文字を \u001b へ escape するので安全で、
-	// 機械の読み手からは何も欠けない。終了コードだけは落とした側 (安全側) に合わせる。
+	// 機械の読み手からは何も欠けない。終了コードだけは落とした側 (安全側) に合わせ、その理由は stderr に出す
+	// (JSON の failures には現れないので、出さないと rc=2 の理由を読み手が知る手段が無い)。
 	disp := disk.SanitizeForDisplay(rep)
 	if jsonOut {
 		enc := json.NewEncoder(stdout)
@@ -64,6 +65,11 @@ func emit(rep disk.Report, env disk.Env, jsonOut bool, now time.Time, stdout, st
 		if err := enc.Encode(rep); err != nil {
 			_, _ = fmt.Fprintln(stderr, "diskdoctor:", err)
 			return exitcode.EnvFailure
+		}
+		for i, r := range disp.Results {
+			for _, f := range r.Failures[len(rep.Results[i].Failures):] {
+				_, _ = fmt.Fprintf(stderr, "diskdoctor: %s: %s\n", r.Entry.ID, f)
+			}
 		}
 	} else {
 		_, _ = fmt.Fprint(stdout, disk.Format(disp, env, now)) // Format 側の関門は冪等 (二度通しても同じ)
