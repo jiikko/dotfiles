@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"github.com/alecthomas/chroma/v2"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
@@ -174,17 +175,22 @@ func TestForPathFallsBackToShebang(t *testing.T) {
 }
 
 // Lang は行ごとに呼ばれるので、言語の lexer を引く (知らない言語では全 lexer のファイル名の型と照合する) のは 1 言語に 1 回だけ。
-// 時間は測らず確保の回数で見る: 毎行引く形は 1 回で数百以上、引き直さない形は数回。
 func TestLangLooksUpLexerOncePerLanguage(t *testing.T) {
-	const unknown = "no-such-language"
-	if got := Lang(unknown, "x = 1"); got != "x = 1" {
-		t.Fatalf("知らない言語の行が変わった: %q", got)
+	orig := lookupLexer
+	langLexers.Clear()
+	t.Cleanup(func() { lookupLexer = orig; langLexers.Clear() })
+	calls := map[string]int{}
+	lookupLexer = func(name string) chroma.Lexer { calls[name]++; return orig(name) }
+
+	for range 3 {
+		if got := Lang("no-such-language", "x = 1"); got != "x = 1" {
+			t.Fatalf("知らない言語の行が変わった: %q", got)
+		}
+		if got := Lang("go", "var x = 1"); !strings.Contains(got, "\x1b[") {
+			t.Fatalf("go の行に色が付かない: %q", got)
+		}
 	}
-	if n := testing.AllocsPerRun(20, func() { Lang(unknown, "x = 1") }); n > 10 {
-		t.Fatalf("2 回目以降も lexer を引き直している: 1 行に %.0f 回の確保", n)
-	}
-	first := Lang("go", "var x = 1")
-	if second := Lang("go", "var x = 1"); second != first || !strings.Contains(second, "\x1b[") {
-		t.Fatalf("覚えた lexer で色が変わった: %q → %q", first, second)
+	if calls["no-such-language"] != 1 || calls["go"] != 1 {
+		t.Fatalf("lexer を引いた回数 = %v, どちらも 1 回のはず", calls)
 	}
 }

@@ -104,12 +104,15 @@ func Lang(lang, code string) string {
 // 鍵は開いた文書のフェンスの言語名だけなので、上限は置かない。
 var langLexers sync.Map
 
+// lookupLexer はテストが引いた回数を数える口。
+var lookupLexer = lexers.Get
+
 func lexerForLang(lang string) chroma.Lexer {
 	if v, ok := langLexers.Load(lang); ok {
 		lex, _ := v.(chroma.Lexer) // nil は「知らない言語」
 		return lex
 	}
-	lex := lexers.Get(lang)
+	lex := lookupLexer(lang)
 	langLexers.Store(lang, lex)
 	return lex
 }

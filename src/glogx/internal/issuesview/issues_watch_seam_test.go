@@ -128,11 +128,7 @@ func TestIssuesWatchReflectsSingleSaveWithoutWaitingForIdlePoll(t *testing.T) {
 	if !ok || !msg.verify {
 		t.Fatalf("確認の観測ではない: %+v", msg)
 	}
-	reload := v.HandleWatch(msg)
-	if !v.watch.PollArmed {
-		t.Fatal("確認の観測で保険のポーリングの札まで降ろした (ポーリングが二重になる)")
-	}
-	v.Receive(drainScanMsg(t, reload))
+	v.Receive(drainScanMsg(t, v.HandleWatch(msg)))
 	if got := v.rows[0].Display(); got != "feat: 編集後" {
 		t.Fatalf("保存が一覧に反映されていない: %q", got)
 	}
@@ -155,7 +151,11 @@ func TestIssuesWatchVerifyIsSingleFlightAndStops(t *testing.T) {
 		t.Fatal("確認を二重に予約した")
 	}
 	before.verify = true
-	v.HandleWatch(before) // 元へ戻った
+	// 元へ戻った。イベント待ちとポーリングは予約済みのままなので、新しく張るものは無い
+	// (札の値では見えない: 確認の観測がポーリングの札まで降ろす実装でも、同じ呼び出しの中で張り直して true に戻る)
+	if cmd := v.HandleWatch(before); cmd != nil {
+		t.Fatal("確認の観測で、予約済みのイベント待ちかポーリングを二重に張った")
+	}
 	if v.watch.pending != "" || v.watch.verifyArmed {
 		t.Fatalf("変化が片付いたのに確認が残っている: pending=%q armed=%v", v.watch.pending, v.watch.verifyArmed)
 	}
