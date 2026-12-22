@@ -1,0 +1,15 @@
+# issue の番号の照合の表。shell (scripts/lib/issue_numbers.sh の issue_find_by_number) と Go (glogx/issues の HasNumber) の両方のテストがこの表を読む。
+# 列: ファイル名<TAB>渡す番号<TAB>引くなら 1、引かないなら 0
+0316-bug-a.md	316	1
+316-bug-a.md	0316	1
+0316-bug-a.md	0000316	1
+00316-bug-a.md	316	1
+0316-bug-a.md	3160	0
+0316-bug-a.md	31	0
+0316x-bug-a.md	316	0
+07-bug-a.md	007	1
+7-bug-a.md	007	0
+000-bug-a.md	0	1
+PRO-316-bug-a.md	316	0
+99999999999999999999316-bug-a.md	316	0
+99999999999999999999316-bug-a.md	99999999999999999999316	1

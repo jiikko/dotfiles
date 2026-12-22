@@ -12,13 +12,14 @@ issue_format_new_number() {
 }
 
 # issue_find_by_number <dir> <NNN>: <dir> の下 (深さを切らない) で、番号が <NNN> と同じ数の issue (`<番号>-*.md`) のパスを 1 行ずつ出す。
-# 新規は 4 桁にゼロ埋めし既存の 3 桁は変えないので、316 と 0316 を同じ番号として扱う。数に直さず先頭の 0 を除いた字面で比べる (桁が多くても折り返さない)
+# 新規は 4 桁にゼロ埋めし既存の 3 桁は変えないので、316 と 0316 を同じ番号として扱う。数に直さず先頭の 0 を除いた字面で比べる (桁が多くても折り返さない)。
+# Go の glogx/issues の HasNumber と同じ規則で、src/glogx/issues/testdata/number_match.tsv を両方のテストが読む
 issue_find_by_number() {
   local want="${2#"${2%%[!0]*}"}" m lead
   while IFS= read -r -d '' m; do
     lead="${m##*/}"
     lead="${lead%%-*}"
-    case "$lead" in '' | *[!0123456789]*) continue ;; esac
+    case "$lead" in '' | ? | *[!0123456789]*) continue ;; esac
     lead="${lead#"${lead%%[!0]*}"}"
     if [ "$lead" = "$want" ]; then printf '%s\n' "$m"; fi
   done < <(find "$1" -type f -name '[0123456789]*-*.md' -print0)

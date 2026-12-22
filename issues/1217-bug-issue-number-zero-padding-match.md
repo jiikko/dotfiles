@@ -11,9 +11,12 @@
 
 ## 対応
 
-- shell は `scripts/lib/repo_issue_tools.sh` の `issue_find_by_number`、Go は `glogx/issues` の `HasNumber` に寄せ、先頭の 0 を除いた字面で比べる
+- shell は `scripts/lib/issue_numbers.sh` の `issue_find_by_number`、Go は `glogx/issues` の `HasNumber` に寄せ、先頭の 0 を除いた字面で比べる
   (数に直さないので、桁が多くても折り返さない)
 - 同じ数の 2 件 (`316-…` と `0316-…`) は番号の衝突として止まる
+- shell と Go が同じ規則のままであることは、両方のテスト (`tests/issues/test_issue_find_by_number.sh`・`src/glogx/issues/number_match_test.go`) が
+  同じ表 `src/glogx/issues/testdata/number_match.tsv` を読んで確かめる。表を足したときに、1 桁の番号 (`7-…`) を shell は引き、Go (`numberedRe` が 2 桁以上) は
+  番号の issue と読まない違いが見つかったので、shell を Go に揃えた
 
 ## 進捗
 
@@ -22,7 +25,11 @@
   比較を字面のままに戻すと、どちらも落ちる
 - [x] 反証レビュー (opus): P1 なし。macOS の /bin/bash 3.2 で `issue_find_by_number` を回し、316 が `0316-a.md`・`done/316-d.md`・`00316-.md` を引き、`0316x-b.md`・`316.md`・`next/` の symlink を引かないことを確かめた。採った指摘: 入れ子の案内のゼロ埋めと、番号でない引数 (`12`・`3a1`) を断るテストが無かった (足した)
 - 途中で番号の検査を足したが、`issue_done.sh` には既に同じ検査 (`[[ "$n" =~ ^[0-9]{3,}$ ]]`) があったので外した。範囲式を数字の列挙に替える案も試したが、この Mac の bash 5 (ja_JP.UTF-8) では `[0-9]` が全角数字を通さず、替えても結果が変わらないので戻した
-- [ ] land して本体へ取り込む
+- [x] land して本体へ取り込む (2026-12-22)
+- [x] 寄せ (ユーザー指示 2026-12-22): commit「refactor(issues): issue_find_by_number を番号の関数の置き場 (issue_numbers.sh) へ移す (issue 1217)」と
+  「test(issues): shell と Go の番号の照合を同じ表で確かめ、1 桁の番号の扱いを揃える (issue 1217)」。shell の先頭の 0 を除く行を消すと表の 5 行、
+  Go の比較を字面に戻すと 6 行が落ちる
+- [ ] land して本体へ取り込む (寄せの分)
 
 ## 残る制約
 
