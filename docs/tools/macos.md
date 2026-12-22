@@ -6,7 +6,7 @@
 が適用時にマシンの実キーボード (JIS/ISO) を判定してパッチする。`bin/backup_karabiner_config.sh` は
 live 設定の丸ごとコピーなので、JIS マシンで実行すると ANSI 基準が壊れる点に注意）。
 
-- complex modifications は `make test-karabiner` (karabiner_cli) で意味レベル lint される
+- complex modifications は `make test-karabiner` (`scripts/lint_karabiner.sh`。karabiner_cli を使う) で意味レベル lint される
 - simple_modifications の **`japanese_eisuu` → `a` は意図的なマッピング**（愛用中。削除しないこと。
   英数切り替えはコマンドキー単押し・Ctrl+T 等の complex rule 側が担っている）
 

@@ -78,7 +78,6 @@ JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 # _gemrc は YAML だが yamllint default (document-start 必須等) に通らない形式のため
 # YAML_FILES に入れず test-ruby-syntax 側で ruby -ryaml パースする。
 RUBY_SYNTAX_FILES := Brewfile _pryrc
-KARABINER_CLI := /Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli
 
 .PHONY: ci-commands-heavy ci-commands-rest pull test test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
 
@@ -610,19 +609,9 @@ test-yaml:
 test-json:
 	@for file in $(JSON_FILES); do jq empty "$$file"; done
 
-# karabiner.json の complex modifications を karabiner_cli で意味レベル lint する
-# (test-json の jq empty は構文のみ。karabiner_cli は未知キー/型違いを検出する)。
-# karabiner_cli は asset 形式 ({title, rules}) を期待するため jq で抽出して渡す。
-# Karabiner-Elements 未インストール環境 (Linux CI 等) では skip
+# karabiner.json の意味レベルの lint。karabiner_cli の探し方・無いときの扱いは scripts/lint_karabiner.sh
 test-karabiner:
-	@if [ -x "$(KARABINER_CLI)" ]; then \
-		mkdir -p tmp; \
-		jq '{title: "dotfiles karabiner rules", rules: .profiles[0].complex_modifications.rules}' mac/karabiner.json > tmp/karabiner-lint.json; \
-		"$(KARABINER_CLI)" --lint-complex-modifications tmp/karabiner-lint.json; \
-		rm -f tmp/karabiner-lint.json; \
-	else \
-		echo "[karabiner] karabiner_cli not found; skipping lint"; \
-	fi
+	@scripts/lint_karabiner.sh
 
 # workflow yml を actionlint で意味レベル lint する (test-yaml の yamllint は YAML 構文のみ。
 # actionlint は ${{ }} 式の typo・不正キー・run: ブロックの shellcheck を検出する)。
