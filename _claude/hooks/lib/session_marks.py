@@ -9,7 +9,7 @@
 使い方:
   python から: sys.path に hooks/lib を足して import session_marks。load / last / put
   シェルから:  python3 -I session_marks.py last <ファイル名> <session> <種類>   → 値を出す (無ければ rc=1)
-               python3 -I session_marks.py put  <ファイル名> <session> <種類> <値>
+               python3 -I session_marks.py put  <ファイル名> <session> <種類> <値>...
   ファイル名は ${XDG_CACHE_HOME:-~/.cache} の下の名前。
 
 🚨 どの失敗も hook を止めない (印が読めなければ「案内していない」として扱う)。書けない・詰め直せないときは
@@ -105,8 +105,9 @@ def main(argv):
                 return 1
             print(v)
             return 0
-        if len(argv) == 6 and argv[1] == "put":
-            put(path_of(argv[2]), safe_session(argv[3]), argv[4], argv[5])
+        if len(argv) >= 6 and argv[1] == "put":
+            for v in argv[5:]:
+                put(path_of(argv[2]), safe_session(argv[3]), argv[4], v)
             return 0
         warn("使い方の誤り: %r" % (argv[1:],))
         return 2

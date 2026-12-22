@@ -1,11 +1,12 @@
 """いま作った commit のメッセージと、その commit が足した Markdown の行を、検査に渡すファイルに書き出す (ja-textlint-on-commit.sh が呼ぶ)。
 
 起こし方: python3 -I -B ja_commit_text.py <この lib の dir> <書き出す dir> [commit の行き先の dir ...]。stdin に hook の JSON。
-書き出すもの (検査する 1 件ごとに、番号 n で 4 つ。1 から順): n.md (中身の全体)・n.json (足した行の範囲。形は ja_lint.sh の ja_lint_notices)・
-n.dir (検査を起こすフォルダ)・n.label (知らせに出す名前)。
+書き出すもの (検査する 1 件ごとに、番号 n で 5 つ。1 から順): n.md (中身の全体)・n.json (足した行の範囲。形は ja_lint.sh の ja_lint_notices)・
+n.dir (検査を起こすフォルダ)・n.label (知らせに出す名前)・n.key (中身の印)。
 
-同じ session で一度書き出した中身 (足した行と、その文) は繰り返さない。印は中身の hash に付ける: commit の hash に付けると、
+同じ session で検査を終えた中身 (足した行と、その文) は繰り返さない。印は中身の hash に付ける: commit の hash に付けると、
 メッセージだけを --amend で直すたびに、Markdown の同じ知らせがもう一度出る。
+🚨 印はここで付けない。検査の前に付けると、時間切れで知らせられなかった中身が、同じ session で二度と検査されない (検査を終えた hook が付ける)。
 """
 import hashlib
 import json
@@ -17,6 +18,7 @@ import time
 START = time.monotonic()
 BUDGET = 3.0
 MAX_FILES = 20
+MAX_ENTRIES = 10  # reflog を先頭から見る行の数 (pull --rebase は commit 1 本ごとに 1 行足す)
 MARKS = "claude-ja-lint-commit.seen"
 # 拡張子は ja-textlint-on-edit.sh と揃える
 MARKDOWN = (".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mdwn", ".mkdown")
@@ -37,8 +39,8 @@ def added_lines(root, sha, parent, path, old):
     """commit が path に足した行の番号。最初の commit なら None (全部)。"""
     if not parent:
         return None
-    # 人の設定 (外部の diff・色・textconv) で形が変わらないようにする。-w などの空白の無視も掛けない
-    out = git_out(["-C", root, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", "-M", parent, sha, "--", path, old]) or ""
+    # 人の設定 (外部の diff・色・textconv・離れた hunk をつなぐ設定) と .gitattributes の -diff で形が変わらないようにする。-w などの空白の無視も掛けない
+    out = git_out(["-C", root, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--inter-hunk-context=0", "-U0", "-M", parent, sha, "--", path, old]) or ""
     lines = set()
     for l in out.split("\n"):
         # 移動元と移動先を別の変更として出したとき、移動元 (削除) の hunk は +0,0 で何も足さない
@@ -78,7 +80,7 @@ def main():
     marks = session_marks.path_of(MARKS)
     seen = {v for k, v in session_marks.load(marks, session) if k == "text"}
     n = 0
-    for root, sha, parent in find(d.get("cwd") or os.getcwd(), dirs, left):
+    for root, sha, parent in find(d.get("cwd") or os.getcwd(), dirs, left, MAX_ENTRIES):
         for path, folder, body, lines in texts(root, sha, parent):
             rows = body.split("\n")
             added = body if lines is None else "\n".join(rows[i - 1] for i in sorted(lines) if i <= len(rows))
@@ -86,12 +88,11 @@ def main():
             if key in seen:
                 continue
             seen.add(key)
-            session_marks.put(marks, session, "text", key)
             n += 1
             base = os.path.join(out_dir, str(n))
             label = path or "コミットメッセージ (%s)" % sha[:9]
             ranges = {"all": True} if lines is None else {"lines": {str(i): True for i in sorted(lines)}}
-            for ext, content in ((".md", body), (".json", json.dumps(ranges)), (".dir", folder), (".label", label)):
+            for ext, content in ((".md", body), (".json", json.dumps(ranges)), (".dir", folder), (".label", label), (".key", key)):
                 with open(base + ext, "wb") as f:
                     f.write(content.encode("utf-8", "surrogateescape"))
 

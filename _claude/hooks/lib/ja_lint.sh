@@ -52,17 +52,20 @@ ja_lint_size_ok() {
   [ "$n" -le "$JA_LINT_MAX_LINES" ]
 }
 
-# ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。検査できなければ rc=1
+# ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。検査できなければ rc=1、依存が無くて掛けなければ rc=3。
+# rc=3 は記録しない。ja-textlint は「対象を決められない」ときも 3 を返すので、その失敗は記録に出ない
 ja_lint_textlint() {
   local limit="$1" out="$2" rc=0 t0=$SECONDS
   shift 2
   JA_TEXTLINT_NO_INSTALL=1 "$JA_LINT_RUNTIMEOUT" "$limit" "$JA_LINT_BIN" --ignore-path /dev/null -f json "$@" >"$out" 2>/dev/null || rc=$?
   [ "$rc" -gt 1 ] || return 0
-  [ "$rc" -eq 3 ] || ja_lint_warn textlint "$rc" "$t0"
+  [ "$rc" -ne 3 ] || return 3
+  ja_lint_warn textlint "$rc" "$t0"
   return 1
 }
 
-# ja_lint_jw <フォルダ> <中身のファイル> <出力のファイル> <ja-writing lint の引数>...: フォルダを cwd にして、ビルドせずに起こす
+# ja_lint_jw <フォルダ> <中身のファイル> <出力のファイル> <ja-writing lint の引数>...: フォルダを cwd にして、ビルドせずに起こす。
+# rc=2 (ビルドが無いか古い) は記録しない。ja-writing が引数の誤りで返す 2 も同じ扱いになる
 ja_lint_jw() {
   local dir="$1" file="$2" out="$3" rc=0 t0=$SECONDS
   shift 3
@@ -71,15 +74,16 @@ ja_lint_jw() {
   # shellcheck disable=SC2016  # 単一引用符の中は zsh -c のプログラム ($1 は zsh の引数)
   (cd -P -- "$dir" && "$JA_LINT_RUNTIMEOUT" 1 zsh -c 'source "$1"; shift; go_autobuild_exec --no-build "$1" ja-writing -- "${@:2}"' \
     _ "$JA_LINT_REPO/bin/lib/go_autobuild.zsh" "$JA_LINT_REPO/src/ja-writing" lint --json "$@" -) 2>/dev/null <"$file" >"$out" || rc=$?
-  [ "$rc" -ne 124 ] || ja_lint_warn ja-writing "$rc" "$t0"
+  case "$rc" in 0 | 2) ;; *) ja_lint_warn ja-writing "$rc" "$t0" ;; esac
   return "$rc"
 }
 
 # ja_lint_notices <中身のファイル> <起こすフォルダ> <範囲の JSON のファイル> <textlint の JSON (無ければ空のファイル)> <作業のフォルダ>:
 # 指摘を「行:桁 文」(textlint) と「行 ja-writing 規則: 文」で、行の順に出す。
+# 途中で終えられなかった検査があれば rc=1 (出せる分は出す。依存やビルドが無いだけなら 0)。
 # 範囲は {"all": true} か {"lines": {"3": true}}。引数で渡さない (大きい範囲を --argjson に渡すと argument list too long で jq が起動できない)
 ja_lint_notices() {
-  local file="$1" dir="$2" ranges="$3" tl_json="$4" work="$5" tl="" jwn="" tl_lines jrc=0 t0=$SECONDS
+  local file="$1" dir="$2" ranges="$3" tl_json="$4" work="$5" tl="" jwn="" tl_lines jrc=0 done_rc=0 t0=$SECONDS
   # textlint と ja-writing lint は別々に扱う (片方が失敗しても、もう片方の知らせは出す)
   if [ -s "$tl_json" ]; then
     tl=$(jq -r --slurpfile rs "$ranges" '
@@ -87,7 +91,7 @@ ja_lint_notices() {
       | .[].messages[]
       | select(.ruleId == "ja-ai-vocabulary" or .ruleId == "ja-bold-not-rendered")
       | select($r.all or ($r.lines[.line | tostring] // false))
-      | "\(.line):\(.column) \(.message)"' "$tl_json" 2>/dev/null) || { ja_lint_warn textlint-jq "$?" "$t0"; tl=""; }
+      | "\(.line):\(.column) \(.message)"' "$tl_json" 2>/dev/null) || { ja_lint_warn textlint-jq "$?" "$t0"; tl=""; done_rc=1; }
   fi
   ja_lint_jw "$dir" "$file" "$work/jw.json" || jrc=$?
   if [ "$jrc" -eq 0 ] && ! grep -qF '"words": {' "$work/jw.json"; then
@@ -101,10 +105,13 @@ ja_lint_notices() {
       | [.findings[] | select(.rule as $x | $keep | index($x))] | sort_by(.line) | .[]
       | select($r.all or ($r.lines[.line | tostring] // false))
       | select(.line as $l | $tll | index($l) | not)
-      | "\(.line) ja-writing \(.rule): \(.message | split("。")[0])。"' "$work/jw.json" 2>/dev/null) || { ja_lint_warn ja-writing-jq "$?" "$t0"; jwn=""; }
+      | "\(.line) ja-writing \(.rule): \(.message | split("。")[0])。"' "$work/jw.json" 2>/dev/null) || { ja_lint_warn ja-writing-jq "$?" "$t0"; jwn=""; done_rc=1; }
+  elif [ "$jrc" -ne 2 ]; then
+    done_rc=1
   fi
   # 行の順に混ぜる (textlint の指摘が多くても ja-writing の指摘が後ろに隠れない)
   printf '%s\n%s\n' "$tl" "$jwn" | sed '/^$/d' | LC_ALL=C sort -s -n
+  return "$done_rc"
 }
 
 # ja_lint_cap <件数>: 標準入力の指摘を件数で切り、切ったら残りの件数を足す

@@ -46,7 +46,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMITTER_DATE GIT_AUTHOR_DATE
 new_repo() {
   local r
   r=$(mktemp -d "$TMP_ROOT/repo.XXXXXX")
-  ( cd "$r" && git init -q . && printf '# 試験\n\n前から黙って書いてある。\n\n終わり。\n' > a.md && git add -A && git commit -q -m init ) >/dev/null
+  ( cd "$r" && git init -q . && printf '# 試験\n\n前から黙って書いてある。\n\n終わり。\n' > a.md && git add -A && GIT_COMMITTER_DATE="$(date -v-10M '+%Y-%m-%dT%H:%M:%S%z')" git commit -q -m init ) >/dev/null
   printf '%s\n' "$r"
 }
 commit_all() { ( cd "$1" && git add -A && git commit -q --allow-empty -F - ) >/dev/null; } # メッセージは標準入力
@@ -65,8 +65,9 @@ run() { # run <cwd> <command> [event] [session] → $out
   if [ "$rc" -ne 0 ] || [ -s "$TMP_ROOT/err" ]; then ng "hook が rc=$rc・stderr=$(head -c 200 "$TMP_ROOT/err")"; fi
 }
 ctx() { printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null; }
-has() { if ctx | grep -qF -- "$2" >/dev/null; then pass "$1"; else ng "$1: 「$2」が無い: $(ctx | head -c 400) $(cat "$JA_LINT_LOG")"; fi; }
-hasnt() { if ctx | grep -F -- "$2" >/dev/null; then ng "$1: 「$2」が出た: $(ctx | head -c 400)"; else pass "$1"; fi; }
+# grep -F で照合しない: 改行を含む文字列は「どれか 1 行」の一致になり、見出しと指摘の組を確かめられない
+has() { if [[ "$(ctx)" == *"$2"* ]]; then pass "$1"; else ng "$1: 「$2」が無い: $(ctx | head -c 400) $(cat "$JA_LINT_LOG")"; fi; }
+hasnt() { if [[ "$(ctx)" == *"$2"* ]]; then ng "$1: 「$2」が出た: $(ctx | head -c 400)"; else pass "$1"; fi; }
 quiet() { if [ -z "$out" ]; then pass "$1"; else ng "$1: 知らせが出た: $(ctx | head -c 400)"; fi; }
 
 # --- メッセージ
@@ -156,7 +157,56 @@ run "$r" "git commit --amend -m x"; quiet "merge の commit を amend しても�
 r=$(new_repo); printf '問題の無い件名\n' | commit_all "$r"
 run "$r" "git commit -m x"; quiet "当たりが無ければ何も出さない"
 
+# --- 1 本の Bash で続けて作った commit
+r=$(new_repo)
+printf '黙って一つ目\n' | commit_all "$r"; printf '黙って二つ目\n' | commit_all "$r"
+run "$r" "git commit -m x && git commit -m y" PostToolUse twice
+first=$(git -C "$r" rev-parse --short=9 HEAD^)
+has "続けて作った 1 つ前の commit も知らせる" "コミットメッセージ ($first)"
+has "最後の commit も知らせる" "コミットメッセージ ($(git -C "$r" rev-parse --short=9 HEAD))"
+( cd "$r" && git commit -q --amend --allow-empty -m '黙って直した二つ目' )
+run "$r" "git commit --amend -m y" PostToolUse amended
+has "amend の後の commit を知らせる" "コミットメッセージ ($(git -C "$r" rev-parse --short=9 HEAD))"
+if [ "$(ctx | grep -c '^コミットメッセージ (')" = 2 ]; then pass "amend の後に出る見出しは、今ある 2 本だけ (置き換えた前の commit は出さない)"; else ng "amend の後の見出しの数が違う: $(ctx)"; fi
+# 後ろに rebase が続いた commit (reflog の先頭は commit ではない)
+r=$(new_repo)
+( cd "$r" && b=$(git symbolic-ref --short HEAD) && git checkout -q -b up && git commit -q --allow-empty -m up && git checkout -q "$b" ) >/dev/null 2>&1
+printf 'x\n' > "$r/x.txt"; printf '黙って積む\n' | commit_all "$r"; git -C "$r" rebase -q up >/dev/null 2>&1
+if git -C "$r" reflog -1 --format=%gs | grep '^commit' >/dev/null; then ng "前提: rebase が reflog の先頭に無い"; fi
+run "$r" "git commit -m x && git pull --rebase"
+has "commit の後に rebase が続いても知らせる" "コミットメッセージ ("
+
+# --- 検査を終えられなかった中身は、同じ session の次の機会に検査し直す
+fake="$TMP_ROOT/fake"; mkdir -p "$fake/bin" "$fake/src" "$fake/_claude/skills"
+cp -R "$ROOT_DIR/_claude/hooks" "$fake/_claude/hooks"; cp -R "$ROOT_DIR/bin/lib" "$fake/bin/lib"
+ln -s "$ROOT_DIR/bin/runtimeout" "$fake/bin/runtimeout"; ln -s "$ROOT_DIR/src/ja-writing" "$fake/src/ja-writing"
+ln -s "$ROOT_DIR/_claude/skills/ja-writing" "$fake/_claude/skills/ja-writing"
+stub() { printf '#!/bin/sh\n%s\n' "$1" > "$fake/bin/ja-textlint"; chmod +x "$fake/bin/ja-textlint"; }
+HOOK_REAL=$HOOK; HOOK="$fake/_claude/hooks/ja-textlint-on-commit.sh"
+r=$(new_repo); printf '黙って捨てる\n' | commit_all "$r"
+stub 'exit 124'
+run "$r" "git commit -m x" PostToolUse retry
+if grep -q 'textlint	rc=124' "$JA_LINT_LOG"; then pass "時間切れを記録に残す"; else ng "時間切れが記録に無い: $(cat "$JA_LINT_LOG")"; fi
+stub "exec '$ROOT_DIR/bin/ja-textlint' \"\$@\""
+run "$r" "git commit --amend -m x" PostToolUse retry
+has "時間切れの後、同じ session でもう一度検査して知らせる" "「黙って」"
+run "$r" "git commit --amend -m x" PostToolUse retry
+quiet "検査を終えた後は繰り返さない"
+rm "$fake/src/ja-writing"; mkdir -p "$fake/src/ja-writing"
+printf 'go_autobuild_exec() { return 134; }\n' > "$fake/bin/lib/go_autobuild.zsh"
+run "$r" "git commit -m x"
+if grep -q 'ja-writing	rc=134' "$JA_LINT_LOG"; then pass "ja-writing lint の異常終了を記録に残す"; else ng "ja-writing lint の異常終了が記録に無い: $(cat "$JA_LINT_LOG")"; fi
+has "片方が異常終了しても、もう片方の指摘は知らせる" "「黙って」"
+HOOK=$HOOK_REAL
+
 # --- 大きいもの
+r=$(new_repo)
+for i in 1 2 3 4 5; do for _ in $(seq 12); do printf '黙って捨てる。\n\n'; done > "$r/c$i.md"; done
+printf '件名\n' | commit_all "$r"
+run "$r" "git commit -m x"
+if [ "$(ctx | grep -c '^[0-9]*:')" = 30 ]; then pass "知らせる行は全部で 30 行まで"; else ng "知らせる行の数が 30 でない: $(ctx | grep -c '^[0-9]*:')"; fi
+has "入り切らないファイルも名前と件数を出す" "c5.md
+… ほか 12 件"
 r=$(new_repo)
 { for _ in $(seq 3500); do echo '- 項目です'; done; echo '黙って捨てる。'; } > "$r/big.md"
 printf '件名で黙って捨てる\n' | commit_all "$r"
@@ -175,6 +225,16 @@ r=$(new_repo)
 printf '件名\n' | commit_all "$r"
 run "$r" "git commit -m x"
 has "外部の diff・色の設定があっても足した行を読む" "7:"
+r=$(new_repo)
+( cd "$r" && git config diff.interHunkContext 5 && git config log.showSignature true && printf '# 変えた\n\n前から黙って書いてある。\n\n終わりで潰す。\n' > a.md )
+printf '件名\n' | commit_all "$r"
+run "$r" "git commit -m x"
+has "離れた hunk をつなぐ設定と署名の表示があっても知らせる" "5:"
+hasnt "つないだ hunk の間の、変えていない行は知らせない" "3:"
+r=$(new_repo)
+printf '*.md -diff\n' > "$r/.gitattributes"; printf '\n足して潰す。\n' >> "$r/a.md"; printf '件名\n' | commit_all "$r"
+run "$r" "git commit -m x"
+has "差分を出さない属性の Markdown も見る" "7:"
 
 echo "ja-textlint-on-commit: ok=$ok fail=$fail"
 [ "$fail" -eq 0 ]

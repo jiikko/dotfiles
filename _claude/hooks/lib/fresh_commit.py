@@ -17,12 +17,15 @@ FRESH_SECONDS = 120
 def git_out(args, timeout=3):
     """git の stdout (rc≠0 なら None)。バイトで受けて surrogateescape で読む: text モードは UTF-8 でないパスで例外を出して全体を黙らせ、
     パスの CR を LF に変える。読んだパスはそのまま git の引数に戻せる (subprocess が同じ形でバイトに戻す)。"""
-    r = subprocess.run(["git"] + args, capture_output=True, timeout=timeout)
+    # 署名の表示を切る: log.showSignature があると、log と reflog の出力の頭に署名の行が混ざる
+    r = subprocess.run(["git", "-c", "log.showSignature=false"] + args, capture_output=True, timeout=timeout)
     return r.stdout.decode("utf-8", "surrogateescape") if r.returncode == 0 else None
 
 
-def find(cwd, dirs, left):
-    """dirs (commit の呼び出しの行き先。cwd は `.`) のうち、今 commit した repo を (root, sha, 親の sha か None) で順に返す。left() は残りの秒。"""
+def find(cwd, dirs, left, entries=1):
+    """dirs (commit の呼び出しの行き先。cwd は `.`) のうち、今 commit した repo を (root, sha, 親の sha か None) で順に返す。left() は残りの秒。
+    entries は reflog を先頭から何行見るか。1 なら HEAD の commit だけ。増やすと、1 本の Bash で続けて作った commit と、後ろに pull --rebase が
+    続いた commit も新しい順に返す (sha は rebase の前のもの)。前の Bash の commit も FRESH_SECONDS の間は入るので、呼び出し側が印で除く。"""
     roots, seen_dirs = [], set()
     for x in dirs:
         if not x:
@@ -38,15 +41,22 @@ def find(cwd, dirs, left):
     for root in roots:
         if left() <= 0.5:
             return
-        entry = (git_out(["-C", root, "reflog", "-1", "--date=unix", "--format=%gd%x09%gs"]) or "").strip()
-        m = re.match(r"HEAD@\{(\d+)\}\t(commit(?: \((?:amend|initial)\))?):", entry)
-        # 未来の時刻 (GIT_COMMITTER_DATE を先の日付にした commit) も今の commit と読まない。数秒の時計のずれは許す
-        if not m or not -5 <= time.time() - int(m.group(1)) <= FRESH_SECONDS:
-            continue
-        info = (git_out(["-C", root, "rev-list", "--parents", "-n", "1", "HEAD"]) or "").split()
-        if not info or len(info) > 2:  # merge の commit は見ない
-            continue
-        yield root, info[0], (info[1] if len(info) == 2 else None)
+        log = git_out(["-C", root, "reflog", "-%d" % entries, "--date=unix", "--format=%H%x09%gd%x09%gs"]) or ""
+        replaced = False  # 次に見る (1 つ前の) commit は、後の --amend が置き換えたものか
+        for entry in log.split("\n"):
+            m = re.match(r"([0-9a-f]+)\tHEAD@\{(\d+)\}\t(?:commit(?: \((amend|initial)\))?:)?", entry)
+            # 未来の時刻 (GIT_COMMITTER_DATE を先の日付にした commit) も今の commit と読まない。数秒の時計のずれは許す
+            if not m or not -5 <= time.time() - int(m.group(2)) <= FRESH_SECONDS or left() <= 0.5:
+                break
+            if not m.group(0).endswith(":"):  # commit でない操作 (rebase・checkout など)
+                continue
+            skip, replaced = replaced, m.group(3) == "amend"
+            if skip:
+                continue
+            info = (git_out(["-C", root, "rev-list", "--parents", "-n", "1", m.group(1)]) or "").split()
+            if not info or len(info) > 2:  # merge の commit は見ない
+                continue
+            yield root, info[0], (info[1] if len(info) == 2 else None)
 
 
 def changed_files(root, sha, parent):

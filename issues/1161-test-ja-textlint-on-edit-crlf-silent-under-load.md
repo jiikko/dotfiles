@@ -47,7 +47,7 @@ push の run は先端でしか走らないので、間の commit に Tests の 
 
 - [x] 上限での停止を区別できる観測を足す (2026-12-22、1220 と一緒に)。対応方針の 2 案とは別の形で、本番の hook が、検査を終えられなかったとき (範囲の jq・textlint・
       ja-writing lint の時間切れや異常終了) に段の名前・rc・所要を `~/.cache/claude-ja-lint.log` に 1 行残す (`_claude/hooks/lib/ja_lint.sh` の `ja_lint_warn`)。
-      テストは記録の場所を `JA_LINT_LOG` で差し替え、知らせが空で落ちたときにその中身を出す。rc=124 なら上限での停止、記録が無ければ別の原因
+      テストは記録の場所を `JA_LINT_LOG` で差し替え、知らせが空で落ちたときにその中身を出す。rc=124 なら上限での停止。記録が無いときは、依存やビルドが無い扱い (textlint の rc 3・ja-writing lint の rc 2) か、hook ごと殺されたかを疑う
 - [ ] 再発を待つ
 - 再発 (2026-12-22、手元の Mac の `make test`。src/pro-con と issues だけを変えた木): 「出現の多い 1 字の new_string でも上限の内に終わり、書いた行を知らせる」だけが
   同じ形 (rc=0・stderr 空・stdout 空) で落ちた。CI ではなく手元で、CRLF でない項目。並列の腕でのこのファイルの所要は 103 秒。
