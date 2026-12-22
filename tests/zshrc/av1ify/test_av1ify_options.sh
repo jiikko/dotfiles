@@ -2,7 +2,7 @@
 unset CDPATH
 # shellcheck shell=bash
 # av1ify オプションテスト (Test 16-49, 54-70)
-# 解像度、fps、denoise、compact、バリデーション、アップスケール防止、縦長動画、fpsキャップ、部分一致
+# 解像度、fps、compact、バリデーション、アップスケール防止、縦長動画、fpsキャップ、部分一致
 
 source "${0:A:h}/test_helper.sh"
 
@@ -101,7 +101,7 @@ done
 # Test 20b: 無効な AV1_* 環境変数があっても --help は読める (codex P2 回帰防止)
 printf '\n## Test 20b: --help works even with invalid AV1_* env vars\n'
 unsetopt err_exit
-output=$(AV1_FPS=abc AV1_RESOLUTION=xyz AV1_DENOISE=bogus av1ify --help 2>&1)
+output=$(AV1_FPS=abc AV1_RESOLUTION=xyz av1ify --help 2>&1)
 exit_code=$?
 setopt err_exit
 assert_contains "$output" "使い方" "Help text is shown despite invalid env vars"
@@ -120,13 +120,6 @@ setopt err_exit
 assert_contains "$output" "無効なfps指定" "Reports invalid FPS from env var"
 assert_not_contains "$output" "変換予定" "Does not proceed to plan with invalid AV1_FPS"
 (( exit_code != 0 )) && printf '✓ Exit code is non-zero for AV1_FPS=abc (%d)\n' "$exit_code" || { bad '✗ Exit code should be non-zero for AV1_FPS=abc (got %d)\n' "$exit_code"; exit 1; }
-
-unsetopt err_exit
-output=$(AV1_DENOISE=bogus av1ify --dry-run "$TEST_DIR/input.avi" 2>&1)
-exit_code=$?
-setopt err_exit
-assert_contains "$output" "無効なdenoise指定" "Reports invalid denoise from env var"
-(( exit_code != 0 )) && printf '✓ Exit code is non-zero for AV1_DENOISE=bogus (%d)\n' "$exit_code" || { bad '✗ Exit code should be non-zero for AV1_DENOISE=bogus (got %d)\n' "$exit_code"; exit 1; }
 
 # Test 21: 有効な解像度のバリエーション
 printf '\n## Test 21: Valid resolution variations\n'
@@ -292,58 +285,6 @@ unsetopt err_exit
 MOCK_WIDTH=2160 MOCK_HEIGHT=3840 MOCK_OUTPUT_WIDTH=1080 MOCK_OUTPUT_HEIGHT=1920 av1ify -r 1080p "$TEST_DIR/input.avi" > /dev/null 2>&1 || true
 setopt err_exit
 assert_file_exists "$TEST_DIR/input-1080p-enc.mp4" "Portrait 4K downscaled to 1080p creates tagged file"
-
-# Test 35: --denoise オプション (dry-run)
-printf '\n## Test 35: Denoise option with dry-run\n'
-TEST_DIR="$TEST_TMP/test35"
-mkdir -p "$TEST_DIR"
-echo "dummy video" > "$TEST_DIR/input.avi"
-cd "$TEST_DIR" || exit 1
-output=$(av1ify --dry-run --denoise medium "$TEST_DIR/input.avi" 2>&1 || true)
-assert_contains "$output" "denoise=medium" "Dry-run shows denoise=medium"
-
-# Test 35b: 環境変数 AV1_DENOISE (root で CLI と統合される。CLI 指定が優先)
-printf '\n## Test 35b: AV1_DENOISE environment variable\n'
-output=$(AV1_DENOISE=medium av1ify --dry-run "$TEST_DIR/input.avi" 2>&1 || true)
-assert_contains "$output" "denoise=medium" "AV1_DENOISE env var works"
-output=$(AV1_DENOISE=strong av1ify --dry-run --denoise light "$TEST_DIR/input.avi" 2>&1 || true)
-assert_contains "$output" "denoise=light" "CLI --denoise overrides AV1_DENOISE"
-
-# Test 36: 無効な denoise 指定 (fail-fast: 即エラー終了)
-printf '\n## Test 36: Invalid denoise validation (fail-fast)\n'
-TEST_DIR="$TEST_TMP/test36"
-mkdir -p "$TEST_DIR"
-echo "dummy video" > "$TEST_DIR/input.avi"
-cd "$TEST_DIR" || exit 1
-unsetopt err_exit
-output=$(av1ify --dry-run --denoise invalid "$TEST_DIR/input.avi" 2>&1)
-exit_code=$?
-setopt err_exit
-assert_contains "$output" "無効なdenoise指定" "Reports invalid denoise value"
-assert_not_contains "$output" "変換予定" "Does not proceed to plan when denoise is invalid"
-(( exit_code != 0 )) && printf '✓ Exit code is non-zero for --denoise invalid (%d)\n' "$exit_code" || { bad '✗ Exit code should be non-zero for --denoise invalid (got %d)\n' "$exit_code"; exit 1; }
-
-# Test 37: --denoise オプションで実際にファイル処理
-printf '\n## Test 37: Denoise option creates output file with tag\n'
-TEST_DIR="$TEST_TMP/test37"
-mkdir -p "$TEST_DIR"
-echo "dummy video" > "$TEST_DIR/input.avi"
-cd "$TEST_DIR" || exit 1
-unsetopt err_exit
-av1ify --denoise light "$TEST_DIR/input.avi" > /dev/null 2>&1 || true
-setopt err_exit
-assert_file_exists "$TEST_DIR/input-dn1-enc.mp4" "Output file has denoise tag (dn1)"
-
-# Test 38: --resolution と --denoise の組み合わせ
-printf '\n## Test 38: Resolution and denoise combined\n'
-TEST_DIR="$TEST_TMP/test38"
-mkdir -p "$TEST_DIR"
-echo "dummy video" > "$TEST_DIR/input.avi"
-cd "$TEST_DIR" || exit 1
-unsetopt err_exit
-MOCK_OUTPUT_WIDTH=1280 MOCK_OUTPUT_HEIGHT=720 av1ify -r 720p --denoise medium "$TEST_DIR/input.avi" > /dev/null 2>&1 || true
-setopt err_exit
-assert_file_exists "$TEST_DIR/input-720p-dn2-enc.mp4" "Output file has both resolution and denoise tags"
 
 # Test 39: 解像度オプション指定時にソース解像度が取得できない場合はエラー
 printf '\n## Test 39: Resolution option errors when source resolution unavailable\n'

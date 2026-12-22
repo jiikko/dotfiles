@@ -17,8 +17,6 @@ typeset -g __AV1IFY_R_FPS_TAG=""
 typeset -gi __AV1IFY_R_VFR_DETECTED=0
 typeset -g __AV1IFY_R_VFR_AVG_FPS=""
 typeset -g __AV1IFY_R_VFR_AVG_FPS_DISP=""
-typeset -g __AV1IFY_R_DENOISE_VF=""
-typeset -g __AV1IFY_R_DENOISE_TAG=""
 typeset -g __AV1IFY_R_AAC_BITRATE=""
 # AV1_AUDIO_REENCODE_MARGIN の既定値。96k × 2.0 = 192000bps 超のソースだけを再エンコードする
 # (128k 程度は 96k へ落としても 3 時間で約 43MB しか減らず、世代劣化に見合わないため)。
@@ -337,28 +335,6 @@ __av1ify_decide_fps() {
   return 0
 }
 
-# denoise レベルの単一真実源: レベル → "hqdn3d値 命名タグ"。
-# 有効集合の検証 (_av1ify.zsh のオプション検証) と下の dispatch がともにここを参照する。
-# help テキスト (_av1ify.zsh の usage) は説明文として値を再掲しているので、値を変えたら同期すること。
-typeset -gA _AV1IFY_DENOISE_PRESETS=(
-  [light]="hqdn3d=2:2:3:3 dn1"
-  [medium]="hqdn3d=4:4:6:6 dn2"
-  [strong]="hqdn3d=6:6:9:9 dn3"
-)
-
-# 内部補助: ノイズ除去レベルから vf 部品と命名タグを返す
-# 引数: $1 = validated_denoise (light/medium/strong/空)
-# 出力: __AV1IFY_R_DENOISE_VF, __AV1IFY_R_DENOISE_TAG (無効値/空入力なら両方空)
-__av1ify_decide_denoise() {
-  __AV1IFY_R_DENOISE_VF=""
-  __AV1IFY_R_DENOISE_TAG=""
-  local preset="${_AV1IFY_DENOISE_PRESETS[$1]-}"
-  [[ -n "$preset" ]] || return 0
-  __AV1IFY_R_DENOISE_VF="${preset%% *}"
-  __AV1IFY_R_DENOISE_TAG="${preset##* }"
-  print -r -- "${_C_CYAN}>> ノイズ除去: $1 (${__AV1IFY_R_DENOISE_VF})${_C_OFF}"
-}
-
 # 内部補助: ソースの matrix_coefficient が Identity (ffprobe 表記 "gbr") かを判定する
 # 背景: h264_nvenc 等の一部エンコーダは、実体が yuv420p (4:2:0) であるにもかかわらず
 # matrix_coefficient=0 (Identity) を誤って埋め込むことがある。SVT-AV1 は
@@ -570,20 +546,19 @@ __av1ify_cap_aac_bitrate() {
   fi
 }
 
-# 内部補助: 命名規則 <stem>[-解像度][-fps][-denoise][-aac{br}][-auderr]-enc.mp4 から
+# 内部補助: 命名規則 <stem>[-解像度][-fps][-aac{br}][-auderr]-enc.mp4 から
 # 最終出力ファイル名を組み立てる
-# 引数: $1=stem, $2=resolution_tag, $3=fps_tag, $4=denoise_tag,
-#        $5=did_aac (0/1), $6=aac_bitrate_resolved, $7=audio_param_error (0/1)
+# 引数: $1=stem, $2=resolution_tag, $3=fps_tag,
+#        $4=did_aac (0/1), $5=aac_bitrate_resolved, $6=audio_param_error (0/1)
 # 出力: REPLY = 最終出力ファイル名
 __av1ify_build_final_out() {
   local stem="$1"
-  local resolution_tag="$2" fps_tag="$3" denoise_tag="$4"
-  local did_aac="$5" aac_bitrate_resolved="$6" audio_param_error="$7"
+  local resolution_tag="$2" fps_tag="$3"
+  local did_aac="$4" aac_bitrate_resolved="$5" audio_param_error="$6"
 
   local name_suffix=""
   [[ -n "$resolution_tag" ]] && name_suffix+="-${resolution_tag}"
   [[ -n "$fps_tag" ]]        && name_suffix+="-${fps_tag}"
-  [[ -n "$denoise_tag" ]]    && name_suffix+="-${denoise_tag}"
   if (( did_aac )); then
     local br="${aac_bitrate_resolved:l}" tag
     if [[ "$br" == *k ]]; then
@@ -621,7 +596,9 @@ __av1ify_is_valid_variant_tag() {
   # [.] で書く理由は __av1ify_validate_reencode_margin の注記を参照 (未クォート =~ の \. 剥がれ)
   [[ "$seg" =~ ^[0-9]+([.][0-9]+)?fps$ ]] && return 0 # NN[.N]fps (frame rate)
   [[ "$seg" =~ ^aac[0-9]+k$ ]] && return 0           # aacNk (audio bitrate)
-  [[ "$seg" =~ ^dn[0-9]+$ ]] && return 0             # dnN (denoise level)
+  # dnN を付ける経路は無いが、消さない。消すと、手元に残る <stem>-dn2-enc.mp4 のような
+  # 変換済みファイルを見つけられず、同じソースを再変換する。
+  [[ "$seg" =~ ^dn[0-9]+$ ]] && return 0             # dnN (ノイズ除去つきの変換済みファイル)
   [[ "$seg" == "auderr" ]] && return 0               # auderr (audio param error)
   return 1
 }
@@ -747,12 +724,11 @@ __av1ify_one() {
 
   local dry_run="${__AV1IFY_DRY_RUN:-0}"
 
-  # 解像度・fps・denoise は av1ify() root で CLI/環境変数の統合と fail-fast 検証済み
+  # 解像度・fps は av1ify() root で CLI/環境変数の統合と fail-fast 検証済み
   # (ここに届く値は常に有効。無効値は root が return 1 でバッチごと止める)
   local validated_resolution="$__AV1IFY_RESOLUTION"
   # shellcheck disable=SC2153  # __AV1IFY_FPS は zshlib/_av1ify.zsh (root) が設定するファイル跨ぎグローバル (誤記ではない)
   local validated_fps="$__AV1IFY_FPS"
-  local validated_denoise="$__AV1IFY_DENOISE"
   local target_fps=""
 
   # ドライラン: ファイル名ベースで計画だけ表示（ファイルへ一切アクセスしない）
@@ -761,11 +737,10 @@ __av1ify_one() {
     local preset_plan="${AV1_PRESET:-5}"
     local res_plan="${validated_resolution:-auto}"
     local fps_plan="${validated_fps:-auto}"
-    local denoise_plan="${validated_denoise:-off}"
     local color_tags_plan="${__AV1IFY_COLOR_TAGS:-auto}"
     print -r -- "[DRY-RUN] 変換予定: $in"
     print -r -- "[DRY-RUN] 出力候補: $out (音声/解像度は実行時判定: ファイル未参照)"
-    print -r -- "[DRY-RUN] 映像: libsvtav1 (crf=${crf_plan}, preset=${preset_plan}, resolution=${res_plan}, fps=${fps_plan}, denoise=${denoise_plan}, color-tags=${color_tags_plan})"
+    print -r -- "[DRY-RUN] 映像: libsvtav1 (crf=${crf_plan}, preset=${preset_plan}, resolution=${res_plan}, fps=${fps_plan}, color-tags=${color_tags_plan})"
     local audio_target_plan="${AV1_AAC_BITRATE:-96k}"
     local audio_margin_plan="${AV1_AUDIO_REENCODE_MARGIN:-$__AV1IFY_DEFAULT_REENCODE_MARGIN}"
     print -r -- "[DRY-RUN] 音声: 実行時に判定 (MP4非対応コーデック、またはソースが ${audio_target_plan}×${audio_margin_plan} 超なら aac ${audio_target_plan} へ再エンコード。それ以外は copy)"
@@ -940,21 +915,13 @@ __av1ify_one() {
   fi
 
   # ビデオフィルタの構築（縦長動画は短辺=width にスケーリング）
-  local -a vf_parts=()
-  # ノイズ除去フィルタ（hqdn3d）を最初に適用
-  __av1ify_decide_denoise "$validated_denoise"
-  local denoise_tag="$__AV1IFY_R_DENOISE_TAG"
-  [[ -n "$__AV1IFY_R_DENOISE_VF" ]] && vf_parts+=("$__AV1IFY_R_DENOISE_VF")
+  local vf_option=""
   if [[ -n "$target_height" ]]; then
     if (( source_is_portrait )); then
-      vf_parts+=("scale=${target_height}:-2")
+      vf_option="scale=${target_height}:-2"
     else
-      vf_parts+=("scale=-2:${target_height}")
+      vf_option="scale=-2:${target_height}"
     fi
-  fi
-  local vf_option=""
-  if (( ${#vf_parts[@]} > 0 )); then
-    vf_option=$(IFS=','; echo "${vf_parts[*]}")
   fi
 
   # 色空間タグの上書き要否判定 (--color-tags / AV1_COLOR_TAGS)
@@ -1041,7 +1008,7 @@ __av1ify_one() {
   # __av1ify_match_existing_variant (final_out を含む全有効タグ名) で実施済み。
   # ここでの再チェックは冗長なため削除した (並行実行の競合はエンコード自体が
   # 分単位で走る以上ここで再確認しても防げない)。
-  __av1ify_build_final_out "$stem" "$resolution_tag" "$fps_tag" "$denoise_tag" \
+  __av1ify_build_final_out "$stem" "$resolution_tag" "$fps_tag" \
     "$did_aac" "$aac_bitrate_resolved" "$audio_param_error"
   local final_out="$REPLY"
 
@@ -1102,7 +1069,7 @@ __av1ify_one() {
       args_audio=(-map "0:a:0?" -c:a aac -b:a "$aac_bitrate_resolved" -ac "$aac_ac" -ar "$aac_ar")
       did_aac=1
       # 再計算: 最終出力名（解像度/fpsタグを維持しつつ aac ビットレート反映）
-      __av1ify_build_final_out "$stem" "$resolution_tag" "$fps_tag" "$denoise_tag" \
+      __av1ify_build_final_out "$stem" "$resolution_tag" "$fps_tag" \
         "$did_aac" "$aac_bitrate_resolved" "$audio_param_error"
       final_out="$REPLY"
 

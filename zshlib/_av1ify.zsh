@@ -15,7 +15,6 @@ typeset -g  __AV1IFY_CURRENT_TMP=""
 typeset -gi __AV1IFY_DRY_RUN=0
 typeset -g  __AV1IFY_RESOLUTION=""
 typeset -g  __AV1IFY_FPS=""
-typeset -g  __AV1IFY_DENOISE=""
 typeset -g  __AV1IFY_COLOR_TAGS=""
 typeset -gi __AV1IFY_COMPACT=0
 typeset -gi __AV1IFY_FORCE=0
@@ -716,7 +715,6 @@ av1ify() {
   local show_help=0
   local opt_resolution=""
   local opt_fps=""
-  local opt_denoise=""
   local opt_color_tags=""
   local opt_compact=0
   local opt_force=0
@@ -762,14 +760,6 @@ av1ify() {
           return 1
         fi
         opt_fps="$1"
-        ;;
-      --denoise)
-        shift
-        if (( $# == 0 )); then
-          print -r -- "エラー: --denoise には値が必要です" >&2
-          return 1
-        fi
-        opt_denoise="$1"
         ;;
       --color-tags)
         shift
@@ -823,11 +813,10 @@ av1ify() {
 
   if (( ! __av1ify_internal )); then
     __AV1IFY_DRY_RUN=$dry_run
-    # CLI オプションと環境変数 (AV1_RESOLUTION / AV1_FPS / AV1_DENOISE) をここで統合
+    # CLI オプションと環境変数 (AV1_RESOLUTION / AV1_FPS) をここで統合
     # → 各ファイル処理 (__av1ify_one) での二重バリデーションを回避
     __AV1IFY_RESOLUTION="${opt_resolution:-${AV1_RESOLUTION:-}}"
     __AV1IFY_FPS="${opt_fps:-${AV1_FPS:-}}"
-    __AV1IFY_DENOISE="${opt_denoise:-${AV1_DENOISE:-}}"
     # デフォルト "auto": h264_nvenc 等が誤って埋め込む matrix_coefficient=0 (Identity) +
     # yuv420p の組み合わせ (SVT-AV1 が拒否する不正タグ) を検出時のみ bt709 に補正する。
     # 常に上書きしたくない/一切触りたくない場合は bt709/off を明示指定する。
@@ -844,7 +833,7 @@ av1ify() {
     __av1ify_banner
   fi
 
-  # resolution / fps / denoise の早期バリデーション (fail-fast)。無効値を検知せず黙って無視すると、
+  # resolution / fps の早期バリデーション (fail-fast)。無効値を検知せず黙って無視すると、
   # タイポ (例: --fps abc) でも全ファイルが意図しない設定でエンコードされてしまう。
   # 配置: バナー出力後 (解決メッセージの表示順を統一)。
   # ゲート: help 表示・処理対象なしのときは検証しない (無効な AV1_* 環境変数が残っていても
@@ -861,15 +850,6 @@ av1ify() {
     if [[ -n "$__AV1IFY_FPS" ]] && ! __av1ify_validate_fps "$__AV1IFY_FPS"; then
       print -r -- "エラー: 無効なfps指定: ${__AV1IFY_FPS}（0より大きく240以下で指定してください）" >&2
       return 1
-    fi
-    if [[ -n "$__AV1IFY_DENOISE" ]]; then
-      # 有効集合は _AV1IFY_DENOISE_PRESETS (_av1ify_encode.zsh) が単一の真実源
-      if (( ${+_AV1IFY_DENOISE_PRESETS[${__AV1IFY_DENOISE:l}]} )); then
-        __AV1IFY_DENOISE="${__AV1IFY_DENOISE:l}"
-      else
-        print -r -- "エラー: 無効なdenoise指定: ${__AV1IFY_DENOISE}（light/medium/strong から選択してください）" >&2
-        return 1
-      fi
     fi
     case "${__AV1IFY_COLOR_TAGS:l}" in
       auto|bt709|off)
@@ -976,12 +956,6 @@ av1ify — 入力された動画ファイル、またはディレクトリ内の
     # 解像度とfpsを両方指定
     av1ify -r 1080p --fps 30 "/path/to/movie.mp4"
 
-    # ノイズ除去で圧縮率を上げる（ノイジーな素材に効果的）
-    av1ify --denoise medium "/path/to/movie.mp4"
-
-    # 720p + ノイズ除去の組み合わせ
-    av1ify -r 720p --denoise light "/path/to/movie.mp4"
-
     # ソースの色空間タグ (matrix_coefficient) を常に bt709 へ強制上書き
     av1ify --color-tags bt709 "/path/to/movie.mp4"
 
@@ -1000,10 +974,6 @@ av1ify — 入力された動画ファイル、またはディレクトリ内の
       480p / 720p / 1080p / 1440p / 4k または数値（例: 540）
   --fps <値>: 出力フレームレートを指定します（例: 24, 30, 60）。
   -c, --compact: 保存用プリセット（720p + 30fps）。-r や --fps で個別に上書き可能。
-  --denoise <レベル>: ノイズ除去を適用します。圧縮率が向上しますが、ディテールが失われます。
-      light: 軽度（hqdn3d=2:2:3:3）
-      medium: 中程度（hqdn3d=4:4:6:6）
-      strong: 強め（hqdn3d=6:6:9:9）
   --color-tags <値>: 出力の色空間 matrix (ffmpeg の -colorspace) の扱いを指定します。
       auto (デフォルト): ソースの matrix_coefficient が Identity (gbr) の場合のみ bt709 に補正します。
         (h264_nvenc 等が yuv420p と非互換な Identity タグを埋め込むケースで、
@@ -1065,10 +1035,6 @@ av1ify — 入力された動画ファイル、またはディレクトリ内の
   AV1_FPS (デフォルト: なし)
     出力フレームレートを指定します。--fps オプションと同等です。
     CLIオプションが優先されます。
-
-  AV1_DENOISE (デフォルト: なし)
-    ノイズ除去レベルを指定します。--denoise オプションと同等です。
-    light / medium / strong から選択。CLIオプションが優先されます。
 
   AV1_COLOR_TAGS (デフォルト: auto)
     色空間タグの上書き方法を指定します。--color-tags オプションと同等です。

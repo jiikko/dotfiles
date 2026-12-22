@@ -423,7 +423,7 @@ for tag in 24fps 30fps 60fps 23.976fps 29.97fps; do
     bad '✗ should be valid: %s\n' "$tag"
   fi
 done
-# denoise: dnN
+# dnN: 生成はしないが、変換済みファイルの名前として認識し続ける
 for tag in dn1 dn2 dn3; do
   if __av1ify_is_valid_variant_tag "$tag"; then
     printf '✓ valid: %s\n' "$tag"
@@ -488,52 +488,47 @@ verify_roundtrip() {
 }
 
 # ケース 1: 何も指定なし → 基本形 (タグ無し)
-__av1ify_build_final_out "stem" "" "" "" "0" "" "0"
+__av1ify_build_final_out "stem" "" "" "0" "" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
 # ケース 2: 解像度のみ
-__av1ify_build_final_out "stem" "720p" "" "" "0" "" "0"
+__av1ify_build_final_out "stem" "720p" "" "0" "" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
 # ケース 3: 4k
-__av1ify_build_final_out "stem" "4k" "" "" "0" "" "0"
+__av1ify_build_final_out "stem" "4k" "" "0" "" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
 # ケース 4: fps のみ
-__av1ify_build_final_out "stem" "" "30fps" "" "0" "" "0"
+__av1ify_build_final_out "stem" "" "30fps" "0" "" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
 # ケース 5: 非整数 fps (23.976)
-__av1ify_build_final_out "stem" "" "23.976fps" "" "0" "" "0"
+__av1ify_build_final_out "stem" "" "23.976fps" "0" "" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
-# ケース 6: denoise のみ
-__av1ify_build_final_out "stem" "" "" "dn2" "0" "" "0"
+# ケース 6: AAC ビットレート (did_aac=1)
+__av1ify_build_final_out "stem" "" "" "1" "96k" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
-# ケース 7: AAC ビットレート (did_aac=1)
-__av1ify_build_final_out "stem" "" "" "" "1" "96k" "0"
+# ケース 7: auderr フラグ
+__av1ify_build_final_out "stem" "" "" "0" "" "1"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
-# ケース 8: auderr フラグ
-__av1ify_build_final_out "stem" "" "" "" "0" "" "1"
+# ケース 8: フルセット (resolution + fps + aac + auderr)
+__av1ify_build_final_out "stem" "1080p" "60fps" "1" "128k" "1"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
-# ケース 9: フルセット (resolution + fps + denoise + aac + auderr)
-__av1ify_build_final_out "stem" "1080p" "60fps" "dn1" "1" "128k" "1"
-printf '%s\n' "$REPLY"
-verify_roundtrip "stem" "$REPLY"
-
-# ケース 10: compact プリセット相当 (720p + 30fps + aac96k)
-__av1ify_build_final_out "stem" "720p" "30fps" "" "1" "96k" "0"
+# ケース 9: compact プリセット相当 (720p + 30fps + aac96k)
+__av1ify_build_final_out "stem" "720p" "30fps" "1" "96k" "0"
 printf '%s\n' "$REPLY"
 verify_roundtrip "stem" "$REPLY"
 
