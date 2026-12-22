@@ -754,6 +754,9 @@ func (m *browseModel) ciPollTargets() []string {
 // 弾くガードをテストが回数で観測するために変数にしている (runJobRerun と同じ理由)。
 var ciPollFetch = fetchCIStatusesCmd
 
+// ciPollTick は次の周期の予約の差し替え点 (渡した間隔をテストが見る)。
+var ciPollTick = tea.Tick
+
 // ciPollDelay は fails 回続けて失敗した後の次の間隔 (1 回ごとに倍)。
 func ciPollDelay(fails int) time.Duration {
 	d := ciPollInterval
@@ -767,7 +770,7 @@ func ciPollDelay(fails int) time.Duration {
 // チェーンの「開始」は必ず ensureCIPoll を通す。
 func (m *browseModel) scheduleCIPoll() tea.Cmd {
 	gen := m.ciPollGen
-	return tea.Tick(ciPollDelay(m.ciPollFails), func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
+	return ciPollTick(ciPollDelay(m.ciPollFails), func(time.Time) tea.Msg { return ciPollMsg{gen: gen} })
 }
 
 // ensureCIPoll は ciPollMsg の自己更新チェーンを single-flight で 1 本だけ張る (maybeTick と

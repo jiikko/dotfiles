@@ -1,12 +1,15 @@
 package main
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
 	"glogx/internal/statusview"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // stagingBrowse は status viewer で stage を始めた (まだ終わっていない) 画面。
@@ -66,23 +69,24 @@ func TestPullRefusedWhileStaging(t *testing.T) {
 	}
 }
 
-// 取得の失敗が続く間は間隔を延ばし、1 度成功したら元の間隔へ戻す。
+// 取得の失敗が続く間は次の予約の間隔を延ばし、1 度成功したら元の間隔へ戻す。
 func TestCIPollBacksOffWhileFailing(t *testing.T) {
-	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-	fail := ciPollResultMsg{gen: m.ciPollGen, ghErr: &gitdata.GHError{Kind: gitdata.GHRateLimited}}
+	orig := ciPollTick
+	t.Cleanup(func() { ciPollTick = orig })
 	var got []time.Duration
-	for range 5 {
-		m.Update(fail)
-		got = append(got, ciPollDelay(m.ciPollFails))
+	ciPollTick = func(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd {
+		got = append(got, d)
+		return nil
 	}
-	want := []time.Duration{6 * time.Second, 12 * time.Second, 24 * time.Second, ciPollMaxInterval, ciPollMaxInterval}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("間隔 = %v, want %v", got, want)
-		}
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	for range 5 {
+		m.Update(ciPollResultMsg{gen: m.ciPollGen, ghErr: &gitdata.GHError{Kind: gitdata.GHRateLimited}})
+		m.scheduleCIPoll()
 	}
 	m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
-	if d := ciPollDelay(m.ciPollFails); d != ciPollInterval {
-		t.Errorf("成功した後の間隔 = %v, want %v", d, ciPollInterval)
+	m.scheduleCIPoll()
+	want := []time.Duration{6 * time.Second, 12 * time.Second, 24 * time.Second, ciPollMaxInterval, ciPollMaxInterval, ciPollInterval}
+	if !slices.Equal(got, want) {
+		t.Fatalf("間隔 = %v, want %v", got, want)
 	}
 }
