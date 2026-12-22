@@ -680,7 +680,7 @@ func (iss *Issue) LoadMeta() error {
 	defer f.Close()
 	iss.loaded = true
 	sc := bufio.NewScanner(countingReader{f})
-	sc.Buffer(make([]byte, 0, 64*1024), loadMetaMaxLine)
+	sc.Buffer(make([]byte, 0, 4*1024), loadMetaMaxLine) // 見出しは先頭にある。全件で 1 本ずつ取るので小さく始める (長い行では伸びる)
 	inFront, firstLine := false, true
 	for sc.Scan() {
 		// 読んだ直後に無害化する (この関数が拾う Title / Declared の共通の入口)。

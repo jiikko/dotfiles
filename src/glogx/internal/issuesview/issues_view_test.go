@@ -1580,7 +1580,7 @@ func TestIssuesViewRebindOpenDiscardsWhenGone(t *testing.T) {
 
 // 「一覧の生成 (scanIssues = Scan + 全件 LoadMeta) は issue の全文を読まない」 の
 // 回帰テスト。観測点は issues.BytesReadForTest (読んだ累計バイト数の差分)。
-// LoadMeta は 64KB バッファの初回 Read で頭だけ読んで H1 で打ち切るため、それより十分
+// LoadMeta は小さいバッファの初回 Read で頭だけ読んで H1 で打ち切るため、それより十分
 // 大きい本文を用意し「読んだ量 < ファイルサイズ」を assert する。scanIssues に全文読み
 // (iss.ReadBody() 等) が紛れると読んだ量がサイズを超えて red になる
 // (表示が変わらないのに全 green になる変異を、この観測点は検出できる)。
