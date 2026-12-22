@@ -124,7 +124,7 @@ func RunGitReadTimeout(args ...string) (string, error) {
 }
 
 // status viewer (s キー) の write 操作。いずれもローカルの index / 作業ツリーだけを触るので
-// noPromptGitCmd (remote 用) ではなく runGitTimeout を使う。テストで実 git を叩かないための
+// noPromptGitCmd (remote 用) は使わない。index を書くものは runGitIndexWrite を通す。テストで実 git を叩かないための
 // 差し替え点として var にしてある。
 //
 // 🚨 捨てる操作 (RunGitRestoreWorktree / RunGitCleanUntracked) は status viewer のキー処理から同期で呼ぶ。非同期にすると

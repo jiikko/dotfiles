@@ -1051,9 +1051,18 @@ func TestInstalledBundleIDsCancelNeverReturnsPartialSet(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 最後のアプリの中の入れ子: 再帰の error を捨てると、ここだけ欠けた集合が成功として返る
+	nested := filepath.Join(base, "Vendor", "B.app", "Contents", "PlugIns", "C.appex", "Contents")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nested, "Info.plist"),
+		[]byte("<plist><dict><key>CFBundleIdentifier</key><string>com.example.C</string></dict></plist>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	env := Env{AppDirs: []string{base}}
 	want, err := installedBundleIDs(t.Context(), env)
-	if err != nil || len(want) != 2 {
+	if err != nil || len(want) != 3 {
 		t.Fatalf("前提が崩れた: ids=%v err=%v", want, err)
 	}
 	for n := range 100 {

@@ -133,7 +133,7 @@ type StatusView struct {
 
 // stageOp は stage / unstage の 1 回分。
 type stageOp struct {
-	key  string // 同じ行の連打を 1 回にまとめる鍵
+	key  string // 同じ対象の連打を 1 回にまとめる鍵
 	run  func() error
 	ok   string // 成功の通知 ("" = 出さない)
 	fail string // 失敗の通知の前置き
@@ -256,6 +256,7 @@ func (v *StatusView) Staging() bool { return len(v.stageQueue) > 0 }
 // enqueueStage は stage / unstage を行列に足し、走っているものが無ければ始める。
 func (v *StatusView) enqueueStage(op stageOp) tea.Cmd {
 	if slices.ContainsFunc(v.stageQueue, func(q stageOp) bool { return q.key == op.key }) {
+		v.setNotice("同じ stage が終わるのを待っています", app.NoticeRefused)
 		return nil
 	}
 	v.stageQueue = append(v.stageQueue, op)
@@ -1033,7 +1034,7 @@ func (v *StatusView) stageAll() tea.Cmd {
 	}
 	git := gitexec.RunGitAdd
 	return v.enqueueStage(stageOp{
-		key: "a", run: func() error { return git(paths) },
+		key: strings.Join(paths, "\x00"), run: func() error { return git(paths) },
 		ok: strconv.Itoa(len(paths)) + " 件を stage しました", fail: "stage できませんでした",
 	})
 }

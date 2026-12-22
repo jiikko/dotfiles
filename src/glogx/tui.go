@@ -179,8 +179,8 @@ type browseModel struct {
 	// 行う write 側の画面で、状態と描画は statusview.StatusView (internal/statusview/status_view.go) に切り出す。
 	// 読み書きの規約の一次情報は docs/status-viewer-spec.md。
 	statusOv statusview.StatusView
-	// stageQuitArmed は stage の実行中に終了を 1 回断ったか (holdQuitForStage)
-	stageQuitArmed bool
+	// stageQuitUntil は stage の途中の終了を断った後、2 回目を受け付ける期限 (holdQuitForStage)
+	stageQuitUntil time.Time
 	// restartPending は「裏ビルドが完成したので再起動を提案したい」= 保留中の印。
 	// 🚨 これは「出したい」であって「出ている」ではない。実際に出すかは restartPromptVisible()
 	// が決める (中断できない処理の最中は出さない)。表示と入力の両方が同じ述語を見る契約。

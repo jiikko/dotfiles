@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/jiikko/dotfiles/src/tuikit/confirm"
 
 	"glogx/internal/app"
@@ -268,13 +270,18 @@ func (m *browseModel) handleQuitKey(key string) (tea.Model, tea.Cmd) {
 	}
 }
 
-// holdQuitForStage は status viewer の stage が終わっていなければ、1 回目の終了を断る (2 回目は通す)。
+// stageQuitWindow は、断った後の 2 回目の終了を受け付ける長さ。過ぎたら 1 回目からやり直す
+// (断りのトーストが消えた後の 1 打で、待っている stage を捨てない)。
+const stageQuitWindow = 5 * time.Second
+
+// holdQuitForStage は status viewer の stage が終わっていなければ、1 回目の終了を断る (続けて押した 2 回目は通す)。
 // tmux の popup では glogx の終了と一緒に裏の git も SIGHUP で止まり、押した stage が失われる。
 func (m *browseModel) holdQuitForStage() bool {
-	if !m.statusOv.Staging() || m.stageQuitArmed {
+	now := app.TimeNow()
+	if !m.statusOv.Staging() || now.Before(m.stageQuitUntil) {
 		return false
 	}
-	m.stageQuitArmed = true
+	m.stageQuitUntil = now.Add(stageQuitWindow)
 	m.toast.Show("stage の途中です。もう一度押すと、stage を待たずに終了します", false)
 	return true
 }
@@ -282,7 +289,7 @@ func (m *browseModel) holdQuitForStage() bool {
 func (m *browseModel) onStage(msg statusview.StatusStageMsg) (tea.Model, tea.Cmd) {
 	cmd := m.statusOv.ReceiveStage(msg)
 	if !m.statusOv.Staging() {
-		m.stageQuitArmed = false
+		m.stageQuitUntil = time.Time{}
 	}
 	m.deliverNotice(m.statusOv.TakeNotice())
 	return m, tea.Batch(cmd, m.maybeTick())
@@ -343,9 +350,6 @@ func (m *browseModel) quitWith(animate bool) (tea.Model, tea.Cmd) {
 // 後始末 (走行中 subprocess の cancel・issues の画面記憶) は quit と共有する。画面記憶が乗るので、
 // issues viewer を開いたまま再起動すると同じ画面から再開する (issues_state.go の TTL 内)。
 func (m *browseModel) restartForNewBinary() (tea.Model, tea.Cmd) {
-	if m.holdQuitForStage() { // 予約を立てる前に見る: 立ててから断ると、次の普通の終了が再起動になる
-		return m, m.maybeTick()
-	}
 	m.restartRequested = true
 	return m.quit()
 }
@@ -393,7 +397,8 @@ func (m *browseModel) restartPromptVisible() bool {
 	// 🚨 doctor の削除中も出さない。このダイアログの r は cancelAll で走行中の処理を殺すし、
 	// 出ている間はどのキーもダイアログに吸われて doctor に届かない (削除の確認が裏に残る)。
 	// actModal を除外しているのと同じ理由 (2026-09-03 に実測)
-	return m.restartPending && !m.actModal.active() && (!m.doctorOv.Visible() || !m.doctorOv.OwnsKeys())
+	// stage の途中も同じ: r で再起動すると、待っている stage が失われる
+	return m.restartPending && !m.actModal.active() && !m.statusOv.Staging() && (!m.doctorOv.Visible() || !m.doctorOv.OwnsKeys())
 }
 
 // restartPromptLines は完成ダイアログの箱 (push/pull 確認と同じ見た目)。

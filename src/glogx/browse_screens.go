@@ -381,7 +381,9 @@ func (m *browseModel) routeKeyToFiler(key string) (tea.Model, tea.Cmd) {
 	case filerview.FilerQuit:
 		// quit (記憶の保存) を hide より先に: hide の後だと「F を出していない」と判定されて記憶が消える
 		mm, cmd := m.quit()
-		m.filerV.Hide()
+		if m.done || m.zoom.closing() { // stage の途中で断られたら、出したままにする
+			m.filerV.Hide()
+		}
 		return mm, cmd
 	case filerview.FilerCross:
 		return m, m.crossTo(m.filerV.TakeWantCross())

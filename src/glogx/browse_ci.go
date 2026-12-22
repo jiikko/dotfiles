@@ -328,6 +328,7 @@ func (m *browseModel) onCIPollResult(msg ciPollResultMsg) (tea.Model, tea.Cmd) {
 	// 着弾するまで in-flight を維持する」前提 (reloadAfterPull のコメント) なので、
 	// ここで下ろさないと以降の周期が永久に fetch を見送る
 	m.ciPollInFlight = false
+	recovered := msg.ghErr == nil && m.ciPollFails > 0
 	if msg.ghErr == nil {
 		m.ciPollFails = 0
 	} else {
@@ -342,6 +343,10 @@ func (m *browseModel) onCIPollResult(msg ciPollResultMsg) (tea.Model, tea.Cmd) {
 	m.ghErr = msg.ghErr // 成功時 (nil) はクリア: ciResultMsg と揃える (sticky 警告の防止)
 	m.mergeCIBatch(msg.batch.Statuses, msg.batch.Details, msg.batch.PRs)
 	m.settleAwaitCI()
+	if recovered { // 延ばした間隔で予約済みのタイマーを捨て、下の ensureCIPoll に元の間隔で張り直させる
+		m.ciPollGen++
+		m.ciPolling = false
+	}
 	// リフレッシュで job 数が縮んだ場合にフォーカスを範囲内へ戻す
 	if m.panelSHA != "" && m.panelCursor >= len(m.details[m.panelSHA]) {
 		m.panelCursor = max(len(m.details[m.panelSHA])-1, -1)
@@ -782,6 +787,7 @@ func (m *browseModel) ensureCIPoll() tea.Cmd {
 		return nil
 	}
 	m.ciPolling = true
+	m.ciPollFails = 0 // 前のチェーンの失敗を、新しい追従 (push・rerun) の最初の間隔に持ち込まない
 	return m.scheduleCIPoll()
 }
 

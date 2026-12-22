@@ -1866,6 +1866,9 @@ func TestStatusStageQueuesInOrder(t *testing.T) {
 	if cmd := v.HandleKey(" ", testViewport()); cmd != nil {
 		t.Fatal("同じ行の連打で 2 本目が起きた")
 	}
+	if notice, _ := v.TakeNotice(); notice == "" {
+		t.Error("まとめたことを知らせていない")
+	}
 	v.HandleKey("j", testViewport())
 	if cmd := v.HandleKey(" ", testViewport()); cmd != nil {
 		t.Fatal("実行中に 2 本目を並べて起こした")
@@ -1947,5 +1950,23 @@ func TestStatusHeaderShowsLongStage(t *testing.T) {
 	applyCmd(t, v, cmd)
 	if strings.Contains(header(), "stage しています") {
 		t.Error("終わった後も出ている")
+	}
+}
+
+// a の途中に増えたファイルは、次の a で stage される (前の a と同じものとしてまとめない)。
+func TestStatusStageAllQueuesNewFiles(t *testing.T) {
+	v := newTestStatusView(t, testenv.StatusRec("?? a.txt"))
+	calls := stubGitOps(t, nil)
+	first := v.HandleKey("a", testViewport())
+	v.Receive(StatusLoadMsg{st: parseWorktreeStatus(testenv.StatusRec("?? a.txt", "?? b.txt")), gen: v.gen, req: v.loadReq})
+	v.HandleKey("a", testViewport())
+	v.shown = false
+	next := v.ReceiveStage(first().(StatusStageMsg))
+	if next == nil {
+		t.Fatal("増えたファイルの stage が捨てられた")
+	}
+	next()
+	if len(calls.add) != 2 || len(calls.add[1]) != 2 {
+		t.Fatalf("add = %v, want 2 回目に 2 件", calls.add)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
 	"glogx/internal/statusview"
+	"glogx/internal/testenv"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -40,21 +41,41 @@ func TestQuitHeldOnceWhileStaging(t *testing.T) {
 	}
 }
 
-// stage が終わったら、次の stage の終了は 1 回目からやり直す。
-func TestQuitHoldRearmsAfterStage(t *testing.T) {
+// 断ってから時間が空いた終了と、stage が終わった後の次の stage は、1 回目からやり直す。
+func TestQuitHoldRearms(t *testing.T) {
+	advance := testenv.StubClock(t)
 	m := stagingBrowse(t)
 	m.handleKey("ctrl+c")
+	advance(stageQuitWindow)
+	if m.handleKey("ctrl+c"); m.done {
+		t.Error("断りが消えた後の 1 打で終了した (待っている stage が失われる)")
+	}
 	m.Update(statusview.StatusStageMsg{})
-	if m.statusOv.Staging() || m.stageQuitArmed {
-		t.Fatalf("staging=%v armed=%v, want どちらも false", m.statusOv.Staging(), m.stageQuitArmed)
+	if m.statusOv.Staging() || !m.stageQuitUntil.IsZero() {
+		t.Errorf("staging=%v until=%v, want 終わったら戻る", m.statusOv.Staging(), m.stageQuitUntil)
 	}
 }
 
-func TestRestartHeldWhileStagingLeavesNoReservation(t *testing.T) {
+// 再起動の案内は stage が終わるまで待つ (途中で r を受けると、断るか stage を捨てるかしかない)。
+func TestRestartPromptWaitsForStage(t *testing.T) {
 	m := stagingBrowse(t)
-	m.restartForNewBinary()
-	if m.restartRequested {
-		t.Error("断った再起動の予約が残った (次の普通の終了が再起動になる)")
+	m.restartPending = true
+	if m.restartPromptVisible() {
+		t.Error("stage の途中で再起動の案内を出した")
+	}
+	m.Update(statusview.StatusStageMsg{})
+	if !m.restartPromptVisible() {
+		t.Error("stage が終わっても再起動の案内が出ない")
+	}
+}
+
+// 終了を断ったら treefiler は出したままにする (畳むと、2 回目の終了で画面の記憶が消える)。
+func TestFilerStaysWhenQuitHeld(t *testing.T) {
+	m := stagingBrowse(t)
+	m.statusOv.Fixture().SetShown(false)
+	m.openFullScreen(FullScreenFiler)
+	if m.handleKey("q"); !m.filerV.Visible() || m.done || m.zoom.closing() {
+		t.Errorf("filer=%v done=%v, want 終了せず treefiler が出たまま", m.filerV.Visible(), m.done)
 	}
 }
 
@@ -69,24 +90,46 @@ func TestPullRefusedWhileStaging(t *testing.T) {
 	}
 }
 
-// 取得の失敗が続く間は次の予約の間隔を延ばし、1 度成功したら元の間隔へ戻す。
+// 取得の失敗が続く間は次の予約の間隔を延ばし、1 度成功したら予約済みの分も含めて元の間隔へ戻す。
 func TestCIPollBacksOffWhileFailing(t *testing.T) {
-	orig := ciPollTick
-	t.Cleanup(func() { ciPollTick = orig })
+	origTick, origFetch := ciPollTick, ciPollFetch
+	t.Cleanup(func() { ciPollTick, ciPollFetch = origTick, origFetch })
 	var got []time.Duration
 	ciPollTick = func(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd {
 		got = append(got, d)
 		return nil
 	}
+	ciPollFetch = func(gitdata.Repo, []string, func(gitdata.CIBatch, *gitdata.GHError) tea.Msg) tea.Cmd { return nil }
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	m.statuses = statusesFor(m, gitdata.StatePending)
+	m.ensureCIPoll()
 	for range 5 {
+		m.Update(ciPollMsg{gen: m.ciPollGen})
 		m.Update(ciPollResultMsg{gen: m.ciPollGen, ghErr: &gitdata.GHError{Kind: gitdata.GHRateLimited}})
-		m.scheduleCIPoll()
 	}
+	m.Update(ciPollMsg{gen: m.ciPollGen})
+	stale := m.ciPollGen
 	m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
-	m.scheduleCIPoll()
-	want := []time.Duration{6 * time.Second, 12 * time.Second, 24 * time.Second, ciPollMaxInterval, ciPollMaxInterval, ciPollInterval}
+	m.Update(ciPollMsg{gen: stale}) // 延ばした間隔で予約済みだった分は、届いても次を張らない
+	want := []time.Duration{
+		ciPollInterval, ciPollInterval, 6 * time.Second, 12 * time.Second, 24 * time.Second, ciPollMaxInterval, ciPollMaxInterval,
+		ciPollInterval,
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("間隔 = %v, want %v", got, want)
+	}
+}
+
+// 失敗したまま止まったチェーンの間隔を、次の追従 (push・rerun) に持ち込まない。
+func TestCIPollNewChainStartsAtBaseInterval(t *testing.T) {
+	orig := ciPollTick
+	t.Cleanup(func() { ciPollTick = orig })
+	var got time.Duration
+	ciPollTick = func(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd { got = d; return nil }
+	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+	m.statuses = statusesFor(m, gitdata.StatePending)
+	m.ciPollFails = 5
+	if m.ensureCIPoll(); got != ciPollInterval {
+		t.Errorf("新しいチェーンの最初の間隔 = %v, want %v", got, ciPollInterval)
 	}
 }
