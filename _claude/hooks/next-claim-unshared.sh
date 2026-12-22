@@ -33,6 +33,8 @@ input=$(cat)
 : "$input"   # 中身は使わない (状態だけ見る)
 
 command -v jq >/dev/null 2>&1 || exit 0
+# shellcheck source=_claude/hooks/lib/hook_io.sh
+. "$(dirname "$0")/lib/hook_io.sh" 2>/dev/null || exit 0
 
 # 適用範囲は「作業中の repo に global または group 内の next/ が 1 つでも実在するとき」だけ
 # (規範と同じ opt-in)
@@ -94,7 +96,7 @@ unpushed_claims=$(
       substr($0,1,1)==soh { h=substr($0,2); next }
       $0 ~ pat { if (h!="") { print h; h="" } }
     ' |
-    head -10 || true
+    hook_head_marked 10 || true
 )
 
 [ -n "$claim_lines" ] || [ -n "$unpushed_claims" ] || exit 0
@@ -110,9 +112,9 @@ state=$(
       printf '%s\n' "$unpushed_claims"
     fi
     printf -- '--- git status -sb (他の変更・未 push commit が混ざっていないか) ---\n'
-    git -C "$repo_root" status -sb 2>/dev/null | head -20 || true
+    git -C "$repo_root" status -sb 2>/dev/null | hook_head_marked 20 || true
     printf -- '--- 未 push の commit (push すると一緒に飛ぶ) ---\n'
-    unpushed=$(git -C "$repo_root" log HEAD --branches --not --remotes --format='%h %s' 2>/dev/null | head -10)
+    unpushed=$(git -C "$repo_root" log HEAD --branches --not --remotes --format='%h %s' 2>/dev/null | hook_head_marked 10)
     if [ -n "$unpushed" ]; then printf '%s\n' "$unpushed"; else printf '(なし)\n'; fi
   } 2>/dev/null
 )

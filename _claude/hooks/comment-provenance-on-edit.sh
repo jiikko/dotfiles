@@ -22,6 +22,8 @@ command -v git >/dev/null 2>&1 || exit 0
 
 self=$(readlink -f "$0" 2>/dev/null) || exit 0
 hook_repo=$(cd "$(dirname "$self")/../.." && pwd -P) || exit 0
+# shellcheck source=_claude/hooks/lib/hook_io.sh
+. "$hook_repo/_claude/hooks/lib/hook_io.sh" 2>/dev/null || exit 0
 check="$hook_repo/scripts/check_comment_provenance.sh"
 [ -x "$check" ] || exit 0
 
@@ -51,6 +53,6 @@ out=$(CHECK_COMMENT_PROVENANCE_ROOT="$root" "$check" --file "$rel" 2>/dev/null)
 # rc=1 は判定不能 (path にタブ) も兼ねる。経緯の語を数えた形のときだけ知らせる
 case "$out" in *"コメントに経緯・出所の語が"*) ;; *) exit 0 ;; esac
 
-msg="$(printf '%s\n' "$out" | head -n 21)
+msg="$(printf '%s\n' "$out" | hook_head_marked 21)
 コメントは Why not だけを書き、経緯・出所 (issue の番号・レビューの指摘・以前は〜) はコミットログへ移す (CLAUDE.md の「何をどこに書くか」)。同じ検査は make test-lint の test-comment-provenance でも落ちる"
 jq -n --arg c "$msg" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'

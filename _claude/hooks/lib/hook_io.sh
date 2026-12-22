@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# hook の入出力の定型。PreToolUse / PostToolUse の Bash の hook が使う。
+# hook の入出力の定型。PreToolUse / PostToolUse の Bash の hook と、状態の一覧を注入する hook が使う。
 #
 # 🚨 どの関数も fail-open: jq が無い・入力の JSON が読めないときは rc≠0 を返すだけで、呼ぶ側が exit 0 で諦める
 # (誤って deny しない・何も注入しない)。lib 自体を読めないときも、呼ぶ側は `|| exit 0` で諦める。
@@ -21,6 +21,12 @@ hook_event_name() {
   local ev
   ev=$(printf '%s' "${HOOK_INPUT:-}" | jq -r '.hook_event_name // empty' 2>/dev/null)
   printf '%s' "${ev:-$1}"
+}
+
+# hook_head_marked <行数>: stdin の先頭 <行数> 行を出し、切ったときだけ残りの行数を書いた行を足す。
+# 印の無い `| head -N` を注入に使わない: 読むモデルには、切れた一覧と全部の一覧の区別が付かない
+hook_head_marked() {
+  LC_ALL=C awk -v n="$1" 'NR <= n { print } END { if (NR > n) printf "(以下略: ほか %d 行)\n", NR - n }'
 }
 
 # hook_deny <理由>: PreToolUse で permissionDecision=deny を返して終わる (exit 0。deny は JSON で伝える)。

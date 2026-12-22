@@ -157,11 +157,11 @@ else
   bad "suppressOutput が true でない"
 fi
 
-# 🚨 切り詰めたら黙らない。`head -N` は出典なしの「部分的な真実」なので (以下略) を出す
+# 🚨 切り詰めたら黙らない。`head -N` は出典なしの「部分的な真実」なので、残りの行数つきの (以下略) を出す
 new_repo
 ( cd "$REPO" && for i in $(seq 60); do : > "u$i.txt"; done )
 body=$(body_of 'git commit -m x')
-if grep -qF '(以下略)' <<< "$(section "$body" '--- git status -sb ---')"; then
+if grep -qE '^\(以下略: ほか [0-9]+ 行\)$' <<< "$(section "$body" '--- git status -sb ---')"; then
   pass "切り詰めたら (以下略) を出す"
 else
   bad "60 ファイルを置いても (以下略) が出ない (head で黙って切っている)"
@@ -200,6 +200,17 @@ if grep -q 'すべて push 済み' <<< "$sec"; then
 else
   pass "未 push があるとき「すべて push 済み」とは言わない"
 fi
+
+# 未 push の一覧も、切ったら残りの行数を出す
+new_repo
+( cd "$REPO" && git init -q --bare "$REPO.git" && { git remote remove origin 2>/dev/null; git remote add origin "$REPO.git"; } &&
+  for i in $(seq 25); do git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "c$i"; done ) >/dev/null 2>&1
+if grep -qE '^\(以下略: ほか [0-9]+ 行\)$' <<< "$(section "$(body_of 'git commit -m x')" '--- unpushed commits (local not on any remote) ---')"; then
+  pass "未 push の一覧を切り詰めたら残りの行数を出す"
+else
+  bad "未 push が 25 件あっても切り詰めた印が出ない"
+fi
+rm -rf "$REPO.git"
 
 # HEAD を push し終えた後、今いない別のローカルブランチの未 push は一覧に混ぜず、件数だけを別に出す
 # (混ぜると、ローカルブランチの多い repo では push が通っても「push 済み」が出ず、成否を読めない)

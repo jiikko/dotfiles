@@ -196,6 +196,16 @@ case "$ident" in
   *) echo "✗ 未 push の claim の識別子が commit でない: [$ident]"; fail=$((fail+1)) ;;
 esac
 
+# 一覧をユーザーへ見せて「他も一緒に飛ぶ」と伝えるので、切ったら残りの行数を出す (claim / status / 未 push の 3 か所)
+new_repo
+( cd "$REPO" && for i in $(seq 13); do ln -s ../186-x.md "issues/next/$i-x.md" && git add -A &&
+    git -c user.email=t@t -c user.name=t commit -qm "claim: $i"; done
+  for i in $(seq 30); do : > "u$i.txt"; done ) >/dev/null 2>&1
+body=$(run_hook | jq -r '.hookSpecificOutput.additionalContext' 2>/dev/null || true)
+n=$(grep -cE '^\(以下略: ほか [0-9]+ 行\)$' <<<"$body" || true)
+if [ "$n" -eq 3 ]; then echo "✓ 切り詰めた 3 つの一覧に残りの行数が出る"; ok=$((ok+1))
+else echo "✗ 切り詰めた印が 3 つでなく $n つ"; printf '%s\n' "$body"; fail=$((fail+1)); fi
+
 echo "## 配線 (settings.json に載っているか)"
 if jq -e '[.hooks.UserPromptSubmit[].hooks[].command] | any(endswith("next-claim-unshared.sh"))' \
      "$ROOT_DIR/_claude/settings.json" >/dev/null 2>&1; then

@@ -201,6 +201,21 @@ else
   echo "✗ 入れ子 dir への git mv を検出しない (issue 276)"; fail=$((fail + 1))
 fi
 
+# --- 切り詰めたら印を付ける: 一覧をユーザーへ見せて push の可否を決めるので、切れた一覧を全部と読ませない ---
+long_repo=$(mktemp -d "$FIRE_REPO/long.XXXXXX")
+(
+  cd "$long_repo" && git init -q . && mkdir -p issues/next && : > issues/186-x.md && git add -A
+  for i in $(seq 13); do git -c user.email=t@t -c user.name=t commit -q --allow-empty -m "c$i"; done
+  for i in $(seq 30); do : > "u$i.txt"; done
+) >/dev/null 2>&1
+body=$( cd "$long_repo" && jq -n '{tool_input:{command:"ln -s ../186-x.md issues/next/186-x.md"}}' |
+  "$RUNTIMEOUT" "$HOOK_TIMEOUT" "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+if [ "$(grep -cE '^\(以下略: ほか [0-9]+ 行\)$' <<<"$body")" -eq 2 ] && grep -qF '(以下略: ほか 3 行)' <<<"$body"; then
+  ok=$((ok + 1))
+else
+  echo "✗ status と未 push の commit を切り詰めた印が 2 つ出ない"; printf '%s\n' "$body"; fail=$((fail + 1))
+fi
+
 # --- 配線: hook 本体が正しくても settings.json から消えれば防御はゼロ ---
 # rc≠0 で終わった Bash は PostToolUse に来ず PostToolUseFailure にだけ来る (claim の commit / push が失敗した場面ほど促しが要る)。
 # git-state-verify も同じ 2 つに配線する

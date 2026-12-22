@@ -25,8 +25,8 @@ TMP_ROOT=$(mktemp -d); trap 'rm -rf "$TMP_ROOT"' EXIT
 
 # hook は自分の置き場所の repo を「dotfiles」とみなすので、hook と検査を写した fixture の repo を dotfiles の代わりにする
 D="$TMP_ROOT/dot"
-mkdir -p "$D/_claude/hooks" "$D/scripts" "$D/src/x"
-cp "$HOOK_SRC" "$D/_claude/hooks/"; cp "$CHECK_SRC" "$D/scripts/"
+mkdir -p "$D/_claude/hooks/lib" "$D/scripts" "$D/src/x"
+cp "$HOOK_SRC" "$D/_claude/hooks/"; cp "$ROOT_DIR/_claude/hooks/lib/hook_io.sh" "$D/_claude/hooks/lib/"; cp "$CHECK_SRC" "$D/scripts/"
 printf '# 一覧\n' > "$D/scripts/comment_provenance_allowlist.txt"
 printf 'package x\n// issue 802 で直した\n' > "$D/src/x/old.go"
 ( cd "$D" && git init -q . && git add -A && git -c user.name=t -c user.email=t@t commit -qm init &&
@@ -74,6 +74,9 @@ printf '#!/bin/sh\n# 以前は別の形\n' > "$D/top.sh"
 expect_notice 'repo root の直下のファイルも知らせる' "$(run "$D/top.sh")" 'top.sh:2:# 以前は別の形'
 printf 'package x\n// 敵対的レビューで見つけた\n' > "$TMP_ROOT/wt/src/x/w.go"
 expect_notice 'worktree の中のファイルも知らせる' "$(run "$TMP_ROOT/wt/src/x/w.go")" 'src/x/w.go:2:'
+{ printf 'package x\n'; for i in $(seq 40); do printf '// issue %d で直した\n' "$i"; done; } > "$D/src/x/many.go"
+expect_notice '数えた行を切り詰めたら残りの行数を出す' "$(run "$D/src/x/many.go")" '(以下略: ほか '
+rm -f "$D/src/x/many.go"
 expect_silent '一覧の件数までの既存の違反は黙る' "$(run "$D/src/x/old.go")"
 printf 'package x\n// 空のときは 0 を返す (呼び出し側が分岐しない)\n' > "$D/src/x/clean.go"
 expect_silent '違反の無いファイルは黙る' "$(run "$D/src/x/clean.go")"

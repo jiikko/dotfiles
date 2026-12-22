@@ -87,7 +87,7 @@ state=$(
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)
     [ -n "$branch" ] && printf 'branch: %s\n' "$branch"
     printf -- '--- git status -sb (自分の他の変更が混ざっていないか) ---\n'
-    git status -sb 2>/dev/null | head -20 || true
+    git status -sb 2>/dev/null | hook_head_marked 20 || true
     printf -- '--- 未 push の commit ---\n'
     # 🚨 HEAD を明示する。`--branches` はローカルブランチの先端しか見ないので
     # **detached HEAD の commit を 1 件も返さない**。この repo は worktree-per-session.md で
@@ -95,7 +95,7 @@ state=$(
     # 「未 push は無い」という**積極的な偽の全クリア**になっていた。
     # claim は通常ブランチでも worktree でも作るので両方を母集合にする
     # (`--all` は stash と他 worktree まで拾うので採らない)。
-    unpushed=$(git log HEAD --branches --not --remotes --format='%h %s' 2>/dev/null | head -10)
+    unpushed=$(git log HEAD --branches --not --remotes --format='%h %s' 2>/dev/null | hook_head_marked 10)
     if [ -n "$unpushed" ]; then printf '%s\n' "$unpushed"; else printf '(なし)\n'; fi
   } 2>/dev/null
 )

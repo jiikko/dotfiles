@@ -40,13 +40,9 @@ cmd=$HOOK_CMD
 . "$(dirname "$0")/lib/git_cmd_detect.sh"
 git_cmd_invokes "$cmd" commit push || exit 0
 
-# 🚨 **切り詰めたことを黙らない**。`| head -N` は「部分的な真実」を
-# 出典なしで渡す形なので、切れたときは (以下略) を出す。
 head_marked() { # head_marked <行数> <コマンド...>
   local n="$1"; shift
-  local out; out=$("$@" 2>&1 || true)
-  printf '%s\n' "$out" | head -"$n"
-  [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" -gt "$n" ] && printf '(以下略)\n'
+  "$@" 2>&1 | hook_head_marked "$n"
   return 0
 }
 
@@ -96,8 +92,7 @@ report_repo() {
     #    他のブランチの分は件数だけを別の行に出す (claim の hook が --branches を使うのは、今いないブランチの claim も拾うため。用途が違う)
     unpushed=$(git log HEAD --not --remotes --oneline 2>/dev/null || true)
     if [ -n "$unpushed" ]; then
-      printf '%s\n' "$unpushed" | head -20
-      [ "$(printf '%s\n' "$unpushed" | wc -l | tr -d ' ')" -gt 20 ] && printf '(以下略)\n'
+      printf '%s\n' "$unpushed" | hook_head_marked 20
     else
       printf '(none — HEAD はすべて push 済み)\n'
     fi
@@ -108,8 +103,7 @@ report_repo() {
       *) printf '(ほかのローカルブランチに未 push の commit が %s 件ある。HEAD とは別なので上の一覧には含めない)\n' "$others" ;;
     esac
   fi
-  # 🚨 末尾の `[ 件数 -gt 20 ] && printf` の rc を返さない。呼び出し側は rc≠0 を「行き先に入れない」と読むので、
-  # 未 push が 20 件以下の行き先に誤った判定不能が付く
+  # 🚨 最後のコマンドの rc を返さない。呼び出し側は rc≠0 を「行き先に入れない」と読むので、誤った判定不能が付く
   return 0
 }
 
