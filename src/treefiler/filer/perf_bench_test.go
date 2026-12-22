@@ -204,6 +204,8 @@ func BenchmarkRippleFrameHugeFolder(b *testing.B) {
 			names = append(names, k.raw)
 		}
 		m.applyChange(dirChange{dir: big.abs, changed: names})
+		lit := m.now().Add(100 * time.Millisecond) // 光り始めの時刻のままだと、肘だけが光って名前がまだ光らない
+		m.now = func() time.Time { return lit }
 		at := m.lastAdv
 		frame := func() {
 			at = at.Add(16 * time.Millisecond)

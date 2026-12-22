@@ -2,6 +2,7 @@ package filer
 
 import (
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -542,6 +543,57 @@ func TestRippleElbowClipMatchesUnclipped(t *testing.T) {
 		if lit == 0 {
 			t.Fatalf("ずらし %v: 肘が 1 セルも光っていない (比べる意味がない配置)", d)
 		}
+	}
+}
+
+// 桁の範囲が部分的に重なる親・幅 1 桁の肘・上下の片方だけの縦の線でも、切らない回し方 (正解役) と同じ色になる。
+// 上のテストの配置は光る親が 2 つで桁の範囲が重ならないので、位置と格子を乱数で作って当てる (種は固定)。
+// 明るさは全部同じにする: 重ねて光らせる順は map の回し順で決まり、明るさが違うと順だけで浮動小数の末尾が変わる。
+func TestRippleElbowMatchesUnclippedOnOverlappingBands(t *testing.T) {
+	m := newTest(t)
+	settle(m)
+	m.now = func() time.Time { return fixedNow.Add(100 * time.Millisecond) }
+	rng := rand.New(rand.NewPCG(1, 2))
+	names := []string{"a", "bb", "ccccc", "日本語"}
+	lit := 0
+	for i := range 3000 {
+		w, h := 1+rng.IntN(40), 1+rng.IntN(25)
+		ch := rng.IntN(h + 3) // 画面の高さより大きい値も含む
+		ox, oy := rng.IntN(20)-10, rng.IntN(20)-10
+		cols := [3]int{ox + rng.IntN(w+5) - 5, ox + rng.IntN(w+5), ox + rng.IntN(w+5)}
+		now, grid := map[*node][2]int{}, lineGrid{}
+		m.ripples = map[*node]ripple{}
+		var nodes []*node
+		for range 2 + rng.IntN(20) {
+			n := &node{name: names[rng.IntN(len(names))]}
+			if len(nodes) > 0 {
+				n.parent = nodes[rng.IntN(len(nodes))]
+			}
+			nodes = append(nodes, n)
+			now[n] = [2]int{cols[rng.IntN(3)], oy + rng.IntN(2*h) - h/2} // 画面の上下の外も含む
+			m.ripples[n] = ripple{fixedNow, 1}
+		}
+		for y := oy; y < oy+h; y++ {
+			for x := ox; x < ox+w; x++ {
+				if rng.IntN(3) > 0 {
+					grid[[2]int{x, y}] = lineCell{mask: rng.IntN(16)}
+				}
+			}
+		}
+		got, want := newCanvas(w, h), newCanvas(w, h)
+		m.drawRippleElbows(got, grid, now, ox, oy, ch)
+		unclippedRippleElbows(m, want, grid, now, ox, oy, ch)
+		for j := range want.cells {
+			if got.cells[j].fg != want.cells[j].fg {
+				t.Fatalf("%d 件目 (%dx%d ch=%d): セル %d の色が違う: got %v want %v", i, w, h, ch, j, got.cells[j].fg, want.cells[j].fg)
+			}
+			if want.cells[j].fg != want.blank[j].fg {
+				lit++
+			}
+		}
+	}
+	if lit == 0 {
+		t.Fatal("肘が 1 セルも光っていない (比べる意味がない配置)")
 	}
 }
 
