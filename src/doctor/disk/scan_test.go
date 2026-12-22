@@ -1027,7 +1027,7 @@ func TestCollectBundleIDsStopsOnSymlinkLoops(t *testing.T) {
 
 // cancelAfter は Err を n 回聞かれた後に取り消し済みになる ctx (走査のどの時点の取り消しも、時間に頼らず作る)。
 type cancelAfter struct {
-	context.Context
+	context.Context //nolint:containedctx // ctx を持ち回るのではなく、この型自身が ctx を演じる
 	n int
 }
 
