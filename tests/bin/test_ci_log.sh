@@ -328,13 +328,27 @@ for sh in bash /bin/bash; do
   else
     fail "[$sh] -w -f の間隔と聞き直し: rc=$RC 間隔=$(tr '\n' ' ' < "$SLEEP_LOG") log=$(cat "$LOG") err=$(cat "$ERR")"
   fi
-  # 時計を進める sleep (1 回で実時間 2 秒) で期限を見る。取り消しの前に 2 回読む (4 秒) ので、現れるまでの期限 (3 秒) は移るたびに数え直していなければ
-  # 1 回目の探しで切れる。全体の上限 (5 秒) は移っても数え直さないので、探している間に来て rc=6 になる
-  GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=2 CI_LOG_WAIT_APPEAR=3 \
-    GH_NEXT_ABSENT_N=1 GH_NEXT_ROWS="600\t$sha_a\t" GH_CONTAINS="$sha_a" GH_VIEW_600=completed:success f f_appear_reset
+  # 期限は偽の時計で見る (実時間で数えると、負荷で読み取りが遅れた日に落ちる)。写しの SECONDS を、偽の sleep が渡された秒数だけ進めるファイルに替える
+  mkdir -p "$WORK/clock/bin" "$WORK/clockbin"
+  ln -sfn "$ROOT_DIR/bin/lib" "$WORK/clock/bin/lib"
+  # shellcheck disable=SC2016
+  sed -e 's/=\$SECONDS/=$(cat "$CLOCK")/' -e 's/((SECONDS - /(($(cat "$CLOCK") - /g' "$ROOT_DIR/bin/ci-log" > "$WORK/clock/bin/ci-log"
+  # sleep-ok: stub: 待たずに時計だけを進める偽物を置く
+  printf '#!/bin/sh\necho $(($(cat "$CLOCK") + $1)) > "$CLOCK"\n' > "$WORK/clockbin/sleep"
+  chmod +x "$WORK/clockbin/sleep"   # sleep-ok: stub: 上の偽物に実行の権限を付ける
+  export CLOCK="$WORK/clock/now"
+  sut_real="$SUT"; SUT="$WORK/clock/bin/ci-log"
+  # 取り消しを読むのは 400 秒の時点。現れるまでの期限 (300 秒) を移るときに数え直さなければ、1 回目の探しで切れる
+  echo 0 > "$CLOCK"
+  PATH="$WORK/clockbin:$PATH" GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=200 CI_LOG_WAIT_APPEAR=300 \
+    CI_LOG_WAIT_TIMEOUT=3600 GH_NEXT_ABSENT_N=1 GH_NEXT_ROWS="600\t$sha_a\t" GH_CONTAINS="$sha_a" GH_VIEW_600=completed:success f f_appear_reset
   rc_ar=$RC
-  GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=2 CI_LOG_WAIT_TIMEOUT=5 f f_total
-  if [[ $rc_ar -eq 0 && $RC -eq 6 && ! -s "$OUT" ]] && grep -q '全体の上限 5 秒が来た' "$ERR"; then
+  # 全体の上限 (500 秒) は 600 秒の時点の探しで切れる。移るときに数え直していれば、800 秒の時点の探しで見つけて success になる
+  echo 0 > "$CLOCK"
+  PATH="$WORK/clockbin:$PATH" GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=200 CI_LOG_WAIT_APPEAR=1000 \
+    CI_LOG_WAIT_TIMEOUT=500 GH_NEXT_ABSENT_N=2 GH_NEXT_ROWS="600\t$sha_a\t" GH_CONTAINS="$sha_a" GH_VIEW_600=completed:success f f_total
+  SUT="$sut_real"
+  if [[ $rc_ar -eq 0 && $RC -eq 6 && ! -s "$OUT" ]] && grep -q '全体の上限 500 秒が来た' "$ERR" && ! grep -v '^ *#' "$WORK/clock/bin/ci-log" | grep SECONDS >/dev/null; then
     ok "[$sh] -w -f は、現れるまでの期限を移るたびに数え直し、全体の上限は数え直さない (rc=6)"
   else
     fail "[$sh] -w -f の期限: 現れるまで rc=$rc_ar / 全体 rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
