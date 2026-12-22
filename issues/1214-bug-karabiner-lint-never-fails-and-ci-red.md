@@ -32,5 +32,5 @@
 
 ## 進捗
 
-- [ ] script・Makefile・workflow・テスト
+- [x] script・Makefile・workflow・テスト (`make test`・`make test-self` は rc=0。わざと壊す確認 13 本は全部狙った検査が赤)
 - [ ] CI の Karabiner Lint が緑
