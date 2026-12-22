@@ -42,6 +42,17 @@ red   multi_line   "#!/bin/sh\nset -eu\ntrap '\n  :\n' EXIT"
 red   only_assign  "#!/bin/sh\nset -eu\n$T\nfinished=1"
 red   only_comment "#!/bin/sh\nset -eu\n$T\n# finished=1 \$finished"
 red   allow_empty  "#!/bin/sh\nset -eu\n$T # exit-trap: allow "
+red   signals      "#!/bin/sh\nset -eu\ntrap \"rm x\" INT EXIT TERM"
+red   zero         "#!/bin/sh\nset -eu\ntrap -- 'rm x' 0"
+red   lower_quoted "#! /bin/sh\nset -eu\ntrap : 'exit'"
+red   same_line    "#!/bin/bash\nset -u; set -e\n$T"
+red   tail_comment "#!/bin/sh\nset -eu\n$T\necho a # finished=1 \$finished"
+red   heredoc_tab  "#!/bin/sh\nset -eu\ncat <<-E\n\tfinished=1 \$finished\n\tE\n$T"
+red   lib_trap     "#!/bin/bash\nset -eu\nwts_init a b\necho"
+red   lib_no_end   "#!/bin/bash\nset -eu\nfinished=0\nwts_init a b\necho"
+green lib_ok       "#!/bin/bash\nset -eu\nfinished=0\nwts_init a b\necho\nfinished=1"
+green exit_in_body "#!/bin/sh\nset -eu\ntrap 'rm x; exit' INT\ntrap 'exit 0' TERM"
+green set_args     "#!/bin/sh\nset -- a -e\n$T"
 green finished_sh  "#!/bin/sh\nset -eu\n$FN\necho \"\$nope\"\nfinished=1"
 green finished_ar  "#!/bin/bash\nset -eu\nfinished=0\nc() { local rc=\$?; ((finished || rc)) || rc=1; exit \"\$rc\"; }\ntrap c EXIT\nfinished=1"
 green env_bash     "#!/usr/bin/env bash\nset -eu\n$T"
@@ -56,6 +67,25 @@ put lost "#!/bin/sh\nset -eu\n$T\ncat <<'NEVER'\nx"
 if [ "$RC" -eq 1 ] && [[ "$OUT" == *"終わりが見つからない"* ]]; then ok "heredoc が閉じなければ緑にしない"; else bad "閉じない heredoc: rc=$RC $OUT"; fi
 printf 'echo hi\n' > "$WORK/nobang"; EXTRA="" run_check "$WORK/nobang"
 if [ "$RC" -eq 1 ] && [[ "$OUT" == *"件しかない"* ]]; then ok "対象が 0 件なら緑にしない"; else bad "0 件: rc=$RC $OUT"; fi
+
+put unreadable "#!/bin/sh\n:"; chmod 000 "$WORK/unreadable"; run_check "$WORK/unreadable"
+if [ "$RC" -eq 1 ] && [[ "$OUT" == *"走査に失敗"* ]]; then ok "読めないファイルがあれば緑にしない"; else bad "読めないファイル: rc=$RC $OUT"; fi
+
+# 発見の経路 (差し替え口を使わない本番の走査) を、使い捨ての repo に置いた写しで通す
+R="$WORK/repo"; mkdir -p "$R/scripts" "$R/deep/er"; cp "$CHECK" "$R/scripts/"
+unset CHECK_EXIT_TRAP_FILES
+run_repo() { RC=0; OUT="$("$R/scripts/check_exit_trap_finished.sh" 2>&1)" || RC=$?; }
+expect() { if [ "$RC" -eq 1 ] && [[ "$OUT" == *"$2"* ]]; then ok "$1"; else bad "$1: rc=$RC $OUT"; fi; }
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+export GIT_CEILING_DIRECTORIES="$WORK"
+run_repo; expect "git の外なら緑にしない" "git ls-files が失敗"
+git init -q "$R"
+for ((i = 1; i <= 19; i++)); do printf '#!/bin/sh\n:\n' > "$R/deep/f$i"; done
+run_repo; expect "ファイルが下限より少なければ緑にしない" "19 件しかない"
+printf '#!/bin/sh\n:\n' > "$R/deep/f20"
+run_repo; expect "対象が 0 件なら緑にしない" "持つものが 0 件"
+printf '#!/bin/sh\nset -eu\n%s\n' "$T" > "$R/deep/er/untracked"
+run_repo; expect "深い dir の未追跡のファイルも落とす" "deep/er/untracked:3"
 
 # 本物の 3.2 との突き合わせ: 落とす形は途中で落ちても rc=0、直し方の形は rc≠0
 for f in sh_eu bash_euo sh_param; do

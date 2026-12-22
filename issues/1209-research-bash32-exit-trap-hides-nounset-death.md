@@ -19,6 +19,7 @@
 | 空の配列の `"${a[@]}"` | **0** | 落ちない (最後まで進む) |
 | コマンドの失敗・`pipefail`・`x=$(false)` | 1 | 1 |
 | 見つからないコマンド | 127 | 127 |
+| 0 での除算 (`$((1/0))`) | 落ちずに次の行へ進み **0** (`/bin/sh` として起こすと 1) | 0 |
 | `exit 3` | 3 | 3 |
 | コマンド置換の中での未設定の変数 (`x=$(echo $zz)`) | 1 | 1 |
 
@@ -51,18 +52,43 @@
 このうち `bin/ci-log` と `bin/skill-eval` は対策済み。ほかの道具とテストが、落ちたときに実際に rc=0 になるかは 1 本ずつは見ていない。
 shebang が `env bash` のものは、PATH に Homebrew の bash があれば 5 系で動くので、この形にならない。
 
-## 調べて決めること
+## 決めたこと
 
-- [ ] shebang が sh の 6 本 (いつも 3.2 と同じ動きになるので、先に見る)
-- [ ] `env bash` の道具とテストが 3.2 で動く場面が実際にあるか (Homebrew を PATH に持たない起動・`/bin/bash` を名指しする呼び出し元)
-- [ ] rc を成否の判定に使われる道具から順に、対策が要るものを選ぶ
-- [ ] テスト 107 本の扱い。1 件ずつ目印を足すか、runner が「最後まで来た」ことを出力で確かめるか
-- [ ] 目印の無い組み合わせを lint で落とすか。落とすなら、対策済みと見分ける字面を決める
+- **lint で止める** (ユーザー決定 2026-12-22)。`scripts/check_exit_trap_finished.sh` を `make test-lint` で回す
+- 対象は shebang が `/bin/bash`・`/bin/sh`・`env sh` のもの。いつも 3.2 の動きになるため
+- `env bash` のものは対象にしない。手元も CI も PATH の先頭に Homebrew の bash 5 があり、この形にならない。`/bin/bash <script>` と名指しで起こす呼び出し元が
+  できたら見直す (検出しない形として lint の冒頭に書いた)
+- 対策済みと見なすのは、`finished=1` の代入と `$finished` を読む式があるもの。書き方は lint の冒頭
+
+## 受け入れ条件
+
+- [x] 3.2 で動くスクリプトを直す: `_claude/hooks/normalize-settings.sh`・`bin/kernel-alloc-watch`・テスト 5 本・`scripts/with_fresh_worktree.sh`
+- [x] lint と、その契約のテスト (`tests/selftest/test_check_exit_trap_finished.sh`。本物の `/bin/bash` で rc=0 になることも見る)
+- [x] 直した道具 3 本に、途中で落とすと失敗になるテスト
+- [x] 敵対的レビュー
+
+`tests/devtool/test_mutate_verify_list.sh` は `set -e` を付けておらず、この形にならないので、例外の印だけを付けた。
+
+## レビューの結果 (2026-12-22、opus の敵対的レビュー 1 周目)
+
+直したもの:
+- `scripts/with_fresh_worktree.sh` の見落とし。EXIT trap を source 先の `wts_init` が張るので、lint が対象に数えていなかった。`make test-fresh` の入口で、
+  途中で落ちるとテストを 1 本も回さずに成功していた。`wts_cleanup` が目印を見るようにし、lint は `wts_init` も EXIT trap と数える
+- trap の書き方 (小文字・引用符付きの signal 名・`trap : EXIT`)、同じ行の 2 つ目の `set -e`、行末コメントの中の目印の見落とし
+- `set -- a -e` を `set -e` と読む誤検出
+- 対象が 0 件でも緑になる形と、本番の発見の経路を selftest が通していなかったこと
+
+直さないもの:
+- 引用符の連結・行継続をまたぐ trap・`shopt -so errexit`: repo に 1 件も無く、字句では決まらない。検出しない形に書いた
+- lint 自身を `/bin/bash` で起こすと構文エラーになる: rc=2 で赤になり、素通りではない (`check_var_before_multibyte.sh` も同じ)
+- 存在しない locale で「走査に失敗」になる: 赤になるだけで、素通りではない
+- 算術のエラー: 目印では防げない (下の行)。今回直した中に当てはまるものは無い
 
 ## 関連ファイル
 
-`bin/ci-log`・`bin/skill-eval`・`scripts/check_var_before_multibyte.sh` (3.2 で変数名を読み違えて落ちる形を止める、別の lint)
+`scripts/check_exit_trap_finished.sh`・`bin/ci-log`・`bin/skill-eval`・`scripts/check_var_before_multibyte.sh` (3.2 で変数名を読み違えて落ちる形を止める、別の lint)
 
 ## 進捗
 
 - 2026-12-22: 起票した。スクリプトは変えていない (issue 1208 で直した `bin/ci-log` を除く)
+- 2026-12-22: lint を足し、3.2 で動く 8 本を直した。敵対的レビュー 1 周目の指摘を反映した
