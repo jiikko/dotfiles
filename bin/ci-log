@@ -27,16 +27,16 @@
 #                     gh の失敗 (5xx・ネットワーク・1 回の呼び出しの時間切れ) は間隔を空けて読み直し、続けて上限を超えたら判定不能で抜ける。
 #                     途中の状態の変化は stderr に出す。
 #                     rc=0: success / rc=3: success 以外の結論 (failure・timed_out など。ログは `ci-log <run-id>`)
-#                     rc=7: cancelled (後の push の run に取り消されたことが多い。その後の commit の run を見る)
+#                     rc=7: cancelled (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)
 #                     rc=4: 待っても run が現れない (paths filter で起動しない。issues/ だけの commit では Tests / Lint は起動しない)
 #                     rc=5: その commit が GitHub に無い / rc=6: 期限までに run が終わらない
 #                     rc=1: gh の失敗が続いて判定できない (run の ID を引けないまま期限が来て、直前の読み取りが gh の失敗だったときも。
-#                           rc=4 にはしない) / workflow が見つからない (読み直さずに抜ける) / rc=2: 引数・環境変数の誤り
+#                           rc=4 にはしない) / workflow が見つからない (読み直さずに抜ける) / 結論を読む前にスクリプトが落ちた / rc=2: 引数・環境変数の誤り
 #   ci-log -w -f <workflow> [<commit>]
 #                     -w と同じ。ただし run が取り消されたら、その commit を含む後の run へ移って待ち続ける (並行して push する人がいるときに使う)。
 #                     移る先は、同じブランチ・同じ event の、取り消されていない run のうち、いちばん古いもの (他の人の commit が混ざる量を抑える)。
 #                     rc は移った先の run の結論。移った先の commit は stderr に出す。赤 (rc=3) は、間に入った他の commit が原因のこともある。
-#                     rc=7: 移る先が CI_LOG_WAIT_APPEAR 秒のうちに現れない
+#                     rc=7: 移る先が CI_LOG_WAIT_APPEAR 秒のうちに見つからない (全体の上限も同時に過ぎていたときを含む)
 #                     rc=6: 全体の上限 (CI_LOG_WAIT_TIMEOUT。移っても数え直さない) が来た。移る先を探している間も含む
 #   -w (-f の有無に関わらず) の環境変数
 #                     (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
@@ -160,7 +160,10 @@ resolve_next() {
     [ -n "$rid" ] && [ "$rid" -gt "$old" ] && [ "$concl" != cancelled ] || continue
     case "$next_skip" in *" $rid "*) continue ;; esac
     # 期限は 1 本聞くごとに見る (含まない run が多いと、全部聞き終えるまでに期限を大きく過ぎる)
-    if $asked && { [ $((SECONDS - appear_start)) -ge "$wait_appear" ] || [ $((SECONDS - start)) -ge "$wait_timeout" ]; }; then break; fi
+    if $asked && { [ $((SECONDS - appear_start)) -ge "$wait_appear" ] || [ $((SECONDS - start)) -ge "$wait_timeout" ]; }; then
+      echo "取り消された run $old の後の run を、期限までに全部は確かめられなかった (run $rid から後ろは見ていない)" >&2
+      return 4
+    fi
     asked=true
     # 祖先かは手元の git でなく GitHub に聞く (後の push は手元に fetch していないことが多い)
     rel=$(gh_call api "repos/{owner}/{repo}/compare/$sha...$rsha" --jq .status) \
@@ -220,13 +223,13 @@ if $wait_mode; then
   fi
   short="$(git rev-parse --short "$sha")"
   errf="$(mktemp)" || { echo "mktemp に失敗" >&2; exit 1; }
-  # 🚨 rc=0 は success と読めたときだけにする。bash 3.2 は、set -u などで途中で死んでも、EXIT trap があると rc=0 で終わる (理由は errf に残る)
+  # 🚨 rc=0 は success と読めたときだけにする。bash 3.2 は set -e と EXIT trap があると、set -u で死んでも rc=0 で終わる (trap の中の $? も 0。理由は errf に残る)
   concluded=false
   finish_wait() {
     local rc=$?
     if [ "$rc" -eq 0 ] && ! $concluded; then
       cat "$errf" >&2
-      echo "ci-log: 結論を読む前に落ちた (緑とは読まない)" >&2
+      echo "ci-log: 結論を読む前に終わった (緑とは読まない)" >&2
       rc=1
     fi
     rm -f "$errf"
@@ -258,7 +261,7 @@ if $wait_mode; then
     fi
     if [ -n "$cancelled_rid" ]; then
       echo cancelled
-      echo "ci-log: run $cancelled_rid は取り消された。$1 秒待っても、commit ${short} を含む後の「${wf}」の run が現れない" >&2
+      echo "ci-log: run $cancelled_rid は取り消された。$1 秒待っても、commit ${short} を含む後の「${wf}」の run を見つけられなかった" >&2
       exit 7
     fi
     echo "ci-log: $1 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
@@ -321,6 +324,8 @@ if $wait_mode; then
                   last=""
                   told_absent=false
                   appear_start=$SECONDS
+                  # すぐに 1 回探す。全体の上限を過ぎていたら、下の期限の判定へ進む
+                  [ $((SECONDS - start)) -ge "$wait_timeout" ] || continue
                 else
                   echo cancelled
                   echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)" >&2
@@ -340,8 +345,8 @@ if $wait_mode; then
     fi
     # 全体の期限は run の ID を引けたかに関わらず毎回見る (ID を引く段の判定に穴があっても、待ちが終わらない形にしない)
     if [ $((SECONDS - start)) -ge "$wait_timeout" ]; then
-      if [ -z "$rid" ] && [ -n "$cancelled_rid" ]; then
-        echo "ci-log: 全体の上限 ${wait_timeout} 秒が来た。run $cancelled_rid は取り消され、commit ${short} を含む後の「${wf}」の run はまだ見つかっていない" >&2
+      if [ -z "$rid" ] && [ -n "$cancelled_rid" ] && ! $id_failed; then
+        echo "ci-log: 全体の上限 ${wait_timeout} 秒が来た。run $cancelled_rid は取り消され、commit ${short} を含む後の「${wf}」の run を見つける前だった" >&2
         exit 6
       fi
       [ -n "$rid" ] || give_up_without_id "$wait_timeout"

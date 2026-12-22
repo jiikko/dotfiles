@@ -74,6 +74,7 @@ case "$1 $2" in
       *) echo "失敗ログ of $3"; exit 0 ;;
     esac ;;
   "api repos/{owner}/{repo}/compare/"*)   # 右側の commit が GH_CONTAINS (空白区切り) にあれば、左側の commit を含む
+    [ -n "${GH_COMPARE_SEC:-}" ] && echo $(($(cat "$CLOCK") + GH_COMPARE_SEC)) > "$CLOCK"
     [ -n "${GH_COMPARE_FAIL:-}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
     case " ${GH_CONTAINS:-} " in *" ${2##*...} "*) echo "${GH_CONTAINS_AS:-ahead}" ;; *) echo "${GH_NOT_CONTAINS-diverged}" ;; esac
     exit 0 ;;
@@ -228,7 +229,7 @@ for sh in bash /bin/bash; do
   else
     fail "[$sh] -w の success: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
-  # 待ちの途中で落ちても緑に見せない。bash 3.2 は EXIT trap があると、set -u で落ちても rc=0 で終わる
+  # 待ちの途中で落ちても緑に見せない。bash 3.2 は set -e と EXIT trap があると、set -u で落ちても rc=0 で終わる
   mkdir -p "$WORK/dies/bin"
   ln -sfn "$ROOT_DIR/bin/lib" "$WORK/dies/bin/lib"
   # shellcheck disable=SC2016
@@ -302,7 +303,7 @@ for sh in bash /bin/bash; do
     fail "[$sh] -w -f の現れるまでの待ち: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
   GH_NEXT_ROWS="600\t$sha_b\tsuccess" GH_NOT_CONTAINS=behind CI_LOG_WAIT_APPEAR=0 f f_none
-  if [[ $RC -eq 7 && "$(cat "$OUT")" == cancelled ]] && grep -q '後の「Tests」の run が現れない' "$ERR"; then
+  if [[ $RC -eq 7 && "$(cat "$OUT")" == cancelled ]] && grep -q '後の「Tests」の run を見つけられなかった' "$ERR"; then
     ok "[$sh] -w -f は commit を含む後の run が期限までに現れなければ rc=7"
   else
     fail "[$sh] -w -f の移る先なし: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
@@ -323,7 +324,7 @@ for sh in bash /bin/bash; do
   SLEEP_LOG="$WORK/follow.$(basename "$sh").log"; : > "$SLEEP_LOG"
   SLEEP_LOG="$SLEEP_LOG" PATH="$WORK/sleepbin:$PATH" CI_LOG_WAIT_INTERVAL=7 GH_NEXT_LATE_N=3 GH_NEXT_LATE_ROW="700\t$sha_a\t" \
     GH_NEXT_ROWS="600\t$sha_b\tsuccess" GH_CONTAINS="$sha_a" GH_VIEW_700=completed:success f f_poll
-  if [[ $RC -eq 0 && "$(grep -c "compare/.*$sha_b" "$LOG")" -eq 1 && "$(tr '\n' ' ' < "$SLEEP_LOG")" == '7 7 7 7 ' ]]; then
+  if [[ $RC -eq 0 && "$(grep -c "compare/.*$sha_b" "$LOG")" -eq 1 && "$(tr '\n' ' ' < "$SLEEP_LOG")" == '7 7 7 ' ]]; then
     ok "[$sh] -w -f は後の run を待つ間も間隔を空け、含まないと分かった run を聞き直さない"
   else
     fail "[$sh] -w -f の間隔と聞き直し: rc=$RC 間隔=$(tr '\n' ' ' < "$SLEEP_LOG") log=$(cat "$LOG") err=$(cat "$ERR")"
@@ -347,11 +348,29 @@ for sh in bash /bin/bash; do
   echo 0 > "$CLOCK"
   PATH="$WORK/clockbin:$PATH" GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=200 CI_LOG_WAIT_APPEAR=1000 \
     CI_LOG_WAIT_TIMEOUT=500 GH_NEXT_ABSENT_N=2 GH_NEXT_ROWS="600\t$sha_a\t" GH_CONTAINS="$sha_a" GH_VIEW_600=completed:success f f_total
+  rc_to=$RC; out_to="$(cat "$OUT")"; err_to="$(cat "$ERR")"
+  # 含まない run が並んでいても、期限 (300 秒) を過ぎたら残りを聞かない。1 本 200 秒かかるので 2 本で切れる
+  echo 0 > "$CLOCK"
+  PATH="$WORK/clockbin:$PATH" CI_LOG_WAIT_APPEAR=300 CI_LOG_WAIT_TIMEOUT=3600 GH_COMPARE_SEC=200 \
+    GH_NEXT_ROWS="604\t$sha_b\t\n603\t$sha_b\t\n602\t$sha_b\t\n601\t$sha_b\t" f f_many
+  if [[ $RC -eq 7 && "$(grep -c 'compare/' "$LOG")" -eq 2 ]] && grep -q 'run 603 から後ろは見ていない' "$ERR"; then
+    ok "[$sh] -w -f は 1 本聞くごとに期限を見る"
+  else
+    fail "[$sh] -w -f の 1 本ごとの期限: rc=$RC compare=$(grep -c 'compare/' "$LOG") err=$(cat "$ERR")"
+  fi
+  # 後の run の一覧を読めないまま全体の上限が来たら、判定できない (rc=1)。run がまだ無いとは言わない
+  echo 0 > "$CLOCK"
+  PATH="$WORK/clockbin:$PATH" CI_LOG_WAIT_INTERVAL=200 CI_LOG_WAIT_APPEAR=1000 CI_LOG_WAIT_TIMEOUT=500 CI_LOG_WAIT_GH_RETRIES=99 GH_NEXT_FAIL_N=99 f f_fail_total
+  if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q '直前の読み取りが gh の失敗' "$ERR"; then
+    ok "[$sh] -w -f は後の run を読めないまま全体の上限が来たら rc=1"
+  else
+    fail "[$sh] -w -f の読めないままの上限: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
   SUT="$sut_real"
-  if [[ $rc_ar -eq 0 && $RC -eq 6 && ! -s "$OUT" ]] && grep -q '全体の上限 500 秒が来た' "$ERR" && ! grep -v '^ *#' "$WORK/clock/bin/ci-log" | grep SECONDS >/dev/null; then
+  if [[ $rc_ar -eq 0 && $rc_to -eq 6 && -z "$out_to" && "$err_to" == *"全体の上限 500 秒が来た"* ]] && ! grep -v '^ *#' "$WORK/clock/bin/ci-log" | grep SECONDS >/dev/null; then
     ok "[$sh] -w -f は、現れるまでの期限を移るたびに数え直し、全体の上限は数え直さない (rc=6)"
   else
-    fail "[$sh] -w -f の期限: 現れるまで rc=$rc_ar / 全体 rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+    fail "[$sh] -w -f の期限: 現れるまで rc=$rc_ar / 全体 rc=$rc_to out=$out_to err=$err_to"
   fi
   GH_NEXT_ROWS="600\t$sha_a\tsuccess" GH_COMPARE_FAIL=1 CI_LOG_WAIT_GH_RETRIES=2 f f_gh_fail
   if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q '緑とは読まない' "$ERR"; then
