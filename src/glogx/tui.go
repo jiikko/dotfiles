@@ -352,7 +352,7 @@ func (m *browseModel) Init() tea.Cmd {
 
 func (m *browseModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	model, cmd := m.update(msg)
-	return model, tea.Batch(cmd, m.releaseStartupChecks(), m.releaseAutobuildToast())
+	return model, tea.Batch(cmd, m.releaseStartupChecks(), m.releaseAutobuildToast(), m.releaseMissedGitLogProbe())
 }
 
 func (m *browseModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {

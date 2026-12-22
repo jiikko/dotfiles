@@ -701,3 +701,47 @@ func TestGitLogReflectRunsGitInsideCmd(t *testing.T) {
 		t.Error("失敗後に reloading の札が降りていない")
 	}
 }
+
+// 見送った変化は、見送りが解けた Update で測り直す。次のイベントかポーリング (最長 1 分後) を待たない。
+func TestGitLogMissedChangeIsMeasuredWhenDeferralEnds(t *testing.T) {
+	type step struct {
+		name string
+		miss func(*browseModel) // 見送りを起こす
+		end  func(*browseModel) // 見送りを解く
+	}
+	probe := func(m *browseModel) { m.Update(gitLogProbeMsg{fromEvent: true, gen: m.logWatch.Gen}) }
+	for _, c := range []step{
+		{"ポップアップを開いている間の観測", func(m *browseModel) { m.diffOv.Open(m.commits[0].SHA); probe(m) }, func(m *browseModel) { m.diffOv.Close() }},
+		{"全画面を開いている間の観測", func(m *browseModel) { m.issuesOv.Fixture().SetShown(true); probe(m) }, func(m *browseModel) { m.issuesOv.Fixture().SetShown(false) }},
+		{"測定中に開かれた", func(m *browseModel) {
+			probe(m)
+			m.diffOv.Open(m.commits[0].SHA)
+			m.Update(gitLogFPMsg{fp: "after", ok: true, gen: m.logWatch.Gen})
+		}, func(m *browseModel) { m.diffOv.Close() }},
+		{"読み直し中に開かれた", func(m *browseModel) {
+			m.logWatch.reloading = true
+			m.diffOv.Open(m.commits[0].SHA)
+			m.Update(gitLogReloadMsg{gen: m.logWatch.Gen, seq: m.logWatch.reloadSeq})
+		}, func(m *browseModel) { m.diffOv.Close() }},
+		{"測定中の観測", func(m *browseModel) { probe(m); probe(m) }, func(m *browseModel) { m.logWatch.measuring = false }},
+		{"読み直し中の観測", func(m *browseModel) { m.logWatch.reloading = true; probe(m) }, func(m *browseModel) { m.logWatch.reloading = false }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newTestBrowse(t, 3, map[string]gitdata.CIState{}, nil)
+			m.logWatch.seen, m.logWatch.hasSeen = "before", true
+			c.miss(m)
+			if !m.logWatch.missed {
+				t.Fatal("見送った観測が残っていない")
+			}
+			c.end(m)
+			if _, cmd := m.Update(nil); cmd == nil || !m.logWatch.measuring {
+				t.Fatal("見送りが解けたのに測り直さない")
+			}
+			m.logWatch.measuring = false
+			m.Update(nil)
+			if m.logWatch.measuring {
+				t.Fatal("1 回の見送りで 2 回測った")
+			}
+		})
+	}
+}

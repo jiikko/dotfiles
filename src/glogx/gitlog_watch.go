@@ -97,6 +97,9 @@ type gitLogWatch struct {
 	// 立っている間は測定を見送る (読み直し中に測っても、結果は読み直しが基準を降ろした後に
 	// 捨てられるだけ)。
 	reloading bool
+	// missed は見送った観測があるか。見送りが解けたら releaseMissedGitLogProbe が 1 回測り直す
+	// (次の観測に任せると、イベントはもう来ないので保険のポーリングまで最長 1 分古いまま残る)。
+	missed bool
 	// reloadSeq は読み直しの世代。applyLogData が進める。飛んでいる非同期の読み直しが、その後に
 	// 入った pull の読み直しを古い状態で上書きしないための札 (gen は見張りの世代で、pull では進まない)。
 	reloadSeq int
@@ -278,11 +281,27 @@ func (m *browseModel) handleGitLogProbe(msg gitLogProbeMsg) tea.Cmd {
 		m.startGitLogWatch() // 消えて戻ったディレクトリを取り戻す (Add は冪等)
 	}
 	if m.logWatch.measuring || m.logWatch.reloading || m.gitLogReloadDeferred() {
-		// 見送る = 基準 (seen) を触らないので、反映できるようになった次の観測で気づく
+		// 見送る = 基準 (seen) を触らないので、見送りが解けた後の測り直しで気づく
+		m.logWatch.missed = true
 		return m.gitLogWatchCmd()
 	}
-	m.logWatch.measuring = true
-	return tea.Batch(m.gitLogMeasureCmd(), m.gitLogWatchCmd())
+	return tea.Batch(m.startGitLogMeasure(), m.gitLogWatchCmd())
+}
+
+// startGitLogMeasure は指紋の測定を始める。
+func (m *browseModel) startGitLogMeasure() tea.Cmd {
+	m.logWatch.measuring, m.logWatch.missed = true, false
+	return m.gitLogMeasureCmd()
+}
+
+// releaseMissedGitLogProbe は、見送った観測があって見送りが解けていれば、1 回だけ測り直す。
+// 見送りが解ける経路 (画面・ポップアップを閉じる・モーダルや演出の終わり・測定や読み直しの完了) は多いので、
+// 出来事ではなく状態で見る (Update の出口から毎回呼ぶ。releaseStartupChecks と同じ形)。
+func (m *browseModel) releaseMissedGitLogProbe() tea.Cmd {
+	if !m.logWatch.missed || m.done || m.logWatch.measuring || m.logWatch.reloading || m.gitLogReloadDeferred() {
+		return nil
+	}
+	return m.startGitLogMeasure()
 }
 
 // handleGitLogFP は測定結果を受けて、変わっていれば反映する。
@@ -302,8 +321,9 @@ func (m *browseModel) handleGitLogFP(msg gitLogFPMsg) tea.Cmd {
 	}
 	// 🚨 見送り判定は「測る前」と「反映する前」の両方で見る: 測定 (git fork) の最中にポップアップを
 	// 開かれると、開始時のチェックだけでは開いている内容のキャッシュを消してしまう (reloadLog が
-	// diffOv / prStatusOv / detailOv を reset する)。基準を触らないので、閉じた後の観測で反映される。
+	// diffOv / prStatusOv / detailOv を reset する)。基準を触らないので、閉じた後の測り直しで反映される。
 	if m.gitLogReloadDeferred() {
+		m.logWatch.missed = true
 		return nil
 	}
 	if !m.logWatch.hasSeen {
@@ -340,7 +360,7 @@ func (m *browseModel) handleGitLogFP(msg gitLogFPMsg) tea.Cmd {
 //     見えていない。反映するとトーストだけが viewer の上に出て、裏でカーソルのリセットと CI の
 //     再取得 (GitHub API) と見えないアニメの tick が走る (2026-09-01 に実測)
 //
-// いずれも見送るだけで基準は動かさないので、閉じた後の観測で反映される (最悪 1 分後)。
+// いずれも見送るだけで基準は動かさないので、解けたときの測り直し (releaseMissedGitLogProbe) で反映される。
 //
 // 🚨 全画面ビューアは**個別に列挙しない**。doctor は後から
 // 足されたときこの列挙から漏れ、doctor を開いている間に外部で git が動くと裏で全面リロード
@@ -397,6 +417,7 @@ func (m *browseModel) handleGitLogReload(msg gitLogReloadMsg) tea.Cmd {
 		return nil
 	}
 	if m.gitLogReloadDeferred() {
+		m.logWatch.missed = true
 		return nil
 	}
 	// 🚨 「先頭を見ている」は cursor だけでは決まらない: ctrl+d / pgdown はカーソルを動かさず
