@@ -79,7 +79,7 @@ JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 # YAML_FILES に入れず test-ruby-syntax 側で ruby -ryaml パースする。
 RUBY_SYNTAX_FILES := Brewfile _pryrc
 
-.PHONY: ci-commands-heavy ci-commands-rest pull test test-full test-scoped test-scoped-guarded test-listed test-listed-parallel test-listed-serial test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
+.PHONY: ci-commands-heavy ci-commands-rest pull test test-full test-scoped-guarded test-listed test-listed-parallel test-listed-serial test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-test-scope-decl test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
 
 # ./tmp のスクラッチを掃除する (既定は 30 日より古いトップレベルのエントリ。中に新しい更新があるフォルダは残す。
 # skill の dir (bin/skill-tmpdir の印 .skill-tmpdir がある tmp/<skill名>/) は中の session ごとの dir を単位にする)。
@@ -121,22 +121,22 @@ pull:
 #   落ちた日は **テストが 1 本も走らないまま赤を見る**。コミット前ゲートとして常用する入口なので、
 #   全部走らせてから失敗をまとめて返す (所要時間より「その日の全ての赤が 1 回で見える」を採る)。
 #   lint だけ先に見たいときは `make test-lint`。
-# 入口の test は serial-run の順番待ちに入る (make/serial-run.mk)。本体は test-all
+# 入口の test・test-full は serial-run の順番待ちに入る (make/serial-run.mk)。
+# test は作業ツリーの差に関係するものだけを回す (本体は scripts/test_scoped.sh)。test-full は差に関わらず全部 (本体は test-all)。
 # 待ちの後・本体の前後で作業ツリーの指紋 (scripts/tree_fingerprint.sh) を比べ、走っている間に変わったら赤にする
 # (どの時点の木も検査していない結果を緑として読ませない)。指紋を取れず比べられないときも赤にする (確かめていないものを緑にしない)。
 # 指紋を待ちの前に取らない: 待っている間の編集は検査に混ざらない
+# 何を選ぶかは scripts/test_scope.py (--help)、回し方は scripts/test_scoped.sh の冒頭 (--help)。
+# 差が push 先との merge-base から作業ツリーまでで、共通の部品 (この Makefile など) を変えていれば全部に切り替わる。
+# 選ぶのは待ちの後 (test-scoped-guarded の中): 待っている間の編集も選び方に入る。
+# 緑で終わったら、scripts/verified_trees.sh が test-scope:<起点の木> の label で木を記録する (bin/land が分岐点の木と照合する)。
+# tests/selftest は回さない (全部のときも)。仕組みを変えた差では「make test-self も回すこと」と出す
 test:
-	@+$(serial_run) $(MAKE) --no-print-directory test-guarded
+	@+$(serial_run) $(MAKE) --no-print-directory test-scoped-guarded
 
-# 差に関わらず全部を回す (CI が job に分けて回している範囲と同じ)。
+# 差に関わらず全部を回す (CI が job に分けて回している範囲と同じ。tests/selftest は make test-self)。
 test-full:
 	@+$(serial_run) $(MAKE) --no-print-directory test-guarded
-
-# 作業ツリーの差に関係するテストだけを回す。何を選ぶかは scripts/test_scope.py (--help)、回し方は scripts/test_scoped.sh の冒頭。
-# 選ぶのは待ちの後 (test-scoped-guarded の中): 待っている間の編集も選び方に入る。
-# 緑で終わったら、scripts/verified_trees.sh が test-scope:<起点の木> の label で木を記録する (bin/land が分岐点の木と照合する)
-test-scoped:
-	@+$(serial_run) $(MAKE) --no-print-directory test-scoped-guarded
 
 test-scoped-guarded:
 	@+$(call with_tree_guard,./scripts/verified_trees.sh run-scoped -- env MAKE="$(MAKE) --no-print-directory" ./scripts/test_scoped.sh)
@@ -569,6 +569,11 @@ test-go-project-lanes:
 test-go-test-outside-refs:
 	@scripts/check_go_test_outside_refs.sh
 
+# repo を走査するテスト (git ls-files・root への grep -r / find など) に、`# test-scope:` の宣言が無い形を落とす。
+# 宣言が無いと、make test の選び方 (scripts/test_scope.py) がそのテストをどの変更でも選ばない。読む形・検出しない形は script の --help。
+test-test-scope-decl:
+	@scripts/check_test_scope_decl.sh
+
 test-go-packages-index:
 	@scripts/go_packages_index.sh --check
 
@@ -709,7 +714,7 @@ test-lint-tests:
 #   「並列腕 + 直列腕」を束ねており、直列腕は tmux サーバに触るので同時実行の安全性が未検証
 #   (59f9e48c の分割の前提)。ここが並列でよいのは、互いに独立した静的検査だけだから。
 test-lint:
-	@+./scripts/verified_trees.sh run test-lint -- scripts/run_make_targets_parallel.sh test-shellcheck test-zsh-syntax test-lint-tests test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-go-packages-index test-devtool-boundary test-skill-sparse-checkout
+	@+./scripts/verified_trees.sh run test-lint -- scripts/run_make_targets_parallel.sh test-shellcheck test-zsh-syntax test-lint-tests test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-test-scope-decl test-go-packages-index test-devtool-boundary test-skill-sparse-checkout
 
 # Go プロジェクトの静的解析とテスト。実体は各ディレクトリの Makefile の lint / test
 # ターゲットに閉じており、ここはそれへ委譲するだけ (ローカルのコミット前検証用。root の

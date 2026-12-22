@@ -7,7 +7,7 @@
 #   verified_trees.sh check <tree> <base>       # <tree> が検査済みかを判定する (bin/land が使う。下の「判定」)。rc=0 = 検査済み / 1 = 未検査 / 2 = 判定できない
 #
 # いつ使う: 直接打つことは無い。root の Makefile (test-full・test-lint・test-unused-excluding-tests・test-dupscan-gate・test-module) が run で、
-#   test-scoped (差に関係するテストだけ) が run-scoped で包み、bin/land が check を呼ぶ。
+#   test (差に関係するテストだけ) が run-scoped で包み、bin/land が check を呼ぶ。
 #
 # label を cmd が決める run (run-scoped): 何を回したかは cmd (scripts/test_scoped.sh) が走ってから決まるので、cmd が
 #   環境変数 VERIFIED_TREES_RECORD のファイルに「<label><TAB><選んだときの木>」を 1 行書く。label は `test-scope:<起点の木>`
@@ -260,7 +260,7 @@ case "${1:-}" in
     repo_init || die "git の作業ツリーの外 ($orig)"
     git cat-file -e "$tree^{tree}" 2>/dev/null || die "木が無い: $tree"
     git cat-file -e "$base^{tree}" 2>/dev/null || die "基点が無い: $base"
-    if has "$tree" test; then echo "検査済み: make test が緑だった木"; exit 0; fi
+    if has "$tree" test; then echo "検査済み: 全部のテストが緑だった木"; exit 0; fi
     scope="test-scope:$(git rev-parse -q --verify "$base^{tree}")"
     if has "$tree" "$scope"; then echo "検査済み: 分岐点からの差に関係するテストが緑だった木"; exit 0; fi
     if alt_ok "$tree" "$base"; then echo "検査済み: 代わりの組 (test-lint・test-unused-excluding-tests・test-dupscan-gate・変えた module とそれを使う module) が緑だった木"; exit 0; fi
@@ -277,10 +277,10 @@ case "${1:-}" in
     done < <({ trees_with test; trees_with "$scope"; trees_with test-lint; } | awk '!seen[$0]++')
     last=$(trees_with test | while IFS= read -r r; do git cat-file -e "$r^{tree}" 2>/dev/null && { echo "$r"; break; }; done)
     if [ -n "$last" ]; then
-      echo "未検査: 最後に make test が緑だった木 (${last:0:9}) との差 (文書だけではない):"
+      echo "未検査: 最後に検査が緑だった木 (${last:0:9}) との差 (文書だけではない):"
       git -c core.quotePath=false diff --name-status --no-renames "$last" "$tree" | sed 's/^/  /' | head -30
     else
-      echo "未検査: make test が緑だった木の記録が無い ($log)"
+      echo "未検査: 検査が緑だった木の記録が無い ($log)"
     fi
     exit 1
     ;;

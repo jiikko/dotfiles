@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local hook に渡すコマンドの文字列として書いているだけで、走査は実行しない
 # shellcheck disable=SC2016 # 検査に渡すコマンドの文字は展開させずにそのまま書く ($W を含む)
 # _claude/hooks/deny-force-worktree-remove.sh (PreToolUse(Bash): git worktree remove の --force を deny) の unit テスト。
 #

@@ -483,7 +483,7 @@ vrun vt_uncommitted test -- true
 git -C "$work/vt_uncommitted/wt" add later.sh && git -C "$work/vt_uncommitted/wt" commit -qm later
 land_raw vt_uncommitted
 expect_rc "未 commit で緑にした木を commit して届ける" vt_uncommitted 0
-grep -q '検査済み: make test が緑だった木' "$work/vt_uncommitted.log" || fail "未 commit の木: 検査済みと出していない"
+grep -q '検査済み: 全部のテストが緑だった木' "$work/vt_uncommitted.log" || fail "未 commit の木: 検査済みと出していない"
 
 # 21b. 記録が無いと push の前で止まる
 setup vt_none
@@ -651,7 +651,7 @@ setup vt_scope_full
 vscoped vt_scope_full 'printf "test\t%s\n" "$("$VT" tree)" >"$VERIFIED_TREES_RECORD"'
 land_raw vt_scope_full
 expect_rc "全部に切り替えた run の木を届ける" vt_scope_full 0
-grep -q '検査済み: make test が緑だった木' "$work/vt_scope_full.log" || fail "全部に切り替えた run: label test で記録していない"
+grep -q '検査済み: 全部のテストが緑だった木' "$work/vt_scope_full.log" || fail "全部に切り替えた run: label test で記録していない"
 # 形の違う label は書かない。run (label を引数で渡す方) は、外から残った記録先へ cmd に書かせない
 setup vt_scope_label
 # shellcheck disable=SC2016

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local hook に渡すコマンドの文字列として書いているだけで、走査は実行しない
 # shellcheck disable=SC2016 # 検査に渡すコマンドの文字は展開させずにそのまま書く ($f / $(...) を含む)
 # _claude/hooks/deny-edit-script-then-commit.sh (PreToolUse(Bash): 書き換えのスクリプトの後ろに成否を見ずに git commit / push を並べた Bash を deny) の
 # unit テスト。合成した hook JSON を stdin で流し、deny / allow の判定を pin する。

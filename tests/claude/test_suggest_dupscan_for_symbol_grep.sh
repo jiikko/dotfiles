@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local hook に渡すコマンドの文字列として書いているだけで、走査は実行しない
 # _claude/hooks/suggest-dupscan-for-symbol-grep.sh (PreToolUse(Bash / Grep): dupscan を組み込んだ repo で Swift のシンボルを grep したら
 # dupscan を案内する) の unit テスト。
 #

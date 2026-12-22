@@ -21,7 +21,7 @@ usage: test_changed.sh [--dry-run] <path>...
   - test-lint と test-syntax は毎回回す
   - テストは 1 本ずつ選ぶ (本文が名指すファイル・数え上げるディレクトリ・テストの中の `# test-scope:` の宣言)
   - Go の module は .github/workflows/src_<m>.yml の paths から選び、lint と test を回す
-  - 共通の部品 (Makefile・tests/lib・bin/lib など) と、名指すテストが 1 本も無い道具は、`make test` に切り替える
+  - 共通の部品 (Makefile・tests/lib・bin/lib など) と、名指すテストが 1 本も無い道具は、全部 (`make test-full`) に切り替える
   - 検査の仕組みを変えたときと、差のファイルを自己テストが名指すときは、`make test-self` も回す
 
 終了コード: 0 = 選んだものが全部通った (--dry-run は選べた) / 1 = 失敗があった・パスが無い / 64 = パスの形の誤り
@@ -84,7 +84,7 @@ fi
 # 1 本目の失敗で止めない: 残りの赤が隠れると、直すたびに次の赤が出る
 failed=""
 if [ -n "$full" ]; then
-  make test || failed="$failed test"
+  make test-full || failed="$failed test-full"
   if [ -n "$self" ]; then make test-self || failed="$failed test-self"; fi
 else
   for t in $targets; do

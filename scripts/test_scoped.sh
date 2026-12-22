@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test_scoped.sh — 作業ツリーの差に関係するテストだけを回す (make test-scoped の本体)。
+# test_scoped.sh — 作業ツリーの差に関係するテストだけを回す (make test の本体)。
 #
 #   MAKE=<make> scripts/test_scoped.sh
 #

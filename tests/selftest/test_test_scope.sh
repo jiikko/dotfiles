@@ -139,7 +139,7 @@ scope "$F" --paths bin/hubbed
 hasnt "setup.sh は辿らない" test tests/bin/test_setup.sh
 why "辿った先が無ければ全部に切り替える" full "名指すテストが 1 本も無い: bin/hubbed"
 scope "$F" --paths bin/orphan
-has "名指すテストが無い道具は全部に切り替える" full "make test"
+has "名指すテストが無い道具は全部に切り替える" full "make test-full"
 no_kind "切り替えたらテストの行は出さない" test
 has "切り替えても毎回の target は出す" always test-lint
 
@@ -391,10 +391,10 @@ called "選んだテストを test-dir に渡す" '^test-dir DIR=tests/(bin|clau
 called "module の lint" '^-C src/pro-con lint$'
 called "module の test" '^-C src/pro-con test$'
 called "名指す自己テストを回す" '^test-dir DIR=tests/selftest/.*test_check_go_test_outside_refs\.sh'
-not_called "選べたときは make test を回さない" '^test$'
+not_called "選べたときは全部を回さない" '^test(-full)?$'
 grep -q "make test-self も回すこと" <<<"$tc_out" && ok "make test-self が要ると出す" || ng "make test-self の案内が無い"
 run_tc Makefile
-called "切り替えたら make test" '^test$'
+called "切り替えたら make test-full" '^test-full$'
 called "切り替えて仕組みも変えていたら make test-self" '^test-self$'
 not_called "切り替えたら test-dir は呼ばない" '^test-dir'
 run_tc

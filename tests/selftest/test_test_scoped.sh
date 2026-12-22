@@ -164,7 +164,7 @@ env PLAN="$PLAN" MAKE="$W/fakemake" "$R/scripts/test_scoped.sh" >"$W/out" 2>&1 |
 
 # ---------------------------------------------------------------- Makefile の配線
 rule() { sed -n "/^$1:/,/^\$/p" "$ROOT_DIR/Makefile"; }
-grep -q 'serial_run) \$(MAKE) --no-print-directory test-scoped-guarded' <<<"$(rule test-scoped)" && ok "test-scoped は順番待ちの後に本体を呼ぶ" || ng "test-scoped の入口が違う"
+grep -q 'serial_run) \$(MAKE) --no-print-directory test-scoped-guarded' <<<"$(rule test)" && ok "make test は順番待ちの後に、差に関係するものだけを回す本体を呼ぶ" || ng "make test の入口が違う"
 g=$(rule test-scoped-guarded)
 grep -q 'with_tree_guard' <<<"$g" && grep -q 'scripts/test_scoped.sh' <<<"$g" && ok "test-scoped-guarded は指紋の比べの中で test_scoped.sh を呼ぶ (選ぶのは待ちの後)" || ng "test-scoped-guarded の本体が違う"
 grep -q 'serial_run) \$(MAKE) --no-print-directory test-guarded' <<<"$(rule test-full)" && ok "test-full は全部の本体 (test-guarded) を呼ぶ" || ng "test-full の入口が違う"

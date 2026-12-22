@@ -12,14 +12,8 @@
   worktree の中から打たない: land が worktree を消すとシェルの cwd が無くなり、land が成功しても Bash が rc=1 を返すことがある (retro 1155)。
   fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
   止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
-  - push の前に、自分の commit の木を最後に緑で終わった `make test` (か代わりの組) が見ていたかを照合し、見ていなければ止まる (文書だけの差は通す。回さずに出すなら `--untested '<理由>'`)
-  - **全部入りの `make test` を毎回は回さない** (ユーザー指示 2026-12-22。1 回約 15 分で、他のセッションが列で待つ。`make test` 自体を関係する分だけにする issue 1212 が入るまでのつなぎ)。
-    代わりに worktree で次を回す。
-    - `src/` の Go だけの変更: `make test-lint test-unused-excluding-tests test-dupscan-gate` と、変えた module・それを replace で使う module ごとに `make test-module M=src/<m>`。記録が残り、land はそのまま通る
-    - それ以外: commit してから `make test-lint` と、変えたファイルを名指すテストだけを回し (Go も変えたなら上の組も)、緑なら `bin/land --untested 'issue 1212: 変えた範囲だけ検査した' <worktree>`
-      `make test-dir DIR="$(git diff --name-only --no-renames "$(git merge-base HEAD origin/master)" -- ':!*.md' | sed 's#.*/##' | sort -u | git grep -lFf - -- 'tests/**/test_*.sh' ':!tests/selftest' | tr '\n' ' ')"`
-      (自分で足した・変えたテストも必ず入れる。1 本も出なければ、対応する dir を `DIR=` に渡す)
-    - 全部を回すのは、共通の部品 (Makefile・`make/`・`tests/lib/`・`bin/lib/`・`devtool/lib/`・テストの runner) を変えたときだけ。push の後の CI は全体を回すので、赤を見たら自分の変更かを確かめて直す
+  - push の前に、自分の commit の木を最後に緑で終わった `make test` (か `make test-full`・代わりの組) が見ていたかを照合し、見ていなければ止まる (文書だけの差は通す。回さずに出すなら `--untested '<理由>'`)。
+    `make test` は差に関係するテストだけを回す。その記録は、起点が origin との分岐点と同じ木のときだけ数えるので、回した後に rebase したら回し直す
   - **`--untested` の理由が master の木でも赤い検査 (他のセッションにも当たる赤) なら、その赤の issue を理由に番号で書く**。open の issue が無ければ起こして push してから打つ
     (報告に書くだけだと、セッションごとに同じ赤を帰属し直し、全員が `--untested` で通して照合が働かなくなる。retro 1155 / issue 1156)
 - **push して `~/dotfiles` へ pull し、worktree を消すまでが担当範囲** (下節)。`bin/land` が rc=4 で止まったら、出力を見て残りを手で行う。

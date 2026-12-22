@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local 走査するのは一時の repo (git -C <一時 dir>)
 # scripts/issue_done.sh の検査。
 #
 # 対象は「issue を done/ へ送る 4 手順を 1 本に寄せた道具」で、**自分で新設した安全機構**

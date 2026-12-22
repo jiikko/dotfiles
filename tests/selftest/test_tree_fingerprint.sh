@@ -74,14 +74,17 @@ cd "$WORK" || exit 1
 rc=0; "$FP" check "" 2>/dev/null || rc=$?
 if [ "$rc" = 2 ]; then echo "✓ 前の指紋が無ければ比べられない (rc=2。変わっていないとは言わない)"; ok=$((ok+1)); else echo "✗ 前の指紋が空で rc=$rc (want 2)"; fail=$((fail+1)); fi
 
-# make test が待ちの後に test-guarded を通り、その中で前後を比べていること
+# make test・make test-full が待ちの後に本体 (test-scoped-guarded・test-guarded) を通り、その中で前後を比べていること
 test_rule=$(sed -n '/^test:/,/^$/p' "$ROOT_DIR/Makefile")
+full_rule=$(sed -n '/^test-full:/,/^$/p' "$ROOT_DIR/Makefile")
+scoped_rule=$(sed -n '/^test-scoped-guarded:/,/^$/p' "$ROOT_DIR/Makefile")
 guard_rule=$(sed -n '/^test-guarded:/,/^$/p' "$ROOT_DIR/Makefile")
 guard_def=$(sed -n '/^define with_tree_guard$/,/^endef$/p' "$ROOT_DIR/Makefile")
-if [[ "$test_rule" == *test-guarded* && "$guard_rule" == *'$(call with_tree_guard,'* && "$guard_def" == *"tree_fingerprint.sh check"* ]]; then
-  echo "✓ make test は test-guarded を通り、前後の指紋を比べる"; ok=$((ok+1))
+if [[ "$test_rule" == *" test-scoped-guarded"* && "$scoped_rule" == *'$(call with_tree_guard,'* && "$full_rule" == *" test-guarded"* \
+  && "$guard_rule" == *'$(call with_tree_guard,'* && "$guard_def" == *"tree_fingerprint.sh check"* ]]; then
+  echo "✓ make test・make test-full は本体を通り、前後の指紋を比べる"; ok=$((ok+1))
 else
-  echo "✗ make test が test-guarded / tree_fingerprint.sh check を通らない"; fail=$((fail+1))
+  echo "✗ make test / make test-full が with_tree_guard / tree_fingerprint.sh check を通らない"; fail=$((fail+1))
 fi
 
 # test-guarded の rc: 本体の赤を潰さない・変わったら赤・比べられなくても赤 (本体を差し替えた Makefile で実際に走らせる)

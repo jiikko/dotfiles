@@ -82,6 +82,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 | `check_workflow_action_pins.sh` | 同じ Action が workflow 間で違うバージョン (issue 073 §1) | `action-pin: allow` |
 | `check_go_project_lanes.sh` | 新しい Go プロジェクトが CI レーン無しで入る (`src/*/go.mod` があるのに lint/test target・`src_<name>.yml`・paths filter (replace で取り込む共有 module の `src/<dir>/` も含めて)・`go.sum` (依存が無ければ空。無いと CI のキャッシュが毎回使われない) が欠ける / lint が `go_module_graph.sh` (replace の抜け。issue 787) を呼ばない / caller が `_go-project.yml` に渡す `dir` が `src/<name>` でない / paths が make lint の呼ぶ共有の script と設定 (`scripts/golangci_lint.sh`・`scripts/golangci_config.rb`・`scripts/golangci_ruleguard_key.rb`・`src/.golangci.yml`・`scripts/go_module_graph.sh`) を含まない。issue 203 / 出典 080・087) | — |
 | `check_go_test_outside_refs.sh` | `src/<module>/` の `*_test.go` が module の外の実在するファイル・dir を `..` で読む (`"../../x"`・`filepath.Join("..", "..", "x")`) のに、`src_<module>.yml` の push / pull_request の paths が覆っていない (外のファイルだけを変えた push で、そのテストが CI のどこでも走らない)。dir は `<dir>/**` の形で丸ごと覆うことを求める。`*_test.go` と外への参照が 0 件も落とす。検出しない形は script の冒頭 | `outside-ref: allow <理由>` (同じ行のコメント) |
+| `check_test_scope_decl.sh` | `tests/` (selftest を除く) のテストが repo を走査する語 (`git ls-files`・`git grep`・`git archive`・root そのものへの `grep -r` / `find`) を持つのに、`# test-scope:` の宣言が無い (`make test` の選び方がそのテストをどの変更でも選ばない)。宣言の形の誤りと、`reads` のパスが repo に無い形も落とす。変数で組んだパスの走査・道具の中での走査は見ない | `# test-scope: local <理由>` |
 | `check_cd_rc_in_tests.sh` | `cd` の rc を見ていない行 (失敗すると別の場所で続行し、テストを 0 件発見したまま緑になる。tests/ だけでなく scripts/ と bin/ も見る) | `cd-rc: allow` |
 | `check_comment_provenance.sh` | コードコメントの変更の経緯・出所の語 (issue / retro の番号・以前は・旧実装・レビューの指摘) がファイルごとの一覧 (`comment_provenance_allowlist.txt`) より増える。規範は CLAUDE.md の「何をどこに書くか」。`--list <path>` で該当行、書き直したら `--update`。`--file <path>` は 1 ファイルだけ (add 前も) を一覧と比べる (編集の直後の hook `comment-provenance-on-edit.sh` が使う) | 印は無い (一覧の件数で受ける。増やすなら `--update --allow-increase` でレビューに見せる) |
 | `check_cdpath_before_cd_capture.sh` | `$(cd …)` でパスを取る前に CDPATH を外していない (`unset CDPATH` か lib なら `$(CDPATH='' cd …)`。export された CDPATH の下で相対パスの cd が解決先を stdout に出し、取ったパスが 2 行になる。zsh も対象) | `cdpath: allow` |
@@ -100,8 +101,8 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - `scripts/test_scope.py` が、差 (引数なしは push 先との merge-base から作業ツリーまで。`--base <commit>`・`--paths <パス>…` でも渡せる) から
   回すテスト・Go の module・make の target と、選んだ理由を出す。全部に切り替えるときも理由を出す。規則・出力の読み方・rc は `--help`
 - いつ使う: 変更がどのテストに掛かるかを先に読みたいとき (`scripts/test_scope.py --paths <パス>…`)。実行までするのは `make test-changed PATHS="…"` (`test_changed.sh`)
-- 選んだものを実際に回す本体は `scripts/test_scoped.sh` (`make test-scoped`。使い方と記録しない run は `--help`)。テストは `make test-listed TEST_LIST=<一覧のファイル>` で回し、
-  runner が結果を出したテストの報告 (`TEST_RAN_OUT`) と選んだ一覧を突き合わせて、欠けがあれば赤にする。全部を回すのは `make test-full` (今の `make test` と同じ)
+- 選んだものを実際に回す本体は `scripts/test_scoped.sh` (`make test`。使い方と記録しない run は `--help`)。テストは `make test-listed TEST_LIST=<一覧のファイル>` で回し、
+  runner が結果を出したテストの報告 (`TEST_RAN_OUT`) と選んだ一覧を突き合わせて、欠けがあれば赤にする。全部を回すのは `make test-full`
 - **選び方の規則はこの 1 本だけに置く** (`test_changed.sh` などの実行する側に対応表を写さない)。規則を変えたら `tests/selftest/test_test_scope.sh` に入力と期待する選択を足す
 - 新しい Go の module・workflow の paths・`tests/` の dir を足しても登録は要らない (workflow の paths とテストの本文から導く)。
   導けない依存 (repo 全体の走査など) はテストの中の `# test-scope:` の宣言で持つ (tests/CLAUDE.md)

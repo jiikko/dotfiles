@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local grep -r は直し方の案内の文で、実行しない。読むのは名指しの issues/ だけ
 # issue 番号 (NNN) が issues/ 全体で一意であることを検査する。
 #
 # なぜ: issues/README.md の命名規約は「issues/ 直下・pending/・done/ の全体で最大番号 + 1 を

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local 走査するのは一時の repo (git -C <一時 dir>)
 # scripts/issue_number_drafts.sh の検査。
 #
 # 使い捨ての repo に origin/master 相当の ref を作り、

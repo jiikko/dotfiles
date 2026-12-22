@@ -12,7 +12,7 @@
 出力の種類 (--tsv の 1 列目。指定しないときは同じ内容を見出しつきで出す):
   base      差の起点の commit
   tree      差を取った作業ツリーの木 (git から差を取ったときだけ。この木を見て選んだ)
-  full      全部に切り替える (名前は `make test`)。理由は 3 列目。この行があるとき test / module / target は出さない
+  full      全部に切り替える (名前は `make test-full`)。理由は 3 列目。この行があるとき test / module / target は出さない
   empty     差が無い (毎回回すものだけ。全部は `make test-full`)
   always    差に関わらず毎回回す make の target (test-lint・test-syntax)
   test      回すテスト (tests/ の下の test_*.sh)
@@ -28,7 +28,8 @@
   - ディレクトリを数え上げるテスト (コメントでない行で、中のファイルを名指さずに参照する) は、その中のファイルが変わったら回す。
     src/ だけは、変数が自分の置き場から代入したもの (`$0`・BASH_SOURCE・--show-toplevel) のときに限る (一時の repo に作る src/ を数えない)。
     宣言でその下のパスを名指したテストは、祖先の dir の数え上げでは選ばない
-  - テストの中の宣言: `# test-scope: always` (repo 全体を見る。差があれば毎回) / `# test-scope: reads <path>...` (名指さずに読むパス)
+  - テストの中の宣言: `# test-scope: always` (repo 全体を見る。差があれば毎回) / `# test-scope: reads <path>...` (名指さずに読むパス) /
+    `# test-scope: local <理由>` (走査の語はあるがこの repo を走査しない。選び方は変えない。宣言の有無は scripts/check_test_scope_decl.sh が見る)
   - src/<m>/ と、src/ の外で Go のテストが読むファイル: .github/workflows/src_<m>.yml の push の paths が覆う module
     (replace で使う module もここから出る)。unused と dupscan gate も、それぞれの workflow の paths から
   - src/<m>/ の変更で回す shell のテスト: src/<m> をパスで読むもの・bin/ の shim (go_autobuild で src/<m> を名指す道具) を `bin/<名前>` で起こすもの・
@@ -90,7 +91,7 @@ NO_GRAPH = ("src/", "issues/", "vendor/", "docs/", "keyboards/")
 TOK = re.compile(r"[A-Za-z0-9_.\-]+")
 CALL = re.compile(r"/([A-Za-z0-9_.\-]+)")
 SEG = re.compile(r"[^\s\"'`)(;|&<>/]+")
-DECL = re.compile(r"^#\s*test-scope:\s*(always\s*$|reads\s+(\S.*)$)", re.M)
+DECL = re.compile(r"^#\s*test-scope:\s*(always\s*$|local\s+\S.*$|reads\s+(\S.*)$)", re.M)
 CONF_LOAD = re.compile(r"^\s*(?:if-shell|run-shell|if|run)\s")
 COMMENT = re.compile(r"^\s*#.*$", re.M)
 ROOT_ASSIGN = re.compile(r"^\s*(?:local\s+|typeset\s+|export\s+|readonly\s+)?(\w+)=.*(?:\$0|BASH_SOURCE|\$\{0:|\$\{\(%\):|--show-toplevel)", re.M)
@@ -149,6 +150,8 @@ class Repo:
             if is_selftest(t):
                 continue
             for m in DECL.finditer(self.text[t]):
+                if m.group(1).startswith("local"):
+                    continue
                 if m.group(2) is None:
                     self.always.append(t)
                 else:
@@ -302,7 +305,7 @@ class Plan:
         kinds = ("base", "tree", "full", "empty", "always", "self") if self.full else ("base", "tree", "empty", "always", "test", "target", "module", "selftest", "self", "notest")
         for kind in kinds:
             if kind == "full":
-                out.append(("full", "make test", self.full))
+                out.append(("full", "make test-full", self.full))
                 continue
             for k, n in sorted(self.order) if kind in ("test", "module", "selftest") else self.order:
                 if k == kind:

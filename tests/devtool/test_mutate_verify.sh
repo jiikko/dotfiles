@@ -1,4 +1,5 @@
 #!/bin/bash
+# test-scope: local 走査するのは一時の repo (検証コマンドの中の git ls-files)
 #
 # bin/mutate-verify の self-test。
 #

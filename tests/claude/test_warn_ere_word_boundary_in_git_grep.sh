@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: local hook に渡すコマンドの文字列として書いているだけで、走査は実行しない
 # shellcheck disable=SC2016 # 検査に渡すコマンドの文字は展開させずにそのまま書く
 # _claude/hooks/warn-ere-word-boundary-in-git-grep.sh (PreToolUse(Bash): `git grep -E` の pattern の `\b` などを知らせる) の unit テスト。
 # 合成した hook JSON を stdin で流し、warn / quiet の判定を固定する。検出しない形はフック冒頭が正本。
