@@ -2,7 +2,7 @@
 paths:
   - "**/*.swift"
 ---
-<!-- paths: Swift のコードを書く場面でしか発動しないので、Swift のファイルを Read したときに読み込む (常時読み込みの指示ファイル合計の上限のため) -->
+<!-- paths: Swift のコードを書く場面でしか発動しないので、Swift のファイルを Read・Write・Edit したときに読み込む (常時読み込みの指示ファイル合計の上限のため) -->
 # 別の thread から呼ばれる callback は、actor と Task の文脈の外で走る (Swift)
 
 > **トリガー型ルール。** `@MainActor` の型 (や default isolation が MainActor の module) の中で、別の thread から呼ばれる

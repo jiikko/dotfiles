@@ -683,3 +683,24 @@ index b88d676a..11d06c7f 100644
 - 追記 (同日): adversarial-review §7 の「(dotfiles 427: …)」2 か所を H2a で取りこぼしていたので、同じ形で rationale へ移した
 - 量: `_claude/rules/*.md` は 2,606 行 / 230,740 B → 2,579 行 / 225,030 B。🚨 は 86 → 44
 - 検証: `make test-changed` (tests/claude 3 本 + `src/pro-con` の go test) rc=0。L1〜L5 は flag のみで着手対象外
+
+## 追記: 2026-12-22 の再監査 (対象モデル Opus 5.6)
+
+指示ファイル 235 本を、パス・make の target・引用された節名の照合と、語の検索で調べた。全文を読んだのは一部
+(global の CLAUDE.md と常時読み込みの rule、pro-con の PM の指示書、tests/ と scripts/ の CLAUDE.md の大半) で、
+skill と agent の本文は検索に当たった箇所の前後だけを読んだ。
+
+直したもの 4 種 9 ファイル:
+
+- L4 は解消: `rules-rationale/global-claude-md.md` のモデルの傾向を Opus 5.6 / Fable 5.2 に見直した
+- `commit-with-pathspec.md`: 冒頭の「必ず `git commit -m`」が、同じファイルの「`-m` で書かない」と食い違っていた。`-F -` に揃えた
+- `paths:` の rule は「Read したとき」だけ読み込まれる、という記述 6 か所 (CLAUDE.md と rule 5 本) を、2026-12-03 の実測どおり Read・Write・Edit に直した
+- `avoid-wall-clock-assertions.md`: `perf-claims-need-measurement.md` に無い節名「比・伸び率で測る」を引用していた
+
+直さなかったもの:
+
+- `codex-review/SKILL.md` が引用する `subagent-model-tiering.md` の「下位主体の出力は main が必ず検閲する」は、今の本文に無い言い回し (趣旨は同じ)。
+  同じ skill を別の session が変更中 (1189・1200・1201) なので触らない
+- `codex-drive` の出典 `573-retro-codex-drive-541-2026-08-24.md` は dotfiles に無い (dotfiles の 573 は別の issue)。どの repo のものか未確認
+- `src/pro-con` のモデル (`claude-opus-5-5`) は、変えるかどうかがユーザーの判断待ち
+- 見つからないパスの残りは、例示・プレースホルダ・他 repo の道具で、上の監査の結論と同じ

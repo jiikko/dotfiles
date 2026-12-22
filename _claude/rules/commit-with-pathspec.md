@@ -2,7 +2,7 @@
 
 ## ルール
 
-- **commit は必ず `git commit -m "..." -- <path1> <path2>` の形式で、このセッションで変更したファイルを明示して行う**。pathspec なしの `git commit` / `git commit -a` は使わない
+- **commit は必ず `git commit -F - -- <path1> <path2>` の形式 (message は heredoc で渡す。`-m` を使わない理由は下の節) で、このセッションで変更したファイルを明示して行う**。pathspec なしの `git commit` / `git commit -a` は使わない
 - `git add` も対象ファイルを明示する。`git add .` / `git add -A` は禁止（既存の c skill ルールと同じ）
 - **新規ファイルは pathspec commit でも事前の `git add <path>` が必要**（untracked は pathspec だけでは拾えない）。add するのは自分が作ったファイルだけ
   - **commit の後に `git status --short` の `??` を見て、自分が作ったファイルが残っていないかを確かめる**。残っていたら、その commit は手元で検証した木と別物で、

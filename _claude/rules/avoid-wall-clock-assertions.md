@@ -73,7 +73,7 @@
 - **時間そのものが仕様**のとき (debounce 300ms / TTL / backoff の間隔)。ただし
   **fake clock を注入して進める**のであって、実時間を待つのではない
 - **性能そのものを測る**ベンチマーク。ただし合否ではなく**傾向**として扱い、
-  絶対値を CI の gate にしない (`perf-claims-need-measurement.md` の「比・伸び率で測る」)
+  絶対値を CI の gate にしない (比・伸び率で見る。測り方は `perf-claims-need-measurement.md`)
 - 「無限に待たない」ことだけを保証する **安全網の timeout** (テストの `.timeLimit` 等)。
   これは合否の基準ではなく、ハングでスイートが止まるのを防ぐ装置
   - **`.timeLimit` は task を取り消すだけで、取り消しに応じない待ち (CheckedContinuation など) は戻らない**。テストがそういう待ちを

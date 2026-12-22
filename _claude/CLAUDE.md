@@ -140,7 +140,7 @@
 - **直したバグは「同じ間違いが別の場所にもある」前提で grep する**。テストで見つけたら production を、production で見つけたらテスト・別モジュールを見る。関数の契約変更 (返し方・シグネチャ) の呼び残しも同じ扱い
   - grep は直した行の字面ではなく**失敗の仕組み**で書く (SIGPIPE なら生産側を問わず `| grep -q` を探す)。字面で探すと、引数や生産側が違う同じ仕組みの変種を取りこぼす
 - **効果がなかった修正は必ず revert する**
-- 次の rule は `~/.claude/rules/` にある。新しい値・フラグ・経路を既存の呼び出しに通すなら `survey-receiver-guards-before-passing-new-values.md`。UI / デバイス / 環境の問題は `check-other-platform-reference.md` / `no-ios-simulator-verification.md`。Apple のプロジェクトの次の rule は `paths:` で Swift / Xcode のファイルを Read したときだけ読み込まれる: UI 確認 (`no-osascript-for-ui-verification.md`)・xcodebuild 中の `swift build` / `swift test` (`no-concurrent-spm-build-during-xcodebuild.md`)・別の thread から呼ばれる callback (`swift-off-actor-callback-outside-actor.md`)・id だけで等しくなる型を SwiftUI の差分に使う (`swiftui-id-only-equatable-skips-redraw.md`)。**読み込まれていなければ、その作業の前に直接 Read する**
+- 次の rule は `~/.claude/rules/` にある。新しい値・フラグ・経路を既存の呼び出しに通すなら `survey-receiver-guards-before-passing-new-values.md`。UI / デバイス / 環境の問題は `check-other-platform-reference.md` / `no-ios-simulator-verification.md`。Apple のプロジェクトの次の rule は `paths:` で Swift / Xcode のファイルを Read・Write・Edit したときだけ読み込まれる: UI 確認 (`no-osascript-for-ui-verification.md`)・xcodebuild 中の `swift build` / `swift test` (`no-concurrent-spm-build-during-xcodebuild.md`)・別の thread から呼ばれる callback (`swift-off-actor-callback-outside-actor.md`)・id だけで等しくなる型を SwiftUI の差分に使う (`swiftui-id-only-equatable-skips-redraw.md`)。**読み込まれていなければ、その作業の前に直接 Read する**
 
 ## レビュー方針
 

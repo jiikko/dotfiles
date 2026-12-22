@@ -14,9 +14,12 @@
 
 ## 応答・成果物の長さとスコープ
 
-- モデルの傾向: Opus 5.5 は Opus 5 より少ないトークンで終え、すぐ作業に取りかかる側、Fable 5.1 は報告が少なくなる側に寄る。
-  出典: [Opus 5.5 ガイド](https://platform.claude.com/docs/ja/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
-  (Opus 5 ガイドのパターンも引き続き有効とされる) / `claude-api` skill の Fable 5.1 節。乖離に気づいたら同じ commit で直す
+- モデルの傾向 (2026-12-22 に現行モデルのガイドで見直した): Opus 5.6 は Opus 5.5 より簡潔に書き、まれに短すぎる。「文法を犠牲にしても短く」のような文体の指示を
+  字句どおり守って読みにくくなるので、適用範囲の無い簡潔さの指示を足さない。計画を言う前にツールを呼び始めることがあり、
+  小さな副作用や他のエージェントの警告で必要以上に止まることがある。Fable 5.2 は長い作業を終える前に、残りの一覧や続行の申し出でターンを終えることがある
+  出典: [Opus 5.6 ガイド](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6.md) /
+  `claude-api` skill の `shared/model-migration.md` の Opus 5.6・Fable 5.2 の Behavioral shifts (URL のガイドは直接は読まず、skill の節で確かめた)。
+  この節が触れない点は Opus 5.5 の傾向のまま。次のモデルが出たら見直し、乖離に気づいたら同じ commit で直す
 - 「次はこれをやります」で終えない: 実測 2026-09-09 に 1 セッションで 3 回やり、3 回とも「スタックしていませんか？」と聞かれた
 - 確認の選択肢に失われるものを書く: obaket retro 1112 (承認の後で「オフラインのときキャッシュの一覧を見せる」挙動が消えると気づいて諮り直した)
 - 消す対象を種類で分ける: retro 778
