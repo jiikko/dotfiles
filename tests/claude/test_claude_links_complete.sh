@@ -4,8 +4,8 @@
 # ~/.claude/<dir>/ に 1 対 1 で symlink されていることを検証する (setup.sh の per-file リンク
 # 方式の「漏れ」側。test_dangling_symlinks.sh は「消えたのに残る」側)。
 #
-# なぜ: setup.sh はファイル単位で ln -sfn するため、新しい rule / hook / skill を repo に足しても
-# setup.sh を再実行するまで ~/.claude 側に現れず、Claude Code は silent にそれを読まない。
+# なぜ: リンクはファイル単位で張るため、新しい rule / hook / skill を repo に足しても、setup.sh の再実行か
+# SessionStart hook (claude-links-sync.sh) がリンクを張るまで ~/.claude 側に現れず、Claude Code は silent にそれを読まない。
 # 2026-08-27 に rules 7 本 (8/21 以降に追加) が未リンクで、CLAUDE.md から参照されているのに
 # 一度も読み込まれていなかった。
 #

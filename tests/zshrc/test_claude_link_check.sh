@@ -1,8 +1,8 @@
 #!/usr/bin/env zsh
 # _zshrc の _dotfiles_check_claude_links (~/.claude の per-file symlink 漏れ検出) のテスト。
 #
-# 検出したい失敗: repo の _claude/rules 等にファイルを足しても setup.sh を再実行するまで
-# ~/.claude 配下にリンクが張られず、Claude がそのルール/スキルを読まない状態。
+# 検出したい失敗: repo の _claude/rules 等に足したファイルのリンクが ~/.claude 配下にまだ張られておらず
+# (張るのは setup.sh と SessionStart hook の claude-links-sync.sh)、Claude がそのルール/スキルを読まない状態。
 
 set -euo pipefail
 unset CDPATH
