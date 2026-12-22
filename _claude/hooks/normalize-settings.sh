@@ -51,9 +51,15 @@ command -v jq >/dev/null 2>&1 || { echo "normalize-settings: jq not found; skip"
 jq empty "$SETTINGS" 2>/dev/null || { echo "normalize-settings: settings.json is invalid JSON; skip" >&2; exit 0; }
 
 tmp_dir=$(mktemp -d)
+finished=0
 on_exit() {
   rc=$?
   rm -rf "$tmp_dir"
+  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
+  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then
+    echo "normalize-settings: 途中で終わった。settings.json と settings.local.json の中身を確かめること" >&2
+    rc=1
+  fi
   [ "$rc" -eq 2 ] && rc=1
   exit "$rc"
 }
@@ -84,5 +90,6 @@ fi
 jq -S --argjson keys "$VOLATILE" 'delpaths([$keys[] | [.]])' "$SETTINGS" > "$tmp_dir/settings.json"
 jq empty "$tmp_dir/settings.json" 2>/dev/null \
   || { echo "normalize-settings: strip produced invalid JSON; abort" >&2; exit 1; }
-cmp -s "$tmp_dir/settings.json" "$SETTINGS" && exit 0  # 変化なしなら書かない (mtime を動かさない)
+cmp -s "$tmp_dir/settings.json" "$SETTINGS" && { finished=1; exit 0; }  # 変化なしなら書かない (mtime を動かさない)
 cat "$tmp_dir/settings.json" > "$SETTINGS"  # symlink を壊さないため cat（mv 不可）
+finished=1

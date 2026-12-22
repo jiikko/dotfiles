@@ -141,6 +141,15 @@ count_tmux_clients() {
   awk 'NF { c++ } END { print c + 0 }' <<<"$out"
 }
 
+# /bin/bash (3.2) は、展開のエラーで落ちても rc=0 で EXIT trap へ来る。記録できていないのに成功にしない
+# shellcheck disable=SC2329  # EXIT trap から呼ばれる (SC2329 は直接呼び出ししか見ない)
+on_record_exit() {
+  local rc=$?
+  rm -f "$TMP_LOG"
+  if ((rc == 0 && !finished)); then echo "kernel-alloc-watch: 記録の途中で終わった" >&2; rc=1; fi
+  exit "$rc"
+}
+
 # lockf の下で呼ばれる。計測の値と時刻は呼び出し側 (record_and_report) がロックの外で測って環境変数で渡す
 # (tmux のサーバが固まって list-clients が返らないとき、ロックを握ったまま止まって以後の記録を全部落とさないため)。
 # 追記と古い行の除去を 1 つの書き換えで行う (並行した record の行を落とさないため)。
@@ -154,7 +163,8 @@ record_locked() {
   cutoff=$((now - KEEP_SECONDS))
   stamp=$(date -r "$now" '+%Y-%m-%d %H:%M:%S')
   TMP_LOG=$(mktemp "$DIR/.log.tsv.XXXXXX")
-  trap 'rm -f "$TMP_LOG"' EXIT
+  finished=0
+  trap on_record_exit EXIT
   if [[ -e $LOG ]]; then
     # 期限切れと判定できる行だけ落とす (epoch が数字でない行は残す。読めない行を黙って消さない)
     awk -F '\t' -v c="$cutoff" '!($1 ~ /^[0-9]+$/ && $1 < c)' "$LOG" > "$TMP_LOG" ||
@@ -162,7 +172,7 @@ record_locked() {
   fi
   printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$stamp" "$inuse" "$claude" "$tmuxc" >> "$TMP_LOG"
   mv -f "$TMP_LOG" "$LOG"
-  trap - EXIT
+  finished=1
 }
 
 # 今回の起動時刻 (epoch)。取れなければ 0 (起動より前の記録も増え方に混ざる。check はその旨を出す)

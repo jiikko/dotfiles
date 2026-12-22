@@ -11,7 +11,14 @@ unset CDPATH
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 STATS="$ROOT_DIR/tests/bench_stats.sh"
 TMP=$(mktemp -d)
-cleanup() { rm -rf "$TMP"; }
+finished=0
+cleanup() {
+  rc=$?
+  rm -rf "$TMP"
+  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
+  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
+  exit "$rc"
+}
 trap cleanup EXIT
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -101,3 +108,4 @@ grep -q "bench_env_shift" "$TMP/out.log" &&
 ok "baseline なしでは環境差を出さない (初計測)"
 
 printf '\nAll bench-stats tests passed successfully! (%d)\n' "$pass"
+finished=1

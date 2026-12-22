@@ -8,7 +8,14 @@ unset CDPATH
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 CHECKER="$ROOT_DIR/tests/check_bench_budgets.sh"
 TMP=$(mktemp -d)
-cleanup() { rm -rf "$TMP"; }
+finished=0
+cleanup() {
+  rc=$?
+  rm -rf "$TMP"
+  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
+  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
+  exit "$rc"
+}
 trap cleanup EXIT
 
 pass=0
@@ -161,3 +168,4 @@ tiny_ms 0.04 rel" \
 metric=tiny_ms ms=0.03"
 
 echo "[check-bench-budgets] $pass 件すべて pass"
+finished=1

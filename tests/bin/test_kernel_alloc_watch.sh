@@ -380,4 +380,18 @@ fi
 [[ -s $mark ]] && kill "$(cat "$mark")" 2>/dev/null || true
 wait "$hung" 2>/dev/null || true
 
+# 記録の途中で落ちたら成功にしない (/bin/bash 3.2 は、展開のエラーで落ちても rc=0 になる)
+d="$TMP_DIR/dies"
+# shellcheck disable=SC2016
+awk '/^  trap on_record_exit EXIT$/ { print; print "  : \"$no_such_variable\""; next } { print }' "$BIN" > "$TMP_DIR/kernel-alloc-watch-dies"
+chmod +x "$TMP_DIR/kernel-alloc-watch-dies"
+real_bin="$BIN"; BIN="$TMP_DIR/kernel-alloc-watch-dies"
+rc=0; run "$d" >/dev/null 2>"$d.err" || rc=$?
+BIN="$real_bin"
+if [[ $rc -eq 1 && ! -e "$d/log.tsv" ]] && grep -q 'no_such_variable' "$d.err" && grep -q '記録の途中で終わった' "$d.err"; then
+  pass "記録の途中で落ちたら rc=1 にする"
+else
+  ng "記録の途中で落ちたとき: rc=$rc $(cat "$d.err")"
+fi
+
 exit "$fail"

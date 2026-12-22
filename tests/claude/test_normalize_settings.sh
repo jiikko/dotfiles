@@ -193,8 +193,20 @@ for event in SessionStart ConfigChange; do
   cmp -s "$LOCAL" "$CFG/local.before" || ng "17: $event が settings.local.json を書き換えた"
 done
 
+# --- 18. 途中で落ちたら成功にしない (/bin/sh は bash 3.2 で、展開のエラーで落ちても rc=0 になる) ---
+fixture case18; scrambled > "$SETTINGS"
+real_hook="$HOOK"; HOOK="$CFG/normalize-settings.sh"
+# shellcheck disable=SC2016
+awk '/^# 2\. / { print ": \"$no_such_variable\"" } { print }' "$real_hook" > "$HOOK"
+chmod +x "$HOOK"
+run
+HOOK="$real_hook"
+[ "$RC" -eq 1 ] || ng "18: 途中で落ちたのに rc=$RC (expected 1)"
+grep -q 'no_such_variable' <<<"$ERR" || ng "18: 注入した行で落ちていない: $ERR"
+grep -q '途中で終わった' <<<"$ERR" || ng "18: 途中で終わったことが stderr に出ていない: $ERR"
+
 if [ "$fails" -eq 0 ]; then
-  echo "OK: normalize-settings.sh (17 ケース)"
+  echo "OK: normalize-settings.sh (18 ケース)"
 else
   echo "✗ normalize-settings.sh: $fails 件の失敗"
   exit 1
