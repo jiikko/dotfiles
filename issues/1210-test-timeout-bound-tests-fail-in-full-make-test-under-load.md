@@ -1,0 +1,30 @@
+# 1210 (test): 負荷の高い Mac の make test で、時間の上限を持つテスト 3 件が落ちる
+
+起票日: 2026-12-22
+
+## 概要
+
+手元の Mac で `make test` を 2 回回し、2 回とも次の 3 件が落ちた。変更は `zshlib/_av1ify*.zsh` と `tests/zshrc/av1ify/` だけで、3 件はどれもこれらを使わない。
+同じ変更の木で単独で (2 回目の後は 5 件を並列で) 回すと、どれも rc=0 だった。
+
+| テスト | 2 回目の run で落ちた項目 |
+|---|---|
+| `tests/claude/test_deny_piped_push_then_destroy.sh` | eval を 201 重ねた長い入力 (割り直しの量の上限) |
+| `tests/claude/test_inject_dupscan_candidates_on_commit.sh` | heredoc の本文に git commit の行が並んでも、本物の commit を見る |
+| `tests/tmux/test_server_watchdog.sh` | 背景起動: server-busy 行が書かれない (10 秒待っても成立しない) |
+
+同じ 2 回の run では `test_deny_bare_tmux_kill.sh` (issue 422) と `test_ja_textlint_on_edit.sh` (issue 1161) も落ちた。
+1 回目だけ `src/lockman` の `TestRenewDetectsLostLease` も落ち、単独では緑だった。
+
+## 詳細
+
+- 1 回目の run の途中で、負荷の平均 (1 分) は 123 だった
+- 負荷で上限を超えたという読みは仮説 (未確認)。master の木で `make test` を回した比較はしていない
+
+## 対応方針
+
+- 各テストの上限が、見たい退行に対してどれだけ余裕を持つかを測ってから決める。上限を広げるだけにしない
+
+## 進捗
+
+- [ ] 上限の余裕を測る
