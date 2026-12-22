@@ -78,4 +78,11 @@ func TestBtwFallsBackToRecord(t *testing.T) {
 	if b := answered(t, r); !strings.Contains(b.Answer, "答えを作れなかった") || !strings.Contains(b.Answer, "枠切れ") || !strings.Contains(b.Answer, "作業中") {
 		t.Fatalf("作れなかったことと記録からの答えを書いていない: %q", b.Answer)
 	}
+	r = newCrashRig(t)
+	r.d.Transcript = func(string) (live.Transcript, error) { return live.Transcript{Outputs: []string{"x"}}, nil }
+	r.d.Ask = func(context.Context, string) (string, error) { return " \n", nil }
+	btw(t, r.dir, "C-001", "今どう?")
+	if b := answered(t, r); !strings.Contains(b.Answer, "答えが空だった") || strings.Contains(b.Answer, "<nil>") || !strings.Contains(b.Answer, "作業中") {
+		t.Fatalf("空の答えの理由と記録からの答えを書いていない: %q", b.Answer)
+	}
 }

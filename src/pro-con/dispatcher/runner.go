@@ -722,7 +722,8 @@ func HaikuAsk(claude, dir, settings string) func(ctx context.Context, prompt str
 // settings (HaikuSettings) で、それでも祖先から拾われる ~/.claude/CLAUDE.md と auto memory を外す (431)
 func haiku(ctx context.Context, claude, dir, settings, prompt string) (string, error) {
 	// --no-session-persistence: 使い捨てなので transcript を残さない (460 の P3。1 回あたり約 200KB が ~/.claude/projects に残っていた)
-	cmd := subproc.CommandContext(ctx, claude, "-p", "--model", "haiku", "--no-session-persistence", "--setting-sources", "project,local", "--settings", settings)
+	// --tools "" と --strict-mcp-config: 材料 (テストのログ・PG の出力) は外から来た文字列なので、中の指示に従って道具を動かせないようにする
+	cmd := subproc.CommandContext(ctx, claude, "-p", "--model", "haiku", "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--setting-sources", "project,local", "--settings", settings)
 	cmd.Dir = dir
 	cmd.Env = roleEnv(os.Environ())
 	cmd.Stdin = strings.NewReader(prompt)

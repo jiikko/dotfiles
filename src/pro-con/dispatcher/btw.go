@@ -7,6 +7,7 @@ package dispatcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -72,7 +73,10 @@ func (d *Dispatcher) tickBtws(ctx context.Context, now time.Time) ([]eventlog.Ev
 	go func() {
 		defer cancel()
 		answer, err := d.Ask(bctx, prompt)
-		if err != nil || strings.TrimSpace(answer) == "" {
+		if err == nil && strings.TrimSpace(answer) == "" {
+			err = errors.New("答えが空だった")
+		}
+		if err != nil {
 			answer = fmt.Sprintf("答えを作れなかった (%v)。記録から: %s", err, localAnswer(target, now))
 		}
 		job.done <- strings.TrimSpace(answer)

@@ -236,7 +236,7 @@ func TestHaikuPassesSettings(t *testing.T) {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
 	b, _ := os.ReadFile(argsFile)
-	want := []string{"-p", "--model", "haiku", "--no-session-persistence", "--setting-sources", "project,local", "--settings", `{"x":1}`}
+	want := []string{"-p", "--model", "haiku", "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--setting-sources", "project,local", "--settings", `{"x":1}`}
 	if got := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("引数 = %q\nwant %q", got, want)
 	}
