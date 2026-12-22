@@ -1,5 +1,7 @@
 # 1214 (bug): Karabiner Lint が CI で赤いまま。`make test-karabiner` は設定に誤りがあっても成功する
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-22〜）
+
 起票日: 2026-12-22
 
 ## 概要
