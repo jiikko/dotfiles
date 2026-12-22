@@ -100,6 +100,7 @@ usage: scripts/issue_done.sh <NNN> [<NNN>...]
   他 issue からの参照の張り直し) を 1 コマンドで行い、リンク検査が落ちたら移動を戻す。
   参照は repo 全体から探す。git の repo では ignore されたファイル (node_modules・tmp/ など) の中の参照は張り直さない
   (issues/ は ignore されていても全部探す)。
+  <NNN> はゼロ埋めの有無を問わない (316 で 0316-*.md も 316-*.md も引く。両方あれば番号の衝突として止まる)。
 
   ISSUES_DIR=<dir>   検査・操作の対象ディレクトリ (未設定なら cwd の git repo の root の issues)
 
@@ -420,10 +421,13 @@ if ! run_link_tests; then
 fi
 
 for num in "$@"; do
+  case "$num" in "" | ? | ?? | *[!0123456789]*) printf '✗ issue の番号は 3 桁以上の数字で指定する: %s (何も動かしていない)\n' "$num" >&2; exit 2 ;; esac
+done
+for num in "$@"; do
   # --- 実体を 1 件に確定させる (done/ に在るものは対象外) ---------------------------------
   # 🚨 `grep -v '/done/'` を絶対パスに当てない。**repo の置き場所**に /done/ が含まれていると
   # 実体を全部落として「見つからない」になる。判定は ISSUES_DIR からの相対で行う
-  matches="$(find "$ISSUES_DIR" -type f -name "$num-*.md" -print |
+  matches="$(issue_find_by_number "$ISSUES_DIR" "$num" |
     while IFS= read -r m; do
       rel="${m#"$ISSUES_DIR"/}"
       case "/$rel" in */done/*) continue ;; esac

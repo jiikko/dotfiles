@@ -529,6 +529,24 @@ func Number(iss *Issue) (int, bool) {
 	return n, true
 }
 
+// HasNumber は、接頭辞の無い issue の番号が num (10 進の数字の列) と同じ数かを返す。
+// 新規の採番は 4 桁にゼロ埋めし、既存の 3 桁は変えないので、"316" と "0316" を同じ番号として扱う。
+// 桁が int を超えても誤らないよう、数値に直さず先頭の 0 を除いた字面で比べる。
+func HasNumber(iss *Issue, num string) bool {
+	if iss.Prefix != "" || iss.Number == "" {
+		return false
+	}
+	return trimLeadingZeros(iss.Number) == trimLeadingZeros(num)
+}
+
+func trimLeadingZeros(s string) string {
+	t := strings.TrimLeft(s, "0")
+	if t == "" && s != "" {
+		return "0"
+	}
+	return t
+}
+
 // conflicts は viewer が表示すべき異常を返す。
 //
 // 同じ basename が複数の状態ディレクトリに現れるのは、並行セッションの git mv と

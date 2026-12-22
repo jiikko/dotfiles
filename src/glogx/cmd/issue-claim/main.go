@@ -39,8 +39,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	list, warnings := issues.Scan([]string{dir})
 	var hits []*issues.Issue
 	for _, iss := range list {
-		// 接頭辞つきの ID (`PRO-105`) は Number が "105" になるので、接頭辞の無いものだけを番号で拾う
-		if iss.Number == num && iss.Prefix == "" && iss.Status != issues.StatusDone {
+		if issues.HasNumber(iss, num) && iss.Status != issues.StatusDone {
 			hits = append(hits, iss)
 		}
 	}

@@ -14,6 +14,19 @@ repo_issue_tool_owned() {
   printf '%s\n' "$1/bin/$2"
 }
 
+# issue_find_by_number <dir> <NNN>: <dir> の下 (深さを切らない) で、番号が <NNN> と同じ数の issue (`<番号>-*.md`) のパスを 1 行ずつ出す。
+# 新規は 4 桁にゼロ埋めし既存の 3 桁は変えないので、316 と 0316 を同じ番号として扱う。数に直さず先頭の 0 を除いた字面で比べる (桁が多くても折り返さない)
+issue_find_by_number() {
+  local want="${2#"${2%%[!0]*}"}" m lead
+  while IFS= read -r -d '' m; do
+    lead="${m##*/}"
+    lead="${lead%%-*}"
+    case "$lead" in '' | *[!0123456789]*) continue ;; esac
+    lead="${lead#"${lead%%[!0]*}"}"
+    if [ "$lead" = "$want" ]; then printf '%s\n' "$m"; fi
+  done < <(find "$1" -type f -name '[0123456789]*-*.md' -print0)
+}
+
 # repo_issue_nested_matches <repo> <NNN>: 入れ子の 1 段 (<repo>/*/issues・<repo>/*/issue) にある <NNN>-*.md を repo からの相対パスで出す
 # (done/ も含む)。別の repo (submodule) の dir は数えない。何も出なければ rc=1。issue が見つからなかったときの案内にだけ使い、操作には使わない
 repo_issue_nested_matches() {
@@ -26,7 +39,7 @@ repo_issue_nested_matches() {
       [ -n "$m" ] || continue
       printf '%s\n' "${m#"$repo"/}"
       found=0
-    done < <(find "$dir" -type f -name "$num-*.md" -print)
+    done < <(issue_find_by_number "$dir" "$num")
   done
   return "$found"
 }

@@ -61,3 +61,41 @@ func TestRunSanitizesMissingDirectoryName(t *testing.T) {
 		t.Errorf("stderr に制御文字がそのまま出た: %q", stderr.String())
 	}
 }
+
+// 番号はゼロ埋めの有無を問わず同じ数として引く (新規は 4 桁にゼロ埋めし、既存の 3 桁はそのまま。どちらの書き方で渡しても claim できる)。
+// 同じ数の 2 つの実体 (`316-` と `0316-`) は番号の衝突として断る。
+func TestRunMatchesNumberRegardlessOfZeroPadding(t *testing.T) {
+	cases := []struct {
+		name, file, arg string
+		wantRC          int
+	}{
+		{"3 桁で 4 桁のファイル", "0316-bug-a.md", "316", 0},
+		{"4 桁で 3 桁のファイル", "316-bug-a.md", "0316", 0},
+		{"違う数", "0316-bug-a.md", "3160", 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, c.file), []byte("# x\n\n本文\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out, errw strings.Builder
+			if rc := run([]string{dir, c.arg}, &out, &errw); rc != c.wantRC {
+				t.Fatalf("rc = %d, want %d stderr=%q", rc, c.wantRC, errw.String())
+			}
+			if c.wantRC == 0 && out.String() != c.file+"\nnext/"+c.file+"\n" {
+				t.Errorf("stdout = %q", out.String())
+			}
+		})
+	}
+	dir := t.TempDir()
+	for _, f := range []string{"316-bug-a.md", "0316-bug-b.md"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("# x\n\n本文\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, errw strings.Builder
+	if rc := run([]string{dir, "316"}, &out, &errw); rc != 1 || !strings.Contains(errw.String(), "番号の衝突") {
+		t.Errorf("同じ数の 2 件を衝突として断らない: rc=%d stderr=%q", rc, errw.String())
+	}
+}

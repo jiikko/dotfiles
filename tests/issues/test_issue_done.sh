@@ -415,6 +415,19 @@ git -C "$d4" add -A; git -C "$d4" -c user.email=t@t -c user.name=t commit -qm fo
 ISSUES_DIR="$d4/issues" "$SCRIPT" 1000 > "$work/four.log" 2>&1 || { cat "$work/four.log" >&2; fail "4 桁の番号 1000 を done にできない"; }
 [ -f "$d4/issues/done/1000-feat-f.md" ] || fail "1000 が done/ へ移っていない"
 
+# 番号はゼロ埋めの有無を問わない (新規は 4 桁、既存の 3 桁はそのまま。316 で 0316-*.md を、0346 で 346-*.md を引く)。同じ数の 2 件は衝突として止まる
+dz="$work/zeropad"; mkdir -p "$dz"; make_fixture "$dz"
+printf '# 0316\n' > "$dz/issues/0316-bug-z.md"
+printf '# 346\n' > "$dz/issues/346-bug-y.md"
+git -C "$dz" add -A; git -C "$dz" -c user.email=t@t -c user.name=t commit -qm zeropad
+ISSUES_DIR="$dz/issues" "$SCRIPT" 316 0346 > "$work/zeropad.log" 2>&1 || { cat "$work/zeropad.log" >&2; fail "ゼロ埋めの違う番号で done にできない"; }
+[ -f "$dz/issues/done/0316-bug-z.md" ] && [ -f "$dz/issues/done/346-bug-y.md" ] || fail "ゼロ埋めの違う番号の issue が done/ へ移っていない"
+dc2="$work/zeropad-dup"; mkdir -p "$dc2"; make_fixture "$dc2"
+printf '# a\n' > "$dc2/issues/0316-bug-a.md"; printf '# b\n' > "$dc2/issues/316-bug-b.md"
+git -C "$dc2" add -A; git -C "$dc2" -c user.email=t@t -c user.name=t commit -qm dup
+if ISSUES_DIR="$dc2/issues" "$SCRIPT" 316 > "$work/zeropad-dup.log" 2>&1; then fail "同じ数の 2 件 (316 と 0316) を衝突として止めない"; fi
+grep -qF '番号の衝突' "$work/zeropad-dup.log" || { cat "$work/zeropad-dup.log" >&2; fail "同じ数の 2 件で、衝突と出していない"; }
+
 # 入れ子の issues/ (obaket の macOS/issues/) は扱わない。見つからない issue が入れ子にあれば場所を出し、別の repo (submodule) の dir は出さない
 d5="$work/nested"; make_fixture "$d5"
 mkdir -p "$d5/macOS/issues" "$d5/vendor"
@@ -437,4 +450,4 @@ grep -qF "$(cd "$d6" && pwd -P)/bin/issue-done を使う" "$work/owntool.log" ||
   { cat "$work/owntool-explicit.log" >&2; fail "ISSUES_DIR を指定したのに repo の完了の道具へ案内した"; }
 [ -f "$d6/issues/done/347-refactor-a.md" ] && [ ! -e "$d6/issues/347-refactor-a.md" ] || fail "ISSUES_DIR を指定したのに 347 を done/ へ移していない"
 
-printf '✓ issue_done.sh: 正常系 (global / group / 4 桁の番号 / repo root からの参照 / 追跡外 claim / repo の中の FIFO で止まらない / 参照探しは git の一覧 (ignore を除き未追跡を含む・issues/ は全部・symlink を渡さない・git の外と repo の root でない dir は木を全部) / epic の深い置き場を拒否 / --help / ISSUES_DIR なしは cwd の repo・repo の外は拒否・継承した GIT_DIR を無視) / 入れ子の issues/ の案内 / repo の完了の道具への案内 / baseline 赤の拒否 / 変異 9 本 (claim 削除・本文の張り直し・参照の張り直し・走査範囲・判定前の中断・母集合の空振り・一覧の結合・canary・バナー除去) すべて red (バナー除去は検査側で red。それ以外は rollback 済み)\n'
+printf '✓ issue_done.sh: 正常系 (global / group / 4 桁の番号 / ゼロ埋めの有無を問わない番号と同じ数の衝突 / repo root からの参照 / 追跡外 claim / repo の中の FIFO で止まらない / 参照探しは git の一覧 (ignore を除き未追跡を含む・issues/ は全部・symlink を渡さない・git の外と repo の root でない dir は木を全部) / epic の深い置き場を拒否 / --help / ISSUES_DIR なしは cwd の repo・repo の外は拒否・継承した GIT_DIR を無視) / 入れ子の issues/ の案内 / repo の完了の道具への案内 / baseline 赤の拒否 / 変異 9 本 (claim 削除・本文の張り直し・参照の張り直し・走査範囲・判定前の中断・母集合の空振り・一覧の結合・canary・バナー除去) すべて red (バナー除去は検査側で red。それ以外は rollback 済み)\n'
