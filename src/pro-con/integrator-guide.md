@@ -29,11 +29,11 @@ pro-con (issue 415 の epic) の本物のモードで、取り込みの係 (PG �
    - **テストは差分に関係する分だけ回す** (538。repo 全体を回すと 1 枚約 6 分かかり、1 枚ずつ順なので列が詰まる)
      - repo に `make test-changed` があれば (dotfiles)、差分のパスを渡してそれだけを回す: `make test-changed PATHS="$(git diff --name-only origin/master...HEAD | tr '\n' ' ')"`。
        `src/<proj>/` のパスは `make -C src/<proj> lint test` に写るので、pro-con の `src/pro-con` の段を別に回さない
-     - 共通の部品や、名指すテストが 1 本も無い道具を変えた差では、test-changed が理由を 1 行出して repo の `make test` に切り替える (止まらない。所要は全部の分かかる)
+     - 共通の部品や、名指すテストが 1 本も無い道具を変えた差では、test-changed が理由を 1 行出して repo の `make test-full` に切り替える (止まらない。所要は全部の分かかる)
      - `make test-changed` の無い repo では、repo の `make test` と `make lint` (pro-con は `src/pro-con` の `make test` / `make lint` も)
    - `--after` の付いたカード (`pro-con card show <カード>` の「順番」) は、先に入ったカードの変更と合わせた結果を、同じ判断に当たる所のテストで確かめる (468)。
      先のカードは origin/master に入っているので上の差分には出ない。先のカードの merge commit のパスも `PATHS` に足す
-     (`git diff --name-only <merge>^1 <merge>`。`<merge>` は `git log --merges -1 --format=%H --grep="'<先のカードのブランチ>'" origin/master`。見つからなければ repo の `make test`)
+     (`git diff --name-only <merge>^1 <merge>`。`<merge>` は `git log --merges -1 --format=%H --grep="'<先のカードのブランチ>'" origin/master`。見つからなければ、dotfiles は `make test-full`、ほかの repo は `make test`)
 3. **よければ master へ push してから完了にする**
    - push の直前に `pro-con card show <カード>` で、人間の追加オーダーが届いていないものが無いかを見る (届いていないカードは閉じられない。
      dispatcher が PG へ戻して届ける。届いてレビューの列に戻ってから取り込む。issue 438)

@@ -26,7 +26,9 @@
 # 判定 (check):
 #   1. <tree> に label `test` の記録がある → 検査済み
 #   1.5 <tree> に label `test-scope:<base の木>` の記録がある → 検査済み (<base> からの差に関係するテストを、その木で回して緑だった)。
-#      <base> が違う記録は数えない (別の起点からの差で選んだテストは、この差に関係するテストと同じとは限らない)
+#      起点の木が <base> と違う記録は、2 つの起点の差が文書だけのときに限って数える (origin に issues だけの commit が入った後の rebase。
+#      ほかの差があると、別の起点からの差で選んだテストは、この差に関係するテストと同じとは限らない)
+#   1.6 <tree> が <base> の木と同じ → 検査済み (push しても中身は変わらない。差が空の run は記録を書かないので、記録では通せない)
 #   2. 代わりの組 (memory の「root の make test が重いときの組」): <base> からの差に Go の module (src/<m>/go.mod を持つ dir) の変更が 1 つ以上あり、
 #      module の外の差が文書だけで、<tree> に `test-lint`・`test-unused-excluding-tests`・`test-dupscan-gate` と、要る module ごとの `module:src/<m>` が全部ある → 検査済み。
 #      test-runtime の中で Go を動かすテスト (tests/glogx/・tests/pro-con/ の e2e など) はこの組では回らない (make test でだけ見る。memory が許した組の射程)
@@ -101,6 +103,11 @@ trees_with() {
   [ -f "$log" ] || return 0
   awk -F'\t' -v l="$1" '$2 == l { print $1 }' "$log" | tail -r | awk '!seen[$0]++'
 }
+# trees_scoped: 起点を問わず、test-scope の記録の木を新しい順に重複なく出す
+trees_scoped() {
+  [ -f "$log" ] || return 0
+  awk -F'\t' '$2 ~ /^test-scope:/ { print $1 }' "$log" | tail -r | awk '!seen[$0]++'
+}
 has() { [ -f "$log" ] && awk -F'\t' -v t="$1" -v l="$2" '$1 == t && $2 == l { f = 1 } END { exit !f }' "$log"; }
 
 # changed_files <from> <to>: 差のファイル (rename は旧と新の両方。日本語のパスをクォートしない)
@@ -163,6 +170,17 @@ doc_only() {
   files=$(changed_files "$1" "$2" 2>/dev/null) || return 1
   [ -z "$files" ] && return 0
   ! grep -qvE "$DOC_RE" <<<"$files"
+}
+
+# scope_ok <tree> <base>: <tree> に、<base> と同じか文書だけが違う起点からの test-scope の記録があるか
+scope_ok() {
+  local b
+  [ -f "$log" ] || return 1
+  while IFS= read -r b; do
+    git cat-file -e "$b^{tree}" 2>/dev/null || continue
+    if doc_only "$b" "$2"; then return 0; fi
+  done < <(awk -F'\t' -v t="$1" '$1 == t && sub(/^test-scope:/, "", $2) && !seen[$2]++ { print $2 }' "$log")
+  return 1
 }
 
 case "${1:-}" in
@@ -261,8 +279,8 @@ case "${1:-}" in
     git cat-file -e "$tree^{tree}" 2>/dev/null || die "木が無い: $tree"
     git cat-file -e "$base^{tree}" 2>/dev/null || die "基点が無い: $base"
     if has "$tree" test; then echo "検査済み: 全部のテストが緑だった木"; exit 0; fi
-    scope="test-scope:$(git rev-parse -q --verify "$base^{tree}")"
-    if has "$tree" "$scope"; then echo "検査済み: 分岐点からの差に関係するテストが緑だった木"; exit 0; fi
+    if [ "$(git rev-parse "$tree^{tree}")" = "$(git rev-parse "$base^{tree}")" ]; then echo "検査済み: 分岐点の木と同じ (差が無い)"; exit 0; fi
+    if scope_ok "$tree" "$base"; then echo "検査済み: 分岐点からの差に関係するテストが緑だった木"; exit 0; fi
     if alt_ok "$tree" "$base"; then echo "検査済み: 代わりの組 (test-lint・test-unused-excluding-tests・test-dupscan-gate・変えた module とそれを使う module) が緑だった木"; exit 0; fi
     # 緑の記録のある木との差が文書だけか。新しい順に 50 本まで見る (記録の木は gc で消えうるので、読めないものは飛ばす)
     n=0
@@ -270,11 +288,11 @@ case "${1:-}" in
       [ -n "$r" ] || continue
       n=$((n + 1)); [ "$n" -le 50 ] || break
       git cat-file -e "$r^{tree}" 2>/dev/null || continue
-      if { has "$r" test || has "$r" "$scope" || alt_ok "$r" "$base"; } && doc_only "$r" "$tree"; then
+      if { has "$r" test || scope_ok "$r" "$base" || alt_ok "$r" "$base"; } && doc_only "$r" "$tree"; then
         echo "検査済み: 緑だった木 (${r:0:9}) との差が文書だけ"
         exit 0
       fi
-    done < <({ trees_with test; trees_with "$scope"; trees_with test-lint; } | awk '!seen[$0]++')
+    done < <({ trees_with test; trees_scoped; trees_with test-lint; } | awk '!seen[$0]++')
     last=$(trees_with test | while IFS= read -r r; do git cat-file -e "$r^{tree}" 2>/dev/null && { echo "$r"; break; }; done)
     if [ -n "$last" ]; then
       echo "未検査: 最後に検査が緑だった木 (${last:0:9}) との差 (文書だけではない):"

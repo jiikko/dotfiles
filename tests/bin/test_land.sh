@@ -47,6 +47,7 @@ setup() {
 verified() { (cd "$work/$1/wt" && "$ROOT_DIR/scripts/verified_trees.sh" run test -- true); }
 # advance <name> <file> <中身>: 別のセッションが origin を先へ進める
 advance() {
+  mkdir -p "$(dirname "$work/$1/other/$2")"
   printf '%s\n' "$3" >"$work/$1/other/$2"
   git -C "$work/$1/other" add "$2" && git -C "$work/$1/other" commit -qm "other $2"
   git -C "$work/$1/other" push -q origin HEAD:master
@@ -623,6 +624,24 @@ setup vt_scope_base
 vscoped vt_scope_base 'printf "test-scope:%s\t%s\n" "$(git rev-parse "HEAD^{tree}")" "$("$VT" tree)" >"$VERIFIED_TREES_RECORD"'
 land_raw vt_scope_base
 expect_rc "起点が分岐点と違う部分の記録では止まる" vt_scope_base 1
+# rebase で分岐点が動いても、起点どうしの差が文書だけなら数える (issues だけの commit は頻繁に入る)
+setup vt_scope_rebase
+vscoped vt_scope_rebase "$scope_line"
+advance vt_scope_rebase issues/9-theirs.md theirs
+git -C "$work/vt_scope_rebase/wt" fetch -q origin && git -C "$work/vt_scope_rebase/wt" rebase -q origin/master
+land_raw vt_scope_rebase
+expect_rc "文書だけの commit へ rebase した後も、部分の記録で通る" vt_scope_rebase 0
+setup vt_scope_rebase_sh
+vscoped vt_scope_rebase_sh "$scope_line"
+advance vt_scope_rebase_sh theirs.sh theirs
+git -C "$work/vt_scope_rebase_sh/wt" fetch -q origin && git -C "$work/vt_scope_rebase_sh/wt" rebase -q origin/master
+land_raw vt_scope_rebase_sh
+expect_rc "文書でない commit へ rebase した後は止まる" vt_scope_rebase_sh 1
+# 差し引き 0 の commit (変えて戻した) は、差が空なので記録が無くても通る
+setup vt_scope_zero
+git -C "$work/vt_scope_zero/wt" revert --no-edit HEAD >/dev/null
+land_raw vt_scope_zero
+expect_rc "分岐点と同じ木は記録が無くても通る" vt_scope_zero 0
 # cmd が書かなかった run (差が空・全部 skip) は記録しない
 setup vt_scope_none
 vscoped vt_scope_none 'true'

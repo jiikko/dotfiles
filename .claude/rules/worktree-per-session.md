@@ -13,7 +13,7 @@
   fetch・rebase・`push origin HEAD:master`・自分の commit が origin に入ったかの確認・本体の pull・worktree の削除を、前段の結果を見てから順に行い、
   止まったら止まった段と rc を出して worktree を残す (段と rc は `bin/land --help`)。手で組まない。`cp` でファイルを戻さない
   - push の前に、自分の commit の木を最後に緑で終わった `make test` (か `make test-full`・代わりの組) が見ていたかを照合し、見ていなければ止まる (文書だけの差は通す。回さずに出すなら `--untested '<理由>'`)。
-    `make test` は差に関係するテストだけを回す。その記録は、起点が origin との分岐点と同じ木のときだけ数えるので、回した後に rebase したら回し直す
+    `make test` は差に関係するテストだけを回す。その記録は、起点と、origin との分岐点の差が文書 (issues/ の md) だけのときに限って数えるので、ほかの commit へ rebase したら回し直す
   - **`--untested` の理由が master の木でも赤い検査 (他のセッションにも当たる赤) なら、その赤の issue を理由に番号で書く**。open の issue が無ければ起こして push してから打つ
     (報告に書くだけだと、セッションごとに同じ赤を帰属し直し、全員が `--untested` で通して照合が働かなくなる。retro 1155 / issue 1156)
 - **push して `~/dotfiles` へ pull し、worktree を消すまでが担当範囲** (下節)。`bin/land` が rc=4 で止まったら、出力を見て残りを手で行う。

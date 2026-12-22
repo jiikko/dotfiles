@@ -254,6 +254,22 @@ scope "$F" --paths src/m3/main.go
 why "workflow の無い module は切り替える" full "src_m3.yml"
 scope "$F" --paths src/new.go
 why "src/ 直下のファイルは切り替える" full "src/ 直下"
+scope "$F" --paths src/INDEX.md
+no_kind "src/ 直下の文書では切り替えない" full
+
+echo "[ほかのテストから使われるテスト]"
+t tests/misc/test_used.sh 'echo used'
+t tests/misc/test_user.sh 'sh "$(dirname "$0")/test_used.sh"'
+t tests/misc/test_mention.sh '# この形は test_used.sh が見る'
+scope "$F" --paths tests/misc/test_used.sh
+has "変えたテストを回す" test tests/misc/test_used.sh
+has "変えたテストを起こすテストも回す" test tests/misc/test_user.sh
+hasnt "コメントで名前を挙げただけのテストは回さない" test tests/misc/test_mention.sh
+rm "$F/tests/misc/test_used.sh"
+scope "$F" --paths tests/misc/test_used.sh
+has "消したテストを起こしていたテストを回す" test tests/misc/test_user.sh
+hasnt "消したテスト自身は選ばない" test tests/misc/test_used.sh
+rm "$F/tests/misc/test_user.sh" "$F/tests/misc/test_mention.sh"
 
 echo "[全部に切り替える共通の部品]"
 for p in Makefile tests/lib/helper.sh bin/lib/new.sh .github/actions/x/action.yml scripts/test_scope.py scripts/verified_trees.sh; do

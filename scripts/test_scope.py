@@ -24,6 +24,7 @@
 
 選び方:
   - テストの本文が名指すファイル (basename の一致)。変えた道具を呼ぶ道具までを 1 段辿る (Makefile・setup.sh・_zshrc・_tmux.conf・_claude/settings.json は辿らない)
+    変えた・消したテストを、コメントでない行で名指すほかのテストも引く (fixture で起こす・中身を grep するテスト)。
     消したファイル (rename の旧パスを含む) も同じに引く。文書 (.md) は basename でなく、repo の root からのパスをコメントでない行に書いたテストを引く
   - ディレクトリを数え上げるテスト (コメントでない行で、中のファイルを名指さずに参照する) は、その中のファイルが変わったら回す。
     変数の下の dir (`$X/bin`) は、変数が自分の置き場から代入したもの (`$0`・BASH_SOURCE・--show-toplevel と、それを使って代入した変数) の
@@ -41,7 +42,7 @@
     _tmux.conf と、それが読み込みのときに起こす script (if-shell・run-shell の行) → tests/tmux 全部と _tmux.conf を名指すテスト
   - 削除 (rename の旧パスを含む) → 加えて tests/issues 全部
   - 全部に切り替える: 共通の部品 (Makefile・make/・tests/lib/・bin/lib/・.github/actions/・runner と gate の道具・この道具。symlink は実体のパスでも照らす)・
-    src/ 直下のファイル・名指すテストが 1 本も無い道具・起点を決められないとき
+    src/ 直下のファイル (文書を除く)・名指すテストが 1 本も無い道具・起点を決められないとき
 
 読まないもの: テストがパスを変数で組んで読むファイル (宣言で補う)・2 段以上の呼び出し (zshlib は丸ごとで補う)・
   src/<m> を読む道具 (shim 以外) を名指すテスト・PATH から素の名前で起こす shim。
@@ -219,6 +220,12 @@ class Repo:
             pat = re.compile(r"(?:\$\{?\w+\}?\"?/|(?<![\w./\-]))" + re.escape(path) + r"(?![\w.\-/])")
         return {t for t in self.tests if pat.search(self.code[t])}
 
+    def using(self, path):
+        """path (テスト) の名前を、コメントでない行に書いているほかのテスト (fixture で起こす・中身を grep する)。
+        コメントは数えない: テストどうしは「〜は test_x.sh が見る」と名前を挙げ合うので、数えると関係の無いテストまで選ぶ。"""
+        pat = re.compile(r"(?<![\w.\-])" + re.escape(os.path.basename(path)) + r"(?![\w.\-])")
+        return {t for t in self.tests if t != path and pat.search(self.code[t])}
+
     def graphed(self, path):
         """名指しで引く対象か (今あるファイルと、消したファイル)。"""
         if path in self.candset:
@@ -388,7 +395,9 @@ def select(repo, changes):
             seg = p.split("/")[1]
             if "/" not in p[4:]:
                 pick(repo.naming(p, 0), "%s を名指すテスト" % p)
-                if not handled:
+                if not handled and p.endswith(".md"):
+                    plan.add("notest", p, "文書 (索引の照合は test-lint が毎回見る)")
+                elif not handled:
                     switch("src/ 直下のファイル: %s" % p)
             elif seg not in repo.modules:
                 switch("module でない src/ の dir: %s" % p)
@@ -412,6 +421,7 @@ def select(repo, changes):
             if is_test(p) or (os.path.basename(p).startswith("test_") and p.endswith(".sh")):
                 if p in repo.files:
                     pick([p], "変えたテスト")
+                pick(repo.using(p), "%s を使うテスト" % p)
                 continue
             got = repo.naming(p, 1)
             top = "/".join(p.split("/")[:2])

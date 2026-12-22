@@ -77,7 +77,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 ## 何をいつ回すか
 
 - **普段回すのは `make test`**。差に関係するテスト・Go の module と、毎回の `test-lint`・`test-syntax` を回し、選んだものと理由を先頭に出す
-  (先に読むだけなら `scripts/test_scope.py`)。緑なら `bin/land` の照合に使う記録が残る (起点が origin との分岐点と同じ木のときだけ数える。rebase したら回し直す)
+  (先に読むだけなら `scripts/test_scope.py`)。緑なら `bin/land` の照合に使う記録が残る (起点と origin との分岐点の差が文書だけのときに限って数える。ほかの commit へ rebase したら回し直す)
   - 共通の部品 (Makefile・`make/`・`tests/lib/`・`bin/lib/`・`devtool/lib/` など) を変えた差と、名指すテストが 1 本も無い道具を変えた差では、理由を出して全部に切り替わる
   - **全部を回すのは `make test-full`** (上の所要の表の `make test` は、この全部の run の値)。push の後の CI は全部を回す
   - 選び方は近似で、選び漏れは CI の赤で分かる (名指さずに読むファイル・利用側の module の shell のテストなど。読まないものは `scripts/test_scope.py --help`)
