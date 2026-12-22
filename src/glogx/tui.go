@@ -138,7 +138,7 @@ type browseModel struct {
 	ciPolling          bool            // ciPollMsg の自己更新チェーンが 1 本生きているか (single-flight)
 	ciPollFails        int             // 続けて失敗した ciPoll の回数 (次の間隔を延ばす。ciPollDelay)
 	ciPollInFlight     bool            // ciPoll の再取得が in-flight (同一 SHA への GraphQL 並行を避ける)
-	ciPollGen          int             // ciPollMsg の世代 (reloadAfterPull で進めて残タイマーを無効化)
+	ciPollGen          int             // ciPollMsg の世代 (読み直しと、失敗からの回復で進めて残タイマーを無効化)
 	lastWarning        string          // w でコピーする直近の警告/エラー文字列 (トーストが消えても保持。issue 026)
 	tmuxPrefix         string          // tmux prefix の bubbletea 表記 (例 "ctrl+t")。"" = tmux 外/不明で機能オフ
 	scratchClient      string          // glogx を開いた tmux クライアント (scratch セッションに居るときだけ。"" = scratch の外)

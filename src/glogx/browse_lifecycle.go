@@ -282,7 +282,7 @@ func (m *browseModel) holdQuitForStage() bool {
 		return false
 	}
 	m.stageQuitUntil = now.Add(stageQuitWindow)
-	m.toast.Show("stage の途中です。もう一度押すと、stage を待たずに終了します", false)
+	m.toast.Show("stage の途中です。5 秒以内にもう一度押すと、stage を待たずに終了します", false)
 	return true
 }
 
