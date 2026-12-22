@@ -16,7 +16,7 @@ dotfiles の `_claude/settings.json` の PreToolUse hook が、**どの repo で
 
 | コマンド | 並ぶ形 | 並ばない形 |
 |---|---|---|
-| `make` / `gmake` | target が `test` / `lint` / `test-*` / `lint-*` | `-n` / `-q` / `-p` / `-t` / `--help` などの何もしない呼び方、それ以外の target (`make build` など) |
+| `make` / `gmake` | target が `test` / `lint` / `test-*` / `lint-*` | `-n` / `-q` / `-p` / `-t` / `--help` などの何もしない呼び方、それ以外の target (`make build` など)、repo が `.serial-run-self-serialized` で宣言した target (dotfiles は数秒で終わる lint。書き方は `src/serialrun/README.md`) |
 | `go test` | `go test …` / `go -C dir test …` | `go test -h`、`go build` など test 以外 |
 | `swift` | `swift build` / `swift test` | help、`--show-bin-path` / `--show-codecov-path` / `--version` などの情報表示、`swift run` / `swift package` |
 | `xcodebuild` | build / test など | `-version` / `-list` / `-showBuildSettings` / `-showTestPlans` / `-find-executable` などの情報表示 |

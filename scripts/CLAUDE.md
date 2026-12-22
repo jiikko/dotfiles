@@ -66,6 +66,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 
 `make test-lint` から回る発見式の検査。新設したら **Makefile の `.PHONY` と集約 target の両方**へ
 配線し、**集約経路から実際に出力が出ること**を確認する (`~/.claude/rules/verify-execution-not-just-exit-code.md`)。
+単独で測って 5 秒以内なら、root の `.serial-run-self-serialized` にも target を 1 行足す (足さないと、単独で打ったときに他のセッションの `make test` の後ろに並ぶ)。
 どれも「0 件 = 対象が見つからない」を失敗にし、例外は行内マーカーで理由つきに逃がす。
 
 | スクリプト | 落とすもの | 例外マーカー |
