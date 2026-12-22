@@ -34,8 +34,27 @@ shellcheck・zsh の構文検査・`test-lint` のような、ファイルごと
 ## 進捗
 
 - [x] 宣言 (`.serial-run-self-serialized`)・文言・README・`docs/tools/serial-run.md`・`scripts/CLAUDE.md`
-- [x] 宣言が軽い形のままかを見るテスト (`tests/selftest/test_light_lint_targets.sh`)。変異 6 本 (prerequisite を足す・recipe に別の make を足す・`test-lint` から外す・改名・重い target を宣言・宣言を空にする) で赤を確かめた
+- [x] 宣言が軽い形のままかを見るテスト (`tests/selftest/test_light_lint_targets.sh`)
 - [x] 別の `make test` が走っている列で実際に打つ (2026-12-22): `serial-run -- make test-cd-rc` は待たずに 6.7 秒 (serial-run のビルド込み) で終わり、宣言していない `make test-trigger-log-writers` は待ちに入った
 - [x] `src/serialrun` の lint と Go のテスト (rc=0)
-- [ ] 敵対的レビュー
+- [x] 敵対的レビュー (下の節)
 - [ ] `make test`・`make test-self`・land
+
+## レビューの結果 (2026-12-22、opus の敵対的レビュー 1 周。P1 なし・P2 3 件・P3 6 件)
+
+15 本の script は 1 本ずつ読んで実行し、作業ツリー・指紋・検査済みの木の記録を変えるものは無かった。書くのは一時ファイルと、`test-instruction-budget` の `~/.cache` のキャッシュだけ。
+
+直したもの:
+- 宣言のテストの素通り。末尾に改行の無い宣言の最後の行を読まない / 空行・コメントを挟んだ recipe、複数 target の規則、変数の target、include 先で足した重い処理を見ない。
+  Makefile を字面で読むのをやめ、`make -pq` が出す規則の一覧を見る形にした。レビューの案の `make -n` は、`+` の付いた行を本当に走らせるので採らない
+- 測って列に残した 2 本 (`test-trigger-log-writers`・`test-go-packages-index`) を宣言しても緑だった。テストが名前で断る
+- 宣言のテストは `make test` に入っておらず、push の前に気づけない。`scripts/CLAUDE.md` に「足したら `make test-self`」と、`make -C` では並ぶことを書いた
+
+直さないもの:
+- `make <宣言した target> MAKEFILES=<別の Makefile>` と未追跡の `GNUmakefile` は、列の外で重い処理を走らせうる。わざと書かないと起きず、前からある仕組みの形なので、テストの「検出しない形」に書いた
+- 宣言した target を `&&` で並べると、待たないのに「順番待ちに入る」と知らせが出る。README に書いてある既知の形
+- `test-instruction-budget` はキャッシュが無いと GitHub への問い合わせで 24.6 秒かかった。待つだけで CPU は軽いので、列に入れない
+- 15 本を 1 回の make に並べると、全部が列の外で走る。1 本ずつが軽く、`test-lint` で足りるので縛らない
+- 宣言の行末のコメントや `./` をテストが断る。赤になるだけで、素通りではない
+
+未確認: 同じ worktree の `make test` と同時に走らせたときの偽の赤。
