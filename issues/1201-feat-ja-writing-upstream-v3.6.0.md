@@ -41,11 +41,11 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 - [x] 6. `lint/` (`pausecomma/`・calque・slide_comma・ai_phrase・種類の表・ヘルプ)
 - [x] 7. `diff/` (本家の関数のまとまりごとに commit する予定だったが、まとまりどうしが同じ出力に出て途中では記録と合わないので 1 つの commit にした)
 - [x] 8. `check/` と hook (ロックは Go では `syscall.Flock`。Windows の枝は対象外 (dotfiles は macOS だけ) なので写さない)
-- [ ] 9. 全体の検査: `make -C src/ja-writing lint test`・変異で新しいテストの赤を見る・本家との所要の比べ (`bench/`。大きい文書で本家より遅くなっていないか)
+- [x] 9. 全体の検査: `make -C src/ja-writing lint test`・変異で新しいテストの赤を見る・本家との所要の比べ (`bench/`。大きい文書で本家より遅くなっていないか)
 - [x] 10. dotfiles への影響: `ja-textlint` と `ja-textlint-on-edit.sh` の知らせが dotfiles の文書でどれだけ増えるかを新旧のバイナリで数え、増えた当たりを読んで `words/` か `jw_rules` を調整する
 - [x] 11. skill `ja-writing` の規範: 本家の `references/`・`SKILL.md` の差分を読み、足すものと足さないもの (理由つき) を下の表に書く
 - [x] 12. 文書: `src/ja-writing/README.md` (バージョン・件数・揃わない範囲)・次に上げるときの手順
-- [ ] 13. 敵対的レビュー (このマシンでは codex を指示なしに使わないので opus のサブエージェント) と、指摘の対応
+- [x] 13. 敵対的レビュー (このマシンでは codex を指示なしに使わないので opus のサブエージェント) と、指摘の対応
 - [ ] 14. root の `make test` → `bin/land` → CI の確認
 
 ## 気をつけること
@@ -57,8 +57,8 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 
 ## 受け入れ条件
 
-- [ ] 本家 v3.6.0 で作った記録の全件と、Go の出力・rc が一致する (揃わない範囲は README の表にあるものだけ)
-- [ ] 足した検出が、記録の case で「当たる」「当たらない」の両方を通っている
+- [x] 本家 v3.6.0 で作った記録の全件と、Go の出力・rc が一致する (揃わない範囲は README の表にあるものだけ)
+- [x] 足した検出が、記録の case で「当たる」「当たらない」の両方を通っている
 - [x] 所要が本家より遅いケースが無い (epic 1072 の終わりの状態を保つ。遅ければ値と理由を書く)
 - [x] dotfiles の文書での知らせの増減を数え、増えた分の扱いを決めている
 - [ ] CI が緑
@@ -101,6 +101,8 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 - 2026-12-22: 整合チェック 2 回目 (skill の中の矛盾。opus)。P2 3 件・P3 5 件を全部採った。条件の句の位置が規範 1 と 4 で逆・rc 0 が証拠になると読める規範があった・✓ の例が「情報を足さない」に反していた、など
 - 2026-12-22: 整合チェック 3 回目 (初めて使う人として 3 つの作業を通す。sonnet)。5 件を全部採り、説明を足した: diff が作業フォルダの外のファイルを断る・常体の「である」が error になる・help の名前が本家のまま・
   新しく書くときに事実を確かめる段が無い・語を拾う規則の範囲。textlint の設定と、本家に揃えた help の表示は変えていない
+- 2026-12-22: root の `make test`。1 回目は dupscan gate だけが赤 (hook の case の Stop の写し。`hookStop` に寄せた)、2 回目は全部緑。
+  `bin/skill-eval ja-writing` は最初 1/2 で、規範 10 に「先に書いてある方をその位置に残す」を足した後は 5 回ずつで 2/2
 
 ## dotfiles の文書での知らせの増減
 
