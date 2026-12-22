@@ -110,6 +110,9 @@ func TestCIPollBacksOffWhileFailing(t *testing.T) {
 	m.Update(ciPollMsg{gen: m.ciPollGen})
 	stale := m.ciPollGen
 	m.Update(ciPollResultMsg{gen: m.ciPollGen, batch: gitdata.EmptyBatch()})
+	if last := got[len(got)-1]; last != ciPollInterval {
+		t.Errorf("成功した直後の予約 = %v, want その場で %v に張り直す", last, ciPollInterval)
+	}
 	m.Update(ciPollMsg{gen: stale}) // 延ばした間隔で予約済みだった分は、届いても次を張らない
 	want := []time.Duration{
 		ciPollInterval, ciPollInterval, 6 * time.Second, 12 * time.Second, 24 * time.Second, ciPollMaxInterval, ciPollMaxInterval,
