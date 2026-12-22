@@ -31,7 +31,7 @@
   commit して「統合はお任せ」で止めない。`git push origin HEAD:<元のブランチ>` が non-fast-forward で弾かれたら
   worktree 内で `git fetch` + rebase して検証をやり直し、push し直す
 - **worktree を残さない**。push の rc と、自分の commit が remote の ref に載ったことを確かめてから `git worktree remove` する (rc=0 でも空振りがある。`commit-with-pathspec.md`。確かめずに消すと未 push の commit を失う)。
-  本体の checkout が同じブランチなら、そちらも追い付かせる (repo が手順を定めていればそれに従う。無ければ `git -C <本体> fetch` の後に `git -C <本体> rebase`。`pull --rebase` は別の fetch と重なると止まる)
+  本体の checkout が同じブランチなら、そちらも追い付かせる (repo が手順を定めていればそれに従う。無ければ `git -C <本体> fetch && git -C <本体> rebase`。`pull --rebase` は別の fetch と重なると止まる)
 - 共有 working tree に留まるなら `commit-with-pathspec.md` に従う。書き込み権限のエージェントを 2 体以上並行させるときは `parallel-write-agents-need-worktree-isolation.md`
 
 ## 他セッションからの問い合わせに答えるとき

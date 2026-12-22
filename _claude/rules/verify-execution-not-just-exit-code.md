@@ -17,7 +17,7 @@
     (上の「取り込んだら回し直す」の例外。触れるかはファイルではなくモジュール・パッケージの単位で数える。別のファイルでも共有の API・設定を通じて影響する。
     数えずに省かない)
   - **手元の検査が CI より狭い範囲しか回さないと知っている変更 (scope の切り替え・`-run` の絞り込み) では、push の後に CI の結果を待ってから次の push・完了報告へ進む**。
-    待たないなら CI の範囲を手元で 1 回回す。repo の rule が CI の確認を後回しにしてよいと決めていれば (dotfiles の `use-ci-log-for-ci-inspection.md`)、次の push は待たずに重ねてよく、完了報告の前に CI を見る
+    待たないなら CI の範囲を手元で 1 回回す。repo の入口が差から検査を選ぶ分の狭さ (dotfiles の `make test`) だけなら、次の push は待たずに重ねてよく、完了報告の前に CI を見る (dotfiles の `use-ci-log-for-ci-inspection.md`)
   - **手元の検査のログに skip / fallback の行 (`not found; skipping` / `falling back to`) が出ていたら、「狭いと知っている」状態に数える**。
     緑を読む前にその行を探す
 - **パイプの終端の status を見ない** (`cmd | tail` の `$?` は `tail` の status)。`set -o pipefail` を使うか、リダイレクトしてから rc を取る
