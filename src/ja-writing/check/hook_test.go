@@ -44,10 +44,15 @@ func TestHookDeadlineInsideLockReleasesLockAndLogsTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items := record.Field("log").([]pyjson.Value)
-	if last := items[len(items)-1].(*pyjson.Object); last.Field("event") != "PreToolUse" || last.Field("result") != "timeout" {
+	if last := lastLogItem(record); last.Field("event") != "PreToolUse" || last.Field("result") != "timeout" {
 		t.Fatalf("登録の log の最後 = %v", last)
 	}
+}
+
+// lastLogItem は登録の log の最後の 1 件。
+func lastLogItem(entry *pyjson.Object) *pyjson.Object {
+	items := entry.Field("log").([]pyjson.Value)
+	return items[len(items)-1].(*pyjson.Object)
 }
 
 // 締め切りの後に待つ秒数は hookUnwind から取る (ホストの上限から決めた値で待つ配線)。待ちを短くすると、処理がロックを放す前に返る。

@@ -37,6 +37,9 @@ func (h *hookRun) cancelled() {
 // hookInLock はロックを持った処理の繰り返しの頭で呼ぶ差し込み口 (テストが、ロックを持ったまま締め切りを迎える場面を作る)。
 var hookInLock = func(context.Context) {}
 
+// hookVerified は stop の照合が通った直後に呼ぶ差し込み口 (テストが、照合の後に最終稿が書き換わる場面を作る)。
+var hookVerified = func() {}
+
 // words は _process の words (案内する run のコマンドに付ける語の一覧の引数。初めて要るときに 1 回だけ決める)。
 func (h *hookRun) words() string {
 	h.wordsOnce.Do(func() { h.wordsArgs = h.wordsArguments() })
@@ -486,6 +489,7 @@ func (h *hookRun) stop(state string, entry *pyjson.Object, session string) *pyjs
 		}
 		v := must(VerifyQuick(h.quietEnv(), "yomiyasu_hook.py", state, final, nil, strPtr(pyops.Str(pyops.Index(current, "run_id"))), strPtr(pyops.Str(pyops.Index(current, "created_at")))))
 		if pyops.Equal(v.Field("status"), "executed") {
+			hookVerified()
 			// verify が読んだ後に最終稿が書き換わったら、照合した本文のハッシュで checked を残さない (読み直した後、登録を書くまでの書き換えは防げない)
 			if !hookIsFile(*final) {
 				h.log(current, "final_missing", nil)
