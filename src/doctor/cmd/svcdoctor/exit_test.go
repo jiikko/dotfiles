@@ -92,7 +92,15 @@ func TestSvcEmitCountsSanitizerDropsAsUndiagnosed(t *testing.T) {
 	if got := emit(rep, true, &out, &errBuf); got != exitcode.Undiagnosed {
 		t.Errorf("-json で落とした対象があるのに rc=%d (want %d)", got, exitcode.Undiagnosed)
 	}
-	if s := errBuf.String(); !strings.Contains(s, "制御文字") || strings.Count(s, "\n") != 1 {
+	// JSON に現れる失敗は stderr に重ねない。JSON は無害化する前の Finding を持つ
+	out.Reset()
+	errBuf.Reset()
+	rep.DirErrs = []string{"元からある失敗"}
+	emit(rep, true, &out, &errBuf)
+	if s := errBuf.String(); !strings.HasPrefix(s, "svcdoctor: ") || !strings.Contains(s, "制御文字") || strings.Count(s, "\n") != 1 {
 		t.Errorf("-json の rc=2 の理由が stderr に 1 行で出ていない: %q", s)
+	}
+	if s := out.String(); !strings.Contains(s, "元からある失敗") || !strings.Contains(s, `com.evil\u001b`) {
+		t.Errorf("-json が無害化する前の結果を出していない: %q", s)
 	}
 }
