@@ -1,7 +1,5 @@
 # 1203 (bug): cleanup-tmp-dir の「数えて見せるだけの置き場」の集計が xcrun simctl で止まり、後ろの行 (.build の合計) が出ない
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-22〜）
-
 起票日: 2026-12-22
 
 ## 概要
@@ -58,5 +56,29 @@ skill `cleanup-tmp-dir` の「数えて見せるだけの置き場」の集計 (
 
 ## 進捗
 
-- [ ] skill の集計の simctl に上限を付ける
-- [ ] CoreSimulator が応答しない状態で集計が最後の行まで出ることを確かめる
+- [x] skill の集計の simctl に上限 (`runtimeout 30`) を付け、出力をファイルに取って rc を先に見る形にした。rc が 0 以外なら「測れない」と理由を書いて次の段へ進む
+- [x] simctl が応答しない状態で、集計が最後の行 (`.build` の合計) まで出ることを確かめた (2026-12-22)。
+  SKILL.md の集計をそのまま取り出し、小さな HOME と偽の `xcrun` で回した
+
+  | xcrun の状態 | simulator の行 | 最後の行まで |
+  |---|---|---|
+  | 返らない (`sleep 300`) | 測れない (simctl が 30 秒で返らない) | 出た (全体で 30 秒) |
+  | 2 台を返す | 2 台 | 出た |
+  | 0 台を返す | 0 台 | 出た |
+  | rc=2 で落ちる | 測れない (simctl を呼べない rc=2) | 出た |
+
+- 本物の simctl が時間切れになる状態では確かめていない。この日の夜は `xcode-select -p` が `/Library/Developer/CommandLineTools` で、simctl が見つからず rc=72 だった
+  (集計は「測れない (simctl を呼べない rc=72)」と書いて最後まで出た。前の形ならこれも「0 台」と出る)
+- [x] skill の整合チェックを観点を変えて 3 回 (2026-12-23。sonnet 1 体ずつ。①skill の中 ②skill の外 ③使う人の目)。差分への指摘 5 件は全部直した:
+  diskdoctor の simulator の行との関係が曖昧 / 大きさと台数を書く欄が決まっていない / `runtimeout` 自身の失敗も「simctl が rc=N」と出る / 30 秒が別に持つ値だと書いていない / 返らない・呼べないときの片付け方の案内。
+  直した後に、返らない (30 秒)・0 台の 2 通りで集計を回し直し、最後の行まで出た
+- [x] `bin/skill-eval cleanup-tmp-dir` (2026-12-23)。5 ケースのうち 4 つは合格。`offers-targets` は不合格だが、変更の前からで、この変更の退行ではない
+  (3 回ずつ: 変更前 0.25・0.25・0.25、変更後 0.5・0.5・0.5)
+
+## 範囲外で見つけたもの (直していない。どれも変更の前からある)
+
+- `offers-targets` の評価: 最後の応答に Apple container・Preferences の語が出ない。skill の退行か、評価で Bash を許可していないために手順 3 まで進まないのかは未確認
+- 手順 3: 対象が 5 つで worktree か Preferences の片方だけのとき、2 問目の選択肢が 1 つになる (AskUserQuestion は 2 つ以上要る)
+- worktree の節は prunable の path を見せて承認を取ると書くが、手順 5 は容量の大きい順に 20 件までしか見せない (prunable は実体が無く末尾になる)
+- 根拠ありの形の空の plist が 0 件のときの扱いと、`unique` のある `ask` だけのときの質問が決まっていない
+- diskdoctor の rc 2 の理由が JSON に現れない場合がある、という指摘 (名前に制御文字を含む対象。`src/doctor/cmd/diskdoctor/main.go` の `emit`)。再現していない

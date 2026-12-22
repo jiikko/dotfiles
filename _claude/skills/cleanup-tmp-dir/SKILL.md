@@ -253,14 +253,26 @@ cd ~ || exit 2
 size() { if [ -e "$1" ]; then printf "%s\t%s\n" "$(du -sh "$1" | cut -f1)" "$1"; else printf "無い\t%s\n" "$1"; fi; }
 for p in .Trash .claude/projects .codex/sessions Library/Developer/CoreSimulator/Devices; do size "$p"; done
 set -- .Trash/tmpclean-*; if [ -e "$1" ]; then printf "%s\tうち tmpclean が移した分 (%d 個)\n" "$(du -shc "$@" | tail -1 | cut -f1)" "$#"; else printf "無い\tうち tmpclean が移した分\n"; fi
-if command -v xcrun >/dev/null; then printf "%s 台\t使えない simulator の device (一覧を読むだけ)\n" "$(xcrun simctl list devices unavailable | grep -cE "\([0-9A-F-]{36}\)")"; else printf "測れない\txcrun が無い\n"; fi
+if command -v xcrun >/dev/null; then
+  runtimeout 30 xcrun simctl list devices unavailable > <D>/simctl-unavailable.txt; rc=$?
+  case $rc in
+    0) printf "%s 台\t使えない simulator の device (一覧を読むだけ)\n" "$(grep -cE "\([0-9A-F-]{36}\)" <D>/simctl-unavailable.txt)" ;;
+    124) printf "測れない\t使えない simulator の device (simctl が 30 秒で返らない)\n" ;;
+    *) printf "測れない\t使えない simulator の device (simctl を呼べない rc=%s)\n" "$rc" ;;
+  esac
+else printf "測れない\t使えない simulator の device (xcrun が無い)\n"; fi
 if [ -d src ]; then find src -maxdepth 10 \( -name node_modules -o -name .git \) -prune -o -name .build -type d -prune -exec du -sk {} + | sort -rn | awk "{s+=\$1} NR<=5{printf \"%d MB\t%s\n\",\$1/1024,\$2} END{printf \"%d MB\t~/src の下の .build の合計 (%d 個)\n\",s/1024,NR}"; else printf "無い\t~/src\n"; fi
 ' > <D>/others-before.txt 2> <D>/others-before.err
 ```
 
-- 1 分ほどかかる。表の大きさの列は `others-before.txt` の行から取る
+- 1 分ほどかかる (simctl が返らないと 30 秒延びる)。Bash の `timeout` を 5 分にして打つ。下の表に「大きさ」の列を足し、`others-before.txt` の行から埋める。
+  simulator の行の「大きさ」には、`Devices` 全体の大きさと使えない台数の 2 つを並べる
 - `others-before.err` に `Permission denied` があれば、その置き場は読めた分だけを数えていて小さく出る (端末にフルディスクアクセスが無いとゴミ箱が読めない)。表にそう書く。
   測っている間に消えた worktree の `No such file or directory` は無視してよい
+- 使えない simulator の行が「測れない」なら、台数の代わりに「測れない」と括弧の中の理由を表に書く (0 台と書かない)。`rc=` のときの原因は `others-before.err` にある。
+  30 秒は diskdoctor の上限 (`src/doctor/disk/run.go` の `cmdTimeout`) に合わせた値で、共有はしていない。
+  そのときは片付け方の `xcrun simctl delete unavailable` も同じ理由で失敗するので、「simctl が動くようになってから」と添える。
+  diskdoctor の simulator の entry が `failed` (`reason` が `context deadline exceeded` など) でも、この行は集計の結果のまま書く
 - ゴミ箱は全体と tmpclean の分を分けて表に出す
 
 | 置き場 | 自分で減るか | 片付け方 (ユーザーが打つ) | 消すと失うもの |
