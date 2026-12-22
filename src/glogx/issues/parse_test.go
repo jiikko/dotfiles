@@ -483,7 +483,7 @@ func TestScanExcludesMetaFiles(t *testing.T) {
 
 func TestScanRealRepoIssuesDirIfPresent(t *testing.T) {
 	// 実データでの smoke test (この repo の issues/)。内容に依存する断定はしない
-	dir := filepath.Join("..", "..", "..", "issues")
+	dir := filepath.Join("..", "..", "..", "issues") // outside-ref: allow 件数と拡張子だけを見る smoke で、issue を足す push のたびに glogx の CI を起こすほどの検査ではない
 	if _, err := os.Stat(dir); err != nil {
 		testenv.SkipEnv(t, "issues/ が無い")
 	}

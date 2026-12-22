@@ -64,6 +64,7 @@ Claude Code で package を探すときは [PACKAGES.md](PACKAGES.md) を引く�
 3. **`.github/workflows/src_<name>.yml` を作成**
    paths filter 付きの専用 workflow で lint / test を回す（プロジェクトに触れた push だけで起動）。
    paths には `src/<name>/**` に加えて、go.mod が replace で取り込む共有 module (`src/testwait` 等) の `src/<dir>/**` も入れる (無いと共有 module だけを直した push で起動しない。`test-go-project-lanes` = `scripts/check_go_project_lanes.sh` が落とす)
+   テストが module の外のファイルを `..` で読むなら、そのファイルも paths に入れる (`test-go-test-outside-refs` = `scripts/check_go_test_outside_refs.sh` が落とす。replace で取り込まない別の module を build するテストも同じ)
    🚨 paths filter 付き check を branch protection の **required check に登録しないこと**（非接触 PR では run が生成されず、check が永遠に pending になる）
 4. **すべての Go package に doc comment を置く**。非 `main` package は `Package <package 名> ...` で始め、先頭段落を 1 文にする。`main` package もコマンドの説明を 1 文で書く。`scripts/go_packages_index.sh` が doc comment を検査し、`src/PACKAGES.md` を生成する (package を足したら生成し直す)。
 

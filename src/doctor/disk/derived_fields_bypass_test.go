@@ -776,7 +776,7 @@ func TestDerivedFieldsGoThroughOwner(t *testing.T) {
 	}
 
 	// 本走査。所有者パッケージ (disk) 自身は射程外 (ヘッダの脅威モデル参照)。
-	root := filepath.Join("..", "..") // src/ (テストの cwd は src/doctor/disk)
+	root := filepath.Join("..", "..") // src/ (テストの cwd は src/doctor/disk)。outside-ref: allow 走査が届く module が paths に居ることは、このテストが下で workflow を読んで確かめる
 	// 🚨 **root からの相対で組むこと**。`filepath.Join("..","disk")` = "../disk" は
 	// WalkDir が渡してくる "../../doctor/disk" と一致せず、**この除外は一度も発火しなかった**。
 	// 今は package disk が自分を import しないので無害だが、

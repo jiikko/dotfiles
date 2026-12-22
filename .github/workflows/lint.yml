@@ -51,7 +51,7 @@ jobs:
       # 導入と検証は共有 action に集約
       - uses: ./.github/actions/ensure-toolchain
         with:
-          commands: zsh jq ruby yamllint
+          commands: zsh jq ruby yamllint python3
 
       # 静的解析の shellcheck はバージョンを固定してリリースバイナリで入れる。
       # apt (ubuntu 24.04) の 0.9 系だと、開発機 (brew = 0.11) と指摘が食い違い

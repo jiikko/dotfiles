@@ -56,7 +56,7 @@ type driver struct {
 
 func newDriver(t *testing.T) *driver {
 	t.Helper()
-	repo, err := filepath.Abs("../..")
+	repo, err := filepath.Abs("../..") // outside-ref: allow 読むのは下の bin/ と bin/lib/ の決まったファイルだけで、workflow の paths に 1 本ずつ書いてある
 	must(t, err)
 	exe, err := filepath.Abs("codex-events.test-bin")
 	must(t, err)

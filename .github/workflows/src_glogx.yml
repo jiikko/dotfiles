@@ -28,6 +28,9 @@ on:
       # issues/banner_test.go が module の外の CI 検査を実行して書式の一致を見る
       - tests/issues/test_next_claims_have_banner.sh
       - scripts/lib/claim_banner.awk
+      # tui_actions_test.go が popup の script と bind の本文を読んで、glogx が出す引数の形と突き合わせる
+      - scripts/tmux_scratch_popup.sh
+      - _tmux.conf
       # 🚨 色の単一ソース。internal/term/box_test.go の TestFrameBorderMatchesThemeYML が
       # term.AnsiFrameBorder と blink_magenta の一致を検査するが、この Go テストを CI で
       # 走らせるのはこの workflow だけ (tests.yml は test-src を含まない)。ここに
@@ -61,6 +64,9 @@ on:
       # issues/banner_test.go が module の外の CI 検査を実行して書式の一致を見る
       - tests/issues/test_next_claims_have_banner.sh
       - scripts/lib/claim_banner.awk
+      # tui_actions_test.go が popup の script と bind の本文を読んで、glogx が出す引数の形と突き合わせる
+      - scripts/tmux_scratch_popup.sh
+      - _tmux.conf
       # 🚨 色の単一ソース。internal/term/box_test.go の TestFrameBorderMatchesThemeYML が
       # term.AnsiFrameBorder と blink_magenta の一致を検査するが、この Go テストを CI で
       # 走らせるのはこの workflow だけ (tests.yml は test-src を含まない)。ここに

@@ -14,5 +14,6 @@
 . test-skip-exit-code
 . test-workflow-action-pins
 . test-go-project-lanes
+. test-go-test-outside-refs
 . test-devtool-boundary
 . test-skill-sparse-checkout
