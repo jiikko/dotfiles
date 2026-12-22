@@ -1,7 +1,5 @@
 # 1215 (perf): 本体の checkout で make を打つたびに `tmp/` の中まで YAML を探し、約 12 秒かかる
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-22〜）
-
 起票日: 2026-12-22
 
 ## 概要
@@ -22,4 +20,4 @@
 
 ## 進捗
 
-- [ ] 直して、一覧が同じことと所要を確かめる
+- [x] 直した。worktree で直す前後の一覧 75 本が一致し、本体の checkout での所要は 11.8 秒 → 0.09 秒 (2026-12-22、1 回ずつ)。中へ降りないことは `tests/selftest/test_enumerations_are_derived.sh` が見る

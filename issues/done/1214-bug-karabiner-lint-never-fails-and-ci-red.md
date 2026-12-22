@@ -1,7 +1,5 @@
 # 1214 (bug): Karabiner Lint が CI で赤いまま。`make test-karabiner` は設定に誤りがあっても成功する
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-22〜）
-
 起票日: 2026-12-22
 
 ## 概要
@@ -33,4 +31,4 @@
 ## 進捗
 
 - [x] script・Makefile・workflow・テスト (`make test`・`make test-self` は rc=0。わざと壊す確認 13 本は全部狙った検査が赤)
-- [ ] CI の Karabiner Lint が緑
+- [x] CI の Karabiner Lint が緑 (run 51015219292、commit `75c296c2b`、2026-12-22。Karabiner-Elements 17 の置き場で動いた)
