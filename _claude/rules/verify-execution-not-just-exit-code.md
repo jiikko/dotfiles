@@ -87,7 +87,7 @@
 
 ## 起動しなかった / 取り消された run は、その commit を検証していない (path filter・concurrency)
 
-🚨 **発動点: `paths:` 付き・concurrency のある CI の緑を完了の根拠にする / CI の起動経路を増やす / bot・workflow が push・merge する経路を足す・頼る / `make test` に lint が入っていない repo で Go・shell を触る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+🚨 **発動点: `paths:` 付き・concurrency のある CI の緑を完了の根拠にする / CI の起動経路を増やす / bot・workflow が push・merge する経路を足す・頼る / `make test` に lint が入っていない repo で Go・shell を触る / 変わったファイルだけに検査を当てる仕組みを作る。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 ## 集約テストが赤いまま、その上で検証を続けない
 

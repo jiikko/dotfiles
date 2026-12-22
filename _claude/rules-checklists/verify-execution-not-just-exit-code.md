@@ -50,7 +50,7 @@ CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_A
 ## 起動しなかった / 取り消された run は、その commit を検証していない (path filter・concurrency)
 
 - `paths:` 付きの workflow は、対象を触らない commit では起動しない。判定は commit ではなく**範囲**で行い、
-  最後にその workflow が走った commit から HEAD までに対象を触った commit が挟まっていないかを見る
+  最後にその workflow が走って成功した commit から HEAD までに対象を触った commit が挟まっていないかを見る
 - HEAD が対象を触っていないなら、その緑は HEAD を検証していない
 - **`make test` に lint が入っていない repo では、Go / shell を触った commit ごとに lint を別に回す**
 - **concurrency で取り消された (cancelled) run は、失敗でも成功でもない**。続けて push すると前の commit の run は取り消される。
@@ -62,6 +62,16 @@ CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_A
   自動の merge を入れる・頼るなら、merge を PAT・GitHub App の token か人の手で行う。そうしないなら、その commit が未検証のまま入ることを、その仕組みを決めた issue に書く。
   merge の後に `workflow_dispatch` で起こした run は push の run と別物で、push の run だけを数える verifier (swift-smbee の `bin/ci/verify-agent-push`) は数えない
   (swift-smbee `issues/231-chore-swift-dependencies-have-no-update-path.md`: dependabot の merge の commit 500d7bc は run 0 件)
+- **変わったファイルだけに検査を当てる仕組み (差分の検査) の起点は、1 つ前の先端 (push の before・`HEAD^`) にせず、その検査を実際に回して成功した run の commit にする** (共有のブランチへの push の経路)。
+  1 つ前の先端と比べると、赤・取り消し・skip で終わった run の commit のファイルを、次の run が見ないまま緑にする。
+  - 成功した run は CI の API で、検査を呼ぶ workflow から引く (GitHub Actions なら `gh run list --workflow <file> --branch <branch> --event push --status success`)
+  - 差分だけを回して成功した run も起点にしてよい。各成功は前の成功から変わったファイルを全部見ているので、範囲が隙間なくつながる (木どうしの diff で比べれば、force push で祖先でなくなっても崩れない)
+  - 起点を決められない・取れないときは全部を回すか止め、1 つ前の先端へ逃がさない。pull request は checkout の形に合わせて base (merge commit を checkout するなら base の sha、head なら merge-base) と比べる
+- **差分に絞ってよいのは、1 ファイルの中だけで判定する検査だけ** (gofmt・import の要不要はよい。型を引く linter・未使用の宣言のように、ほかのファイルを読む検査は毎回全部を回す)。
+  - 全部の結果を変えうる共通の入力 (依存・設定・toolchain の指定・検査そのもの・それを呼ぶ workflow) が変わったら全部を回す。検査を呼ぶ workflow を入れるのは、検査の job を外した run が成功に数えられて起点だけが進むのを防ぐため
+  - それでも残る差 (runner の image・ファイルをまたぐ re-export) は、全部を回す定期の run で拾う
+  - 拡張子と対象の dir で絞った後の変わったファイルの数と、検査に渡ったファイルの数を突き合わせ、違えば失敗にする。git の出力は `-z` で読む (`core.quotePath` で引用された名前やパスの書き方の違いで、見ないまま緑になる。
+    swift-smbee `issues/278-perf-ci-run-swiftlint-analyzers-in-one-job.md`)
 
 ## キャッシュされた緑と path filter は、鍵に数えない入力の変化を見ない
 
