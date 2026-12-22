@@ -14,7 +14,6 @@ import (
 
 const (
 	contrastTokenOkuriMid = stiffOkuriMid + "たいめわ"
-	contrastNounPlain     = "[" + stiffKanjiClass + "ァ-ヴーA-Za-z0-9]"
 )
 
 // CONTRAST_WEIGHTS (本家の重みの語。並びは本家のまま)

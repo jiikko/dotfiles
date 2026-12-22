@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"ja-writing/internal/pyfs"
-	"sort"
 )
 
 // LintCLIFile は本家 lint の CLI の単位の記録 (testdata/golden/ の中)。入力の集まりの全ファイルを、種類・読者・語の一覧・text と --json・終了コードの条件で通した
@@ -325,16 +324,6 @@ func LintCLICases(c Corpus, docTypes, readers []string) []LintCLICase {
 		cases = append(cases, LintCLICase{Name: "scenario/" + s.name, Args: s.args, Stdin: []byte(s.stdin), Cwd: s.cwd, Keep: true})
 	}
 	return cases
-}
-
-// SortedLintCLINames はテストが記録と case の一覧を突き合わせるための、case の名前の昇順。
-func SortedLintCLINames(cases []LintCLICase) []string {
-	names := make([]string, len(cases))
-	for i, c := range cases {
-		names[i] = c.Name
-	}
-	sort.Strings(names)
-	return names
 }
 
 // caseAdder は cases に case を足す関数 (引数だけの case。標準入力と作業フォルダが要るものは構造体で足す)。

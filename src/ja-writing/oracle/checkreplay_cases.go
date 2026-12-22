@@ -7,9 +7,6 @@ import "encoding/json"
 // 作り直しの子 (lint と diff) の振る舞いは、run の記録と同じ子の代わり (op pyexe と fakeChild) で決める。
 const CheckReplayFile = "check-replay.json"
 
-// CheckReplayFunctions は記録の対象の関数 (main を verify の引数で呼ぶ)。
-var CheckReplayFunctions = []string{"main"}
-
 // CheckReplayCases は check-replay.json の case。
 func CheckReplayCases() []VisCase {
 	cases := []VisCase{replayBasicCase(), replaySinceCase(), replayMismatchCase(), replayChildrenCase(), replayAttemptsCase()}

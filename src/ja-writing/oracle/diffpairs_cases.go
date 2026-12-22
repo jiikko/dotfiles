@@ -18,9 +18,6 @@ const (
 	DiffPairsInput = "diff-pairs.json"
 )
 
-// DiffPairsFunctions は記録の対象の関数。
-var DiffPairsFunctions = []string{"diff", "dumps", "report"}
-
 // diffPairsPerCase は 1 つの case に入れる組の数。
 const diffPairsPerCase = 50
 

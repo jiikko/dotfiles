@@ -12,9 +12,6 @@ import (
 // 形は check-base.json と同じ (case ごとの呼び出しの digest の列)。状態フォルダは op snapshot の結果 (keep) で持ち、Go のテストはそれを自分の作業フォルダに戻してから verify を呼ぶ。
 const CheckVerifyFile = "check-verify.json"
 
-// CheckVerifyFunctions は記録の対象の関数 (main を verify の引数で呼ぶ)。
-var CheckVerifyFunctions = []string{"main"}
-
 // 入力の本文 (推敲の原文と最終稿・別の原文・資料・新規作成の最終稿)。
 const (
 	vSource      = "今日は良い天気です。散歩に行きました。\n"

@@ -67,9 +67,6 @@ func DiskPath(path string) (string, error) {
 	if !ok {
 		return "", visibilityNoCwd()
 	}
-	if !isDarwin {
-		return real, nil
-	}
 	probe := diskSpelling(real)
 	if probe == "" {
 		probe = real

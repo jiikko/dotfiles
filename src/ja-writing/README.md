@@ -3,9 +3,7 @@
 日本語の文章の読みやすさを点検する本家 [yomiyasu](https://github.com/nanaism/yomiyasu) v3.6.0 (commit `d0cb703c`、MIT) の Go 実装 (skill `ja-writing` の本体。名前は skill に合わせ、本家の写しであることは出典として残す)。
 入口は `bin/ja-writing` (1 本の CLI に subcommand `lint` / `diff` / `check` / `hook`)。設計と受け入れ条件は epic 1072 と issue 1073〜1078。
 
-いまあるのは、土台 (issue 1073: 骨組み・oracle・Python の標準ライブラリを写す `internal/` の 4 package) と、lint・diff・check が共有する `markdown_visibility.py` の Go 実装 (issue 1074: `visibility/`) で、
-lint の土台と骨組み (issue 1075 の T1〜T4: 絵文字・文末の飾り・文字の下ごしらえ・後処理と出力と CLI・群の呼び出し口。`lint/`) も入っている。
-`lint` は動く (引数・終了コード・text と `--json` の出力・文書の指標・40 規則の検出は本家と同じ。40 規則は群 G1〜G20 が全部入っていて、CLI の記録 8,828 件を出力の全体と rc まで全件比べて通る)。`diff` は text と `--json` の出力・引数・終了コード・`--endings` が本家と同じ (issue 1076 の群 A〜AD の全部。CLI の記録 8,378 件を出力の全体と rc まで全件比べて通る)。`check` は部品 (issue 1077 の 1〜3 本目: 小道具・パスと状態フォルダの場所・似かた・記録の `tools` の欄・書き込み・入力の読み・記録の形の検査) と `run`・`verify` (`--replay`・`--since`・`--timeout` を含む)・`start`・`export`・`end` と登録 (issue 1077 の 5 本目) と `--version` が入っている。`hook` は本家の `yomiyasu_hook.py` と同じ入出力 (下の「hook」。記録 10 case・呼び出し 367 件を出力の全体と状態フォルダの木まで比べて通る)。
+`lint`・`diff`・`check`・`hook` の出力と終了コードは本家と同じで、本家の出力の記録 (`testdata/golden/`) と突き合わせて確かめる。揃わない範囲は、下の各節に書いてある。
 
 ## 構成
 
@@ -283,7 +281,7 @@ lint (1075) が `check_pattern` の `Required` (必ず当たる字の並び) で
 
 ## diff (`diff/`)
 
-本家の `yomiyasu_diff.py` (11,577 行) の Go 実装 (issue 1076)。群の一覧と順は issue 1076 の「群と順」。いま入っているのは群 A (CLI の骨組み・引数と終了コード・`-h`・`--version`)・B (9 キーの下ごしらえ)・C (文末の種類と立場)・E (太字。lint と共有する `internal/bold`)・J (全文差分 `FullDiff`: 行の対応・hunk・文の断片と文字の対応・動かした行)・K (見出しの構造 `HeadingStructure`)・L (文の組と本文 `SentencePairs` `AllBodies`)・F (文の種類の印 `TypeMarks` `TypeChanges`)・G (9 キーの組み立て `RuleCandidatesOf`)・H (許可・能力 `ModalityChanges`)・I (選ぶ範囲・因果 `LogicChanges`)・R (語の一覧の読み `ParsePatternList` `LoadList` `ListSource`)・Z (文体の硬化 `Stiffness` `StiffnessMetrics`)・AA (勢い `Tone`)・M (数値 `ExtractNumbers` `NumberRisks`)・N (否定 `NegationRisks`)・O (主語と目的語の入れ替え `SwapRisks`)・Q (概数と範囲の語 `QualifierRisks`)・P (問い `QuestionRisks`・変えない箇所 `ProtectedRisks`・文の種類の印と許可・能力と選ぶ範囲・因果を意味が変わる恐れの形にする `ChangeRisksOf`)・T (気持ちの語 `FeelingRisks`) で、
+本家の `yomiyasu_diff.py` (11,577 行) の Go 実装 (issue 1076)。群の一覧と順は issue 1076 の「群と順」。群は A (CLI の骨組み・引数と終了コード・`-h`・`--version`)・B (9 キーの下ごしらえ)・C (文末の種類と立場)・E (太字。lint と共有する `internal/bold`)・J (全文差分 `FullDiff`: 行の対応・hunk・文の断片と文字の対応・動かした行)・K (見出しの構造 `HeadingStructure`)・L (文の組と本文 `SentencePairs` `AllBodies`)・F (文の種類の印 `TypeMarks` `TypeChanges`)・G (9 キーの組み立て `RuleCandidatesOf`)・H (許可・能力 `ModalityChanges`)・I (選ぶ範囲・因果 `LogicChanges`)・R (語の一覧の読み `ParsePatternList` `LoadList` `ListSource`)・Z (文体の硬化 `Stiffness` `StiffnessMetrics`)・AA (勢い `Tone`)・M (数値 `ExtractNumbers` `NumberRisks`)・N (否定 `NegationRisks`)・O (主語と目的語の入れ替え `SwapRisks`)・Q (概数と範囲の語 `QualifierRisks`)・P (問い `QuestionRisks`・変えない箇所 `ProtectedRisks`・文の種類の印と許可・能力と選ぶ範囲・因果を意味が変わる恐れの形にする `ChangeRisksOf`)・T (気持ちの語 `FeelingRisks`) で、
 `--endings` と、検査の本体 (本家の `diff()`。`document.go`) の `--json` の出力と、人が読む出力 (本家の `report`。`report*.go`。群 AD) が本家と同じ。`report` は `diffDocument` の値 (本家の `--json` を `pyjson.Loads` で読んだ値と同じ型) だけを読む。本家の `detector_summary` と `report_parts` (check が使う。diff の CLI からは届かない) は `public.go` の `DetectorSummary`・`ReportParts` で、check が diff から使うほかの名前 (`report`・`fail_on_count`・`_shows_rewritten_only`・`_hunk_heading`・`STANCES`・`_LIST_PROBLEMS`・2 つの形式のバージョン) も同じファイルで公開する。check がプロセスの中で呼ぶ本家の `ground` (資料との照合。`ground.go`)・`fact_gaps` (事実の穴の候補。`factgaps.go`)・引数を渡さない `diff()` (check は `diff("", "")` を節の土台にする)・`extract_numbers` の dict の並びは、`Ground`・`FactGaps`・`Diff`・`ExtractNumberDicts` で公開する。`Ground` の labels は nil が本家の `None` (全部 null) で、nil でない並びの数が資料の数と違えば本家と同じ文の ValueError を返す。
 check は子の `diff --json` を読んだ dict をこれらの口に渡し、本家と同じく、口が例外になったら「子の JSON から人が読む形を作れません」にする (本家の check 1906〜1918・4240)。そのため dict を読む所は本家の Python の式 (`d[key]`・`d.get(key) or {}`・`for`・`len`・`+`・`"、".join`・`format`) を `internal/pyops` で写し、本家が例外になる dict では error、ならない dict では本家と同じ文を返す (欠けた欄を 0 や空として読んで文を出さない。panic もしない)。
 公開の関数は本家の公開名に対応する (`Normalize` `HasList` `Sentences` `Paragraphs` `LogicPoints` `BareEnd` `Register` `EndingKind` `EndingUnits` `StanceFlags` `EndingChanges` `FullDiff` `HeadingStructure` `SentencePairs` `AllBodies` `Stiffness` `StiffnessMetrics` `Tone`)。このうち製品のコードが呼ばない入口 (`EndingChanges` `FullDiff` `HeadingStructure` `SentencePairs` `AllBodies` `Stiffness` `StiffnessMetrics` `Tone` と、上の群の `NumberRisks`・`ChangeRisksOf`・`TypeMarks` など) は `diff/export_test.go` にある (下の「開発」)。本家の `tone()` は、印が共通の前の部分をまたいで、推敲後の位置が負になり文字列の長さを超えると、`_tone_excerpt` が `IndexError` で失敗する (Python の添字で読む。またいでも長さを超えなければ失敗しない)。`Tone` はこれを `*visibility.Error` で返す。本家の `count` (どこからも呼ばれない) と `_bold_short` (`internal/bold` が持つ) は写さない。
@@ -307,7 +305,7 @@ check は子の `diff --json` を読んだ dict をこれらの口に渡し、�
 - 標準エラーの案内の文のコマンド名は本家の `yomiyasu_diff.py` のまま (1078 で lint とまとめて決める)。
 - 語の一覧は埋め込みを使うので、JSON の `list` はいつも `references/lists/<名前>.txt`、`list_problem` は `null`。本家が隣のファイルを読めないときの内蔵の一覧 (`BUILTIN_LISTS`) と、一覧の注意の節は写さない。絵文字の数え方は lint の `EmojiMatches` で、本家が lint を読めないときの簡単な数え方 (`_FALLBACK_EMOJI`) も写さない。
 
-## check (`check/`。issue 1077 の 1 本目)
+## check (`check/`。issue 1077)
 
 本家の `yomiyasu_check.py` (5,639 行) の Go 実装の、部品と `run`・`verify` (`--replay`・`--since`・`--timeout` を含む)・`start`・`export`・`end` と登録 (armed/) が入っている。
 本家の名前との対応は `check/check.go` の package の冒頭のコメントに表がある。

@@ -61,9 +61,6 @@ func init() {
 	DiffBaseFunctions = append(DiffBaseFunctions, diffActorConstants...)
 }
 
-// DiffEncodingNote は full_diff に渡す注記の 1 つ (本家の dict と同じ 3 つの鍵)。
-type DiffEncodingNote = map[string]any
-
 // DiffStanceArgs は stance_flags に渡す立場 (nil は指定なし)。
 var DiffStanceArgs = []any{nil, "勧め", "決まり", "説明"}
 

@@ -9,9 +9,6 @@ import "strings"
 // 記録の木と python の欄の値の字のほかは同じことと、Go の verify が同じ出力を返すことを見る。
 const CheckRunFile = "check-run.json"
 
-// CheckRunFunctions は記録の対象の関数 (main を run と verify の引数で呼ぶ)。
-var CheckRunFunctions = []string{"main"}
-
 // goVersionValue・goImplementationValue は goize が記録の python の欄に入れる値 (Go の run が書く値の形。本家の verify は型だけを見る)。
 const (
 	goVersionValue        = "go1.26.0"

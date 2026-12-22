@@ -60,7 +60,6 @@ const (
 	actorCorePattern        = `(?:様|さま|さん|殿|の方|方々|たち|達|ら|ども)$`
 	actorNameCharPattern    = `[一-鿿㐀-䶿々〆ァ-ヴーA-Za-z]`
 	actorVerbSupportPattern = `サポート(?=に|へ|が|は|から|まで|窓口|担当|チーム|デスク|センター|部|課|宛)`
-	actorOrgSuffixPattern   = "(?:事業部|本部|部門|部署|部|課|グループ|班)"
 )
 
 // 本家の関数の中に直に書いてある文字クラス。

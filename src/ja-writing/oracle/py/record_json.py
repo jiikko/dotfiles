@@ -164,10 +164,6 @@ def build_dumps():
 ROUND_NS = [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 10, 15, 17, 20, 100, 300, 323, 324, 400, -300, -308, -309, -400]
 
 
-def round_value(x, n):
-    return round(x, n)
-
-
 def build_round():
     rng = Lcg(77)
     xs = [0.5, 1.5, 2.5, -0.5, -1.5, 0.125, 0.375, 2.675, 1.005, 0.285, 1.45, 4.35, 0.1, 0.01, 0.001, 123.456, 1e15, 1.5e15, 5e-324, 1e-300,
@@ -231,10 +227,6 @@ def loads_case(spec, raw):
     else:
         rec["summary" if "rep" in spec else "v"] = summarize(value) if "rep" in spec else enc(value)
     return rec
-
-
-def text_spec(text):
-    return {"text": text}
 
 
 def number_texts():
