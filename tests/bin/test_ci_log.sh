@@ -38,6 +38,7 @@ case "$1 $2" in
                       n=$(($(cat "$GH_LOG.nn" 2>/dev/null || echo 0) + 1)); echo "$n" > "$GH_LOG.nn"
                       [ "$n" -le "${GH_NEXT_FAIL_N:-0}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
                       [ "$n" -le $((${GH_NEXT_FAIL_N:-0} + ${GH_NEXT_ABSENT_N:-0})) ] && exit 0
+                      [ -n "${GH_NEXT_LATE_ROW:-}" ] && [ "$n" -gt "$GH_NEXT_LATE_N" ] && printf '%b\n' "$GH_NEXT_LATE_ROW"
                       [ -n "${GH_NEXT_ROWS:-}" ] && printf '%b\n' "$GH_NEXT_ROWS"; exit 0 ;;
       *"--workflow"*) [ -n "${GH_FAIL_ID:-}" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
                       # gh 2.101.0 の実測の文言
@@ -74,7 +75,7 @@ case "$1 $2" in
     esac ;;
   "api repos/{owner}/{repo}/compare/"*)   # 右側の commit が GH_CONTAINS (空白区切り) にあれば、左側の commit を含む
     [ -n "${GH_COMPARE_FAIL:-}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
-    case " ${GH_CONTAINS:-} " in *" ${2##*...} "*) echo ahead ;; *) echo "${GH_NOT_CONTAINS:-diverged}" ;; esac
+    case " ${GH_CONTAINS:-} " in *" ${2##*...} "*) echo "${GH_CONTAINS_AS:-ahead}" ;; *) echo "${GH_NOT_CONTAINS-diverged}" ;; esac
     exit 0 ;;
   "api repos/{owner}/{repo}/commits/"*)   # -i が push 済みかを聞く。GH_API=missing / fail で GitHub に無い / 失敗を演じる
     case "${GH_API:-found}" in
@@ -227,6 +228,19 @@ for sh in bash /bin/bash; do
   else
     fail "[$sh] -w の success: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
+  # 待ちの途中で落ちても緑に見せない。bash 3.2 は EXIT trap があると、set -u で落ちても rc=0 で終わる
+  mkdir -p "$WORK/dies/bin"
+  ln -sfn "$ROOT_DIR/bin/lib" "$WORK/dies/bin/lib"
+  # shellcheck disable=SC2016
+  awk '/^  note_gh_fail\(\) \{$/ { print "  : \"$no_such_variable\"" } { print }' "$ROOT_DIR/bin/ci-log" > "$WORK/dies/bin/ci-log"
+  sut_real="$SUT"; SUT="$WORK/dies/bin/ci-log"
+  GH_VIEW_SEQ='completed:success' w w_dies
+  SUT="$sut_real"
+  if grep -q '^  : "$no_such_variable"$' "$WORK/dies/bin/ci-log" && [[ $RC -ne 0 && ! -s "$OUT" ]] && grep -q 'no_such_variable' "$ERR"; then
+    ok "[$sh] -w は途中で落ちたら rc=0 にしない"
+  else
+    fail "[$sh] -w の途中で落ちたとき: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
   GH_VIEW_SEQ='FAIL|FAIL|completed:success' w w_transient
   if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q 'gh の失敗 (2 回続けて' "$ERR"; then
     ok "[$sh] -w は gh の一時的な失敗 (502) を読み直して待ち続ける"
@@ -264,8 +278,8 @@ for sh in bash /bin/bash; do
   sha_c=cccccccccccccccccccccccccccccccccccccccc
   export GH_VIEW_555=completed:cancelled
   f() { local name="$1"; shift; w "$name" "$@" -f; }
-  # 前の run (400)・取り消された run (600)・commit を含まない run (700) を飛ばし、含むもののうち古い方 (800) を待つ
-  GH_NEXT_ROWS="400\t$sha_a\tsuccess\n555\t$head_sha\tcancelled\n600\t$sha_a\tcancelled\n700\t$sha_b\tsuccess\n800\t$sha_a\t\n900\t$sha_c\tsuccess" \
+  # 一覧は本物の gh と同じく新しい順に渡す。前の run (400)・取り消された run (600)・commit を含まない run (700) を飛ばし、含むもののうち古い方 (800) を待つ
+  GH_NEXT_ROWS="900\t$sha_c\tsuccess\n800\t$sha_a\t\n700\t$sha_b\tsuccess\n600\t$sha_a\tcancelled\n555\t$head_sha\tcancelled\n400\t$sha_a\tsuccess" \
     GH_CONTAINS="$sha_a $sha_c" GH_VIEW_800=completed:failure f f_pick
   if [[ $RC -eq 3 && "$(cat "$OUT")" == failure ]] && grep -q 'run 800 へ移る.*aaaaaaaaa' "$ERR" \
        && grep -q -- '--workflow Tests --branch topic --event push' "$LOG"; then
@@ -274,7 +288,7 @@ for sh in bash /bin/bash; do
     fail "[$sh] -w -f の移る先: rc=$RC out=$(cat "$OUT") log=$(cat "$LOG") err=$(cat "$ERR")"
   fi
   # 移った先も取り消されたら、さらに後の run へ移る (一覧ではまだ走っていた run が、読んだときに取り消されている)
-  GH_NEXT_ROWS="600\t$sha_a\t\n700\t$sha_c\t" GH_CONTAINS="$sha_a $sha_c" \
+  GH_NEXT_ROWS="700\t$sha_c\t\n600\t$sha_a\t" GH_CONTAINS="$sha_a $sha_c" \
     GH_VIEW_600=completed:cancelled GH_VIEW_700=completed:success f f_twice
   if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q 'run 600 へ移る' "$ERR" && grep -q 'run 700 へ移る' "$ERR"; then
     ok "[$sh] -w -f は移った先が取り消されたら、さらに後へ移る"
@@ -292,6 +306,38 @@ for sh in bash /bin/bash; do
     ok "[$sh] -w -f は commit を含む後の run が期限までに現れなければ rc=7"
   else
     fail "[$sh] -w -f の移る先なし: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  GH_NEXT_ROWS="600\t$head_sha\t" GH_CONTAINS="$head_sha" GH_CONTAINS_AS=identical GH_VIEW_600=completed:success f f_identical
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]]; then
+    ok "[$sh] -w -f は同じ commit の後の run へも移る"
+  else
+    fail "[$sh] -w -f の同じ commit: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  GH_NEXT_ROWS="600\t$sha_a\tsuccess" GH_NOT_CONTAINS='' CI_LOG_WAIT_GH_RETRIES=1 f f_empty_compare
+  if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q 'compare の答えを読めない' "$ERR"; then
+    ok "[$sh] -w -f は compare の空の答えを「含まない」と読まず、続けば rc=1"
+  else
+    fail "[$sh] -w -f の空の compare: rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
+  fi
+  # 含まない run は 1 回しか聞かず、まだ無い間も読む間隔を空ける。偽の sleep は時計を進めないので、一覧を 3 回読んだ後に含む run を出す
+  SLEEP_LOG="$WORK/follow.$(basename "$sh").log"; : > "$SLEEP_LOG"
+  SLEEP_LOG="$SLEEP_LOG" PATH="$WORK/sleepbin:$PATH" CI_LOG_WAIT_INTERVAL=7 GH_NEXT_LATE_N=3 GH_NEXT_LATE_ROW="700\t$sha_a\t" \
+    GH_NEXT_ROWS="600\t$sha_b\tsuccess" GH_CONTAINS="$sha_a" GH_VIEW_700=completed:success f f_poll
+  if [[ $RC -eq 0 && "$(grep -c "compare/.*$sha_b" "$LOG")" -eq 1 && "$(tr '\n' ' ' < "$SLEEP_LOG")" == '7 7 7 7 ' ]]; then
+    ok "[$sh] -w -f は後の run を待つ間も間隔を空け、含まないと分かった run を聞き直さない"
+  else
+    fail "[$sh] -w -f の間隔と聞き直し: rc=$RC 間隔=$(tr '\n' ' ' < "$SLEEP_LOG") log=$(cat "$LOG") err=$(cat "$ERR")"
+  fi
+  # 時計を進める sleep (1 回で実時間 2 秒) で期限を見る。取り消しの前に 2 回読む (4 秒) ので、現れるまでの期限 (3 秒) は移るたびに数え直していなければ
+  # 1 回目の探しで切れる。全体の上限 (5 秒) は移っても数え直さないので、探している間に来て rc=6 になる
+  GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=2 CI_LOG_WAIT_APPEAR=3 \
+    GH_NEXT_ABSENT_N=1 GH_NEXT_ROWS="600\t$sha_a\t" GH_CONTAINS="$sha_a" GH_VIEW_600=completed:success f f_appear_reset
+  rc_ar=$RC
+  GH_VIEW_555='' GH_VIEW_SEQ='in_progress:|in_progress:|completed:cancelled' CI_LOG_WAIT_INTERVAL=2 CI_LOG_WAIT_TIMEOUT=5 f f_total
+  if [[ $rc_ar -eq 0 && $RC -eq 6 && ! -s "$OUT" ]] && grep -q '全体の上限 5 秒が来た' "$ERR"; then
+    ok "[$sh] -w -f は、現れるまでの期限を移るたびに数え直し、全体の上限は数え直さない (rc=6)"
+  else
+    fail "[$sh] -w -f の期限: 現れるまで rc=$rc_ar / 全体 rc=$RC out=$(cat "$OUT") err=$(cat "$ERR")"
   fi
   GH_NEXT_ROWS="600\t$sha_a\tsuccess" GH_COMPARE_FAIL=1 CI_LOG_WAIT_GH_RETRIES=2 f f_gh_fail
   if [[ $RC -eq 1 && ! -s "$OUT" ]] && grep -q '緑とは読まない' "$ERR"; then

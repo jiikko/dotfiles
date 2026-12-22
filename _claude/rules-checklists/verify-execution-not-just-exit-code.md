@@ -54,7 +54,7 @@ CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_A
 - HEAD が対象を触っていないなら、その緑は HEAD を検証していない
 - **`make test` に lint が入っていない repo では、Go / shell を触った commit ごとに lint を別に回す**
 - **concurrency で取り消された (cancelled) run は、失敗でも成功でもない**。続けて push すると前の commit の run は取り消される。
-  その commit は、それを含む後の commit の run で確かめ、待ちもそちらに張り直す (`gh run list --commit` は完全な sha で渡す。retro 647)
+  その commit は、それを含む後の commit の run で確かめ、待ちもそちらに張り直す (dotfiles の `ci-log -w -f <workflow> <commit>` が、後の run を探して移る。`gh run list --commit` は完全な sha で渡す。retro 647)
 - **CI の起動経路を増やしたら (手動起動の入力など)、同じ SHA の複数 run を読み手 (verifier・集計) が区別できるか確かめ、必要な修正を同じ変更で行う** (event・ref・入力・run ID)。
   起動の前に concurrency group と取消の条件も読み、必要な検証の run を取り消さない経路を選ぶ (swift-smbee retro 110)
 - **GITHUB_TOKEN が起こした event (workflow の中の `gh pr merge`・`git push`。dependabot の自動の merge など) は、`workflow_dispatch`・`repository_dispatch` を除いて workflow を起動しない**。

@@ -36,8 +36,10 @@
 #                     -w と同じ。ただし run が取り消されたら、その commit を含む後の run へ移って待ち続ける (並行して push する人がいるときに使う)。
 #                     移る先は、同じブランチ・同じ event の、取り消されていない run のうち、いちばん古いもの (他の人の commit が混ざる量を抑える)。
 #                     rc は移った先の run の結論。移った先の commit は stderr に出す。赤 (rc=3) は、間に入った他の commit が原因のこともある。
-#                     rc=7: 移る先が CI_LOG_WAIT_APPEAR 秒のうちに現れない。CI_LOG_WAIT_TIMEOUT は、移っても数え直さない
-#                     環境変数 (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
+#                     rc=7: 移る先が CI_LOG_WAIT_APPEAR 秒のうちに現れない
+#                     rc=6: 全体の上限 (CI_LOG_WAIT_TIMEOUT。移っても数え直さない) が来た。移る先を探している間も含む
+#   -w (-f の有無に関わらず) の環境変数
+#                     (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
 #                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。3600) / CI_LOG_WAIT_APPEAR (run が現れるまで待つ上限。300) /
 #                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
 
@@ -140,8 +142,10 @@ resolve_id() {
 
 # resolve_next <workflow> <完全な SHA> <取り消された run の ID>: その commit を含む後の run の ID を RID に、commit を RID_SHA に入れる。
 # rc 0 = 見つかった / 4 = まだ無い / 1 = gh の失敗 (理由は stderr に出してある)
+# 含まないと分かった run は next_skip に覚え、読み直すたびに聞き直さない (force push の後は、含まない run ばかりが並ぶ)
+next_skip=" "
 resolve_next() {
-  local wf="$1" sha="$2" old="$3" meta branch event rows rid rsha concl rel
+  local wf="$1" sha="$2" old="$3" meta branch event rows rid rsha concl rel asked=false
   RID=""
   RID_SHA=""
   meta=$(gh_call run view "$old" --json headBranch,event --jq '"\(.headBranch)\t\(.event)"') \
@@ -150,15 +154,23 @@ resolve_next() {
   event="${meta#*$'\t'}"
   [ -n "$branch" ] && [ -n "$event" ] || { echo "run $old のブランチか event が空で返った" >&2; return 1; }
   rows=$(gh_call run list --workflow "$wf" --branch "$branch" --event "$event" --limit 50 --json databaseId,headSha,conclusion \
-    --jq 'sort_by(.databaseId) | .[] | "\(.databaseId)\t\(.headSha)\t\(.conclusion)"') \
+    --jq '.[] | "\(.databaseId)\t\(.headSha)\t\(.conclusion)"') \
     || { echo "gh run list が rc=$? で終わった (後の run を探せない)" >&2; return 1; }
   while IFS=$'\t' read -r rid rsha concl; do
     [ -n "$rid" ] && [ "$rid" -gt "$old" ] && [ "$concl" != cancelled ] || continue
+    case "$next_skip" in *" $rid "*) continue ;; esac
+    # 期限は 1 本聞くごとに見る (含まない run が多いと、全部聞き終えるまでに期限を大きく過ぎる)
+    if $asked && { [ $((SECONDS - appear_start)) -ge "$wait_appear" ] || [ $((SECONDS - start)) -ge "$wait_timeout" ]; }; then break; fi
+    asked=true
     # 祖先かは手元の git でなく GitHub に聞く (後の push は手元に fetch していないことが多い)
     rel=$(gh_call api "repos/{owner}/{repo}/compare/$sha...$rsha" --jq .status) \
       || { echo "gh api compare が rc=$? で終わった (run $rid が commit を含むか分からない)" >&2; return 1; }
-    case "$rel" in ahead|identical) RID="$rid"; RID_SHA="$rsha"; return 0 ;; esac
-  done <<< "$rows"
+    case "$rel" in
+      ahead|identical) RID="$rid"; RID_SHA="$rsha"; return 0 ;;
+      behind|diverged) next_skip="$next_skip$rid " ;;
+      *) echo "gh api compare の答えを読めない (run ${rid}。status=${rel:-空})" >&2; return 1 ;;
+    esac
+  done <<< "$(sort -n <<< "$rows")"   # 一覧は新しい順に返る。古い方から見る
   echo "取り消された run $old の後に、commit $(git rev-parse --short "$sha") を含む「${wf}」の run がまだありません" >&2
   return 4
 }
@@ -208,7 +220,19 @@ if $wait_mode; then
   fi
   short="$(git rev-parse --short "$sha")"
   errf="$(mktemp)" || { echo "mktemp に失敗" >&2; exit 1; }
-  trap 'rm -f "$errf"' EXIT
+  # 🚨 rc=0 は success と読めたときだけにする。bash 3.2 は、set -u などで途中で死んでも、EXIT trap があると rc=0 で終わる (理由は errf に残る)
+  concluded=false
+  finish_wait() {
+    local rc=$?
+    if [ "$rc" -eq 0 ] && ! $concluded; then
+      cat "$errf" >&2
+      echo "ci-log: 結論を読む前に落ちた (緑とは読まない)" >&2
+      rc=1
+    fi
+    rm -f "$errf"
+    exit "$rc"
+  }
+  trap finish_wait EXIT
   start=$SECONDS
   gh_fails=0
   rid=""
@@ -288,7 +312,7 @@ if $wait_mode; then
           gh_fails=0
           if [ "$status" = "completed" ]; then
             case "$concl" in
-              success) echo success; exit 0 ;;
+              success) concluded=true; echo success; exit 0 ;;
               cancelled)
                 if $follow; then
                   echo "ci-log: run $rid は取り消された。commit $short を含む後の run を探す" >&2
@@ -297,11 +321,11 @@ if $wait_mode; then
                   last=""
                   told_absent=false
                   appear_start=$SECONDS
-                  continue
-                fi
-                echo cancelled
-                echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)" >&2
-                exit 7 ;;
+                else
+                  echo cancelled
+                  echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)" >&2
+                  exit 7
+                fi ;;
               *)
                 echo "$concl"
                 echo "ci-log: run ${rid} の結論は ${concl}。失敗ログは ci-log $rid" >&2
@@ -316,6 +340,10 @@ if $wait_mode; then
     fi
     # 全体の期限は run の ID を引けたかに関わらず毎回見る (ID を引く段の判定に穴があっても、待ちが終わらない形にしない)
     if [ $((SECONDS - start)) -ge "$wait_timeout" ]; then
+      if [ -z "$rid" ] && [ -n "$cancelled_rid" ]; then
+        echo "ci-log: 全体の上限 ${wait_timeout} 秒が来た。run $cancelled_rid は取り消され、commit ${short} を含む後の「${wf}」の run はまだ見つかっていない" >&2
+        exit 6
+      fi
       [ -n "$rid" ] || give_up_without_id "$wait_timeout"
       echo "ci-log: ${wait_timeout} 秒待っても run ${rid} が終わらない (最後の状態: ${last:-不明})" >&2
       exit 6

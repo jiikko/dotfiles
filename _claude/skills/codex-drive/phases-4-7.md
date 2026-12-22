@@ -25,7 +25,7 @@
 ### 5. 実地検証（任意・該当時）
 
 - ユニットで担保できない部分 (実通信・実機・統合) は、実行 / CI / 実機で動かす。
-- 例: CI E2E を push でトリガし `ci-log -w <workflow> <commit>` で結果を待つ (`gh run watch` は jobs の API の一時的な 502 で途中で抜ける)。GUI/実機など自走確認が難しい検証は
+- 例: CI E2E を push でトリガし `ci-log -w -f <workflow> <commit>` で結果を待つ (`-f` は、後の push に取り消されたらその後の run へ移る。`gh run watch` は jobs の API の一時的な 502 で途中で抜ける)。GUI/実機など自走確認が難しい検証は
   スクショ・ログ・人間確認を受け入れ条件に含める。
 
 ### 6. 観測 → 次の指示（blind fix 禁止）
