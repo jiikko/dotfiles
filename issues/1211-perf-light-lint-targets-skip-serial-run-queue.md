@@ -38,7 +38,7 @@ shellcheck・zsh の構文検査・`test-lint` のような、ファイルごと
 - [x] 別の `make test` が走っている列で実際に打つ (2026-12-22): `serial-run -- make test-cd-rc` は待たずに 6.7 秒 (serial-run のビルド込み) で終わり、宣言していない `make test-trigger-log-writers` は待ちに入った
 - [x] `src/serialrun` の lint と Go のテスト (rc=0)
 - [x] 敵対的レビュー (下の節)
-- [ ] `make test`・`make test-self`・land
+- [x] `make test`・`make test-self` (rc=0)。変異は書き直したテストに 13 本を当て直し、全部想定どおり赤
 
 ## レビューの結果 (2026-12-22、opus の敵対的レビュー 1 周。P1 なし・P2 3 件・P3 6 件)
 
