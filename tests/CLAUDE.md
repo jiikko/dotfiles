@@ -74,11 +74,10 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 
 ## 何をいつ回すか
 
-- **普段回すのは `make test`** (並列化の後の通しで 190 秒)。コミット前はこれを通す
+- **普段は、変えた範囲だけを回す** (手順は `.claude/rules/worktree-per-session.md` の「全部入りの `make test` を毎回は回さない」)。全部入りの `make test` は
+  1 回約 15 分 (2026-12-16〜22 の serial-run の列での中央値 876 秒、23 本) で、共通の部品を変えたときだけ回す
 - **Makefile・`scripts/check_*.sh`・CI の workflow・golangci の設定など検査の仕組みを触ったら、`make test-self` も回す** (`make test` には入っていない)
-- **`make test-changed PATHS="<触ったファイル>"` で代替してよいのは、時間が取れないときだけ**。
-  その場合は**全体を回していない事実を報告に書く** (「docs だけだから省いた」を前例として
-  積まない。issue 185 項目 4 / issue 188)
+- 変えた範囲だけを回したときは、**全体を回していない事実を報告に書く**
 - 🚨 **`test-lint` の発見式ゲート (`check_*.sh`。一覧は `scripts/CLAUDE.md`) は `test-changed` からは一度も入らない**
   (写像に無い。実測 2026-09-03: `.github/workflows/tests.yml` を渡しても
   `test-workflow-action-pins` は入らず、`scripts/check_skip_exit_code.sh` を渡してもそれ自身は

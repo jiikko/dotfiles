@@ -217,8 +217,10 @@ if [ "$n_own0" -gt 0 ]; then
       0) printf 'land: %s\n' "$vout" ;;
       1)
         printf '%s\n' "$vout" >&2
-        die "push する木 (${mytree:0:9}) を、最後に緑で終わった検査が見ていない。worktree で make test を回してから打ち直す
-  (重いときの代わりの組: make test-lint test-unused-excluding-tests test-dupscan-gate と、変えた Go の module とそれを replace で使う module ごとに make test-module M=src/<m>)。
+        die "push する木 (${mytree:0:9}) を、最後に緑で終わった検査が見ていない。
+  全部入りの make test は毎回は回さない。変えた範囲だけを回して出す手順は .claude/rules/worktree-per-session.md の「全部入りの」の項
+  共通の部品 (Makefile・tests/lib・bin/lib など) を変えたなら make test を回してから打ち直す
+  (Go の module だけの変更なら、記録が残る組: make test-lint test-unused-excluding-tests test-dupscan-gate と、変えた Go の module とそれを replace で使う module ごとに make test-module M=src/<m>)。
   検査を回さずに push するなら --untested '<理由>' (何も push していない)" 1
         ;;
       *)
