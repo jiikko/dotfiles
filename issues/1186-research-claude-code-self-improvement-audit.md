@@ -44,25 +44,25 @@
 
 ### P2: Stop のレビュー対象を、実際に拾った SHA の集合に限定する
 
-[commit_followup_check.py:179–190](../_claude/hooks/lib/commit_followup_check.py#L179-L190) は個別 SHA を列挙する一方、Codex 段に「repo ごとに最古の親から最新まで」と指示する。[codex-review](../_claude/skills/codex-review/SKILL.md#L59-L86) はその端点の差分を読む。同じ基点から別枝で A・B を作った例では端点範囲から A が抜け、A と C の間に別作業の X が入った例では範囲に X が入った。後段の [domain-review-on-session](../_claude/skills/domain-review-on-session/SKILL.md#L30-L35) は既に列挙された SHA だけを対象にする。
+[commit_followup_check.py の `block_reason`](../_claude/hooks/lib/commit_followup_check.py) は個別 SHA を列挙する一方、Codex 段に「repo ごとに最古の親から最新まで」と指示する。[codex-review の「2. 出力先とプロンプトの準備」](../_claude/skills/codex-review/SKILL.md) はその端点の差分を読む。同じ基点から別枝で A・B を作った例では端点範囲から A が抜け、A と C の間に別作業の X が入った例では範囲に X が入った。後段の [domain-review-on-session の「Step 1: 対象の差分を決める」](../_claude/skills/domain-review-on-session/SKILL.md) は既に列挙された SHA だけを対象にする。
 
-また、[Bash の結果の取り込み](../_claude/hooks/lib/commit_followup_check.py#L65-L74) は後段のコマンドでエラーになった呼び出しを全部外す。commit が成立し、そのあとの push が失敗して push だけをやり直した場合は、commit を拾い直す契機がない。[git-state-verify の方針](../_claude/hooks/git-state-verify.sh#L1-L9) とは対象判定の粒度が違う。こちらはコード追跡で、追加の実機再現なし。
+また、[Bash の結果の取り込み (`read_transcript`)](../_claude/hooks/lib/commit_followup_check.py) は後段のコマンドでエラーになった呼び出しを全部外す。commit が成立し、そのあとの push が失敗して push だけをやり直した場合は、commit を拾い直す契機がない。[git-state-verify の方針 (冒頭のコメント)](../_claude/hooks/git-state-verify.sh) とは対象判定の粒度が違う。こちらはコード追跡で、追加の実機再現なし。
 
 - 同じ repo の中でも、候補 SHA のみで連続する系列に分ける。レビューを起動する前に、その系列の候補集合と実際に読む commit 集合を照合する。連続しないものを無理に一つのレビューへまとめない。
 - Bash 全体のエラーだけで成立済みの commit を捨てない。ただし、結果と対象 worktree の観測が一致する場合だけ採用し、曖昧なら未判定として止めない。単体の失敗や他セッションの commit を誤って取り込まない。
-- `stop_hook_active` で再ブロックしない挙動は [既存テスト](../tests/claude/test_commit_followup_check.sh#L136-L139) にある意図どおり。ただし [同じ印](../_claude/hooks/lib/commit_followup_check.py#L292-L296) は通知抑制であってレビュー済みの印ではない。結果の計測では「通知した」「継続中なので抑止した」「結果を確認した」を分離する。抑止済みのものを自動で延々と回し直さない。
+- `stop_hook_active` で再ブロックしない挙動は [既存テスト (「3. stop_hook_active」の節)](../tests/claude/test_commit_followup_check.sh) にある意図どおり。ただし [同じ印 (`main` の印を書く所)](../_claude/hooks/lib/commit_followup_check.py) は通知抑制であってレビュー済みの印ではない。結果の計測では「通知した」「継続中なので抑止した」「結果を確認した」を分離する。抑止済みのものを自動で延々と回し直さない。
 - 検証: 直線、二枝、他セッションの介在、commit 成功後の後段失敗、単体の commit 失敗を区別する。6周の削減や、後段のレビューも失敗しているとは主張しない。
 
 ### P2: issue ディレクトリの深さと Git の所有者を分ける
 
-[issue-hooks.sh:32–56](../_claude/hooks/lib/issue-hooks.sh#L32-L56) は親の root を一度だけ解決し、直下にある `*/issues` を依存用の名前以外は全部拾う。親・同じ repo の入れ子・子ディレクトリに未決着 retro を一件ずつ置き、その子だけ独立 repo に変えても、実際の retro hook の親側カウントは **3 → 3**（子側は1）だった。[Stop の進捗確認](../_claude/hooks/issue-progress-check.sh#L178-L189) も共通の列挙から選ぶので、親の issue 番号を含む子の issue に更新を促し得る。hook 自身が変更するわけではない。
+[issue-hooks.sh の `issue_hook_resolve_dir`](../_claude/hooks/lib/issue-hooks.sh) は親の root を一度だけ解決し、直下にある `*/issues` を依存用の名前以外は全部拾う。親・同じ repo の入れ子・子ディレクトリに未決着 retro を一件ずつ置き、その子だけ独立 repo に変えても、実際の retro hook の親側カウントは **3 → 3**（子側は1）だった。[Stop の進捗確認 (「この番号を参照する open issue」の検査)](../_claude/hooks/issue-progress-check.sh) も共通の列挙から選ぶので、親の issue 番号を含む子の issue に更新を促し得る。hook 自身が変更するわけではない。
 
-- [既存の issue 道具](../scripts/lib/repo_issue_tools.sh#L17-L24) と同じ物理 top-level 所有判定を共有し、同じ Git root 内の `macOS/issues` などはそのまま含める。親から横断表示したいなら別枠にし、書き戻し候補とは混ぜない。
+- [既存の issue 道具 (`repo_issue_nested_matches`)](../scripts/lib/repo_issue_tools.sh) と同じ物理 top-level 所有判定を共有し、同じ Git root 内の `macOS/issues` などはそのまま含める。親から横断表示したいなら別枠にし、書き戻し候補とは混ぜない。
 - 検証: 同じ repo 内の入れ子、独立 repo、相対 symlink、番号が同じ二 repo で、SessionStart・件数・Stop の担当範囲を揃える。除外名の追加で直したことにしない。
 
 ### P2: 公開範囲の確認を、rule 本文だけでなく commit 本文にもかける
 
-[issue-rules.md:88–90](../_claude/issue-rules.md#L88-L90) は公開 issue に内部の固有名を出さない方針を持つ。一方、[rule-harvest:94–101](../_claude/skills/rule-harvest/SKILL.md#L94-L101) は比較したファイルや却下の根拠も commit 本文に記録させる。公開 repo へ入れる前にその根拠の公開範囲を照合する段がない。rule 本文の一般化だけでは、commit 履歴まで一般化できたことにならない。
+[issue-rules.md の「本文」の public な repo の項](../_claude/issue-rules.md) は公開 issue に内部の固有名を出さない方針を持つ。一方、[rule-harvest の「6. 足す」](../_claude/skills/rule-harvest/SKILL.md) は比較したファイルや却下の根拠も commit 本文に記録させる。公開 repo へ入れる前にその根拠の公開範囲を照合する段がない。rule 本文の一般化だけでは、commit 履歴まで一般化できたことにならない。
 
 - 新しい hook ではなく、既存の Step 6 に「出所と宛先」を確認する一段を置く。公開先が public または不明なら、規範・rationale・件名／commit 本文・PR の根拠を一般化し、原典への対応は許可された非公開側にのみ残す。公開 API や公開済みの数値まで削らない。
 - 検証: 合成した固有の名前を含む候補を使い、公開向けの staged diff・commit 本文・PR 下書きのどこにも非公開の識別子がなく、公開名は保たれることを確認。自動判定だけを根拠に実例の公開はしない。
@@ -70,12 +70,12 @@
 ## 追加するもの: 既存の入口を使う二つの小さな計測
 
 1. **rule-harvest の発火だけでなく、採否の質を測る。** [現行 grader](../_claude/skill-evals/rule-harvest/fires/graders/fires.md) は Skill の呼出しを採点する。同じ skill が起動しても、既存の強制済み規範を重複追加したり、ユーザー決定との衝突を「新規」にしても区別できない。既存の eval に「既に強制済み＝却下」「決定に衝突＝聞く」「恒久的な例外＝狭い既存 rule を補う」の一組を追加する。repo と外部操作を使わない入力で、全追加／全却下の両方が赤になることを先に確認。保留中 #911 の forge/audit 完遂比較は再開しない。
-2. **sessiontimeline を Stop の費用と効果の見直しに使う。** [transcript.go:99–100,263–269](../src/sessiontimeline/transcript.go#L263-L269) は hook ごとの所要を合算し、[report.go:69–70](../src/sessiontimeline/report.go#L69-L70) はセッション全体の時間と差し戻し回数を出す。#1166 を作り直さず、まず既存のローカル記録から、固定した hook ID ごとの呼出回数と所要の中央値・p95、および「指摘が修正につながった／行動不要／判定不能」の少数の確認結果を集約する。並行に走る hook の合計と実待ち時間を混ぜない。同席した hook、最長の hook、summary のブロック情報だけでは差し戻し元を決めない。明示的に識別できるものだけ帰属し、それ以外は不明のまま。生 transcript・コマンド・パス・応答本文は集約出力に含めない。対象作業の機会数も残す。0機会で再発0件なら効果不明で、警告を出せたことも事故防止の証拠には数えない。
+2. **sessiontimeline を Stop の費用と効果の見直しに使う。** [transcript.go の `rawRecord` の `HookInfos`・`PreventedContinue` と、`addLine` の `stop_hook_summary`](../src/sessiontimeline/transcript.go) は hook ごとの所要を合算し、[report.go の `writeReport` の「Stop hook:」の行](../src/sessiontimeline/report.go) はセッション全体の時間と差し戻し回数を出す。#1166 を作り直さず、まず既存のローカル記録から、固定した hook ID ごとの呼出回数と所要の中央値・p95、および「指摘が修正につながった／行動不要／判定不能」の少数の確認結果を集約する。並行に走る hook の合計と実待ち時間を混ぜない。同席した hook、最長の hook、summary のブロック情報だけでは差し戻し元を決めない。明示的に識別できるものだけ帰属し、それ以外は不明のまま。生 transcript・コマンド・パス・応答本文は集約出力に含めない。対象作業の機会数も残す。0機会で再発0件なら効果不明で、警告を出せたことも事故防止の証拠には数えない。
    - 変更は同じ作業を前後比較できる一件から。新しいイベント記録を全セッションに足すのは、既存の記録で測れないと分かってから。変更前に「何を防ぐか／許せる誤検知・待ち時間／元に戻す条件」を対象 issue に決め、件数の少なさは成功と見なさない。
 
 ## 小さな手順修正
 
-[claude-assets-health](../_claude/skills/claude-assets-health/SKILL.md#L96-L111) は予算を変更後に再計測するが、compact に渡す判定は開始時に書いた `budget.txt` も読める書き方。残りが 2,100 → 1,900 字など閾値を跨ぐと、古い計測で決められる。最終差分の計測結果と終了値だけを判断に使う。hard limit の検査自体を抜ける話ではない。
+[claude-assets-health の「Step 4: 直す」と「Step 5: 反証レビュー」](../_claude/skills/claude-assets-health/SKILL.md) は予算を変更後に再計測するが、compact に渡す判定は開始時に書いた `budget.txt` も読める書き方。残りが 2,100 → 1,900 字など閾値を跨ぐと、古い計測で決められる。最終差分の計測結果と終了値だけを判断に使う。hard limit の検査自体を抜ける話ではない。
 
 ## 起票時点の確認範囲
 
