@@ -1,7 +1,5 @@
 # 1201 (feat): ja-writing に本家 yomiyasu v3.1.0 → v3.6.0 の差分を取り込む
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-22〜）
-
 起票日: 2026-12-22
 
 ## 概要
@@ -46,7 +44,7 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 - [x] 11. skill `ja-writing` の規範: 本家の `references/`・`SKILL.md` の差分を読み、足すものと足さないもの (理由つき) を下の表に書く
 - [x] 12. 文書: `src/ja-writing/README.md` (バージョン・件数・揃わない範囲)・次に上げるときの手順
 - [x] 13. 敵対的レビュー (このマシンでは codex を指示なしに使わないので opus のサブエージェント) と、指摘の対応
-- [ ] 14. root の `make test` → `bin/land` → CI の確認
+- [x] 14. root の `make test` → `bin/land` → CI の確認
 
 ## 気をつけること
 
@@ -61,7 +59,7 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
 - [x] 足した検出が、記録の case で「当たる」「当たらない」の両方を通っている
 - [x] 所要が本家より遅いケースが無い (epic 1072 の終わりの状態を保つ。遅ければ値と理由を書く)
 - [x] dotfiles の文書での知らせの増減を数え、増えた分の扱いを決めている
-- [ ] CI が緑
+- [x] CI が緑
 
 ## 進捗
 
@@ -103,6 +101,10 @@ dotfiles の設定 (`_claude/skills/ja-writing/words/`・hook の `jw_rules`) �
   新しく書くときに事実を確かめる段が無い・語を拾う規則の範囲。textlint の設定と、本家に揃えた help の表示は変えていない
 - 2026-12-22: root の `make test`。1 回目は dupscan gate だけが赤 (hook の case の Stop の写し。`hookStop` に寄せた)、2 回目は全部緑。
   `bin/skill-eval ja-writing` は最初 1/2 で、規範 10 に「先に書いてある方をその位置に残す」を足した後は 5 回ずつで 2/2
+- 2026-12-22: master に載せた (先端の件名「1201 に全体の検査と skill の評価の結果を書く」)。CI は `src/ja-writing`・dupscan gate・Lint・unused・Issues がその commit で成功。
+  Tests と Bench は後の push に取り消されたので、全部を含む `1170b260e` の run で成功を確かめた
+- 2026-12-22: 続けて不要なコードを消した (「使っていない宣言と、macOS 以外の OS 用の枝を消す」)。`bench/`・`oracle/cmd/worstcase`・`oracle/py/diff_constants.py` は、
+  テストからは呼ばれないが次に本家のバージョンを上げるときと所要の計測で使うので残した
 
 ## dotfiles の文書での知らせの増減
 
