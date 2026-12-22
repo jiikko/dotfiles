@@ -86,7 +86,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    Preferences が選ばれていたら、下の「Preferences の形の分け方」で形を「根拠あり」「根拠なし」に分け、根拠ありの形を `-prefs-shape <形>` で全部並べて
    `tmpclean plan -kinds prefs -prefs-shape <形> … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (空のものだけが候補になる)。
    同じ形に中身あり・判定できないもの (`non_empty` + `unknown`) があれば、`-prefs-nonempty` を足した plan を別に作る (`<D>/plan-prefs-nonempty-out.txt`。空のものも含む)。
-   根拠ありの形が 1 つも無ければ plan を作らず、手順 5 で形の表だけを見せる。
+   根拠ありの形が 1 つも無ければ plan を作らない (手順 5 では、空のものも中身ありも 0 件として扱う)。
    prefs は他の種類と同じ plan に混ぜない (承認の単位を分けるため)。全体の `lsof` を取るので 30〜60 秒かかる
 5. **見せて承認を取る**: AskUserQuestion で「この plan (ID と種類ごとの件数) を移してよいか」を聞く。選択肢は「移す」と「移さない」。
    AskUserQuestion は 1 回に 4 問までなので、下の別の質問と合わせて 4 問を超えるなら、後ろの問い (worktree・Preferences の中身ありの plan) を次の呼び出しに分ける。
@@ -99,11 +99,11 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    - 移し先: `~/.Trash/tmpclean-<日時>-<ID>/` (Finder から戻せる。容量はゴミ箱を空にするまで減らない)
    - 所要: 件数 × 0.3 秒 (1 件ごとに `lsof` を取り直す)。🚨 数万件なら数時間かかる (12 万件で約 8 時間。2026-10-21 実測)。
      `$TMPDIR` と scratchpad だけなら、再起動 (起動時に macOS が消す) の方が早いと添える
-   - 手順 3 で Preferences が選ばれていたら**別の質問**にする。形ごとの表 (形・件数・空・中身あり・判定できない・一番新しい日付・根拠の出典) を質問文に出し、
-     選択肢は「根拠ありの形の空の plist を移す (plan の ID・件数)」と「移さない」。根拠なしの形は表の下に件数だけ並べ、「候補にしていない。移すなら Other に形を書く」と書く
+   - 手順 3 で Preferences が選ばれていたら**別の質問**にする。形ごとの表 (形・件数・空・中身あり・判定できない・一番新しい日付・根拠の出典) と、その下に根拠なしの形の件数を、
+     Preferences の最初の問いの質問文に出し、根拠なしの形には「候補にしていない。移すなら Other に形を書く」と添える。空のものの選択肢は「根拠ありの形の空の plist を移す (plan の ID・件数)」と「移さない」
      (Other に形が書かれたら、その形の根拠を確かめ直して手順 4 から plan を作り直し、承認を取り直す)。
-     空のものの plan が 0 件なら、この質問は出さない (中身ありの plan があればその問いだけを聞く)。どちらも 0 件なら質問を出さず、形の表を手順 7 の報告に書く。
-     中身ありの plan を作ったなら、それを**さらに別の問い**にし、「空のものに加えて、中身のある plist (テストの値) も移す (plan の ID・件数)」と「移さない」から選ばせる。
+     空のものの plan が 0 件なら、空のものの問いは出さない (中身ありの plan があれば、その問いが最初の問いになり、表もそこに出す)。どちらも 0 件なら質問を出さず、同じ表と「移したい形があれば形を書いてほしい」を手順 7 の報告に書く。
+     中身ありの plan を作ったなら、それを**さらに別の問い**にし、「空のものに加えて、中身のある plist (テストの値) も移す (plan の ID・件数)」と「移さない」から選ばせる (空のものが 0 件なら「空のものに加えて、」を外す)。
      この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、0 件でなければ質問にその件数を書く。
      失うもの: テストが残した suite の値 (中身ありの plan だけ)。移し先は同じ `~/.Trash/tmpclean-<日時>-<ID>/prefs/`。
      所要: 1 件ずつの `lsof` を取らない (1 件ごとに移した記録を fsync する。1 万件での所要は未実測なので、数百件を超えるなら手順 6 のとおり背景で走らせる)
@@ -118,13 +118,17 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      **volume は選択肢に出さない**。`container volume ls` の名前と `container system df` の容量を見せ、「データを持つことがあるのでこの skill では消さない。
      要らないと確かめたものは `container volume rm <名前>` で 1 つずつ消す」と書く
    - 手順 3 で worktree が選ばれていたら**別の質問**にする。🚨 こちらもゴミ箱を経由せず**消す**。`candidate`・`prunable`・`ask` が全部 0 件なら質問を出さず、手順 7 に
-     残したものを書く。`complete` が false なら、`failures` の枝は数に入っていないか `keep` の「判定できない」になっていると質問文に書く。表に載せるのは `candidate`・`prunable`・`unique` が 0 の `ask` で、
-     repo・path・最後に触った日・容量の表にして質問文に出し (`prunable` は容量が無く大きい順の末尾に落ちるので、表と分けて件数と path を先に並べる。表は 20 件を超えるなら容量の大きい順に 20 件と残りの件数・合計を出し、`prunable` も 20 件を超えるなら 20 件と残りの件数を出す。全件は `<D>/worktrees-before.json` にあり「全部消す」は表に出ない行にも及ぶと書く)、選択肢は「全部消す」と「消さない」にする (選択肢は 4 つまでなので候補を 1 件ずつ並べない。
-     一部だけ消したいときは Other に path を書いてもらう)。無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) もこの表に入れ、
+     残したものを書く。`complete` が false なら、`failures` の枝は数に入っていないか `keep` の「判定できない」になっていると質問文に書く。問いは `multiSelect: true` にし、消す選択肢を次の 2 つに分ける (0 件のほうは出さない。
+     両方 0 件ならこの問いを出さず、下の `unique` の問いだけを聞く)。候補を 1 件ずつ選択肢に並べない (4 つまでなので)。一部だけ消したいときは Other に path を書いてもらう:
+     - 「表の worktree を全部消す」: `candidate` と `unique` が 0 の `ask` を、repo・path・最後に触った日・容量の表にして質問文に出す
+     - 「実体の無い登録を全部消す」: `prunable` の件数と path を質問文に並べ、「外付けの volume を外しているだけ・根の外へ移した worktree の登録も入りうる。消すと `git worktree repair` で戻せない」と書く
+     - 「消さない」: いつも出す (選択肢は 2 つ以上要る)。ほかと一緒に選ばれたら、消さずに聞き直す
+
+     どちらも 20 件を超えるなら 20 件 (表は容量の大きい順) と残りの件数 (表は容量の合計も) を出し、全件は `<D>/worktrees-before.json` にあり、「全部消す」は出していない行にも及ぶと書く。
+     無視されたファイル (`ignored`) だけを持つ `ask` (`unique` が 0) も表に入れ、
      件数の列を足す。失うものは「ディレクトリと worktree の登録。`bin/wt` の repo では、その worktree の
      Xcode の DerivedData も。`ignored` のある行は無視されたファイルの中身も (`git worktree remove` は `--force` なしでも消す)。中身の commit は branch か remote に在る」と書く。残すものは理由ごとの件数を添える。
-     表に載せるものが 1 件も無ければ「全部消す / 消さない」の問いは出さず、次の別の問いだけを聞く。
-     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は表と「全部消す」に含めず、**さらに別の問い**にし、`ignored` があればその件数と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
+     どの branch / remote にも無い commit を持つもの (`unique` が 0 でない `ask`) は上の 2 つに含めず、**1 件ずつさらに別の問い**にし (4 件を超えるなら呼び出しを分ける)、`ignored` があればその件数と「無視されたファイルの中身も消える」を、commit の数と subject、origin で同じ題目が別の commit で取り込まれているかを
      添えて、「`attic/<ディレクトリ名>` の branch に残して消す」と「残す」から選ばせる。branch を作らずに消す選択肢は出さない (branch は容量を取らず、
      `bin/wt remove` は参照の無くなる commit を持つ worktree を `--discard-commits` 無しでは消さない)
 
@@ -156,13 +160,14 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    移した件数 (`moved`)・残した理由ごとの件数 (`kept`)・移し先を出し、`tmpclean count` を取り直して `count-before.txt` と前後を並べる。
    何をどこへ移したかは `<D>/moved-<ID>.jsonl`。手で消すのが続くようなら、溜めている元 (テストの後始末の漏れ) を 1 行で添える。
    DerivedData を移したなら、容量はゴミ箱を空にするまで減らないと添える。DerivedData の候補が 0 件で、手順 4 の残した大きいものを手順 5 の質問に書けなかったなら、ここに書く。
+   Preferences を選んだのに質問を出さなかったなら、手順 5 の形の表をここに書く。
    Preferences を移したなら、`tmpclean prefs-shapes -json > <D>/prefs-shapes-after.json 2> <D>/prefs-shapes-after.err` を取り直して `prefs-shapes-before.json` と形ごとに前後を並べ、次の 2 つを添える:
    その suite を開いたままの process が居れば、メモリに残った値を書いて plist を元の場所に作り直すことがある (UserDefaults は先にメモリを書き、ディスクへは後で書く)。
    戻すときは `moved-<ID>.jsonl` で元の場所を見て、同じ名前が作り直されていたら上書きせずに比べる (tmpclean は Finder の「戻す」の情報を付けない)。
    溜めている元 (テストの helper) が分かっていれば、その repo と helper を 1 行で添える。
    Apple container を消したなら `container system df` を取り直して前後を並べる。
    worktree を消したなら、`tmpclean worktrees -json > <D>/worktrees-after.json` を取り直して消した path が無いことと、作った `attic/` の branch を確かめ、消した件数と
-   容量の合計、残した branch を出す (`attic/` の branch は push していない。要らなくなったら消すと添える)。残したもの (`keep` の理由ごとの件数と `orphans` の path・容量) も出す。
+   容量の合計、残した branch を出す (`attic/` の branch は push していない。要らなくなったら消すと添える)。消したかによらず、worktree を選んだら残したもの (`keep` の理由ごとの件数と `orphans` の path・容量) を出す。
    最後に「数えて見せるだけの置き場」を表にする。tmpclean で移したなら、ゴミ箱の全体と tmpclean の分を測り直して前後を並べる。
    diskdoctor の DerivedData の行は手順 2 の値のままなので、移す前の値だと添える。
    測るのは `bash -c 'du -sh ~/.Trash; du -shc ~/.Trash/tmpclean-* | tail -1' > <D>/others-after.txt 2> <D>/others-after.err`。
@@ -186,7 +191,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
   (アプリの profile の suite など。テストも同じ接頭辞を使っていても根拠なしにする)・どこにも出てこないもの
 - helper が名前を組み立てる形 (`<接頭辞>.<テストの関数名>.<UUID>` など。完全な名前はどこにも書かれていない) は、次の 2 つが揃えば根拠ありにしてよい:
   helper の生成規則がコードか issue に記録されている / その接頭辞を production のコードが 1 か所も使っていない (テスト以外を `rg --fixed-strings` で引いて 0 件)。
-  表の出典に両方を書く。接頭辞が一致するだけ (生成規則の記録が無い) の形は根拠なしのまま。履歴を引いて production が組み立てていた commit を見つけたら、下の根拠なしの定義を優先する
+  表の出典に両方を書く。接頭辞が一致するだけ (生成規則の記録が無い) の形は根拠なしのまま。履歴を引いて production が組み立てていた commit を見つけたら、上の根拠なしの定義を優先する
 - 形が数十を超えるなら、形ごとの検索を 1 本のスクリプトにまとめ、形・区分・出典を `<D>/prefs-evidence.tsv` に残す (質問の表と、後から区分を確かめ直すときの出典になる)
 - 1 つの形を両方の repo が作っていてもよい (根拠はどちらか 1 つで足りる。ただし、どれかの repo の production が組み立てている・組み立てていたなら根拠なし)。根拠なしの形は候補にしない
 
@@ -212,7 +217,7 @@ tmpclean worktrees -json > <D>/worktrees-before.json 2> <D>/worktrees-before.err
     衝突を解いて取り込み直した commit は `+` に数えられるので、issue 番号で `git -C <path> log <target> --grep=<番号>` も引いて添える。`target` が空なら origin が無い
     実体の無い登録でも、登録だけが持つ commit (登録の HEAD・`refs/worktree/*` から辿れるもの) があれば `ask` に入る (`reason` が「実体の無い登録。…」。登録を消すと commit は参照を失う。外付けの volume が外れているだけかもしれない)
   - `prunable` (実体の無い登録): 登録の path に dir が無く、登録だけが持つ commit も無く、根の中に対になる worktree (移された先・名前が同じ登録を指す `.git`) も無い。消えるのは登録 (HEAD・index・reflog) だけ。
-    外付けの volume が外れた・worktree を根の外へ移したときの登録もここに出る (消すと `git worktree repair` で戻せなくなる)。一覧では path を見せ、心当たりの無いものだけを承認してもらう
+    外付けの volume が外れた・worktree を根の外へ移したときの登録もここに出る (消すと `git worktree repair` で戻せなくなる)。そのため手順 5 では、worktree の実体があるものと選択肢を分ける
   - `keep` (残す): `reason` に理由がある (変更・assume-unchanged / skip-worktree のファイル (`hidden`。中身を変えても status に出ない)・途中の操作・初期化した submodule (`has_submodules`。中の変更を数えておらず、`git worktree remove` も消さない)・中身のある未初期化の submodule の dir (`submodule_dirs`。中のファイルは status に出ず、`git worktree remove` は消す)・lock・プロセス・`days` 日未満・判定できない)。`git worktree repair` で戻る形も `keep` に入る: dir か repo ごと mv した worktree (移った先の行と元の登録の行の両方)・登録の `gitdir` のファイルが壊れた worktree・dir は在って `.git` だけが無い登録。`reason` に repair の打ち方が出る。消さずに repair を勧める。生きた worktree を写した dir (`コピー`) も `keep`。中に別の worktree・repo・残骸を持つ worktree と、path そのものが symlink の worktree も `keep` (`git worktree remove` は中ごと・link の先の中身ごと消す)
 - **`orphans`** (登録の無い残骸): `.git` のファイルが指す登録が無く (名前が同じ実体の無い登録もどこにも無い)、または持ち主の repo が git dir でない worktree の実体。git の道具では消せない。「残す」に入れて path と容量 (`bytes`) を
   報告する (消すかはユーザーが決める。repo を根の外へ移した worktree もここに出るので、`git -C <移った repo> worktree repair <path>` で戻らないかを先に聞く)。根の外の残骸と、根から深さ 8 より下・symlink の dir の先は見つからない (`src/tmpclean/README.md` の「検出しないもの」)
@@ -228,7 +233,7 @@ tmpclean の種類の外に溜まるもの。手順 2 で測り、表にして�
 表は 2 つに分ける: diskdoctor の表 (大きさが 0 でない行だけ) と、下の 5 つの置き場の表。
 キャッシュは消しても次に使うときに作り直すだけだが、作り直す間はビルドが遅い。ゴミ箱は空にすると戻せない。
 
-**開発のキャッシュは `diskdoctor` が数える** (読み取りのみ)。Go・SwiftPM・npm・Playwright・Homebrew・simulator の runtime・今の go 以外の Go の module cache (入っていない版の世代と、ほかの go が使う世代) などを持つ。
+**開発のキャッシュは `diskdoctor` が数える** (読み取りのみ)。Go・SwiftPM・npm・Playwright・Homebrew・simulator の runtime・今の go 以外の Go の module cache (入っていないバージョンの世代と、ほかの go が使う世代) などを持つ。
 置き場・リスク・片付け方の正本は `src/doctor/disk/catalog.go` で、ここに写さない:
 
 ```sh
