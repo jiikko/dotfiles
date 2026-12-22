@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# repo の HEAD を丸ごと写した fixture で検査する。変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
-# test-scope: always
+# repo の HEAD を写した fixture で hook を通す。hook が回すのは tests/issues の検査で、fixture の中で読むのは下の宣言のパス。
+# always にしない: Go・道具の変更で落ちるのは hook が回す検査 (tests/issues/test_issue_path_refs_not_stale.sh など) で、それらは自分の宣言で選ばれる。
+# 変えたファイルから回すテストを選ぶ道具 (scripts/test_scope.py) が次の行を読む
+# test-scope: reads githooks issues tests/issues tests/lib bin/lib docs README.md
 # githooks/pre-push を、使い捨ての repo から bare の remote へ実際に push して検査する。
 # fixture は repo の HEAD のスナップショット (`git archive`) なので、本物の issues/ と
 # tests/issues/ がそのまま入る (件数の下限を持つ検査もそのまま通る)。

@@ -56,7 +56,12 @@ t() { printf '#!/bin/sh\n%s\n' "$2" > "$F/$1"; }
 : > "$F/bin/hubbed"
 : > "$F/bin/gate"
 : > "$F/bin/m1run"
-printf 'exec go run ./src/m1 "$@"\n' > "$F/bin/m1run"
+printf 'source "${0:A:h}/lib/go_autobuild.zsh"\ngo_autobuild_exec "${0:A:h}/../src/m1" m1run -- "$@"\n' > "$F/bin/m1run"
+printf 'source "${0:A:h}/lib/go_autobuild.zsh"\ngo_autobuild_exec "${0:A:h}/../src/m2" m2run -- "$@"\n' > "$F/bin/m2run"
+printf 'echo "src/m1 の一覧"\n' > "$F/scripts/m1note.sh"
+printf '"$ROOT/bin/m1run" x\n' > "$F/tests/nvim/m1_helper.sh"
+: > "$F/docs/read.md"
+: > "$F/docs/README.md"
 printf '"$ROOT/bin/tool" x\n' > "$F/scripts/wrap.sh"
 printf '"$ROOT/bin/hubbed" x\n' > "$F/setup.sh"
 : > "$F/scripts/boot.sh"
@@ -85,6 +90,24 @@ t tests/bin/test_b.sh '"$ROOT/conf/b.sh"'
 t tests/bin/test_all.sh "# test-scope: always"
 t tests/bin/test_reads.sh "# test-scope: reads ext docs/guide.md"
 t tests/bin/test_m1.sh '"$ROOT/bin/m1run"'
+t tests/bin/test_m2.sh '"$ROOT/bin/m2run"'
+t tests/bin/test_m1note.sh '"$ROOT/scripts/m1note.sh"'
+t tests/bin/test_m1comment.sh '# bin/m1run と src/m1 のことを書いただけ
+true'
+t tests/bin/test_m1path.sh '(cd "$ROOT/src/m1" && go vet ./...)'
+t tests/bin/test_m1tool.sh 'go_tool_resolve M1 "$ROOT" m1/cmd/x x help'
+t tests/nvim/test_via.sh '. "$D/m1_helper.sh"'
+t tests/bin/test_fixture_src.sh 'd=$(mktemp -d); mkdir -p "$d/src/x"; ROOT=$d; ls "$ROOT/src"'
+t tests/bin/test_srcscan.sh 'TOP=$(cd "$(dirname "$0")/../.." && pwd)
+find "$TOP/src" -name "*.go"'
+t tests/bin/test_srclink.sh '# test-scope: reads src/m2
+TOP=$(cd "$(dirname "$0")/../.." && pwd)
+ln -s "$TOP/src" "$d/src"'
+t tests/bin/test_md.sh 'cat "$ROOT/docs/read.md"'
+t tests/bin/test_mdcomment.sh '# docs/read.md を見よ
+true'
+t tests/bin/test_readme.sh 'cat "$ROOT/docs/README.md"'
+t tests/bin/test_gone.sh '"$ROOT/bin/gone" x'
 t tests/bin/test_key.sh '"$ROOT/scripts/key.sh"'
 t tests/tmux/test_load.sh 'tmux -f "$ROOT/_tmux.conf" start'
 t tests/tmux/test_other.sh 'true'
@@ -170,6 +193,23 @@ no_kind "自己テストだけなら切り替えない" full
 echo "[削除]"
 scope "$F" --paths docs/gone.md
 has "無いパスは削除として tests/issues を選ぶ" test tests/issues/test_i.sh
+scope "$F" --paths bin/gone
+has "消した道具を名指すテスト" test tests/bin/test_gone.sh
+no_kind "消した道具を名指すテストがあれば切り替えない" full
+scope "$F" --paths bin/vanished
+why "消した道具を名指すテストが無ければ切り替える" full "名指すテストが 1 本も無い: bin/vanished"
+
+echo "[文書を読むテスト]"
+scope "$F" --paths docs/read.md
+has "文書を root からのパスで読むテスト" test tests/bin/test_md.sh
+hasnt "コメントで名指すだけのテストは選ばない" test tests/bin/test_mdcomment.sh
+no_kind "読むテストがある文書は notest にしない" notest
+scope "$F" --paths README.md
+hasnt "別の dir の同名の文書を読むテストは選ばない" test tests/bin/test_readme.sh
+scope "$F" --paths docs/README.md
+has "dir つきの同名の文書を読むテスト" test tests/bin/test_readme.sh
+scope "$F" --paths docs/read-gone.md
+hasnt "消した文書でも basename では引かない" test tests/bin/test_md.sh
 scope "$F" --paths docs/guide.md
 hasnt "在る文書の変更では tests/issues を選ばない" test tests/issues/test_i.sh
 
@@ -180,7 +220,20 @@ has "paths で m1 を覆う module" module m2
 hasnt "paths に無い module は選ばない" module m3
 has "unused の target" target test-unused-excluding-tests
 has "dupscan gate の target" target test-dupscan-gate
-has "module を起こす道具を名指すテスト" test tests/bin/test_m1.sh
+has "module の shim をパスで起こすテスト" test tests/bin/test_m1.sh
+why "shim から選んだ理由を出す" test "bin/m1run (src/m1 の binary) を起こすテスト"
+has "module の dir をパスで読むテスト" test tests/bin/test_m1path.sh
+has "go_tool_resolve で module の道具を作るテスト" test tests/bin/test_m1tool.sh
+has "shim を起こす helper を読むテスト" test tests/nvim/test_via.sh
+hasnt "src/<m> の語を含むだけの道具を名指すテストは選ばない" test tests/bin/test_m1note.sh
+hasnt "コメントで shim を名指すだけのテストは選ばない" test tests/bin/test_m1comment.sh
+hasnt "paths で広がった利用側の module の shim を起こすテストは選ばない" test tests/bin/test_m2.sh
+hasnt "一時の repo の src/ を作るテストは選ばない" test tests/bin/test_fixture_src.sh
+has "この repo の src/ を走査するテスト" test tests/bin/test_srcscan.sh
+hasnt "宣言で src/ の下を名指したテストは、src/ 全体の数え上げで選ばない" test tests/bin/test_srclink.sh
+scope "$F" --paths src/m2/main.go
+has "宣言で名指した module の変更では選ぶ" test tests/bin/test_srclink.sh
+has "利用側の module 自身の変更では、その shim を起こすテストを選ぶ" test tests/bin/test_m2.sh
 scope "$F" --paths ext/data.txt
 has "src/ の外のファイルは workflow の paths から module を選ぶ" module m1
 hasnt "src/ の外のファイルで他の module は選ばない" module m2
@@ -262,6 +315,18 @@ whole "_tmux.conf → tests/tmux を丸ごと" tests/tmux
 scope "$R" --paths scripts/tmux_scratch_popup.sh
 has "scripts/tmux_scratch_popup.sh → glogx" module glogx
 no_kind "scripts/tmux_scratch_popup.sh で切り替えない" full
+scope "$R" --paths src/glogx/main.go
+hasnt "src/glogx → land のテストは選ばない (src/glogx の語を含むだけの道具を名指す)" test tests/bin/test_land.sh
+hasnt "src/glogx → HEAD を写して hook を通すテストは選ばない" test tests/githooks/test_pre_push.sh
+hasnt "src/glogx → src/ を symlink するが ja-writing だけを起こすテストは選ばない" test tests/bin/test_ja_textlint.sh
+has "src/glogx → issue-claim を作るテスト" test tests/issues/test_issue_claim.sh
+has "src/glogx → repo の src/ を走査するテスト" test tests/scripts/test_git_calls_hardened.sh
+scope "$R" --paths src/pro-con/main.go
+has "src/pro-con → helper から binary を起こす e2e" test tests/pro-con/test_e2e_multi_screen.sh
+scope "$R" --paths docs/agent-instructions.md
+has "テストが読む文書 → そのテスト" test tests/setup/test_agent_instructions_link.sh
+scope "$R" --paths githooks/pre-push
+has "hook → HEAD を写して hook を通すテスト" test tests/githooks/test_pre_push.sh
 scope "$R" --paths src/lockman/lock.go
 has "src/lockman → lockman" module lockman
 has "src/lockman → pro-con (replace でなく build して使う)" module pro-con

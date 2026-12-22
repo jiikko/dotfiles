@@ -24,10 +24,16 @@
 
 選び方:
   - テストの本文が名指すファイル (basename の一致)。変えた道具を呼ぶ道具までを 1 段辿る (Makefile・setup.sh・_zshrc・_tmux.conf・_claude/settings.json は辿らない)
-  - ディレクトリを数え上げるテストは、その中のファイルが変わったら回す
+    消したファイル (rename の旧パスを含む) も同じに引く。文書 (.md) は basename でなく、repo の root からのパスをコメントでない行に書いたテストを引く
+  - ディレクトリを数え上げるテスト (コメントでない行で、中のファイルを名指さずに参照する) は、その中のファイルが変わったら回す。
+    src/ だけは、変数が自分の置き場から代入したもの (`$0`・BASH_SOURCE・--show-toplevel) のときに限る (一時の repo に作る src/ を数えない)。
+    宣言でその下のパスを名指したテストは、祖先の dir の数え上げでは選ばない
   - テストの中の宣言: `# test-scope: always` (repo 全体を見る。差があれば毎回) / `# test-scope: reads <path>...` (名指さずに読むパス)
   - src/<m>/ と、src/ の外で Go のテストが読むファイル: .github/workflows/src_<m>.yml の push の paths が覆う module
     (replace で使う module もここから出る)。unused と dupscan gate も、それぞれの workflow の paths から
+  - src/<m>/ の変更で回す shell のテスト: src/<m> をパスで読むもの・bin/ の shim (go_autobuild で src/<m> を名指す道具) を `bin/<名前>` で起こすもの・
+    go_tool_resolve で <m> の道具を作るもの・それらを書いた tests/ の helper を読むもの。利用側の module (paths で広がった分) の shim を起こすテストは選ばない
+    (利用側は Go の lint と test だけを回す)
   - _claude/・.claude/ → tests/claude 全部 / issues/ → tests/issues 全部 / zshlib/・tests/zshrc/ → tests/zshrc 全部 /
     vendor/tmux-plugins → tests/tmux 全部 / vendor/nvim-plugins・nvim/ → tests/nvim 全部 / devtool/ → tests/devtool 全部 / theme/ → tests/theme 全部 /
     _tmux.conf と、それが読み込みのときに起こす script (if-shell・run-shell の行) → tests/tmux 全部と _tmux.conf を名指すテスト
@@ -35,7 +41,8 @@
   - 全部に切り替える: 共通の部品 (Makefile・make/・tests/lib/・bin/lib/・.github/actions/・runner と gate の道具・この道具。symlink は実体のパスでも照らす)・
     src/ 直下のファイル・名指すテストが 1 本も無い道具・起点を決められないとき
 
-読まないもの: テストがパスを変数で組んで読むファイル (宣言で補う)・2 段以上の呼び出し (zshlib は丸ごとで補う)。
+読まないもの: テストがパスを変数で組んで読むファイル (宣言で補う)・2 段以上の呼び出し (zshlib は丸ごとで補う)・
+  src/<m> を読む道具 (shim 以外) を名指すテスト・PATH から素の名前で起こす shim。
 
 終了コード: 0 = 選べた (full・empty を含む) / 64 = 使い方の誤り / 1 = repo を読めない
 """
@@ -85,6 +92,10 @@ CALL = re.compile(r"/([A-Za-z0-9_.\-]+)")
 SEG = re.compile(r"[^\s\"'`)(;|&<>/]+")
 DECL = re.compile(r"^#\s*test-scope:\s*(always\s*$|reads\s+(\S.*)$)", re.M)
 CONF_LOAD = re.compile(r"^\s*(?:if-shell|run-shell|if|run)\s")
+COMMENT = re.compile(r"^\s*#.*$", re.M)
+ROOT_ASSIGN = re.compile(r"^\s*(?:local\s+|typeset\s+|export\s+|readonly\s+)?(\w+)=.*(?:\$0|BASH_SOURCE|\$\{0:|\$\{\(%\):|--show-toplevel)", re.M)
+VAR_BEFORE = re.compile(r"\$\{?(\w+)\}?\"?/$")
+SHIM = re.compile(r"bin/[^/]+$")
 CONF_SCRIPT = re.compile(r"/((?:scripts|bin)/[A-Za-z0-9_.\-]+)")
 
 
@@ -118,6 +129,8 @@ class Repo:
         self.cands = [f for f in files if not f.startswith(NO_GRAPH) and not is_test(f) and not f.endswith(".md")]
         self.candset = set(self.cands)
         self.text = {f: self._read(f) for f in self.cands + self.tests}
+        self.code = {t: COMMENT.sub("", self.text[t]) for t in self.tests}
+        self.rootvars = {t: set(ROOT_ASSIGN.findall(self.text[t])) for t in self.tests}
         self.names = {}    # basename → それを語として含むテスト
         self.tokens = {}   # テスト → 語
         for t in self.tests:
@@ -169,6 +182,8 @@ class Repo:
 
     def naming(self, path, hops):
         """path を名指すテスト。hops=1 なら、path を呼ぶ道具を名指すテストも。"""
+        if path.endswith(".md"):
+            return self.reading(path)
         bases = {os.path.basename(path)}
         if hops:
             bases |= {os.path.basename(c) for c in self.callers.get(os.path.basename(path), ()) if c not in HUBS and c != path}
@@ -177,9 +192,23 @@ class Repo:
             out |= self.names.get(b, set())
         return out
 
+    def reading(self, path):
+        """path を repo の root からのパスで、コメントでない行に書いているテスト (同じ名前の多い文書を basename で引かない)。"""
+        if "/" in path:
+            pat = re.compile(r"(?<![\w.\-])" + re.escape(path) + r"(?![\w.\-/])")
+        else:
+            pat = re.compile(r"(?:\$\{?\w+\}?\"?/|(?<![\w./\-]))" + re.escape(path) + r"(?![\w.\-/])")
+        return {t for t in self.tests if pat.search(self.code[t])}
+
+    def graphed(self, path):
+        """名指しで引く対象か (今あるファイルと、消したファイル)。"""
+        if path in self.candset:
+            return True
+        return path not in self.files and not path.startswith(NO_GRAPH) and not is_test(path)
+
     def enumerates(self, test, d):
-        """テストの本文が、ディレクトリ d を中のファイルを名指さずに参照しているか。"""
-        txt = self.text[test]
+        """テストのコメントでない行が、ディレクトリ d を中のファイルを名指さずに参照しているか。"""
+        txt = self.code[test]
         start = 0
         while True:
             i = txt.find(d, start)
@@ -191,6 +220,10 @@ class Repo:
                 if before[-1:] and re.match(r"[\w.\-]", before[-1:]):
                     continue
             elif not re.search(r"(?:\$\{?\w+\}?\"?/|\.\./|(?<![\w.])\./)$", before):
+                continue
+            elif d == "src" and VAR_BEFORE.search(before) and VAR_BEFORE.search(before).group(1) not in self.rootvars[test]:
+                # 一時の repo の中に作る src/ (fixture) を、この repo の src/ の数え上げに数えない。
+                # 変数の名前では決めない (ROOT を fixture に使うテストがある)。自分の置き場から代入した変数だけを root と読む
                 continue
             rest = txt[i + len(d):]
             if not rest or not re.match(r"[\w.\-/]", rest[0]):
@@ -210,14 +243,40 @@ class Repo:
             if d.startswith(("vendor", "keyboards")):
                 continue
             for t in self.tests:
+                # 宣言でその下のパスを名指したテストは、祖先の dir の数え上げより宣言の方が狭く言っている
+                if any(rt == t and rp.startswith(d + "/") for rt, rp in self.reads):
+                    continue
                 if t not in out and self.enumerates(t, d):
                     out[t] = d
         return out
 
     def module_tests(self, m):
+        """module m の binary を起こすテストと、src/<m> をパスで読むテスト → {テスト: 理由}。
+
+        src/<m> の語を本文に含むだけの道具までは辿らない (その道具を名指すテストの大半は binary を起こさない)。
+        binary を起こす道具は、bin/ の shim (go_autobuild で src/<m> を名指すもの) から取る。"""
         pat = re.compile(r"src/" + re.escape(m) + r"(?![A-Za-z0-9_\-])")
-        wrappers = {os.path.basename(f) for f in self.cands if f not in HUBS and pat.search(self.text[f])}
-        return {t for t in self.tests if pat.search(self.text[t]) or self.tokens[t] & wrappers}
+        shims = {os.path.basename(f) for f in self.cands if SHIM.match(f) and "go_autobuild" in self.text[f] and pat.search(self.text[f])}
+        out = {}
+        call = re.compile(r"bin/(" + "|".join(re.escape(x) for x in sorted(shims)) + r")(?![\w.\-])") if shims else None
+        tool = re.compile(r"go_tool_resolve\s+\S+\s+\S+\s+" + re.escape(m) + r"(?![\w\-])")
+        def uses(txt):
+            if pat.search(txt) or tool.search(txt):
+                return "src/%s を読むテスト" % m
+            hit = call.search(txt) if call else None
+            return "bin/%s (src/%s の binary) を起こすテスト" % (hit.group(1), m) if hit else None
+
+        helpers = {os.path.basename(f): uses(COMMENT.sub("", self.text[f])) for f in self.cands if f.startswith("tests/")}
+        helpers = {b: w for b, w in helpers.items() if w}
+        out = {}
+        for t in self.tests:
+            why = uses(self.code[t])
+            if not why:
+                via = sorted(b for b in helpers if re.search(r"/" + re.escape(b) + r"(?![\w.\-])", self.code[t]))
+                why = "%s (テストの helper %s から)" % (helpers[via[0]], via[0]) if via else None
+            if why:
+                out[t] = why
+        return out
 
 
 class Plan:
@@ -313,8 +372,8 @@ def select(repo, changes):
             else:
                 if seg not in mods:
                     switch("src_%s.yml の paths が自分の module を覆っていない: %s" % (seg, p))
-                for m in mods:
-                    pick(repo.module_tests(m), "%s: src/%s を使うテスト" % (p, m))
+                for t, why in repo.module_tests(seg).items():
+                    pick([t], "%s: %s" % (p, why))
             continue
         if p.startswith(".github/"):
             continue
@@ -347,9 +406,13 @@ def select(repo, changes):
             pick(repo.under("tests/tmux"), "%s: _tmux.conf が読み込みのときに起こす" % p)
             pick(repo.naming("_tmux.conf", 0), "%s: _tmux.conf が読み込みのときに起こす (conf を名指すテスト)" % p)
             handled = True
-        if p in repo.candset:
+        if repo.graphed(p):
             got = repo.naming(p, 0 if p in HUBS else 1)
             pick(got, "%s を名指すテスト (呼ぶ道具までを含む)" % p)
+            handled = handled or bool(got)
+        elif p.endswith(".md"):
+            got = repo.reading(p)
+            pick(got, "%s を読むテスト" % p)
             handled = handled or bool(got)
         if handled:
             continue
