@@ -25,16 +25,10 @@ set -eu
 unset CDPATH
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=tests/lib/cleanup_on_exit.sh
+. "$ROOT/tests/lib/cleanup_on_exit.sh"
 TMP=$(mktemp -d)
-finished=0
-cleanup() {
-  rc=$?
-  rm -rf "$TMP"
-  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
-  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
-  exit "$rc"
-}
-trap cleanup EXIT
+tt_cleanup_on_exit "$TMP"
 
 # Tests workflow の runner には Go が無い (glogx の Go テストは src_glogx.yml が回す)。
 # ⚠️ skip は exit 77 (runner は 0 を [ok] と数えるので、丸ごと skip で 0 を返さない)
@@ -96,4 +90,4 @@ if [ "$calls" != "0" ]; then
 fi
 
 echo "OK: glogx のテストは実マシンのコマンドを叩かない (scope=$scope / PASS $passed 件 / shim $(ls "$SHIM" | wc -l | tr -d ' ') 本)"
-finished=1
+tt_reached_end

@@ -4,16 +4,10 @@ unset CDPATH CODEX_HOME
 
 test_dir=$(cd "$(dirname "$0")" && pwd)
 root_dir=$(cd "$test_dir/../.." && pwd)
+# shellcheck source=tests/lib/cleanup_on_exit.sh
+. "$root_dir/tests/lib/cleanup_on_exit.sh"
 tmp=$(mktemp -d)
-finished=0
-cleanup() {
-  rc=$?
-  rm -rf "$tmp"
-  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
-  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
-  exit "$rc"
-}
-trap cleanup EXIT
+tt_cleanup_on_exit "$tmp"
 
 # 空白を含む一時 HOME で、実ユーザーの設定と共有 checkout に書かない。
 export HOME="$tmp/test home"
@@ -238,4 +232,4 @@ fi
 test "$(cat "$tmp/empty-home/.codex/AGENTS.md")" = 'keep original'
 
 printf '%s\n' '[test-agent-instructions-link] fresh, idempotent, exact backup, rollback, conflicts and failures passed'
-finished=1
+tt_reached_end

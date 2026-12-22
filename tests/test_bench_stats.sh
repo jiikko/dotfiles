@@ -10,16 +10,10 @@ unset CDPATH
 
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 STATS="$ROOT_DIR/tests/bench_stats.sh"
+# shellcheck source=tests/lib/cleanup_on_exit.sh
+. "$ROOT_DIR/tests/lib/cleanup_on_exit.sh"
 TMP=$(mktemp -d)
-finished=0
-cleanup() {
-  rc=$?
-  rm -rf "$TMP"
-  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
-  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
-  exit "$rc"
-}
-trap cleanup EXIT
+tt_cleanup_on_exit "$TMP"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo "skip: python3 が無いので比較テーブルを検証できない (min 集約だけの縮退経路)"
@@ -108,4 +102,4 @@ grep -q "bench_env_shift" "$TMP/out.log" &&
 ok "baseline なしでは環境差を出さない (初計測)"
 
 printf '\nAll bench-stats tests passed successfully! (%d)\n' "$pass"
-finished=1
+tt_reached_end

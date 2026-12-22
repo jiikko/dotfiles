@@ -152,6 +152,12 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
   export された CDPATH の下では相対パスの cd が解決先を stdout に出し、取ったパスが 2 行になる (手元でだけ落ち、CI は緑)。
   `make test-cdpath-capture` (scripts/check_cdpath_before_cd_capture.sh) が落とす。例外は行内 `cdpath: allow` + 理由。
 
+## /bin/sh のテストの後始末
+
+- shebang が `/bin/sh`・`/bin/bash` のテストで一時 dir を消すときは、`trap` を手で書かず `tests/lib/cleanup_on_exit.sh` の
+  `tt_cleanup_on_exit <dir>` を呼び、最後の行に `tt_reached_end` を書く。3.2 は展開のエラーで落ちても rc=0 で EXIT trap へ来るので、
+  素の `trap` では途中で止まったテストが緑になる。`make test-exit-trap-finished` が落とす
+
 ## platform (macOS のみ)
 
 対象は macOS だけ (issue 133)。**CI も全 workflow が macOS 27 の runner (`xcode-27` ラベル)** なので、手元と CI の

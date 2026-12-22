@@ -7,16 +7,10 @@ unset CDPATH
 
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 CHECKER="$ROOT_DIR/tests/check_bench_budgets.sh"
+# shellcheck source=tests/lib/cleanup_on_exit.sh
+. "$ROOT_DIR/tests/lib/cleanup_on_exit.sh"
 TMP=$(mktemp -d)
-finished=0
-cleanup() {
-  rc=$?
-  rm -rf "$TMP"
-  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
-  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
-  exit "$rc"
-}
-trap cleanup EXIT
+tt_cleanup_on_exit "$TMP"
 
 pass=0
 assert_rc() { # <期待rc> <説明> <budget内容> <bench出力>
@@ -168,4 +162,4 @@ tiny_ms 0.04 rel" \
 metric=tiny_ms ms=0.03"
 
 echo "[check-bench-budgets] $pass 件すべて pass"
-finished=1
+tt_reached_end

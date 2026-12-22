@@ -66,6 +66,7 @@ shebang が `env bash` のものは、PATH に Homebrew の bash があれば 5 
 - [x] lint と、その契約のテスト (`tests/selftest/test_check_exit_trap_finished.sh`。本物の `/bin/bash` で rc=0 になることも見る)
 - [x] 直した道具 3 本に、途中で落とすと失敗になるテスト
 - [x] 敵対的レビュー
+- [x] テスト 5 本の後始末を `tests/lib/cleanup_on_exit.sh` の 1 つにまとめる (ユーザー指示 2026-12-22)
 
 `tests/devtool/test_mutate_verify_list.sh` は `set -e` を付けておらず、この形にならないので、例外の印だけを付けた。
 

@@ -13,16 +13,10 @@ unset CDPATH
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 BENCH="$SCRIPT_DIR/bench_glogx.sh"
 BUDGETS="$SCRIPT_DIR/bench_budgets.ci"
+# shellcheck source=tests/lib/cleanup_on_exit.sh
+. "$SCRIPT_DIR/../../tests/lib/cleanup_on_exit.sh"
 TMP=$(mktemp -d)
-finished=0
-cleanup() {
-  rc=$?
-  rm -rf "$TMP"
-  # /bin/sh (bash 3.2) は、展開のエラーで落ちても rc=0 でここへ来る
-  if [ "$rc" -eq 0 ] && [ "$finished" -ne 1 ]; then echo "✗ 最後まで走らずに終わった" >&2; rc=1; fi
-  exit "$rc"
-}
-trap cleanup EXIT
+tt_cleanup_on_exit "$TMP"
 
 pass=0
 ok() { echo "✓ $1"; pass=$((pass + 1)); }
@@ -148,4 +142,4 @@ esac
 ok "桁違いの版 (2000) は無印の metric を上書きしない"
 
 echo "OK: $pass assertions (test_bench_glogx_metrics)"
-finished=1
+tt_reached_end
