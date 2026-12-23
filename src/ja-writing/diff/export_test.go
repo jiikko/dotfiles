@@ -347,7 +347,7 @@ func StiffnessMetrics(text string) (pyjson.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return metricsOf(s.allBodies(0), map[string]stiffValues{}).value(), nil
+	return metricsOf(s.allBodies(0), stiffValuesOf).value(), nil
 }
 
 // Stiffness は本家の stiffness (文体の硬化の検査。docType は文書の種類。incident・formal・paper なら参考)。

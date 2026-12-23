@@ -81,10 +81,10 @@ type LogicPoint struct {
 	Sentence string
 }
 
-// LogicPoints は本家の logic_points: 正規化した文を文ごとに、4 つの見立てのどれに当たるかを並べる (同じ文が複数に当たれば複数)。
-func LogicPoints(t string) []LogicPoint {
+// logicPointsIn は本家の logic_points: 正規化した文章の文 (Sentences) ごとに、4 つの見立てのどれに当たるかを並べる (同じ文が複数に当たれば複数)。
+func logicPointsIn(sentences []string) []LogicPoint {
 	var pts []LogicPoint
-	for _, s := range Sentences(Normalize(t)) {
+	for _, s := range sentences {
 		s2 := pystr.Strip(s)
 		for _, r := range logicRules {
 			if r.pattern.MustSearch(s2) {

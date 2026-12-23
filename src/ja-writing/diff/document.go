@@ -135,8 +135,7 @@ func diffDocument(req request) (doc *pyjson.Object, err error) {
 	if err != nil {
 		return nil, err
 	}
-	o, r := Normalize(req.old), Normalize(req.new)
-	modality, logic := ModalityChanges(o, r, cache), LogicChanges(o, r, cache)
+	modality, logic := ModalityChanges(rules.old, rules.new, cache), LogicChanges(rules.old, rules.new, cache)
 	full, s, err := buildFullDiff(req.old, req.new, req.notes)
 	if err != nil {
 		return nil, err

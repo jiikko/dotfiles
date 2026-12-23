@@ -88,7 +88,7 @@ func invoke(t *testing.T, c oracle.Call) pyjson.Value {
 	case "paragraphs":
 		return replay.MapList(Paragraphs(argString(t, a[0])), func(s string) pyjson.Value { return s })
 	case "logic_points":
-		return replay.MapList(LogicPoints(argString(t, a[0])), logicPointValue)
+		return replay.MapList(logicPointsIn(Sentences(Normalize(argString(t, a[0])))), logicPointValue)
 	case "bare_end":
 		return BareEnd(argString(t, a[0]))
 	case "register":

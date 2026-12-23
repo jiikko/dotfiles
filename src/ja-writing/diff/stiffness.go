@@ -186,20 +186,19 @@ func noChains(text string) []string {
 
 func countFound(l *pyre.Lazy, t pyre.Text) int { return len(mustFinditer(l, t, 0, pyre.NoEnd)) }
 
-// stiffValues は 1 つの文の値 (本家の memo に入れる (文の長さ, 漢字, 字数, 名詞化の名前, 「の」の連続の数))。
+// stiffValues は 1 つの文の値 (本家の memo に入れる (文の長さ, 漢字, 字数, 名詞化の名前, 「の」の連続の数)。「の」の連続は、数だけでなく中身も持つ)。
 type stiffValues struct {
 	length, kanji, counted int
 	names                  []string
-	chains                 int
+	chains                 []string
 }
 
 func stiffValuesOf(text string) stiffValues {
-	v := stiffValues{}
+	v := stiffValues{chains: noChains(text)}
 	v.length, v.kanji, v.counted = stiffMeasure(text)
 	for _, h := range nominalHits(text) {
 		v.names = append(v.names, h.name)
 	}
-	v.chains = len(noChains(text))
 	return v
 }
 
@@ -212,17 +211,13 @@ type stiffMetrics struct {
 	chains               int
 }
 
-// metricsOf は本家の _metrics_of。memo (文 → 値) は、同じ文の値を 1 回だけ求める (元と推敲後で変わらない文が多いので、速くなる。結果は同じ)。
-func metricsOf(bodies []body, memo map[string]stiffValues) stiffMetrics {
+// metricsOf は本家の _metrics_of。valuesOf は文の値 (本家の memo と同じく、呼ぶ側が結果を覚える形にして、元と推敲後で変わらない文の値を 1 回だけ求める)。
+func metricsOf(bodies []body, valuesOf func(string) stiffValues) stiffMetrics {
 	length, kanji, counted, chains := 0, 0, 0, 0
 	names := map[string]int{}
 	for _, b := range bodies {
-		v, ok := memo[b.text]
-		if !ok {
-			v = stiffValuesOf(b.text)
-			memo[b.text] = v
-		}
-		length, kanji, counted, chains = length+v.length, kanji+v.kanji, counted+v.counted, chains+v.chains
+		v := valuesOf(b.text)
+		length, kanji, counted, chains = length+v.length, kanji+v.kanji, counted+v.counted, chains+len(v.chains)
 		for _, name := range v.names {
 			names[name]++
 		}
@@ -336,10 +331,10 @@ func positiveNames(a, b map[string]int) []string {
 	return out
 }
 
-func countNames(hits []nominalHit) map[string]int {
+func countNames(names []string) map[string]int {
 	m := map[string]int{}
-	for _, h := range hits {
-		m[h.name]++
+	for _, name := range names {
+		m[name]++
 	}
 	return m
 }
@@ -351,13 +346,13 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 	}
 	maskers := [2]*masker{s.newMasker(0), s.newMasker(1)}
 	oldBodies := s.allBodiesWith(0, maskers[0])
-	memo := map[string]stiffValues{}
-	oldM := metricsOf(oldBodies, memo)
+	valuesOf := memoize(stiffValuesOf)
+	oldM := metricsOf(oldBodies, valuesOf)
 	if len(full.hunks) == 0 {
 		return stiffnessResult(level, []pyjson.Value{}, oldM, oldM)
 	}
 	newBodies := s.allBodiesWith(1, maskers[1])
-	newM := metricsOf(newBodies, memo)
+	newM := metricsOf(newBodies, valuesOf)
 
 	// 文の組 (変わった文だけ)。組にならない文は、置き換えの塊ごとにまとめて 1 つの組にする (文全体を書き換えた推敲)
 	var pairs []stiffPair
@@ -395,17 +390,9 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 	sortedPairs := slices.Clone(pairs)
 	sort.SliceStable(sortedPairs, func(i, j int) bool { return sortedPairs[i].n.start < sortedPairs[j].n.start })
 
-	values := map[[4]int]stiffSentence{}
 	sentenceValues := func(p stiffPair) stiffSentence {
-		key := [4]int{p.o.start, p.n.start, pystr.Len(p.o.text), pystr.Len(p.n.text)}
-		if v, ok := values[key]; ok {
-			return v
-		}
-		ol, ok, oc := stiffMeasure(p.o.text)
-		nl, nk, nc := stiffMeasure(p.n.text)
-		v := stiffSentence{ol, nl, stiffRatio(ok, oc), stiffRatio(nk, nc), ok, nk}
-		values[key] = v
-		return v
+		o, n := valuesOf(p.o.text), valuesOf(p.n.text)
+		return stiffSentence{o.length, n.length, stiffRatio(o.kanji, o.counted), stiffRatio(n.kanji, n.counted), o.kanji, n.kanji}
 	}
 
 	var out []pyjson.Value
@@ -433,7 +420,7 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 	}
 	// 1 文の名詞化: 変わった文に、組の原文の文になかった名詞化の言い回しが出て、漢字が 2 字以上増えた
 	for _, p := range sortedPairs {
-		names := positiveNames(countNames(nominalHits(p.n.text)), countNames(nominalHits(p.o.text)))
+		names := positiveNames(countNames(valuesOf(p.n.text).names), countNames(valuesOf(p.o.text).names))
 		if len(names) == 0 {
 			continue
 		}
@@ -481,7 +468,7 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 			oldRaws[b.raw] = true
 		}
 		for _, b := range newBodies {
-			if !oldRaws[b.raw] && !slices.Contains(where, b.line) && len(nominalHits(b.text)) > 0 {
+			if !oldRaws[b.raw] && !slices.Contains(where, b.line) && len(valuesOf(b.text).names) > 0 {
 				where = append(where, b.line)
 			}
 		}
@@ -505,7 +492,7 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 	oldRawSet := map[string]bool{}
 	for _, b := range oldBodies {
 		oldRawSet[b.raw] = true
-		for _, c := range noChains(b.text) {
+		for _, c := range valuesOf(b.text).chains {
 			oldChains[c] = true
 		}
 	}
@@ -521,7 +508,7 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 			if !ok {
 				continue
 			}
-			chains := noChains(n.text)
+			chains := valuesOf(n.text).chains
 			if len(chains) == 0 {
 				continue
 			}
@@ -531,7 +518,7 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 				if o.raw == n.raw {
 					continue
 				}
-				before := noChains(o.text)
+				before := valuesOf(o.text).chains
 				// 連続の名詞がすべて組の原文の文にあれば出さない (補足カッコを外しただけの推敲。名詞は「の」を含まない)
 				for _, chain := range chains {
 					if !slices.Contains(before, chain) && !allIn(strings.Split(chain, "の"), o.text) {

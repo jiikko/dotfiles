@@ -66,9 +66,10 @@ type sides struct {
 	docReady [2]bool
 	// 行ごとに正規化した文 (本家の _Sides.normalized_lines)。初めて使うときに作る
 	normalized [2][]string
-	// 結果を覚える Normalize と、会話の行かの判定。同じ行に文や恐れが並ぶと、同じ文・同じ行をその数だけ尋ねる
-	normalize func(string) string
-	dialogue  func(sideLine) bool
+	// 結果を覚える計算。同じ文・同じ行を、恐れや文の数・点検の種類の数だけ尋ねる
+	normalize   func(string) string
+	dialogue    func(sideLine) bool       // 会話の行か
+	sentencesOn func(sideLine) []sentence // splitLine。返す並びは共有なので、書き換えない
 }
 
 // sideLine は side の側の line 行目 (1 から)。
@@ -78,6 +79,7 @@ type sideLine struct{ side, line int }
 func newSides(orig, rw string) (*sides, error) {
 	s := &sides{lines: [2][]string{splitLines(orig), splitLines(rw)}, texts: [2][]rune{pyunicode.Runes(orig), pyunicode.Runes(rw)}, normalize: memoize(Normalize)}
 	s.dialogue = memoize(func(at sideLine) bool { return dialogueRe.MustFullMatch(pystr.Strip(s.lines[at.side][at.line-1])) })
+	s.sentencesOn = memoize(s.splitLine)
 	for side := range s.lines {
 		position := 0
 		for _, line := range s.lines[side] {

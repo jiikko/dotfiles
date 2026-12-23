@@ -73,12 +73,13 @@ func (s *sides) registerChanges(groups []*sentenceGroup, politeness *pyjson.Obje
 	eligible := func(side int, b body) bool {
 		return pystr.Strip(b.text) != "" && !s.isQuoteRow(side, b.line) && !s.isDialogueLine(side, b.line)
 	}
+	register := memoize(registerOf) // 両側で変わらない文と、数えた後に組で比べる文を読み直さない
 	var counts [2]map[string]int
 	for side := range 2 {
 		counts[side] = map[string]int{}
 		for _, b := range s.allBodiesWith(side, masks[side]) {
 			if eligible(side, b) {
-				counts[side][registerOf(b.text)]++
+				counts[side][register(b.text)]++
 			}
 		}
 	}
@@ -97,7 +98,7 @@ func (s *sides) registerChanges(groups []*sentenceGroup, politeness *pyjson.Obje
 			if b, ok := masks[1].body(sn); ok {
 				news[j] = &b
 				if eligible(1, b) {
-					newRegisters[j] = registerOf(b.text)
+					newRegisters[j] = register(b.text)
 				}
 			}
 		}
@@ -120,7 +121,7 @@ func (s *sides) registerChanges(groups []*sentenceGroup, politeness *pyjson.Obje
 			if old == nil || new == nil || !eligible(0, *old) || newRegisters[j] == "" {
 				continue
 			}
-			if kind := kinds[[2]string{registerOf(old.text), newRegisters[j]}]; kind != "" {
+			if kind := kinds[[2]string{register(old.text), newRegisters[j]}]; kind != "" {
 				found = append(found, foundChange{i, kind, registerChange{*old, *new}})
 			}
 		}
@@ -130,7 +131,7 @@ func (s *sides) registerChanges(groups []*sentenceGroup, politeness *pyjson.Obje
 			if old == nil || pairedOld[i] || !eligible(0, *old) || pystr.Len(old.text) < 4 {
 				continue
 			}
-			source := registerOf(old.text)
+			source := register(old.text)
 			if source == "" {
 				continue
 			}

@@ -76,6 +76,8 @@ type RuleCandidates struct {
 	Bold        []bold.Problem
 	Endings     EndingsSection
 	TypeChanges []TypeChange
+
+	old, new string // 正規化した元と後の文章 (許可・能力と選ぶ範囲・因果の点検が使い回す)
 }
 
 func findall(l *pyre.Lazy, text string) []string {
@@ -108,7 +110,8 @@ func pyContext(t []rune, i, j, width int) string {
 // 範囲づくりの結果は cache に置く (許可・能力 (群 H) と選ぶ範囲・因果 (群 I) が同じ範囲を使い回す)。
 func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCandidates, error) {
 	o, r := Normalize(origRaw), Normalize(rwRaw)
-	out := &RuleCandidates{Logic: LogicPoints(rwRaw)}
+	oSentences, rSentences := Sentences(o), Sentences(r)
+	out := &RuleCandidates{Logic: logicPointsIn(rSentences), old: o, new: r}
 	var err error
 	if out.Bold, err = bold.Problems(rwRaw, true); err != nil {
 		return nil, err
@@ -171,7 +174,7 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 	if po, pr := len(Paragraphs(origRaw)), len(Paragraphs(rwRaw)); pr < po {
 		out.Structure = append(out.Structure, "段落をまとめた（"+strconv.Itoa(po)+" → "+strconv.Itoa(pr)+"）。まとめた段落の話題が1つか見る")
 	}
-	if so, sr := len(Sentences(o)), len(Sentences(r)); sr != so {
+	if so, sr := len(oSentences), len(rSentences); sr != so {
 		out.Structure = append(out.Structure, "文の数が変わった（"+strconv.Itoa(so)+" → "+strconv.Itoa(sr)+"）")
 	}
 	// 4. 足した部分 (文字単位の差分)。種類か新しい語に当たるものだけ残す

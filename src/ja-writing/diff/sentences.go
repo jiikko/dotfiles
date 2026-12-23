@@ -33,33 +33,36 @@ type sentence struct {
 // コード、先頭の設定、HTML の行は分けない。
 func (s *sides) lineSentences(side, first, last int) []sentence {
 	var out []sentence
-	rows := s.analyses[side].Lines
 	for index := first; index < last; index++ {
-		if index < len(rows) && noSentenceKinds[rows[index].Kind] {
-			continue
-		}
-		text := pyre.NewText(s.lines[side][index])
-		offset := 0
-		for {
-			m, err := linePrefix.Get().Match(text, offset, pyre.NoEnd)
-			if err != nil {
-				panic(err)
-			}
-			if m == nil {
-				break
-			}
-			offset = m.End(0)
-		}
-		pieces, err := riskSentencePiece.Get().Finditer(text, offset, pyre.NoEnd)
+		out = append(out, s.sentencesOn(sideLine{side, index + 1})...)
+	}
+	return out
+}
+
+// splitLine は 1 行を文に分ける (lineSentences の 1 行ぶん。sides.sentencesOn が結果を覚える)。
+func (s *sides) splitLine(at sideLine) []sentence {
+	index := at.line - 1
+	if rows := s.analyses[at.side].Lines; index < len(rows) && noSentenceKinds[rows[index].Kind] {
+		return nil
+	}
+	text := pyre.NewText(s.lines[at.side][index])
+	offset := 0
+	for {
+		m, err := linePrefix.Get().Match(text, offset, pyre.NoEnd)
 		if err != nil {
 			panic(err)
 		}
-		for _, m := range pieces {
-			whole, _ := m.Group(0)
-			if stripped := pystr.Strip(whole); stripped != "" {
-				start := m.Start(0) + (pystr.Len(whole) - pystr.Len(pystr.LStrip(whole)))
-				out = append(out, sentence{stripped, index + 1, s.starts[side][index] + start})
-			}
+		if m == nil {
+			break
+		}
+		offset = m.End(0)
+	}
+	var out []sentence
+	for _, m := range mustFinditer(riskSentencePiece, text, offset, pyre.NoEnd) {
+		whole, _ := m.Group(0)
+		if stripped := pystr.Strip(whole); stripped != "" {
+			start := m.Start(0) + (pystr.Len(whole) - pystr.Len(pystr.LStrip(whole)))
+			out = append(out, sentence{stripped, at.line, s.starts[at.side][index] + start})
 		}
 	}
 	return out
