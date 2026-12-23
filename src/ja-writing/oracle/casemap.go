@@ -136,11 +136,7 @@ func GenerateCasemapTables(g CasemapGolden) ([]byte, error) {
 		if len(t.rows) == 0 {
 			return nil, fmt.Errorf("記録に %s の行がありません", t.name)
 		}
-		fmt.Fprintf(&b, "// %s は %s\nvar %s = [...]decomposition{\n", t.name, t.doc, t.name)
-		for _, row := range t.rows {
-			fmt.Fprintf(&b, "\t{0x%x, %s},\n", row.CP, escapedRunes(row.To))
-		}
-		b.WriteString("}\n\n")
+		writeMapping(&b, t.name, t.doc, t.rows)
 	}
 	for _, t := range []struct {
 		name, doc string

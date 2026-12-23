@@ -53,9 +53,9 @@ func isASCII(s string) bool {
 }
 
 func decompose(in []rune, compat bool) []rune {
-	table := canonicalDecomp[:]
+	table := &canonicalDecomp
 	if compat {
-		table = compatDecomp[:]
+		table = &compatDecomp
 	}
 	out := make([]rune, 0, len(in)+len(in)/2)
 	for _, r := range in {
@@ -69,7 +69,7 @@ func decompose(in []rune, compat bool) []rune {
 		case r < 0xA0:
 			out = append(out, r)
 		default:
-			if to, ok := lookupDecomp(table, r); ok {
+			if to, ok := table.lookup(r); ok {
 				out = appendRunes(out, to)
 			} else {
 				out = append(out, r)

@@ -60,11 +60,7 @@ func GenerateUnicodeTables(g UnicodeGolden) ([]byte, error) {
 		name string
 		rows []Decomp
 	}{{"canonicalDecomp", g.NFD}, {"compatDecomp", g.NFKD}} {
-		fmt.Fprintf(&b, "// %s は 1 字を最後まで分解した結果 (ハングルの音節は算法で決まるので入れない)。開始 cp の昇順。\nvar %s = [...]decomposition{\n", d.name, d.name)
-		for _, row := range d.rows {
-			fmt.Fprintf(&b, "\t{0x%x, %s},\n", row.CP, escapedRunes(row.To))
-		}
-		b.WriteString("}\n\n")
+		writeMapping(&b, d.name, "1 字を最後まで分解した結果 (ハングルの音節は算法で決まるので入れない)。開始 cp の昇順。", d.rows)
 	}
 
 	b.WriteString("// composePairs は主合成 {先頭, 続き, 合成した字}。(先頭, 続き) の昇順。\nvar composePairs = [...]composePair{\n")
@@ -78,6 +74,23 @@ func GenerateUnicodeTables(g UnicodeGolden) ([]byte, error) {
 		return nil, fmt.Errorf("生成した Go のソースを整形できません: %w", err)
 	}
 	return append(bytes.TrimRight(out, "\n"), '\n'), nil
+}
+
+// writeMapping は字の置き換えの表 (pyunicode の mapping) を書く。
+// 行に置き換えた先の文字列を持たせない: 文字列はポインタを含むので、起動のたびに行の数 (全部の表で 1.5 万) だけ位置を直すことになる。
+func writeMapping(b *strings.Builder, name, doc string, rows []Decomp) {
+	fmt.Fprintf(b, "// %s は %s\nvar %s = mapping{%sRows[:], %sText}\n\nvar %sRows = [...]mappingRow{\n", name, doc, name, name, name, name)
+	end := 0
+	for _, row := range rows {
+		start := end
+		end += len(string(row.To))
+		fmt.Fprintf(b, "\t{0x%x, %d, %d},\n", row.CP, start, end)
+	}
+	fmt.Fprintf(b, "}\n\nconst %sText = \"\"", name)
+	for _, row := range rows {
+		fmt.Fprintf(b, " +\n\t%s", escapedRunes(row.To))
+	}
+	b.WriteString("\n\n")
 }
 
 func categoryNames(runs []CategoryRun) []string {

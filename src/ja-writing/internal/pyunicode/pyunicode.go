@@ -20,9 +20,14 @@ type (
 		lo, hi rune
 		class  uint8
 	}
-	decomposition struct {
-		cp rune
-		to string
+	// mapping は字から文字列への置き換えの表 (cp の昇順)。行の置き換えた先は text[start:end]。
+	mapping struct {
+		rows []mappingRow
+		text string
+	}
+	mappingRow struct {
+		cp         rune
+		start, end uint16
 	}
 	composePair struct{ first, second, composite rune }
 )
@@ -121,11 +126,11 @@ func DecimalValue(r rune) (int, bool) {
 	return 0, false
 }
 
-// lookupDecomp は cp の昇順の表から r の行を二分探索で引く (正規化の分解表と、大文字小文字の表が使う)。
-func lookupDecomp(table []decomposition, r rune) (string, bool) {
-	i := sort.Search(len(table), func(i int) bool { return table[i].cp >= r })
-	if i < len(table) && table[i].cp == r {
-		return table[i].to, true
+// lookup は r を置き換えた文字列 (正規化の分解表と、大文字小文字の表が使う)。
+func (m *mapping) lookup(r rune) (string, bool) {
+	i := sort.Search(len(m.rows), func(i int) bool { return m.rows[i].cp >= r })
+	if i < len(m.rows) && m.rows[i].cp == r {
+		return m.text[m.rows[i].start:m.rows[i].end], true
 	}
 	return "", false
 }

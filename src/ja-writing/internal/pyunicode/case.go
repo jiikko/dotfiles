@@ -25,13 +25,13 @@ func sigma(rs []rune, i int) string {
 }
 
 // mapRunes は s の 1 字ずつを table で置き換える。Σ だけは前後の字を見る (lower と swapcase が使う規則)。
-func mapRunes(s string, table []decomposition, sigmaRule bool) string {
+func mapRunes(s string, table *mapping, sigmaRule bool) string {
 	rs := Runes(s)
 	b := make([]byte, 0, len(s))
 	for i, r := range rs {
 		if sigmaRule && r == capitalSigma {
 			b = append(b, sigma(rs, i)...)
-		} else if to, ok := lookupDecomp(table, r); ok {
+		} else if to, ok := table.lookup(r); ok {
 			b = append(b, to...)
 		} else {
 			b = AppendRune(b, r)
@@ -41,13 +41,13 @@ func mapRunes(s string, table []decomposition, sigmaRule bool) string {
 }
 
 // Casefold は Python の str.casefold()。
-func Casefold(s string) string { return mapRunes(s, casefoldTable[:], false) }
+func Casefold(s string) string { return mapRunes(s, &casefoldTable, false) }
 
 // Lower は Python の str.lower() (語末の Σ は ς)。
-func Lower(s string) string { return mapRunes(s, lowerTable[:], true) }
+func Lower(s string) string { return mapRunes(s, &lowerTable, true) }
 
 // Upper は Python の str.upper() (ß→SS のような複数字への展開を含む。語末の規則は無い)。
-func Upper(s string) string { return mapRunes(s, upperTable[:], false) }
+func Upper(s string) string { return mapRunes(s, &upperTable, false) }
 
 // Swapcase は Python の str.swapcase()。
-func Swapcase(s string) string { return mapRunes(s, swapcaseTable[:], true) }
+func Swapcase(s string) string { return mapRunes(s, &swapcaseTable, true) }
