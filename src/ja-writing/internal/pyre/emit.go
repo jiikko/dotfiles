@@ -218,12 +218,9 @@ func (e *emitter) node(b *strings.Builder, n *node, flags int) *Error {
 }
 
 func (e *emitter) subpattern(b *strings.Builder, n *node, flags int) *Error {
-	switch {
-	case n.group != 0 && e.explicit:
-		b.WriteString("(?<" + strconv.Itoa(n.group) + ">")
-	case n.group != 0:
-		b.WriteByte('(')
-	default:
+	if n.group != 0 {
+		e.openCapture(b, n.group)
+	} else {
 		b.WriteString("(?:")
 	}
 	if err := e.seq(b, n.sub, combineFlags(flags, n.addFlags, n.delFlags)); err != nil {
@@ -231,6 +228,14 @@ func (e *emitter) subpattern(b *strings.Builder, n *node, flags int) *Error {
 	}
 	b.WriteByte(')')
 	return nil
+}
+
+func (e *emitter) openCapture(b *strings.Builder, group int) {
+	if e.explicit {
+		b.WriteString("(?<" + strconv.Itoa(group) + ">")
+	} else {
+		b.WriteByte('(')
+	}
 }
 
 func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
@@ -290,12 +295,20 @@ func (e *emitter) assertion(b *strings.Builder, n *node, flags int) *Error {
 		}
 	}
 	if e.pastEnd && n.behind && e.st.getWidth(n.sub).lo > 0 {
-		// 後読みの本体は ptr の直前の字を読むが、その字は endpos の外で、本家はそれを読めない (本体は必ず失敗する)
+		// 後読みの本体は ptr の直前の字を読むが、その字は endpos の外で、本家はそれを読めない (本体は必ず失敗する)。
+		// 中のグループは、当たらない形で番号だけ残す。消すと、後ろのグループの番号がずれ、中のグループを参照する所の参照先も無くなる
+		b.WriteString("(?:")
 		if n.op == opAssertNot {
-			b.WriteString("(?:)")
-		} else {
-			b.WriteString("(?!)")
+			b.WriteByte('|')
 		}
+		b.WriteString("(?!)")
+		visit(n.sub, func(c *node) {
+			if c.op == opSubpattern && c.group != 0 {
+				e.openCapture(b, c.group)
+				b.WriteByte(')')
+			}
+		})
+		b.WriteByte(')')
 		return nil
 	}
 	b.WriteString("(?")

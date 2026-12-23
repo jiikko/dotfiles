@@ -259,6 +259,8 @@ def cases():
     for pattern, s, pos, endpos in [
         ("(?!a)", "bk", 2, 1), ("(?<!x)", "bk", 2, 1), ("(?!x)", "bk", 3, 1), ("$", "ab", 2, 1), ("", "ab", 2, 1), ("\\b", "ab", 2, 1), ("a*", "aaa", 3, 1), ("(?<=a)", "ab", 2, 0),
         ("\\B", "ab", 2, 1), ("^", "ab", 2, 1), ("(?m)^", "a\nb", 2, 1), ("\\Z", "ab", 2, 1),
+        # 後読みの中のグループの番号と参照
+        ("(?<=(a))b\\1", "ab", 2, 1), ("(?:(?<=(a))|())", "ab", 2, 1), ("(?<!(a))()", "ab", 2, 1), ("(?<!((a)b))(?(2)b|())", "ab", 2, 1), ("(?:(|a)){1,2}(?<!(b))(?(2)a|)", "ab", 2, 1),
     ]:
         for flavor in ("search", "match", "fullmatch", "finditer", "findall"):
             add(flavor, pattern, s, pos=pos, endpos=endpos)

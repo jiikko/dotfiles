@@ -486,7 +486,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
   - 本家 (CPython) の癖を写している所: 先頭が文字の集合のパターンの search の開始位置の絞り込みは、全体のフラグの規則で引かれる (`(?a:\W)` は "É" に当たらない。`searchFilter`)。
     空になれる本体の `{m,n}` と `+` は m 回のあとに必ず 1 回多く試す (`(a*?){1,2}` の group 1。`{m}` と `{0,n-m}` に割って書く。`unrollRepeat`)。
     取り戻さない繰り返しは、1 周ごとに取り戻さない (`(?:[ab]+){2,}+` は "aa" に当たらない。`(?>(?>[ab]+){2,})` と書く。`repeat`)。
-    pos > endpos の `match` だけが、字を読まない空の一致を返す (`formPastEnd`。末尾の位置の判定・1 字の繰り返し・後読みは満たせない)。
+    pos > endpos の `match` だけが、字を読まない空の一致を返す (`formPastEnd`。末尾の位置の判定・1 字の繰り返し・後読みは満たせない。後読みの中のグループは、後ろのグループの番号と参照のために、当たらない形で番号だけ残す)。
     グループ名の `isidentifier` は `unicode.json` の全コードポイントの表。
     量指定子・条件付きの参照・`\g<番号>` の数字は、`int()` と同じ十進 4300 桁の上限 (先頭の 0 も数える。`sys.get_int_max_str_digits()`) を超えると Python と同じ `ValueError` にする (`pyDecimal`。`strconv` は上限が無く、先頭が 0 の長い数字を受けてしまう)。
     エラーの文に入れる名前は Python の `repr(str)` で出す (引用符の選び方・制御文字・印字できない字の escape。印字できるかは `str.isprintable` と同じ `pyunicode.IsPrintable`)。
@@ -496,12 +496,10 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     (`(?:(x?(?(1)_))[^a])*` を "xyz" に search すると、Python は (0,3)、Go は (0,2))。Python は 2 周目の開き括弧の位置が前の周の閉じ括弧より後ろなら「閉じていない」と読み、regexp2 は前の周の捕獲を読む。
     regexp2 は位置の比較を持たないので写せない。本家のパターンに `(?(` が入ったら落ちる。pos > endpos の `(?m)$` は本家が範囲の外の字を読むので、満たさない (`(?!)`) 扱い。
   - 揃わない範囲 (regexp2 v2.5.2 の誤り。本家のパターンに無いことは `TestPatternsMatchPythonRecording` が pyre の構文木で数えて見る):
-    単独のサロゲートを字として書いたパターンは、当たりを落とすことも、余計に当たることもある (集合の中のサロゲートは揃う)。`\ud83d{2}` は、U+D83D が 2 つ並ぶ文字列に当たらず、
+    単独のサロゲートを字として書いたパターンは、当たりを落とすことも、余計に当たることもある (2 字以上の集合と否定の集合の中のサロゲートは揃う。1 字だけの集合 `[\ud83d]` は字として書いたのと同じ)。`\ud83d{2}` は、U+D83D が 2 つ並ぶ文字列に当たらず、
     U+FFFD が 2 つ並ぶ文字列に当たる。`\ud83dあ|\ufffdあ` は U+FFFD とあの並びに当たらない。regexp2 が、並びの番号を引く鍵 (`syntax/writer.go` の `stringCode`) と、
     決まった回数の繰り返しを開いた並び (`syntax/tree.go`) と、先に探す並び (`syntax/prefixanalyzer.go`) を Go の `string` で作るので、どのサロゲートも U+FFFD に変わる。
     利用者のパターンには入らない。`flag-patterns.txt` は UTF-8 なのでサロゲートの字を持てず、`\u` は本家の検査器 (`visibility/pattern.go` の `CheckPattern`) が断る。
-  - 揃わない範囲: 後読みの中のグループを後ろで参照するパターン (`(?<=(a))b\1`) の pos > endpos の `match` は、Python では一致なし、Go では error になる
-    (範囲の外の後読みをグループごと `(?!)` に直すので、参照先が無くなる)。本家のパターンに、後読みの中にグループを持つものは無い。
   - 揃わない範囲: 繰り返しの回数が regexp2 の上限 (`capture group number out of range`) を超える `a{4294967294}` (Python の上限 MAXREPEAT 未満)。本家のパターンに無い大きさで、`a{4294967295}` 以上は Python と同じ `OverflowError`。
   - 揃わない範囲: `\N{名前}` (字の名前の表を持たない。`PatternError` で断る)・
     `lastindex` / `lastgroup` (下の項)・IGNORECASE の後方参照 (regexp2 の大文字小文字の規則)・
