@@ -1,4 +1,4 @@
-# 動画のシェル関数 (repair / av1ify / concat)
+# 動画のシェル関数と修復の道具 (repair / repair-mp4-editlist / av1ify / concat)
 
 `zshlib/` に定義している動画処理のシェル関数。
 
@@ -18,6 +18,18 @@ repair -h                  # ヘルプ
 - 対応形式: `.mp4`, `.m4v`, `.mov`, `.ts`, `.mts`, `.m2ts`
 - 出力: `*-repaired.mp4`
 - 依存: `ffmpeg`, `ffprobe`
+
+## repair-mp4-editlist (`bin/`)
+
+「映像が出ない」「長さがおかしい」MP4 / MOV のうち、edit list が壊れたもの (同じ区間を重ねて再生する・再生時間が実データより長い) を、再エンコードせずに作り直します。
+
+```bash
+repair-mp4-editlist --check movie.mp4   # 診断だけ (rc=3 で異常あり)
+repair-mp4-editlist movie.mp4           # movie_fixed.mp4 を作る。元は変えない
+repair-mp4-editlist --help              # 判定の条件・対象外・終了コード
+```
+
+time_base の破損は `repair-mp4-timebase`、コンテナやフレームレートの問題は `repair`、全体のデコード検証だけなら `validate-mp4` を使います。
 
 ## av1ify
 

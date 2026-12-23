@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+# @DotfilesSyncer: finder-menu true
+# @DotfilesSyncer:accepts .mp4,.mov,.m4v
+# @DotfilesSyncer:input-type file,files
+# @DotfilesSyncer:description 壊れた edit list を外して無劣化修復
+"""repair-mp4-editlist — 壊れた edit list を持つ MP4/MOV を再エンコードせずに作り直す。
+
+使い方:
+  repair-mp4-editlist [--check] <ファイル>...
+
+  --check  診断だけ。何も書き込まない
+  -h       この説明
+
+壊れていると判定するのは、どれかのトラックが次のどちらかのとき:
+  - edit list が同じ区間を 2 回以上 (合計 1 秒超) 再生する
+  - edit list の再生時間の合計が、実データの長さを 1 秒超上回る
+合計が短いだけ (カット編集) なら正常として扱い、何もしない。
+
+修復は <名前>_fixed.<拡張子> を同じ場所に作る。元のファイルは変えず、出力先が
+既にあれば何もしない。edit list は全トラックで無視するので、壊れていないトラックに
+0.5 秒を超える開始位置の調整がある場合は、音ズレを避けるために修復しない。
+data トラック (timecode 等) は引き継がない。
+
+索引 (moov) の欠け・途中で切れたファイル・映像データ自体の破損・fragmented MP4 は対象外。
+
+終了コード: 0 異常なし / 修復した、1 修復に失敗、3 --check で異常を検出、
+  4 修復したがデコードエラーがある、64 使い方の誤り、65 対象外・読めない。
+  複数指定時は 1 > 65 > 4 > 3 > 0 の順に重いものを返す。
+"""
+
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TOLERANCE = 1.0  # 秒。重複と超過の許容量
+SHIFT_LIMIT = 0.5  # 秒。無視すると音ズレになる開始位置の調整
+MAX_MOOV = 256 * 1024 * 1024  # ファイルが名乗る大きさで確保する上限
+SEVERITY = [0, 3, 4, 65, 1]
+
+
+class Unsupported(Exception):
+    pass
+
+
+class RepairFailed(Exception):
+    pass
+
+
+def boxes(data):
+    """data 直下の box を (type, payload) で返す。"""
+    pos = 0
+    while pos + 8 <= len(data):
+        size, kind = struct.unpack_from(">I4s", data, pos)
+        head = 8
+        if size == 1:
+            if pos + 16 > len(data):
+                raise Unsupported("box の大きさが壊れている")
+            size = struct.unpack_from(">Q", data, pos + 8)[0]
+            head = 16
+        elif size == 0:
+            size = len(data) - pos
+        if size < head or pos + size > len(data):
+            raise Unsupported("box の大きさが壊れている")
+        yield kind, data[pos + head : pos + size]
+        pos += size
+
+
+def child(data, *path):
+    for name in path:
+        data = next((body for kind, body in boxes(data) if kind == name), None)
+        if data is None:
+            return None
+    return data
+
+
+def read_moov(path):
+    total = os.path.getsize(path)
+    with open(path, "rb") as f:
+        pos = 0
+        while pos + 8 <= total:
+            f.seek(pos)
+            size, kind = struct.unpack(">I4s", f.read(8))
+            head = 8
+            if size == 1:
+                ext = f.read(8)
+                if len(ext) != 8:
+                    break
+                size = struct.unpack(">Q", ext)[0]
+                head = 16
+            elif size == 0:
+                size = total - pos
+            if size < head or pos + size > total:
+                raise Unsupported("途中で切れているか、MP4/MOV ではない")
+            if kind == b"moov":
+                if size > MAX_MOOV:
+                    raise Unsupported("moov が大きすぎる")
+                return f.read(size - head)
+            pos += size
+    raise Unsupported("moov が無い (MP4/MOV ではないか、書き出しが途中で終わっている)")
+
+
+def timescale_duration(body):
+    """mvhd / mdhd の (timescale, duration)。"""
+    fmt, offset = (">IQ", 20) if body[:1] == b"\x01" else (">II", 12)
+    return struct.unpack_from(fmt, body, offset)
+
+
+def edit_entries(elst):
+    """(segment_duration, media_time, rate) の一覧。"""
+    version = elst[0]
+    fmt = ">Qqhh" if version == 1 else ">Iihh"
+    step = struct.calcsize(fmt)
+    count = struct.unpack_from(">I", elst, 4)[0]
+    if 8 + count * step > len(elst):
+        raise Unsupported("edit list の件数が壊れている")
+    return [struct.unpack_from(fmt, elst, 8 + i * step)[:3] for i in range(count)]
+
+
+def inspect_track(trak, movie_scale):
+    """1 トラックの (異常の説明の一覧, 開始位置の調整の秒数)。"""
+    elst = child(trak, b"edts", b"elst")
+    if elst is None:
+        return [], 0.0
+    mdhd = child(trak, b"mdia", b"mdhd")
+    if mdhd is None:
+        raise Unsupported("mdhd が無い")
+    media_scale, media_duration = timescale_duration(mdhd)
+    if not media_scale or not media_duration:
+        raise Unsupported("トラックの長さが記録されていない")
+
+    spans, total, delay, first_start = [], 0.0, 0.0, None
+    for duration, media_time, rate in edit_entries(elst):
+        seconds = duration / movie_scale
+        if media_time < 0:  # 空白の区間
+            if first_start is None:
+                delay += seconds
+            continue
+        start = media_time / media_scale
+        if first_start is None:
+            first_start = start
+        total += seconds
+        if rate:  # rate 0 は静止で、区間を進めない
+            spans.append((start, start + seconds))
+
+    overlap, reached = 0.0, 0.0
+    for start, end in sorted(spans):
+        overlap += max(0.0, min(end, reached) - start)
+        reached = max(reached, end)
+
+    problems = []
+    if overlap > TOLERANCE:
+        problems.append(f"同じ区間を重ねて再生する ({overlap:.1f} 秒)")
+    excess = total - media_duration / media_scale
+    if excess > TOLERANCE:
+        problems.append(f"再生時間が実データより {excess:.1f} 秒長い")
+    return problems, max(delay, first_start or 0.0)
+
+
+def diagnose(path):
+    """(異常の説明の一覧, 修復すると失われる開始位置の調整の秒数)。"""
+    try:
+        moov = read_moov(path)
+        if child(moov, b"mvex") is not None:
+            raise Unsupported("fragmented MP4")
+        mvhd = child(moov, b"mvhd")
+        if mvhd is None:
+            raise Unsupported("mvhd が無い")
+        movie_scale = timescale_duration(mvhd)[0]
+        if not movie_scale:
+            raise Unsupported("timescale が 0")
+        problems, shift = [], 0.0
+        traks = [body for kind, body in boxes(moov) if kind == b"trak"]
+        for number, trak in enumerate(traks, 1):
+            found, offset = inspect_track(trak, movie_scale)
+            problems += [f"トラック {number}: {p}" for p in found]
+            if not found:
+                shift = max(shift, offset)
+        return problems, shift
+    except (struct.error, IndexError) as error:
+        raise Unsupported(f"構造が壊れている: {error}") from error
+
+
+def run(command):
+    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+
+
+def sample_counts(path):
+    result = run(["ffprobe", "-v", "error", "-ignore_editlist", "1", "-show_entries",
+                  "stream=codec_type,nb_frames", "-of", "csv=p=0", f"file:{path}"])
+    if result.returncode:
+        raise RepairFailed(f"ffprobe が失敗: {result.stderr.strip()}")
+    rows = [line.strip(",") for line in result.stdout.split()]
+    return sorted(r for r in rows if r.split(",")[0] in ("video", "audio", "subtitle"))
+
+
+def publish(temp, output):
+    """output が無いときだけ temp を output にする。"""
+    try:
+        os.link(temp, output)  # 既にあれば失敗する
+    except FileExistsError:
+        raise RepairFailed(f"出力先が既にある: {output}")
+    except OSError:  # hard link の無い filesystem
+        if os.path.lexists(output):
+            raise RepairFailed(f"出力先が既にある: {output}")
+        os.rename(temp, output)
+
+
+def repair(source, output):
+    """作り直して検証する。デコードエラーの行の一覧を返す。"""
+    handle, temp = tempfile.mkstemp(dir=output.parent, prefix=".repair-editlist-", suffix=output.suffix)
+    os.close(handle)
+    try:
+        result = run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ignore_editlist", "1", "-i", f"file:{source}",
+                      "-map", "0:v?", "-map", "0:a?", "-map", "0:s?", "-c", "copy",
+                      "-movflags", "+faststart", f"file:{temp}"])
+        if result.returncode:
+            raise RepairFailed(f"ffmpeg が失敗: {result.stderr.strip()[-2000:]}")
+        if sample_counts(temp) != sample_counts(source):
+            raise RepairFailed("作り直したファイルのコマ数が元と一致しない")
+        left, _ = diagnose(temp)
+        if left:
+            raise RepairFailed("作り直しても異常が残る: " + " / ".join(left))
+        decoded = run(["ffmpeg", "-nostdin", "-v", "error", "-i", f"file:{temp}",
+                       "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"])
+        errors = decoded.stderr.strip().splitlines()
+        if decoded.returncode and not errors:
+            errors = [f"ffmpeg が rc={decoded.returncode} で終了"]
+        os.chmod(temp, source.stat().st_mode & 0o666)
+        publish(temp, output)
+        return errors
+    finally:
+        if os.path.lexists(temp):
+            os.unlink(temp)
+
+
+def handle(source, check_only):
+    if not source.is_file():
+        raise Unsupported("通常のファイルではない")
+    problems, shift = diagnose(source)
+    if not problems:
+        print(f"{source}: edit list に異常なし (何もしない)")
+        return 0
+    print(f"{source}: edit list が壊れている")
+    for problem in problems:
+        print(f"  {problem}")
+    if shift > SHIFT_LIMIT:
+        raise Unsupported(f"別のトラックに {shift:.1f} 秒の開始位置の調整があり、外すと音ズレする")
+    if check_only:
+        return 3
+    source = source.resolve()
+    output = source.with_name(f"{source.stem}_fixed{source.suffix}")
+    if os.path.lexists(output):
+        raise RepairFailed(f"出力先が既にある: {output}")
+    print("  作り直して全体を検証中...", flush=True)
+    errors = repair(source, output)
+    print(f"  出力: {output}")
+    if errors:
+        print(f"warn: {output}: デコードエラー {len(errors)} 行 (先頭: {errors[0]})", file=sys.stderr)
+        return 4
+    return 0
+
+
+def main(argv):
+    check_only, files, options_done = False, [], False
+    for arg in argv:
+        if options_done or not arg.startswith("-"):
+            files.append(Path(arg))
+        elif arg == "--":
+            options_done = True
+        elif arg == "--check":
+            check_only = True
+        elif arg in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        else:
+            print(f"知らないオプション: {arg}", file=sys.stderr)
+            return 64
+    if not files:
+        print("ファイルを指定する (--help で説明)", file=sys.stderr)
+        return 64
+    missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
+    if missing and not check_only:
+        print(f"{' / '.join(missing)} が見つからない", file=sys.stderr)
+        return 1
+
+    codes = [0]
+    for source in files:
+        try:
+            codes.append(handle(source, check_only))
+        except Unsupported as error:
+            print(f"warn: {source}: 対象外: {error}", file=sys.stderr)
+            codes.append(65)
+        except (RepairFailed, OSError) as error:
+            print(f"warn: {source}: 失敗: {error}", file=sys.stderr)
+            codes.append(1)
+    return max(codes, key=SEVERITY.index)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
