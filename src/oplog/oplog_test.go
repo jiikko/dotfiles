@@ -52,7 +52,7 @@ func TestWarn(t *testing.T) {
 	now := time.Date(2026, 12, 23, 1, 2, 3, 0, time.UTC)
 	var w warner
 	w.warn(now, "x", "書き先を決める前", "")
-	w.start(func(line string) { got = append(got, line) })
+	w.start(func(line string) bool { got = append(got, line); return true })
 	w.warn(now, "ime", "戻せない\n\x1b[2J", "com.apple")
 	w.warn(now.Add(time.Second), "ime", "戻せない\n\x1b[2J", "com.apple") // 同じ失敗は 1 回だけ
 	w.warn(now, "ime", "戻せない\n\x1b[2J", "")
@@ -68,12 +68,37 @@ func TestWarn(t *testing.T) {
 func TestWarnStopsAtLimit(t *testing.T) {
 	var got []string
 	var w warner
-	w.start(func(line string) { got = append(got, line) })
+	w.start(func(line string) bool { got = append(got, line); return true })
 	for i := range warnMax * 2 {
 		w.warn(time.Time{}, "x", strconv.Itoa(i), "")
 	}
 	if len(got) != warnMax+1 || !strings.Contains(got[warnMax], "これ以上書かない") {
 		t.Fatalf("%d 行、最後は %q", len(got), got[len(got)-1])
+	}
+	w.warn(time.Time{}, "別の処理", "失敗", "")
+	if len(got) != warnMax+2 {
+		t.Fatal("1 つの処理が上限に達すると、別の処理の警告も消える")
+	}
+}
+
+// 書けなかった警告は、書けるようになった後の同じ失敗で残る。
+func TestWarnRetriesAfterWriteFailure(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Cleanup(func() { StartTo(nil) })
+	blocker := filepath.Join(home, "Library")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Start("tool")
+	Warn("x", "失敗", "")
+	if err := os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	Warn("x", "失敗", "")
+	b, err := os.ReadFile(filepath.Join(home, "Library", "Logs", "tool.log"))
+	if err != nil || strings.Count(string(b), "失敗") != 1 {
+		t.Fatalf("%v %q", err, b)
 	}
 }
 
@@ -93,6 +118,9 @@ func TestFailureReasonHidesInput(t *testing.T) {
 	if s := describe(fmt.Errorf("match timeout on input `%s`", "秘密")); strings.Contains(s, "秘密") {
 		t.Errorf("入力が理由に出た: %q", s)
 	}
+	if s := describe("unknown state x"); s != "unknown state x" {
+		t.Errorf("文字列の panic の理由 = %q", s)
+	}
 	defer func() {
 		if s := describe(recover()); !strings.Contains(s, "index out of range") {
 			t.Errorf("runtime の panic の文が出ない: %q", s)
@@ -100,4 +128,15 @@ func TestFailureReasonHidesInput(t *testing.T) {
 	}()
 	list := make([]int, len(os.Args))
 	_ = list[len(os.Args)]
+}
+
+func TestWarnErr(t *testing.T) {
+	var got []string
+	StartTo(func(line string) { got = append(got, line) })
+	t.Cleanup(func() { StartTo(nil) })
+	WarnErr("保存", nil)
+	WarnErr("保存", os.ErrPermission)
+	if len(got) != 1 || !strings.Contains(got[0], "permission denied") {
+		t.Fatalf("ログ = %q", got)
+	}
 }

@@ -15,6 +15,8 @@ import (
 
 	"glogx/internal/app"
 	"ratelimit/usage"
+
+	"oplog"
 )
 
 // Claude Code CLI の新バージョン検出。起動時にバックグラウンドで最新公開バージョン
@@ -167,7 +169,7 @@ func checkCLIVersionCmd(cacheFile string, fetchLatest, fetchInstalled func(conte
 			if latest == "" {
 				return nil // 取得失敗はキャッシュも更新しない (次回起動で再試行)
 			}
-			_ = saveClaudeVersionCache(path, latest, now) // 保存失敗しても通知自体は成立させる
+			oplog.WarnErr("claude のバージョンのキャッシュ", saveClaudeVersionCache(path, latest, now)) // 保存失敗しても通知自体は成立させる
 		}
 		installed := fetchInstalled(ctx)
 		if installed == "" || !versionLess(installed, latest) {

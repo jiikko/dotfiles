@@ -5,6 +5,8 @@ import (
 
 	"glogx/internal/app"
 	"treefiler/filer"
+
+	"oplog"
 )
 
 // F (treefiler) を開いたまま glogx を閉じたら、次の起動で同じ場所の F を開き直す (開いたフォルダ・カーソル・プレビューのタイル。filer.Place)。
@@ -46,7 +48,7 @@ func LoadFilerScreen(now time.Time, dir string) (filer.Place, bool) {
 // 2 回前の F が蘇る)。🚨 F の q / Esc は hide の前にここを通す (hide の後だと「出していない」になる)。
 func (v *FilerView) RememberScreen(now time.Time) {
 	if p, ok := v.Place(); ok {
-		_ = saveFilerScreen(filerScreen{Place: p, SavedAt: now}) // 保存できなくても終了は妨げない
+		oplog.WarnErr("画面の記憶", saveFilerScreen(filerScreen{Place: p, SavedAt: now})) // 保存できなくても終了は妨げない
 		return
 	}
 	removeFilerScreen()

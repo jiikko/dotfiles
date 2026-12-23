@@ -3,6 +3,8 @@ package ratelimitview
 import (
 	"glogx/internal/app"
 	"time"
+
+	"oplog"
 )
 
 // ratelimit ダッシュボード (R) を開いたまま glogx を閉じたら、次の起動でそれを開き直す。
@@ -36,7 +38,7 @@ func LoadRatelimitScreen(now time.Time) bool {
 // 残すと、一覧を見て閉じた次の起動で 2 回前のダッシュボードが蘇る。保存の失敗は終了を妨げない。
 func (d *RatelimitDash) RememberScreen(now time.Time) {
 	if d.Visible() {
-		_ = saveRatelimitScreen(ratelimitScreen{SavedAt: now})
+		oplog.WarnErr("画面の記憶", saveRatelimitScreen(ratelimitScreen{SavedAt: now}))
 		return
 	}
 	removeRatelimitScreen()

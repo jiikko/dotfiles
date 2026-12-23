@@ -73,6 +73,11 @@ Markdown は整形して、コードは言語ごとに色を付けて出す (外
 長い行は折り返す (設定の Wrap lines で切り替え)。
 音声・画像・PDF・バイナリは開かず、toast で知らせる (画像は後で対応する。issue 688。PDF は写さない)。
 
+## うまく動かないとき
+
+画面に出さずに続けた失敗 (履歴や前回の場所の保存・プレビューの読み込みなど) は `~/Library/Logs/treefiler.log` に残る
+(glogx の `F` で開いたときは `~/Library/Logs/glogx.log`)。書き方と読み方は [`src/oplog`](../oplog/README.md)。
+
 ## 設定
 
 `,` の板で変えた値はその場で反映され、`~/.config/treefiler/treefiler.toml` (`$XDG_CONFIG_HOME` があればその下。前の置き場 `~/.config/glogx` のファイルは初回に移す) の 1 行だけを書き換えて保存する (他の行とコメントは残す。

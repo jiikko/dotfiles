@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"oplog"
 )
 
 // CI 結果のローカルキャッシュ。初回表示の体感速度と API rate 消費の抑制が目的 (issue の設計)。
@@ -69,6 +71,7 @@ func LoadCache(path string, now time.Time) map[string]CIState {
 	}
 	var file cacheFile
 	if err := json.Unmarshal(data, &file); err != nil {
+		oplog.Warn("CI のキャッシュ", "壊れていて読めない: "+err.Error(), path)
 		return map[string]CIState{}
 	}
 	statuses := make(map[string]CIState, len(file.Statuses))

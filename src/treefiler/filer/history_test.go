@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"oplog"
 )
 
 // runBang は `!` で cmd を打って Enter する (頼まれたプロセスは取り出して捨てる)。
@@ -244,5 +246,17 @@ func TestAppendHistoryDoesNotFollowSymlink(t *testing.T) {
 	}
 	if b != "keep\n" || fi.Mode().Perm() != 0o644 {
 		t.Fatalf("symlink の先へ書いた / mode を変えた: %q %v", b, fi.Mode().Perm())
+	}
+}
+
+func TestHistorySaveFailureIsLogged(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	mustWrite(t, blocker, "x")
+	var logged []string
+	oplog.StartTo(func(line string) { logged = append(logged, line) })
+	t.Cleanup(func() { oplog.StartTo(nil) })
+	appendHistory(filepath.Join(blocker, "sub", "history"), "ls")
+	if len(logged) != 1 || !strings.Contains(logged[0], blocker) {
+		t.Fatalf("ログ = %q", logged)
 	}
 }

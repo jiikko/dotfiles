@@ -206,7 +206,7 @@ func (m *browseModel) startGitLogWatch() {
 		return
 	}
 	for _, dir := range m.logWatch.dirs {
-		_ = m.logWatch.W.Add(dir) // 失敗は次の周期で再挑戦 (存在しない refs/tags 等)
+		m.logWatch.Add(dir) // 失敗は次の周期で再挑戦 (存在しない refs/tags 等)
 	}
 }
 

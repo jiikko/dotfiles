@@ -105,9 +105,9 @@ func (v *IssuesView) startWatch() {
 		return
 	}
 	for _, dir := range v.watchDirs() {
-		// 失敗は無視して次の取り直しで再挑戦する (消えたディレクトリ等)。成功しても印を
+		// 失敗しても次の取り直しで再挑戦する (消えたディレクトリ等)。成功しても印を
 		// 残さない = 消えて戻ったディレクトリが再び watch される (上のフィールドコメント参照)。
-		_ = v.watch.W.Add(dir)
+		v.watch.Add(dir)
 	}
 }
 

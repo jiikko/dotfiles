@@ -290,7 +290,7 @@ func parseArgs(args []string) (dir, cwdFile string, help bool, err error) {
 
 func main() {
 	oplog.Start("treefiler")
-	highlight.SetFailure(oplog.Failure("highlight"))
+	highlight.SetFailure(oplog.Failure("色付け"))
 	os.Exit(run(os.Args[1:], nil))
 }
 

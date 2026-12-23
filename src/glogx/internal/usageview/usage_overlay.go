@@ -17,6 +17,8 @@ import (
 	"glogx/internal/term"
 
 	tea "charm.land/bubbletea/v2"
+
+	"oplog"
 )
 
 // usageMsg は /usage の非同期取得結果 (右上オーバーレイ用)。2 つの形がある:
@@ -265,7 +267,7 @@ func (o *UsageOverlay) Handle(msg UsageMsg) tea.Cmd {
 	}
 	return func() tea.Msg {
 		if path, err := usageCachePath(); err == nil {
-			_ = saveUsageCache(path, fresh, time.Now()) // best-effort: 保存失敗でも表示は成立させる
+			oplog.WarnErr("利用枠のキャッシュ", saveUsageCache(path, fresh, time.Now())) // best-effort: 保存失敗でも表示は成立させる
 		}
 		return nil
 	}

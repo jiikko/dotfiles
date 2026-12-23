@@ -16,6 +16,8 @@ import (
 	"doctor/svc"
 	"github.com/jiikko/dotfiles/src/termsafe"
 	"glogx/internal/app"
+
+	"oplog"
 )
 
 // doctor のディスク診断結果の保存と、起動時トースト。
@@ -269,7 +271,7 @@ func markDoctorNotified(now time.Time) {
 		return
 	}
 	c.LastNotifiedAt = now
-	_ = saveDoctorDiskCache(c)
+	oplog.WarnErr("doctor のキャッシュ", saveDoctorDiskCache(c))
 }
 
 // doctorStartupToast は起動時トーストの文面 ("" = 出さない)。純関数 (ファイルは読まない)。

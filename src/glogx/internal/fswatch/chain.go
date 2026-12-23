@@ -4,6 +4,7 @@ package fswatch
 
 import (
 	"errors"
+	"io/fs"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -38,12 +39,20 @@ func (c *Chain) EnsureWatcher() bool {
 	if c.W == nil {
 		w, err := NewDirWatcher()
 		if err != nil {
-			oplog.Warn("fswatch", "監視を始められない (ポーリングだけで続ける): "+err.Error(), "")
+			oplog.Warn("ファイルの監視", "監視を始められない (ポーリングだけで続ける): "+err.Error(), "")
 			return false
 		}
 		c.W = w
 	}
 	return true
+}
+
+// Add は dir を見張りに加える。失敗しても続け、呼び出し側の次の取り直しで再び試す。
+// 無い dir (refs/tags・消えた group など) は普段から起きるので、ログに残さない。
+func (c *Chain) Add(dir string) {
+	if err := c.W.Add(dir); !errors.Is(err, fs.ErrNotExist) {
+		oplog.WarnErr("ファイルの監視", err)
+	}
 }
 
 // EventCmd は fsnotify のイベントを 1 回待ち、debounce の静穏までバーストを畳んでから msg(false) を返す。
@@ -71,7 +80,7 @@ func (c *Chain) EventCmd(debounce time.Duration, arm func() (msg func(closed boo
 			if !ok {
 				return msg(true)
 			}
-			warnWatchErr(err)
+			oplog.WarnErr("ファイルの監視", err)
 			// 続けて観測する (指紋が正本なので、測り直せば辻褄は合う)
 		}
 		drainWatchEvents(w, debounce)
@@ -105,6 +114,7 @@ func (c *Chain) Release(fromEvent bool) {
 // 進めるときはポーリングの札も降ろす: 旧世代の tick は届いても捨てられるので、張り直さないとポーリングが止まる。
 // 🚨 札だけを降ろして世代を進めない形にしない: 旧い tick と張り直した tick が同じ世代で届き、ポーリングが二重になる。
 func (c *Chain) DropDeadWatcher(advanceGen bool) {
+	oplog.Warn("ファイルの監視", "監視が途中で閉じた (ポーリングで続ける)", "")
 	c.EvArmed = false
 	if c.W != nil {
 		_ = c.W.Close()
@@ -179,13 +189,6 @@ var NewDirWatcher = func() (DirWatcher, error) {
 	return fsWatcher{w: w}, nil
 }
 
-// warnWatchErr は監視の途中のエラーを残す (nil はチャネルが閉じたとき)。
-func warnWatchErr(err error) {
-	if err != nil {
-		oplog.Warn("fswatch", err.Error(), "")
-	}
-}
-
 // drainWatchEvents は quiet の間イベントが来なくなるまで吸う (バーストの畳み込み)。
 func drainWatchEvents(w DirWatcher, quiet time.Duration) {
 	timer := time.NewTimer(quiet)
@@ -201,7 +204,7 @@ func drainWatchEvents(w DirWatcher, quiet time.Duration) {
 			}
 			timer.Reset(quiet) // まだ書いている: 静まるまで待つ
 		case err := <-w.Errors(): // 止めずに保険のポーリングに任せる
-			warnWatchErr(err)
+			oplog.WarnErr("ファイルの監視", err)
 		case <-timer.C:
 			return
 		}

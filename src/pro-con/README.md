@@ -399,6 +399,10 @@ rm $d/framelog.on
 awk -F'\t' '$2=="frameMsg"' $d/framelog.tsv | head   # 間隔は時刻の差で見る
 ```
 
+## 画面に出さずに続けた失敗
+
+`~/Library/Logs/pro-con.log` に残る (今は差分の色付けの失敗だけ)。書き方と読み方は [`src/oplog`](../oplog/README.md)。
+
 ## テスト・lint の実行中
 
 PG がテストや lint を実行している間も、カードは**作業中の列のまま** (列を移るのは担当が変わるときだけ)。バッジに

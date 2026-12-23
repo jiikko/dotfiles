@@ -6,6 +6,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"glogx/internal/app"
+
+	"oplog"
 )
 
 // doctor を開いたまま glogx を閉じたら、次の起動でその画面を復元する。
@@ -48,7 +50,7 @@ func (v *DoctorView) RestoreScreen(now time.Time) (tea.Cmd, bool) {
 // 一覧を見て閉じた次の起動で 2 回前の doctor が蘇る。保存の失敗は終了を妨げない。
 func (v *DoctorView) RememberScreen(now time.Time) {
 	if v.Visible() {
-		_ = saveDoctorScreen(doctorScreen{Tab: int(v.tab), SavedAt: now})
+		oplog.WarnErr("画面の記憶", saveDoctorScreen(doctorScreen{Tab: int(v.tab), SavedAt: now}))
 		return
 	}
 	removeDoctorScreen()

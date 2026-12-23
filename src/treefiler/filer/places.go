@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"atomicfile"
+
+	"oplog"
 )
 
 // places.go は前回の場所を覚える (設定の Remember place。spec §7 の places)。
@@ -210,9 +212,10 @@ func (m *Model) savePlace() {
 		}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		oplog.WarnErr("前回の場所の保存", err)
 		return
 	}
-	_ = atomicfile.Write(path, []byte(b.String()), 0o644) // 覚えられなくても操作は続ける (次に開いたときに戻らないだけ)
+	oplog.WarnErr("前回の場所の保存", atomicfile.Write(path, []byte(b.String()), 0o644)) // 覚えられなくても操作は続ける (次に開いたときに戻らないだけ)
 }
 
 // restorePlace は同じフォルダから開いたときの記録を戻す (設定が on のときだけ。無くなったパスは飛ばす)。

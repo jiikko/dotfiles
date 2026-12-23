@@ -56,7 +56,7 @@ import (
 func main() {
 	dispatcher.GuardInheritedLock() // 入れ替え (505) で引き継いだ dispatcher の lock を、何かを起こす前に子へ渡らない形にする
 	oplog.Start("pro-con")
-	highlight.SetFailure(oplog.Failure("highlight"))
+	highlight.SetFailure(oplog.Failure("色付け"))
 	os.Exit(runInherited())
 }
 

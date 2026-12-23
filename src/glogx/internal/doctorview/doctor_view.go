@@ -26,6 +26,8 @@ import (
 	"glogx/internal/crosskey"
 	"glogx/internal/term"
 	"tmpclean"
+
+	"oplog"
 )
 
 // doctor (D キー) — 環境の健全性診断を並べる全画面ビュー。
@@ -502,7 +504,7 @@ func (v *DoctorView) saveCache(rep disk.Report) {
 		return
 	}
 	prev, _ := loadDoctorDiskCache()
-	_ = saveDoctorDiskCache(doctorCacheFromReport(rep, prev)) // 保存失敗は表示に影響しない
+	oplog.WarnErr("doctor のキャッシュ", saveDoctorDiskCache(doctorCacheFromReport(rep, prev))) // 保存失敗は表示に影響しない
 }
 
 // receiveDisk は disk のイベントを受ける。完了なら nil、途中なら次を待つ Cmd を返す。
@@ -561,7 +563,7 @@ func (v *DoctorView) maybeSaveSnapshot() {
 	if v.resultsPredateMutation() {
 		return
 	}
-	_ = saveDoctorSnapshot(doctorSnapshot{ScannedAt: app.TimeNow(), Disk: *v.diskRep, Svc: *v.svcRep, Brew: *v.brew})
+	oplog.WarnErr("doctor のキャッシュ", saveDoctorSnapshot(doctorSnapshot{ScannedAt: app.TimeNow(), Disk: *v.diskRep, Svc: *v.svcRep, Brew: *v.brew}))
 }
 
 // resultsPredateMutation は、今の結果の一部でも走査を始めた後の削除・コマンドの実行より前に測ったものかを返す

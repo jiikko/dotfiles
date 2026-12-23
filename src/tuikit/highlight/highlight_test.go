@@ -1,8 +1,10 @@
 package highlight
 
 import (
+	"errors"
 	"fmt"
 	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
@@ -223,6 +225,12 @@ func TestLangSurvivesLexerPanic(t *testing.T) {
 	}
 }
 
+type failingLexer struct{ chroma.Lexer }
+
+func (failingLexer) Tokenise(*chroma.TokeniseOptions, string) (chroma.Iterator, error) {
+	return nil, errors.New("失敗")
+}
+
 // 色付けを諦めた行は、言語と原因を知らせる。
 func TestFailureIsReported(t *testing.T) {
 	var got []string
@@ -231,7 +239,8 @@ func TestFailureIsReported(t *testing.T) {
 	Lang("go", "x := 1")
 	Lang("yang", "/* a /* b")
 	Lang("jungle", "x = 1 /* y")
-	if len(got) != 2 || !strings.HasPrefix(got[0], "YANG/") || got[1] != "Jungle/highlight.errEndless" {
+	codeLine(failingLexer{lexers.Get("go")}, "x := 1")
+	if len(got) != 3 || got[0] != "YANG/string" || got[1] != "Jungle/highlight.errEndless" || got[2] != "Go/*errors.errorString" {
 		t.Errorf("知らせ = %q", got)
 	}
 }

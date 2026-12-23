@@ -32,7 +32,7 @@ import (
 
 func main() {
 	oplog.Start("glogx")
-	highlight.SetFailure(oplog.Failure("highlight"))
+	highlight.SetFailure(oplog.Failure("色付け"))
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -404,7 +404,7 @@ func saveFetched(cachePath string, fetched map[string]gitdata.CIState, opts *Opt
 	if opts.NoCache || cachePath == "" || len(fetched) == 0 {
 		return
 	}
-	_ = gitdata.SaveCache(cachePath, fetched, time.Now())
+	oplog.WarnErr("CI のキャッシュ", gitdata.SaveCache(cachePath, fetched, time.Now()))
 }
 
 func terminalSize() (width, height int) {

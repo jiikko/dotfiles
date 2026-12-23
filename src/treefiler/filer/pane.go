@@ -133,7 +133,7 @@ func (p *paneState) offer(r paneResult) {
 func loadPaneSafe(load func(paneKey) paneResult, k paneKey, gen int) (r paneResult) {
 	defer func() {
 		if v := recover(); v != nil {
-			oplog.Failure("pane")(k.path, v)
+			oplog.Failure("プレビューの読み込み")(k.path, v)
 			r = paneResult{gen: gen, key: k, note: fmt.Sprintf("表示できません (内部エラー: %v): %s", v, k.name)}
 		}
 	}()

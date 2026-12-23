@@ -2,7 +2,9 @@ package fswatch_test
 
 import (
 	"errors"
+	"io/fs"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 )
 
 type errWatcher struct {
+	addErr error
 	fswatch.DirWatcher
 	errs   chan error
 	events chan fsnotify.Event
@@ -22,6 +25,8 @@ type errWatcher struct {
 func (w errWatcher) Errors() <-chan error { return w.errs }
 
 func (w errWatcher) Events() <-chan fsnotify.Event { return w.events }
+
+func (w errWatcher) Add(string) error { return w.addErr }
 
 func captureLog(t *testing.T) *[]string {
 	t.Helper()
@@ -54,6 +59,30 @@ func TestWatcherCreationFailureIsLogged(t *testing.T) {
 	t.Cleanup(func() { fswatch.NewDirWatcher = prev })
 	var c fswatch.Chain
 	if c.EnsureWatcher() || len(*logged) != 1 || !strings.Contains((*logged)[0], "too many open files") {
+		t.Fatalf("ログ = %q", *logged)
+	}
+}
+
+func TestAddFailureIsLoggedExceptMissingDir(t *testing.T) {
+	logged := captureLog(t)
+	for _, err := range []error{nil, &fs.PathError{Op: "open", Path: "/r/refs/tags", Err: syscall.ENOENT}, syscall.EMFILE} {
+		c := fswatch.Chain{W: errWatcher{addErr: err}}
+		c.Add("/r")
+	}
+	if len(*logged) != 1 || !strings.Contains((*logged)[0], "too many open files") {
+		t.Fatalf("ログ = %q", *logged)
+	}
+}
+
+// 静まるのを待つ間に watcher が閉じても落ちない (Errors の閉じたチャネルは nil を返す)。
+func TestClosedErrorsWhileDrainingIsQuiet(t *testing.T) {
+	logged := captureLog(t)
+	w := errWatcher{errs: make(chan error, 1), events: make(chan fsnotify.Event)}
+	w.errs <- errors.New("overflow")
+	close(w.errs)
+	c := fswatch.Chain{W: w}
+	c.EventCmd(10*time.Millisecond, func() func(bool) tea.Msg { return func(bool) tea.Msg { return nil } })()
+	if len(*logged) != 1 {
 		t.Fatalf("ログ = %q", *logged)
 	}
 }

@@ -226,7 +226,8 @@ const maxLineBytes = 1024
 var failure atomic.Pointer[func(lang string, cause any)]
 
 // SetFailure は、lexer の panic・字句解析の失敗・終わらない lexer で色なしにしたときに呼ぶ関数を決める (指定しなければ何もしない)。
-// cause は recover した値か error で、文面にコードの中身を含みうる (regexp2 の時間切れ)。そのままログに書かない。
+// 正規表現の時間切れは知らせない: chroma v2.27.0 の matchRules が error を捨てて次の規則へ進むので、ここへ届かない。
+// cause は recover した値か error で、error の文面はコードの中身を含みうる。そのままログに書かない。
 // 描画の中から行ごとに呼ぶので、同じ失敗をまとめるのは受け取る側が行う。
 func SetFailure(f func(lang string, cause any)) { failure.Store(&f) }
 

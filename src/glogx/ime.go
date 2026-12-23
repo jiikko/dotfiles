@@ -66,7 +66,7 @@ func (s *imeSwitch) finish() (restore func(), warn string) {
 	}
 	return func() {
 		if !switchInputSource(s.prev) { // TUI は既に閉じていて画面には出せない
-			oplog.Warn("ime", "終了時に入力ソースを元へ戻せない", s.prev)
+			oplog.Warn("入力ソース", "終了時に入力ソースが元へ戻ったことを確認できない", s.prev)
 		}
 	}, ""
 }

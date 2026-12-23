@@ -5,6 +5,8 @@ import (
 
 	"glogx/internal/app"
 	"glogx/issues"
+
+	"oplog"
 )
 
 // issues viewer を開いたまま終了したときの「最後に見ていた画面」の保存 (ユーザー要望 2026-07-31)。
@@ -55,7 +57,7 @@ func removeIssuesScreen() { issuesMemory.Remove() }
 // 消さないと一覧を見て閉じた次の起動で 2 回前の viewer が蘇る。ユーザー指定: git log 一覧のときは復元しない)。保存の失敗は終了を妨げない。
 func (v *IssuesView) RememberScreen(now time.Time) {
 	if s, ok := v.screen(now); ok {
-		_ = saveIssuesScreen(s)
+		oplog.WarnErr("画面の記憶", saveIssuesScreen(s))
 		return
 	}
 	removeIssuesScreen()

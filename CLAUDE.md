@@ -32,6 +32,7 @@
   CI (`.github/workflows/dupscan-gate.yml`。base は master で最後に成功した run の commit なので、赤の後に push を重ねても、その間に入った写しを数え続ける) でも走り、module をまたいだ写しも落とす。
   make と CI の gate は節の下限を 12 に下げて回す (`Makefile` の `DUPSCAN_GATE_MIN_NODES`)。`-min-nodes` を渡さない `dupscan gate` は下限 20 で、書かれた時点の小さい写しを通す (issue 1034)
   `src/` の `.go` を Write / Edit すると hook (`_claude/hooks/suggest-dupscan-for-go-edit.sh`) が session に 1 回案内する
+- **画面を占有する道具 (glogx・treefiler・pro-con) で失敗を捨てて続けるときは、`oplog.WarnErr` / `Warn` で残す** (`src/oplog/README.md`)。error の文面が開いているファイルの中身を含みうるなら `Failure` を使う
 
 ## 何をどこに書くか
 

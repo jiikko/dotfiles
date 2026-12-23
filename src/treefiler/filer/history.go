@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 
 	"atomicfile"
+
+	"oplog"
 )
 
 // history.go は `!` のコマンドと検索 (`t` と `/`) の履歴をプロセスと dir をまたいで残す。保存先は設定と同じ置き場の treefiler-history と
@@ -105,21 +107,24 @@ func keepInHistory(cmd string) bool {
 	return cmd != "" && !unicode.IsSpace(r)
 }
 
-// appendHistory は cmd を 1 行足す。失敗はコマンドの実行を止めない (履歴は付け足しの機能なので知らせも出さない)。
+// appendHistory は cmd を 1 行足す。失敗はコマンドの実行を止めず、ログにだけ残す (履歴は付け足しの機能なので画面に知らせも出さない)。
 func appendHistory(path, cmd string) {
 	if path == "" || !keepInHistory(cmd) {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		oplog.WarnErr("コマンドの履歴の保存", err)
 		return
 	}
 	// O_NOFOLLOW: 履歴の場所が symlink なら追記しない (先のファイルへ書き、chmod してしまう。書き直す側の loadHistory も link 先へは書かない。読むのは os.Open で link を辿る)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
+		oplog.WarnErr("コマンドの履歴の保存", err)
 		return
 	}
-	_ = f.Chmod(0o600)                              // OpenFile の mode は作るときにしか効かない
-	_, _ = f.WriteString(strconv.Quote(cmd) + "\n") // 1 回の write で書く (O_APPEND の追記が他方の行と混ざらない)
+	_ = f.Chmod(0o600)                                // OpenFile の mode は作るときにしか効かない
+	_, err = f.WriteString(strconv.Quote(cmd) + "\n") // 1 回の write で書く (O_APPEND の追記が他方の行と混ざらない)
+	oplog.WarnErr("コマンドの履歴の保存", err)
 	_ = f.Close()
 }
 
@@ -138,7 +143,7 @@ func loadHistory(path string, keep int, norm func([]string) []string) []string {
 		}
 		// 🚨 symlink を辿って link 先を書き直さない: link 先が設定の dir の外 (別の道具のファイル) だと、その中身を切り詰めて消す。
 		// rename は link を普通のファイルに置き換えるだけで、link 先は残る
-		_ = atomicfile.Write(path, []byte(b.String()), 0o600)
+		oplog.WarnErr("コマンドの履歴の保存", atomicfile.Write(path, []byte(b.String()), 0o600))
 	}
 	return hist
 }
