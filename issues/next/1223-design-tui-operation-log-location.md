@@ -1,1 +1,0 @@
-../1223-design-tui-operation-log-location.md
