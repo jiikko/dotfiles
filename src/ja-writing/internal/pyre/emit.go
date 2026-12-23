@@ -83,44 +83,16 @@ func emitSet(b *strings.Builder, s rset) {
 	case len(s) == 1 && s[0].lo == s[0].hi:
 		emitRune(b, s[0].lo)
 	default:
-		{
-			// 1 字だけ抜く集合を 1 つのクラスで書くと、regexp2 は「1 字以外」の節 (Notone) にし、前に字の選択肢や 0 回からの繰り返しがあるときに、
-			// 当たりの先頭になりうる字を間違える ((?:\A|;)[^a] が ";ab" に当たらない。写しの syntax/prefixanalyzer.go の tryFindFirstCharClass が、
-			// それまでに集めた字に a を足してから全体を否定する)。[^😀] や [^\U0010ffff] のように抜く字が BMP の外でも同じ。
-			// 0xFFFF で 2 つのクラスの選択肢に割ると、その節にならない。割った 2 つは regexp2 が読むときに 1 つの集合へまとめるので、
-			// 写しを直して 1 つのクラスで書いても速くならない (実際の文書の diff・lint で命令の差は 0.6% 以下)
-			var low, high rset
-			for _, r := range s {
-				if r.lo <= 0xFFFF {
-					low = append(low, runeRange{r.lo, min(r.hi, 0xFFFF)})
-				}
-				if r.hi > 0xFFFF {
-					high = append(high, runeRange{max(r.lo, 0x10000), r.hi})
-				}
-			}
-			if len(low) > 0 && len(high) > 0 {
-				b.WriteString("(?:")
-				emitClass(b, low)
-				b.WriteByte('|')
-				emitClass(b, high)
-				b.WriteByte(')')
-				return
+		b.WriteByte('[')
+		for _, r := range s {
+			emitRune(b, r.lo)
+			if r.hi != r.lo {
+				b.WriteByte('-')
+				emitRune(b, r.hi)
 			}
 		}
-		emitClass(b, s)
+		b.WriteByte(']')
 	}
-}
-
-func emitClass(b *strings.Builder, s rset) {
-	b.WriteByte('[')
-	for _, r := range s {
-		emitRune(b, r.lo)
-		if r.hi != r.lo {
-			b.WriteByte('-')
-			emitRune(b, r.hi)
-		}
-	}
-	b.WriteByte(']')
 }
 
 func (e *emitter) seq(b *strings.Builder, s seq, flags int) *Error {

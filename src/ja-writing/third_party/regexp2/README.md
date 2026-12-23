@@ -1,13 +1,13 @@
-# regexp2 v2.5.2 の写し (dotfiles で 7 か所を直し、入口を 2 つ足したもの)
+# regexp2 v2.5.2 の写し (dotfiles で直し、入口を 2 つ足したもの)
 
 元: [github.com/dlclark/regexp2](https://github.com/dlclark/regexp2) の `v2` の v2.5.2 (MIT。`LICENSE` と `ATTRIB`)。
 `src/ja-writing/go.mod` の `replace` で使う。写したのはビルドに要るパッケージ (`.`・`syntax`・`helpers`) のテストと fuzz の入口 (`syntax/fuzz.go`) を除いた Go のソースだけ。
 
-## 直した所 (7 か所)
+## 直した所
 
 1. `syntax/charclass.go` の `mayOverlapByEnumeration` に、1 字ずつ調べる字の数の上限 (`enumerationBudget` = 4096) を足した。
-   超えたら調べ切らずに「重なりうる」と答える。なぜ: `internal/pyre` は否定の集合を補集合の範囲で書く (`internal/pyre/emit.go` の `emitSet`。
-   regexp2 の後戻りの誤りを避けるため)。上限が無いと compile のたびに 100 万字を超える集合を回し、ja-writing lint の起動込みの所要の約 3 割を占めていた (issue 1079 に計測)
+   超えたら調べ切らずに「重なりうる」と答える。なぜ: `internal/pyre` は、字の集合を範囲の列で持ち、否定の集合も補集合の範囲で書く
+   (`internal/pyre/emit.go` の `emitSet`)。上限が無いと compile のたびに 100 万字を超える集合を回し、ja-writing lint の起動込みの所要の約 3 割を占めていた (issue 1079 に計測)
 2. `syntax/tree.go` の `canBeMadeAtomic` の、後ろが 0 回からの集合のループのときの条件を `!subsequent.Set.MayOverlap(n.Set)` にした (上流は否定が無い。
    .NET の元は否定がある)。上流のままだと、後ろのループが前のループと重なるときに次のノードを調べる段へ進み、前のループを atomic にして後方参照の答えを変える
    (`([ad]*)([ab]*)c\2b` を `aacab` に当てると本家の Python の re は当たり、上流は当たらない)。1 の上限で「重なりうる」と答える組もこの段へ進ませていた
@@ -24,14 +24,19 @@
 6. `runner.go` の選択肢 (`Lazybranch`) で、次の 1 字だけで外れると決まる選択肢を、戻り先を積まずに飛ばす (`spans.go` の `skipFailingBranches`)。
    上流は 1 つずつ積んで、外れて、下ろすので、語を数十並べたパターン (`docTech` など) では照合の大半がその往復だった。答えは同じ
 7. `syntax/prefix.go` の `Scan` (決まった並びの探索) で、U+FFFF も飛ばす幅の表で引くようにした (2 か所の `chTest < 0xffff` を `<=` に)。
-   上流は表を U+FFFF まで作るのに引くときは除くので、並びの中にある U+FFFF を「並びに無い字」とみなして並びの長さだけ進み、当たりを飛び越える
+   上流は表を U+FFFF まで作るのに引くときは除くので、並びの中にある U+FFFF を「並びに無い字」とみなして並びの長さだけ進み、当たりを飛び越す
    (`a\uffffb` を `xa\uffffb` に当てると本家の Python の re は当たり、上流は当たらない)
+8. `syntax/tree.go` の `reduceSet` で、1 字だけ抜く集合 (`.` と `[^a]`) を「1 字以外」の節 (`NtNotone`) にせず、集合のままにした。
+   上流は、当たりの先頭になりうる字を求める 2 か所がこの節を間違え、当たりを落とす (`a[bx]|.c|.d` を `ab` に当てると本家の Python の re は当たり、上流は当たらない)。
+   `syntax/prefixanalyzer.go` の `tryFindFirstCharClass` は、それまでに集めた字に抜く字を足してから全体を否定し、`syntax/prefix.go` の `newRegexFc` は、
+   抜く字が U+FFFF 以上だと後ろの範囲を足さない。この 2 か所を直しても所要は同じで (実際の文書の lint と diff で命令の差は 0.1% 以下)、
+   節を作らなければ、この節を扱うほかの所に誤りがあっても踏まない
 
 2 を直したので、`MayOverlap` の呼び出し元 (`canBeMadeAtomic` の 3 か所) はどれも「重なりうる → atomic にしない」の向きになり、1 の上限は最適化を見送るだけになる。
 `internal/pyre/regexp2_fork_test.go` が、次の形でどれも見る。
 
 - 1: 上限を超える集合の前のループが atomic にならない / 2: 本家の re と同じ答えになる / 3: 上の前のループが atomic になる / 4: 範囲の順を変えたクラスと同じ集合になる
-- 5: 集合の意味どおりに当たる / 6: 標準の `regexp` と同じ位置になる / 7: 並びの前に何字あっても当たる (5 と 6 が速いままかは、テストでは見ていない。下の「新しいバージョンを取り込むとき」の 3 で比べる)
+- 5: 集合の意味どおりに当たる / 6: 標準の `regexp` と同じ位置になる / 7: 並びの前に何字あっても当たる / 8: ほかの選択肢や繰り返しと並んでも当たる (5 と 6 が速いままかは、テストでは見ていない。下の「新しいバージョンを取り込むとき」の 3 で比べる)
 
 ## 足した所 (`spans.go`)
 
@@ -50,5 +55,5 @@
 ## 新しいバージョンを取り込むとき
 
 1. 上流の新しいバージョンで `mayOverlapByEnumeration` が同じ形か (上限が入っていないか) を見る。上流が直していれば、この写しと `replace` を消す
-2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 7 か所を当て直して `spans.go` を残す
+2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、「直した所」を全部当て直して `spans.go` を残す
 3. `make -C src/ja-writing test` (本家の Python の re と比べる pyre の記録を含む) と、`bench/pybench.sh -g` で前後の所要を比べる

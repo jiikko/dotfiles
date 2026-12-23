@@ -259,3 +259,30 @@ func TestRegexp2FindsSequencesWithFFFF(t *testing.T) {
 		}
 	}
 }
+
+// 上流が節を書き換えるときに、当たりを落とす書き方 (third_party/regexp2/README.md の「直した所」の番号ごとに並べる)。
+func TestRegexp2RewritesKeepMatches(t *testing.T) {
+	for _, c := range []struct {
+		pattern, text string
+		want          []int
+	}{
+		// 8. 1 字だけ抜く集合
+		{`(?:^|;)[^a]`, ";ab", []int{0, 1}},
+		{`(?:^|;)[^,]b`, ";ab", []int{0, 3}},
+		{`(?:^|、)([^、]+?い)、`, "でも、これは努力じゃない、仕組み", []int{2, 13}},
+		{`(?:\Z|;).`, ";ab", []int{0, 2}},
+		{`x*[^😀]`, "x_", []int{0, 2}},
+		{`x|[^😀]`, "x_", []int{0, 1}},
+		{`x*[^\U0010ffff]`, "x_", []int{0, 2}},
+		{`御[中社]|.様|.殿`, "御中", []int{0, 2}},
+		{`ab?|.c|.d`, "a", []int{0, 1}},
+		{`[ab][cd]|[^a]x|[^a]b`, "ac", []int{0, 2}},
+		{`[^😀]b|[^😀]c|d[ef]`, "😁b", []int{0, 2}},
+		{`[^\uffff]b|[^\uffff]c|d[ef]`, "😀b", []int{0, 2}},
+	} {
+		m, err := MustCompile(c.pattern, 0).Search(NewText(c.text), 0, NoEnd)
+		if err != nil || m == nil || !slices.Equal(m.spans[:2], c.want) {
+			t.Errorf("%+q を %+q に当てた位置が、本家の re の %v と違う: %v %v", c.pattern, c.text, c.want, m, err)
+		}
+	}
+}

@@ -1791,10 +1791,12 @@ func (n *RegexNode) reduceGroup() *RegexNode {
 	return u
 }
 
-// Simple optimization. If a set is a singleton, an inverse singleton,
+// Simple optimization. If a set is a singleton
 // or empty, it's transformed accordingly.
+// 1 字だけ抜く集合は、上流と違って「1 字以外」の節 (NtNotone) にしない。当たりの先頭になりうる字を求める所が、その節を間違えて当たりを落とす
+// (third_party/regexp2/README.md の「直した所」の 8)
 func (n *RegexNode) reduceSet() *RegexNode {
-	// Extract empty-set, one and not-one case as special
+	// Extract empty-set and one case as special
 
 	if n.Set == nil {
 		n.T = NtNothing
@@ -1802,10 +1804,6 @@ func (n *RegexNode) reduceSet() *RegexNode {
 		n.Ch = n.Set.SingletonChar()
 		n.Set = nil
 		n.T += (NtOne - NtSet)
-	} else if n.Set.IsSingletonInverse() {
-		n.Ch = n.Set.SingletonChar()
-		n.Set = nil
-		n.T += (NtNotone - NtSet)
 	}
 
 	return n
