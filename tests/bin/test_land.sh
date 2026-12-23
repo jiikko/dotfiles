@@ -826,6 +826,16 @@ expect_rc "共通の部品を変えた差は、ファイルごとの記録だけ
 grep -qxF '  Makefile' "$work/vu_common.log" || fail "共通の部品: 部品の名前を出していない"
 grep -qxF '  make test' "$work/vu_common.log" || fail "共通の部品: make test を案内していない"
 if grep -q 'make test-unit PATHS' "$work/vu_common.log"; then fail "共通の部品: make test-unit を案内した"; fi
+# 共通の部品かを答える道具が落ちたら、ファイルごとの記録が揃っていても通さない
+setup vu_noanswer
+urec vu_noanswer mine.txt
+mkdir -p "$work/vu_noanswer.bin"
+printf '#!/bin/sh\nexit 1\n' >"$work/vu_noanswer.bin/python3" && chmod +x "$work/vu_noanswer.bin/python3"
+RC=0
+(cd "$work/vu_noanswer/wt" && PATH="$work/vu_noanswer.bin:$PATH" "$VT" check "$(git rev-parse 'HEAD^{tree}')" "$(git merge-base HEAD origin/master)") >"$work/vu_noanswer.log" 2>&1 || RC=$?
+expect_rc "共通の部品かを答える道具が落ちたら通さない" vu_noanswer 1
+land_raw vu_noanswer
+expect_rc "道具が答えれば、同じ記録で通る" vu_noanswer 0
 # submodule の参照 (mode 160000) は、指す commit を鍵にして受ける。指す先を進めたら当たらない
 setup vu_gitlink
 git init -q "$work/vu_gitlink.sub" && git -C "$work/vu_gitlink.sub" commit -q --allow-empty -m s1

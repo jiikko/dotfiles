@@ -194,8 +194,12 @@ for flags in 'PATHS=a.sh\ b.sh GOFLAGS=-run=X' 'i' ' -e -- PATHS=a.sh' 'TEST_LIS
 done
 
 # 本物の Makefile の recipe: $(MAKE) を含む行は make -n でも走るので、止めるのは test_unit.sh の側
+# 止まらなくなった退行では本物の検査が走り出すので、時間の上限を付ける
+# shellcheck source=bin/lib/runtimeout.sh
+. "$ROOT_DIR/bin/lib/runtimeout.sh"
+runtimeout_resolve "$ROOT_DIR"
 RC=0
-env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TEST_RAN_OUT make -n -C "$ROOT_DIR" test-unit PATHS=scripts/test_unit.sh >"$W/realn.log" 2>&1 || RC=$?
+env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TEST_RAN_OUT "$RUNTIMEOUT" 60 make -n -C "$ROOT_DIR" test-unit PATHS=scripts/test_unit.sh >"$W/realn.log" 2>&1 || RC=$?
 rc_is "本物の make -n test-unit は rc=0" 0 realn
 has "本物の make -n test-unit は何も回さないと知らせる" 'dry-run: 何も実行していない' "$W/realn.log"
 hasnt "本物の make -n test-unit は記録しない" '記録した' "$W/realn.log"
@@ -220,6 +224,10 @@ if (cd "$R" && GIT_CONFIG_GLOBAL=/dev/null git -c protocol.file.allow=always sub
   run gitlink -- sub
   rc_is "submodule の参照を渡しても rc=0" 0 gitlink
   if grep -q "^$subsha	160000	sub	" "$UNITS"; then ok "submodule の参照の鍵は、指す commit と mode 160000"; else ng "submodule の鍵: $(cat "$UNITS" 2>/dev/null)"; fi
+  git -C "$R/sub" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m s2
+  moved=$(git -C "$R/sub" rev-parse HEAD)
+  got=$(cd "$R" && scripts/verified_trees.sh unit-keys sub 2>&1) || true
+  if [ "$got" = "$moved	160000	sub" ]; then ok "submodule の鍵は、index でなく取り出している commit"; else ng "submodule の中で進めた commit が鍵に出ない: $got"; fi
 else
   ng "一時の repo に submodule を足せない"
 fi
