@@ -35,43 +35,22 @@ type compiled struct {
 // Pattern は re.Pattern。compile した後は複数の goroutine から使える。
 type Pattern struct {
 	pattern    string
+	given      int // 渡されたフラグ (corePastEnd が読み直すときに使う)
 	flags      int
 	groups     int
 	groupIndex map[string]int
 	groupNames []string
 	closeRank  []int
 	core       string
-	corePast   string // pos > endpos の match 用の core
 	filter     string // search の開始位置の絞り込み (startfilter.go)
 	forms      [formCount]compiled
 }
 
-// Compile は re.compile(pattern, flags)。
+// Compile は re.compile(pattern, flags)。search の形の regexp2 まで組み、regexp2 に直せないパターンもここで誤りにする (利用者が書いたパターンを受ける所のため)。
 func Compile(pattern string, flags int) (*Pattern, error) {
-	src := pyunicode.Runes(pattern)
-	res, perr := parsePattern(src, flags)
-	if perr != nil {
-		return nil, perr
-	}
-	st := res.state
-	var b strings.Builder
-	em := &emitter{st: st}
-	em.explicit = em.needsExplicit(res.body)
-	if err := em.seq(&b, res.body, res.flags); err != nil {
+	p, err := translate(pattern, flags)
+	if err != nil {
 		return nil, err
-	}
-	pastEm := &emitter{st: st, explicit: em.explicit, pastEnd: true}
-	var pastB strings.Builder
-	if err := pastEm.seq(&pastB, res.body, res.flags); err != nil {
-		return nil, err
-	}
-	p := &Pattern{corePast: pastB.String(),
-		pattern: pattern, flags: res.flags, groups: res.groups, groupIndex: map[string]int{}, core: b.String(), filter: st.searchFilter(res.body, res.flags),
-		groupNames: make([]string, res.groups+1), closeRank: closeRanks(res.body, res.groups),
-	}
-	for name, i := range st.groupDict {
-		p.groupIndex[name] = i
-		p.groupNames[i] = name
 	}
 	if _, err := p.regexp(formSearch); err != nil {
 		return nil, err
@@ -79,13 +58,57 @@ func Compile(pattern string, flags int) (*Pattern, error) {
 	return p, nil
 }
 
-// MustCompile は Compile が失敗したら panic する。
+// MustCompile はコードに書いたパターン用の Compile。読めなければ panic する。
+// regexp2 は照合の形ごとに、初めて使うときに組む。ここで search の形を組まない: match にだけ使うパターンや一度も当てないパターンが、
+// 1 回の実行で読むパターンの 3〜5 割あり、小さい文書では組む手間が照合より重い。
 func MustCompile(pattern string, flags int) *Pattern {
-	p, err := Compile(pattern, flags)
+	p, err := translate(pattern, flags)
 	if err != nil {
 		panic(err)
 	}
 	return p
+}
+
+// translate はパターンを読み、regexp2 の字面に直す (regexp2 はまだ組まない)。
+func translate(pattern string, flags int) (*Pattern, error) {
+	res, perr := parsePattern(pyunicode.Runes(pattern), flags)
+	if perr != nil {
+		return nil, perr
+	}
+	core, err := emitCore(res, false)
+	if err != nil {
+		return nil, err
+	}
+	p := &Pattern{
+		pattern: pattern, given: flags, flags: res.flags, groups: res.groups, groupIndex: map[string]int{}, core: core, filter: res.state.searchFilter(res.body, res.flags),
+		groupNames: make([]string, res.groups+1), closeRank: closeRanks(res.body, res.groups),
+	}
+	for name, i := range res.state.groupDict {
+		p.groupIndex[name] = i
+		p.groupNames[i] = name
+	}
+	return p, nil
+}
+
+// emitCore は構文木を regexp2 の字面に直す。pastEnd は pos > endpos の match 用の字面にする (emitter.pastEnd)。
+func emitCore(res *parsed, pastEnd bool) (string, error) {
+	em := &emitter{st: res.state}
+	em.explicit = em.needsExplicit(res.body)
+	em.pastEnd = pastEnd
+	var b strings.Builder
+	if err := em.seq(&b, res.body, res.flags); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// corePastEnd は pos > endpos の match 用の字面。めったに使わないので持っておかず、使うときにパターンを読み直して作る。
+func (p *Pattern) corePastEnd() (string, error) {
+	res, err := parsePattern(pyunicode.Runes(p.pattern), p.given)
+	if err != nil {
+		return "", err
+	}
+	return emitCore(res, true)
 }
 
 // closeRanks はグループの閉じ括弧が (パターンの中で) 何番目に来るか。lastindex を決める。
@@ -123,7 +146,10 @@ func (p *Pattern) regexp(f form) (*regexp2.Regexp, error) {
 		case formMatch:
 			src = `\G(?:` + src + `)`
 		case formPastEnd:
-			src = `\G(?:` + p.corePast + `)`
+			if src, c.err = p.corePastEnd(); c.err != nil {
+				return
+			}
+			src = `\G(?:` + src + `)`
 		case formFullmatch:
 			src = `\G(?:` + src + `)\z`
 		case formAdvance:
