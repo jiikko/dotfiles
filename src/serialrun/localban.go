@@ -140,7 +140,10 @@ func unreadMake(mc makeCall, w []string) bool {
 	for _, a := range append(append([]string(nil), mc.assigns...), prefix...) {
 		name, _, _ := strings.Cut(a, "=")
 		switch name {
-		case "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "-C", "--chdir":
+		case "MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "--chdir":
+			return true
+		}
+		if strings.HasPrefix(name, "-C") { // `env -C<dir>` (値を続けて書く形)
 			return true
 		}
 	}

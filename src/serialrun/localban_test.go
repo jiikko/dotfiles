@@ -84,6 +84,7 @@ func TestLocalBanDeniesDeclaredTargets(t *testing.T) {
 		{"command cd でほかの repo へ出る", top, "command cd " + other + " && make test", false},
 		{"chdir でほかの repo へ出る", top, "chdir " + other + " && make test", false},
 		{"env -C でほかの repo を指す", top, "env -C " + other + " make test", false},
+		{"env -C に値を続けて書く", top, "env -C" + other + " make test", false},
 		{"env --chdir= でほかの repo を指す", top, "env --chdir=" + other + " make test", false},
 		{"途中までの綴りの --dir=", top, "make --dir=" + other + " test", false},
 		{"途中までの綴りの --dry", top, "make --dry test", false},

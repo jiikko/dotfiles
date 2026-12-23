@@ -132,6 +132,16 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 | P3-6 | settings の hook の上限と、判定の道具の上限が同じ 20 秒 | 採った。道具の側を 10 秒にした |
 | P3-7 | 文書が「手元の `make test` が正本」「仕組みを変えたら `make test-self`」と求めるのに、hook が止める | 採った。`make test-self` は、`scripts/test_scope.py` が「self が要る」とする差 (`SELF_EXACT`・`SELF_PREFIX`) では hook が通す。それ以外 (`check_*.sh`・golangci の設定・`.serial-run-self-serialized`) は `test-unit` が名指しの自己テストを回すと文書に書いた |
 
+2 周目 (直した差分だけ。同じ opus): 前回の採った 14 件のうち 13 件は、1 周目の手順を当て直して閉じたことを確かめた。P3-7 は文書 3 か所が残っていた。P1・P2 は 0 件、P3 が 4 件。
+`narrowed_flags` への切り出しは、origin/master の判定と 606 通りの MAKEFLAGS で出力の差が 0 件。
+
+| | 指摘 | 対応 |
+|---|---|---|
+| 2-a | package 単位と書いた文書が 3 か所残る | 採った |
+| 2-b | ignore に変えて実ファイルを残した・ファイルを同名の dir に替えた・dir を symlink に替えた差は、land が案内する `make test-unit` が rc=64 になる | 受け入れた。止まる向きで、素通りはしない。`--untested '<理由>'` か `MAKE_TEST_REASON='<理由>' make test` で進める。再提起するなら、この 3 つの形が実際の作業で起きた例を添える |
+| 2-c | `env -C<dir> make test` (空白なし) を誤って止める | 採った |
+| 2-d | 共通の部品の表が本体だけ新しいと、land は `make test` を求め、hook は止める | 採った。案内に「hook が止めたら rebase してから打つ」と書いた |
+
 ### Go を package 単位で回す案を却下した理由
 
 上の「設計から変えた点」の package 単位の行は取り消す。`src/<m>/` の下のファイルを渡したら、いつも `make -C src/<m> lint` と `test` を回す。

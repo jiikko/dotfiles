@@ -445,7 +445,7 @@ case "${1:-}" in
     if [ -n "$common" ]; then
       echo "差に共通の部品がある (ファイルごとの make test-unit の記録では通さない):"
       printf '%s\n' "$common" | sed 's/^/  /'
-      echo "回すコマンド (worktree の root で。この差では hook が通す):"
+      echo "回すコマンド (worktree の root で。この差では hook が通す。hook が止めたら、共通の部品の表が古いので、push 先へ rebase してから打つ):"
       echo "  make test"
     elif [ -n "$miss" ]; then
       echo "make test-unit の緑の記録が無いファイル ($(grep -c . <<<"$miss") 本。文書を除く。緑の後に編集したファイル・PATHS に入れなかったファイルもここに出る):"
