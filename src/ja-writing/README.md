@@ -103,8 +103,8 @@ diff を本家の `raw_ai` と `yomiyasu_rewritten` / `blacklist_ai` の組に (
 ## 記録の件数 (2026-12-22、Python 3.15.0・unicodedata 17.0.0・本家 d0cb703c)
 
 - パターン (本家が使った (パターン, フラグ) の組): **950** (道具を動かして集めたものと、本家のソースの literal 113 個。literal のうち道具が使わなかったものも含む)。
-  ソースの literal は 127 呼び出し・重複を除いて 113 個。窓つきの呼び出しは 90,490 回。グループを持ち `last_digest` を持つパターンは 106
-- 当たった (パターン, 単位) の組: 1,728,306。一致の総数: 22,143,048 (digest に畳んでいて、記録には残らない)
+  ソースの literal は 127 呼び出し・重複を除いて 113 個。窓つきの呼び出しは 101,088 回。グループを持ち `last_digest` を持つパターンは 114
+- 当たった (パターン, 単位) の組: 2,299,711。一致の総数: 27,546,254 (digest に畳んでいて、記録には残らない)
 - 記録の大きさ: `patterns.json` 約 749 KB・`pyre.json` 約 1.8 MB・`smoke.json` 約 3 KB・`unicode.json` 約 886 KB・`json.json` 約 1.1 MB・`pystr.json` 約 927 KB・`visibility.json` 約 2.5 MB。**合計 約 8.0 MB** (大きさだけは 2026-12-03 に測り直した。`pystr.json` は float(str) の記録を足して増えた)。
   生成した表 `internal/pyunicode/tables_gen.go` は約 510 KB
 - 実行の件数は `go test ./oracle/` の `TestPatternGolden*` が見る。入力の集まりが 0 件・記録が無い・入力のファイル (SHA-256・行数) が記録と合わない・
@@ -456,7 +456,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
 | `pyunicode` | `unicodedata` (17.0.0) の一般カテゴリ・結合クラス・NFC / NFD / NFKC / NFKD、`str` の `isspace` `isalpha` `isdecimal` `isdigit` `isnumeric` と `splitlines` の区切り、`str.casefold` `lower` `swapcase` `upper` (語末の Σ の規則を含む。`case_gen.go`)、`unicodedata.decimal` (十進数字の値)、WTF-8 (単独のサロゲート) の読み書き | `unicode.json` と `casemap.json` (casefold 1,585 行・lower 1,488・swapcase 3,006・upper 1,580・cased 151 範囲・case_ignorable 464 範囲・十進数字 770 字) | カテゴリの区間 4,144・NFD 2,081・NFKD 5,914・主合成 961・正規化の文字列 7,383 |
 | `pystr` | `str` の `splitlines` `strip` `lstrip` `rstrip` (引数あり・なし)・`isspace` などの分類・`len`、`float(str)` (`Float`。全角などの数字・数字の間の `_`・`inf` と `nan`・ASCII の `\x1c`〜`\x1f` は空白に数えない)・十進数字だけの `int(str)` (`DecimalInt`) | `pystr.json` | 1,622 文字列・`float(str)` 4,000 文字列 |
 | `pyjson` | `json.dumps` (`ensure_ascii=True`・`indent`・`sort_keys`・`separators`)・`json.loads(bytes.decode("utf-8"))`・`round(x, n)`・`round(x)`・`repr(float)` | `json.json` | dumps 4,140・loads 1,819・round 7,643・round(x) 503 |
-| `pyre` | `re` (str のパターン): `compile` `search` `match` `fullmatch` (`pos` / `endpos`)・`finditer` `findall` `sub` `subn` `split` `escape`・`Match` の `group` `span` `lastindex` `lastgroup` `groupdict`・`Pattern` の `flags` `groups` `groupindex`。regexp2 v2 の上に載せる | `pyre.json` と `patterns.json` | 本家が使った 870 パターン × 33,644 単位・全コードポイントの `\w` `\s` `\d` `\b` と `re.I` の 1 字・関数の入力 3,800 |
+| `pyre` | `re` (str のパターン): `compile` `search` `match` `fullmatch` (`pos` / `endpos`)・`finditer` `findall` `sub` `subn` `split` `escape`・`Match` の `group` `span` `lastindex` `lastgroup` `groupdict`・`Pattern` の `flags` `groups` `groupindex`。regexp2 v2 の上に載せる | `pyre.json` と `patterns.json` | 本家が使った 950 パターン × 42,024 単位・全コードポイントの `\w` `\s` `\d` `\b` と `re.I` の 1 字・関数の入力 3,800 |
 | `pyops` | json.loads で読んだ値への演算 (`d[key]`・`d.get`・`for`・`len`・`+`・`-`・`/`・`sum`・`sorted(key=)`・`"、".join`・`"{}".format`・`format(x, ".2f")` と `".1%"`・`int(str)`) と、それが例外になるか。int と float は丸めずに比べ、float に収まらない int を float に変える所 (`+`・`*`・`/`・`format`・`sum`) は `OverflowError`。`sum` は本家 (3.12 以降) と同じく float を補正つきの和で足す。例外は panic で運び、口の関数が `pyops.Catch` で error に戻す | `report-shape.json` (diff の節)・`internal/pyops/pyops_test.go` (本家で確かめた値)・`internal/pyops/testdata/sum.json` (`sum` を 3,017 の list に通した本家の結果。`oracle/py/record_pysum.py` が作る) | 359,126 呼び出しで一致。`sum` は 3,017 件で一致 |
 | `difflib` | `difflib.SequenceMatcher(None, a, b, autojunk=False)` (`New[T]`。字の列と文字列のリスト) と本家の `_ExactSequenceMatcher` (`NewExact`。difflib と同じ答えを長い文書で速く出す照合) | `difflib.json` | 559 入力 (字の列 478・リスト 76・使い回し 2。うち本家の速い照合だけを通した大きい入力 6)・本家の照合の呼び出し 15 か所 |
 
@@ -493,7 +493,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     エラーの文に入れる名前は Python の `repr(str)` で出す (引用符の選び方・制御文字・印字できない字の escape。印字できるかは `str.isprintable` と同じ `pyunicode.IsPrintable`)。
     条件付きの参照 `(?(n)...)` の未定義の検査は、本家の dict と同じく参照の初出の順 (番号の順でも map の順でもない)。
     `pyre.json` の関数の記録の文字列 (入力と結果の全部) は、単独のサロゲートを含むなら `{"ws": [cp, ...]}`、含まなければ文字列で持つ (JSON の `"\ud800"` は `encoding/json` が U+FFFD に変え、入力も期待値も別の字のまま比べてしまう。`oracle.WStr`)。
-  - 揃わない範囲 (本家のパターン 870 個に無いことは `TestPatternsMatchPythonRecording` が見る): 自分のグループの中から自分を参照する条件付きグループが、繰り返しの 2 周目に入るとき
+  - 揃わない範囲 (本家のパターン 950 個に無いことは `TestPatternsMatchPythonRecording` が見る): 自分のグループの中から自分を参照する条件付きグループが、繰り返しの 2 周目に入るとき
     (`(?:(x?(?(1)_))[^a])*` を "xyz" に search すると、Python は (0,3)、Go は (0,2))。Python は 2 周目の開き括弧の位置が前の周の閉じ括弧より後ろなら「閉じていない」と読み、regexp2 は前の周の捕獲を読む。
     regexp2 は位置の比較を持たないので写せない。本家のパターンに `(?(` が入ったら落ちる。pos > endpos の `(?m)$` は本家が範囲の外の字を読むので、満たさない (`(?!)`) 扱い。
   - 揃わない範囲 (regexp2 v2.5.2 の誤り。本家のパターンに無いことは `TestPatternsMatchPythonRecording` が pyre の構文木で数えて見る):
