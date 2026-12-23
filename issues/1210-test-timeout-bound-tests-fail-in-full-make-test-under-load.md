@@ -21,6 +21,10 @@
 - 1 回目の run の途中で、負荷の平均 (1 分) は 123 だった
 - 負荷で上限を超えたという読みは仮説 (未確認)。master の木で `make test` を回した比較はしていない
 
+- 2026-12-23 にも、issue 1225 の変更 (CI の workflow と lint の検査) の木で 1 回回して 4 件が落ちた: `test_deny_piped_push_then_destroy.sh` (9MB の入力)・
+  `test_inject_dupscan_candidates_on_commit.sh` (上の表と同じ項目)・`test_ja_textlint_on_edit.sh`・`test_ja_textlint_on_commit.sh` (この issue では初めて)。
+  落ちた項目の多くに rc=124 (時間切れ) の記録があった。同じ木で 1 本ずつ回すと 4 件とも rc=0 (上の順に 21・42・68・90 秒)
+
 ## 対応方針
 
 - 各テストの上限が、見たい退行に対してどれだけ余裕を持つかを測ってから決める。上限を広げるだけにしない

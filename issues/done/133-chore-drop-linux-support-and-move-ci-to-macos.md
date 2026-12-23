@@ -269,3 +269,5 @@ CGO_ENABLED=0 go list -f IgnoredGoFiles → ime_tis_darwin.go   ← 黙って除
   `ubuntu` の文字列は経緯を説明するコメントだけ)
 - `scripts/check_platform_dialect.sh` / `scripts/with_gnu_grep.sh` は**不在** (撤去済み)
 - `CLAUDE.md:3` に「macOS のみ。Linux はサポート対象外」/ `zshlib/_fs_helpers.zsh` も対応済み
+
+**2026-12-23 追記**: issue の整合を見る `issues.yml` だけは ubuntu へ移した (issue 1225。macOS の runner の順番待ちを避けるため)。対象の platform が macOS だけという決定は変わらない。
