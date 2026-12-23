@@ -24,9 +24,8 @@ paths:
 - **以下のパスに触れる変更を push したら、その commit の CI (Bench workflow を含む全 run) の
   完了を watch し、デグレしていないことを確認してからタスク完了を報告する**。push して
   「CI はそのうち通るはず」で終わらない
-  - 対象パス: `_nviminit.lua` / `nvim/` / `_tmux.conf` / `scripts/tmux_*` / `scripts/lib/tmux_*` /
-    `zshlib/` / `_zshrc` / `bin/tmux-toast` / `src/glogx/` / `vendor/nvim-plugins/` /
-    `vendor/tmux-plugins/` / 各 bench スクリプトと budgets
+  - 対象パスはこの rule の `paths:`。Bench が起動するのは `.github/workflows/bench.yml` の `paths` に当たる push だけで、
+    `make test-bench-paths` がこの rule の対象を全部含むことを見る。当たらない push では Bench の run は無い (`ci-log -w Bench` は rc=4)
 - 測定結果の正本は 2 箇所 (どちらも tests/run_bench.sh → tests/bench_stats.sh が出力):
   - **人間向け**: 各 Bench run の Step Summary (markdown。run ページの Summary タブ)。
     **直近 5 run のプールとの比較テーブル (median + Mann-Whitney U 検定 + 較正器正規化) が自動で載る**

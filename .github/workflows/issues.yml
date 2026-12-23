@@ -11,10 +11,18 @@ on:
     paths:
       - 'issues/**'
       - .github/workflows/issues.yml
+      # 検査の道具。変えた push でも ubuntu で回し、BSD にしか無い書き方をその場で見つける (tests.yml は macOS で回す)
+      - 'tests/issues/**'
+      - scripts/lib/claim_banner.awk
+      - githooks/pre-push
   pull_request:
     paths:
       - 'issues/**'
       - .github/workflows/issues.yml
+      # 検査の道具。変えた push でも ubuntu で回し、BSD にしか無い書き方をその場で見つける (tests.yml は macOS で回す)
+      - 'tests/issues/**'
+      - scripts/lib/claim_banner.awk
+      - githooks/pre-push
   workflow_dispatch:  # GitHub UI からの手動再実行用
 
 permissions:
@@ -26,14 +34,13 @@ concurrency:
 
 jobs:
   issue-state:
-    # 🚨 `macos-latest` にしない (tests.yml と同じ規律)
-    runs-on: xcode-27
-    timeout-minutes: 10
+    # この workflow だけ ubuntu で回す (ユーザー決定 2026-12-23。issue 1225): macOS の runner は付くまで待つことがあり、
+    # issues/ だけの push が多い。見るのは md とリンクだけなので platform に依らない。macOS では githooks/pre-push と tests.yml が同じ検査を回す。
+    # `ubuntu-latest` にしない (ラベルの移動で、変更と無関係に道具のバージョンが変わる)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/ensure-toolchain
-        with:
-          commands: ""
       # tests.yml / lint.yml は issues/ だけの push で走らないが、repo 全体を走査する検査 (YAML の発見・shell script の発見・
       # trigger log の書き手) は issues/ の .md 以外のファイルも拾う。issues/ にそれを置かせないことで、外した網を閉じる
       - name: issues/ has only issue files

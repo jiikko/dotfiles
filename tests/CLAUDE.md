@@ -72,6 +72,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 
 `tests.yml` と `lint.yml` は **issues/ だけの push では起動しない** (`paths-ignore`)。その push では
 `issues.yml` が `githooks/pre-push --list-checks` の検査 (tests/issues/ の repo の状態を見るもの) だけを回す。
+`bench.yml` は**測る対象か計測の仕組みを変えた push でだけ起動する** (`paths`)。bench に新しい入力を足したら paths にも足す (漏れは `make test-bench-paths` が落とす)。
 🚨 issues/ の中身を読む検査を tests/issues/ の外に足すなら、issues.yml にも載せる (載せないと issues/ だけの push で走らない)
 
 ## 何をいつ回すか
@@ -163,8 +164,8 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 
 ## platform (macOS のみ)
 
-対象は macOS だけ (issue 133)。**CI も全 workflow が macOS 27 の runner (`xcode-27` ラベル)** なので、手元と CI の
-userland は同じ。GNU 方言を要求する検査・ラッパーは置かない — 正しい macOS の書き方を弾く
+対象は macOS だけ (issue 133)。**CI も `issues.yml` 以外の全 workflow が macOS 27 の runner (`xcode-27` ラベル)** なので、手元と CI の
+userland は同じ (`issues.yml` は ubuntu。`githooks/pre-push` の CHECKS に載せる検査だけは、BSD にしか無い書き方をせず mawk でも動く形にする。issue 1225)。GNU 方言を要求する検査・ラッパーは置かない — 正しい macOS の書き方を弾く
 (例: 素の `stat -f %m` は macOS では正しいが、GNU フォールバックを要求する検査はこれを落とす)。
 
 - BSD の書き方で構わない。「GNU でも動くように」だけを理由に分岐を足さない

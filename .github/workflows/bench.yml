@@ -10,18 +10,113 @@
 name: Bench
 
 on:
-  # issue と docs だけの push では走らせない (2026-10-01 の master は 84 commit 中 61 件がそれで、bench-tmux だけで 6 分かかる)。
-  # bench の入力は一時ディレクトリの fixture で、実 repo の issues/ と docs/ は読まない (glogx の BenchmarkIssueScan も
-  # b.TempDir() に作る)。`*.md` 全般は外さない: pro-con の pm-guide.md のようにバイナリに埋め込まれる md がある
+  # 測る対象か計測の仕組みを変えた push でだけ走らせる (issue 1225)。macOS の runner は付くまで待つことがあり、関係の無い push の
+  # Bench 4 job がその順番待ちを伸ばす。一覧の漏れは make test-lint の test-bench-paths (scripts/check_bench_paths.sh) が落とす
   push:
     branches: [master]
-    paths-ignore:
-      - 'issues/**'
-      - 'docs/**'
+    paths:
+      # 計測の仕組み
+      - .github/workflows/bench.yml
+      - .github/go-version
+      - '.github/actions/**'
+      - tests/run_bench.sh
+      - tests/bench_stats.sh
+      - tests/check_bench_budgets.sh
+      - 'tests/*/bench_*'
+      - 'tests/lib/**'
+      - 'tests/tmux/lib/**'
+      # nvim
+      - _nviminit.lua
+      - _lazy-lock.json
+      - 'nvim/**'
+      - 'vendor/nvim-plugins/**'
+      # zsh
+      - _zshrc
+      - _zlogin
+      - 'zshlib/**'
+      - bin/lib/go_autobuild.zsh
+      - bin/lib/go_tool.sh
+      - bin/lib/runtimeout.sh
+      - bin/runtimeout
+      - 'src/runtimeout/**'
+      # tmux
+      - _tmux.conf
+      - .tmux-version
+      - 'scripts/tmux_*'
+      - 'scripts/lib/tmux_*'
+      - bin/tmux-toast
+      - bin/termwidth
+      - bin/lib/uint.sh
+      - _claude/hooks/tmux-mark-seen.sh  # after-select-window の hook。窓の切り替えの所要に入る
+      - 'vendor/tmux-plugins/**'
+      # glogx と、replace で取り込む module
+      - 'src/glogx/**'
+      - 'src/atomicfile/**'
+      - 'src/ctxwait/**'
+      - 'src/doctor/**'
+      - 'src/mac-lan-manager/**'
+      - 'src/proctree/**'
+      - 'src/ratelimit/**'
+      - 'src/safefs/**'
+      - 'src/subproc/**'
+      - 'src/termsafe/**'
+      - 'src/testwait/**'
+      - 'src/tmpclean/**'
+      - 'src/treefiler/**'
+      - 'src/tuikit/**'
+      - 'src/userdirs/**'
   pull_request:
-    paths-ignore:
-      - 'issues/**'
-      - 'docs/**'
+    paths:
+      # 計測の仕組み
+      - .github/workflows/bench.yml
+      - .github/go-version
+      - '.github/actions/**'
+      - tests/run_bench.sh
+      - tests/bench_stats.sh
+      - tests/check_bench_budgets.sh
+      - 'tests/*/bench_*'
+      - 'tests/lib/**'
+      - 'tests/tmux/lib/**'
+      # nvim
+      - _nviminit.lua
+      - _lazy-lock.json
+      - 'nvim/**'
+      - 'vendor/nvim-plugins/**'
+      # zsh
+      - _zshrc
+      - _zlogin
+      - 'zshlib/**'
+      - bin/lib/go_autobuild.zsh
+      - bin/lib/go_tool.sh
+      - bin/lib/runtimeout.sh
+      - bin/runtimeout
+      - 'src/runtimeout/**'
+      # tmux
+      - _tmux.conf
+      - .tmux-version
+      - 'scripts/tmux_*'
+      - 'scripts/lib/tmux_*'
+      - bin/tmux-toast
+      - bin/termwidth
+      - bin/lib/uint.sh
+      - _claude/hooks/tmux-mark-seen.sh  # after-select-window の hook。窓の切り替えの所要に入る
+      - 'vendor/tmux-plugins/**'
+      # glogx と、replace で取り込む module
+      - 'src/glogx/**'
+      - 'src/atomicfile/**'
+      - 'src/ctxwait/**'
+      - 'src/doctor/**'
+      - 'src/mac-lan-manager/**'
+      - 'src/proctree/**'
+      - 'src/ratelimit/**'
+      - 'src/safefs/**'
+      - 'src/subproc/**'
+      - 'src/termsafe/**'
+      - 'src/testwait/**'
+      - 'src/tmpclean/**'
+      - 'src/treefiler/**'
+      - 'src/tuikit/**'
+      - 'src/userdirs/**'
   workflow_dispatch:  # GitHub UI からの手動再実行 (flake 切り分け用)
 
 permissions:

@@ -1,6 +1,7 @@
 ## 対象プラットフォーム
 
 - **macOS のみ。Linux はサポート対象外** (2026-08-28 決定 / issue 133)。CI も macOS runner で回す
+  (例外は issue の整合を見る `.github/workflows/issues.yml` だけ。ubuntu で回す。ユーザー決定 2026-12-23 / issue 1225)
 - したがって **BSD 側の書き方で構わない**。「GNU でも動くように」という理由だけで分岐を足さない
 - GNU 方言を要求する検査・ラッパーは置かない (正しい macOS の書き方を弾く側に回る)
 - macOS に `timeout(1)` は無い。**時間の上限付き実行は `bin/runtimeout`** (子孫ごと止める。スクリプト・テストからは

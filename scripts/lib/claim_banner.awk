@@ -24,7 +24,8 @@ FNR == 1 { fence = 0; past = 0; skip_blank = 0 }
     if ($0 ~ /^[[:space:]]*$/) next
   }
   if (past) { if (mode == "strip") print; next }
-  if ($0 ~ /^ {0,3}(```|~~~)/) { fence = !fence; if (mode == "strip") print; next }
+  # 回数の指定 `{0,3}` にしない: mawk (Issues の CI の ubuntu の awk) が後ろに ( ) の続く形で異常終了する
+  if ($0 ~ /^ ? ? ?(```|~~~)/) { fence = !fence; if (mode == "strip") print; next }
   if (fence) { if (mode == "strip") print; next }
   if ($0 ~ /^## /) {
     past = 1
