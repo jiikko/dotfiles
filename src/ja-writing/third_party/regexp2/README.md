@@ -1,9 +1,9 @@
-# regexp2 v2.5.2 の写し (dotfiles で 6 か所を直し、入口を 2 つ足したもの)
+# regexp2 v2.5.2 の写し (dotfiles で 7 か所を直し、入口を 2 つ足したもの)
 
 元: [github.com/dlclark/regexp2](https://github.com/dlclark/regexp2) の `v2` の v2.5.2 (MIT。`LICENSE` と `ATTRIB`)。
 `src/ja-writing/go.mod` の `replace` で使う。写したのはビルドに要るパッケージ (`.`・`syntax`・`helpers`) のテストと fuzz の入口 (`syntax/fuzz.go`) を除いた Go のソースだけ。
 
-## 直した所 (6 か所)
+## 直した所 (7 か所)
 
 1. `syntax/charclass.go` の `mayOverlapByEnumeration` に、1 字ずつ調べる字の数の上限 (`enumerationBudget` = 4096) を足した。
    超えたら調べ切らずに「重なりうる」と答える。なぜ: `internal/pyre` は否定の集合を補集合の範囲で書く (`internal/pyre/emit.go` の `emitSet`。
@@ -23,12 +23,15 @@
    inline できるかは `go build -gcflags=-m=2 ./syntax` で見る (費用の上限は 80 で、今は 74)。答えは同じ
 6. `runner.go` の選択肢 (`Lazybranch`) で、次の 1 字だけで外れると決まる選択肢を、戻り先を積まずに飛ばす (`spans.go` の `skipFailingBranches`)。
    上流は 1 つずつ積んで、外れて、下ろすので、語を数十並べたパターン (`docTech` など) では照合の大半がその往復だった。答えは同じ
+7. `syntax/prefix.go` の `Scan` (決まった並びの探索) で、U+FFFF も飛ばす幅の表で引くようにした (2 か所の `chTest < 0xffff` を `<=` に)。
+   上流は表を U+FFFF まで作るのに引くときは除くので、並びの中にある U+FFFF を「並びに無い字」とみなして並びの長さだけ進み、当たりを飛び越える
+   (`a\uffffb` を `xa\uffffb` に当てると本家の Python の re は当たり、上流は当たらない)
 
 2 を直したので、`MayOverlap` の呼び出し元 (`canBeMadeAtomic` の 3 か所) はどれも「重なりうる → atomic にしない」の向きになり、1 の上限は最適化を見送るだけになる。
 `internal/pyre/regexp2_fork_test.go` が、次の形でどれも見る。
 
 - 1: 上限を超える集合の前のループが atomic にならない / 2: 本家の re と同じ答えになる / 3: 上の前のループが atomic になる / 4: 範囲の順を変えたクラスと同じ集合になる
-- 5: 集合の意味どおりに当たる / 6: 標準の `regexp` と同じ位置になる (5 と 6 が速いままかは、テストでは見ていない。下の「新しいバージョンを取り込むとき」の 3 で比べる)
+- 5: 集合の意味どおりに当たる / 6: 標準の `regexp` と同じ位置になる / 7: 並びの前に何字あっても当たる (5 と 6 が速いままかは、テストでは見ていない。下の「新しいバージョンを取り込むとき」の 3 で比べる)
 
 ## 足した所 (`spans.go`)
 
@@ -47,5 +50,5 @@
 ## 新しいバージョンを取り込むとき
 
 1. 上流の新しいバージョンで `mayOverlapByEnumeration` が同じ形か (上限が入っていないか) を見る。上流が直していれば、この写しと `replace` を消す
-2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 6 か所を当て直して `spans.go` を残す
+2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 7 か所を当て直して `spans.go` を残す
 3. `make -C src/ja-writing test` (本家の Python の re と比べる pyre の記録を含む) と、`bench/pybench.sh -g` で前後の所要を比べる

@@ -246,3 +246,16 @@ func TestRegexp2SkipsOnlyAlternativesThatFail(t *testing.T) {
 		}
 	}
 }
+
+// 決まった並びの中に U+FFFF があっても、前に何字あっても当たる (third_party/regexp2/README.md の「直した所」の 7。上流は並びを飛び越す)。
+func TestRegexp2FindsSequencesWithFFFF(t *testing.T) {
+	for _, hit := range []string{"\uffffa", "a\uffffb", "ab\uffff"} {
+		re := regexp2.MustCompile(hit, regexp2.OptionMaxBacktrackingStackSize(-1))
+		for before := range 2 * len([]rune(hit)) {
+			text := []rune(strings.Repeat("x", before) + hit)
+			if spans, err := re.FindRunesSpans(text, 0, 0); err != nil || !slices.Equal(spans, []int{before, len(text)}) {
+				t.Errorf("%+q を %+q に当てた位置: %v %v、期待 [%d %d]", hit, string(text), spans, err, before, len(text))
+			}
+		}
+	}
+}
