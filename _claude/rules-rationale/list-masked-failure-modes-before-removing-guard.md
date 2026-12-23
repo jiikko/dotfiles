@@ -92,3 +92,11 @@ dotfiles issue 1110 で、codex-fanout の利用上限の判定の events 側を
 dropbox-player issue 249 で、読み込みの監視の持ち主の鍵をスロット番号から player 要素へ置き換えた。列挙したのは監視の側 (タイマー・記録) だけで、
 同じ番号を引数で受け取る link のタイムアウトの取り消し (`onTimeout({ slotIndex })`) を数えていなかった。前はタイマーが始めたときの slot を握っていたので
 番号は正しかったが、player に付けた後は「今居る位置の番号」になり、swap の後に別のロードを取り消す退行を入れた。敵対的レビューの 2 周目で見つかった。
+
+## 回数の上限を見る検査は、数える行の一部を移すと緩む (2026-12-23, swift-smbee retro 0329)
+
+swift-smbee issue 0326 で、`SMBClientSession` の upload 3 つに共通する前後の処理を `performUpload` へ抽出した。
+`SMBClientSessionIncarnationShapeTests` は、メンバーごとに `liveSession` を読む回数を数え、2 回以上なら落とす。操作の途中で再接続が済むと、
+2 回目の読み取りは新しい接続を返し、古い handle をそこへ送ってしまうため。
+最初の 1 回を `performUpload` へ移すと upload の回数は 0 回になり、守っていた形 (本体の中でもう 1 回読む) を書いても 1 回なので通った。
+テストは全部成功したままで、抽出の後の反証レビューが見つけた。`performUpload(` の呼び出しも 1 回と数える形に直し、もう 1 回読む行を入れると落ちることを確かめた (`48bdf62`)。
