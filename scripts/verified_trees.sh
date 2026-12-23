@@ -453,8 +453,12 @@ case "${1:-}" in
     elif [ -n "$miss" ]; then
       echo "make test-unit の緑の記録が無いファイル ($(grep -c . <<<"$miss") 本。文書を除く。緑の後に編集したファイル・PATHS に入れなかったファイルもここに出る):"
       printf '%s\n' "$miss" | sed 's/^/  /'
-      echo "回すコマンド (worktree の root で):"
-      echo "  make test-unit PATHS=\"$(grep -v '[[:space:]]' <<<"$miss" | tr '\n' ' ' | sed 's/ $//')\""
+      if ! cmd=$(printf '%s\n' "$miss" | tr '\n' '\0' | xargs -0 python3 "$self_dir/test_scope.py" --root "$top" --suggest); then
+        echo "回すコマンドを組めない (scripts/test_scope.py --suggest が答えない)。上のファイルを make test-unit の PATHS に渡す"
+      elif [ -n "$cmd" ]; then
+        echo "回すコマンド (worktree の root で):"
+        echo "  $cmd"
+      fi
       if grep -q '[[:space:]]' <<<"$miss"; then echo "  (空白を含むパスは PATHS に渡せない。そのファイルは make test の記録か --untested で通す)"; fi
     fi
     exit 1

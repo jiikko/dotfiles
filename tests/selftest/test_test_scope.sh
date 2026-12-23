@@ -322,6 +322,10 @@ want='make test-unit PATHS="bin/gate docs/guide.md scripts/key.sh tests/bin/test
 if grep -qF -- "$want" <<<"$gate_out"; then ok "止めるときは、差のファイルを並べたコマンドを出す"; else ng "コマンドが無い: $gate_out"; fi
 sug=$("$SCOPE" --root "$F" --suggest 2>&1)
 if [ "$sug" = "$want" ]; then ok "--suggest は差のファイルを並べたコマンドだけを出す"; else ng "--suggest: $sug"; fi
+sug=$("$SCOPE" --root "$F" --suggest a.txt "b c.txt" d.sh 2>&1)
+if [ "$sug" = 'make test-unit PATHS="a.txt d.sh"' ]; then ok "--suggest にパスを渡すと、差でなく渡したパスのコマンドを出す (空白を含むパスは外す)"; else ng "--suggest <path>...: $sug"; fi
+sug=$("$SCOPE" --root "$F" --suggest "b c.txt" 2>&1)
+if [ -z "$sug" ]; then ok "--suggest に渡せるパスが無ければ何も出さない"; else ng "渡せるパスが無い --suggest: $sug"; fi
 printf 'x:\n' >> "$F/Makefile"
 gate
 if [ "$gate_rc" -eq 0 ] && grep -qF '共通の部品: Makefile' <<<"$gate_out"; then ok "共通の部品のある差は rc=0 で理由を出す"; else ng "共通の部品のある差で rc=$gate_rc: $gate_out"; fi

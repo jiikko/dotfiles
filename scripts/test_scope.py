@@ -10,6 +10,7 @@
   scripts/test_scope.py --root <repo> ...    別の checkout を読む (指定しないときは、この script のある repo)
   scripts/test_scope.py --unit --paths <path>...   渡したファイルに対応するテストだけを選ぶ (make test-unit の選び方。下の「--unit の選び方」)
   scripts/test_scope.py --suggest            git の差から、そのまま打てる `make test-unit PATHS="..."` を 1 行出す (差が無ければ何も出さない)
+  scripts/test_scope.py --suggest <path>...  差の代わりに、渡したパスのコマンドを出す (bin/land の照合が、記録の足りないファイルの案内に使う)
   scripts/test_scope.py --local-gate [<target>...]   git の差に共通の部品があるかを答える (serial-run の hook が、手元の make test を通すかの判定に使う。
                                              rc=0 = ある (1 行目に理由) / rc=3 = 無い (make test-unit の案内を出す)。
                                              target が test-self だけなら、検査の仕組み (make test-self も要る差) を変えた差でも rc=0
@@ -723,9 +724,7 @@ def main(argv):
             tsv = True
         elif a == "--unit":
             unit = True
-        elif a == "--suggest":
-            mode = a
-        elif a in ("--local-gate", "--common"):
+        elif a in ("--local-gate", "--common", "--suggest"):
             mode = a
             if a == "--common" or not any(x.startswith("-") for x in args):
                 extra = args
@@ -765,8 +764,11 @@ def main(argv):
             print("%s\t%s" % (p, why))
         return 0
     if mode == "--suggest":
-        start, _, changes = changes_from_git(root, None)
-        cmd = suggest(changes) if start else ""
+        if extra:
+            changes = [("M", p) for p in extra]
+        else:
+            _, _, changes = changes_from_git(root, None)
+        cmd = suggest(changes or [])
         if cmd:
             print(cmd)
         return 0

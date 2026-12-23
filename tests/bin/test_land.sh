@@ -757,6 +757,19 @@ urec vu_missing mine.txt
 land_raw vu_missing
 expect_rc "PATHS に入れなかったファイルがあると止まる" vu_missing 1
 grep -qxF '  make test-unit PATHS="tool.sh util.sh"' "$work/vu_missing.log" || fail "入れ忘れ: 足りないファイルを並べたコマンドを出していない"
+# 空白を含むパスは PATHS に渡せない。混ざっていれば外して案内し、それだけなら空の PATHS のコマンドを出さない
+setup vu_space
+printf 's\n' >"$work/vu_space/wt/with space.txt"
+wcommit vu_space space
+land_raw vu_space
+expect_rc "空白を含むパスの記録が無いと止まる" vu_space 1
+grep -qxF '  make test-unit PATHS="mine.txt"' "$work/vu_space.log" || fail "空白を含むパス: 渡せるファイルだけのコマンドを出していない"
+urec vu_space mine.txt
+land_raw vu_space
+expect_rc "空白を含むパスだけが足りなくても止まる" vu_space 1
+grep -q '^  with space.txt$' "$work/vu_space.log" || fail "空白を含むパス: 足りないファイルを出していない"
+grep -q '空白を含むパスは PATHS に渡せない' "$work/vu_space.log" || fail "空白を含むパス: 渡せないと知らせていない"
+! grep -q 'make test-unit PATHS=' "$work/vu_space.log" || fail "空白を含むパスだけ: 打てないコマンドを出している"
 # 削除と rename: 消したパス・rename の旧パスも記録が要る。モードだけの変更も別の鍵
 setup vu_del
 git -C "$work/vu_del/wt" mv a.txt c.txt
