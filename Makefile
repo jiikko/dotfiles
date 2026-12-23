@@ -79,7 +79,7 @@ JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 # YAML_FILES に入れず test-ruby-syntax 側で ruby -ryaml パースする。
 RUBY_SYNTAX_FILES := Brewfile _pryrc
 
-.PHONY: ci-commands-heavy ci-commands-rest pull test test-full test-scoped-guarded test-listed test-listed-parallel test-listed-serial test-guarded test-all test-changed clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-bench-paths test-test-scope-decl test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
+.PHONY: ci-commands-heavy ci-commands-rest pull test test-full test-scoped-guarded test-listed test-listed-parallel test-listed-serial test-guarded test-all test-changed test-unit clean-tmp test-runtime test-runtime-rest test-discovered test-discovered-parallel test-discovered-serial test-discovered-heavy test-discovered-rest test-discovered-rest-parallel test-self test-nvim test-tmux test-pro-con-slow test-setup test-zshrc test-bats test-syntax test-shellcheck test-zsh-syntax test-yaml test-json test-karabiner test-actionlint test-gitconfig test-ruby-syntax test-lint test-lint-tests test-ci-group-deps test-ci-test-shards test-pipefail-grep-q test-handrolled-timeout test-test-sleeps test-var-multibyte test-exit-trap-finished test-comment-provenance test-instruction-budget test-cd-rc test-cdpath-capture test-trigger-log-writers test-skip-exit-code test-assert-reaches-exit test-workflow-action-pins test-go-project-lanes test-go-test-outside-refs test-bench-paths test-test-scope-decl test-go-packages-index test-devtool-boundary test-skill-sparse-checkout test-unused-excluding-tests test-module test-dupscan-gate test-dupscan-gate-run test-go-lint test-go test-src test-fresh
 
 # ./tmp のスクラッチを掃除する (既定は 30 日より古いトップレベルのエントリ。中に新しい更新があるフォルダは残す。
 # skill の dir (bin/skill-tmpdir の印 .skill-tmpdir がある tmp/<skill名>/) は中の session ごとの dir を単位にする)。
@@ -165,6 +165,16 @@ test-all:
 # 例: make test-changed PATHS="_claude/settings.json src/glogx/tui.go"
 test-changed:
 	@./scripts/test_changed.sh $(if $(filter 1,$(DRY_RUN)),--dry-run) $(PATHS)
+
+# 渡したファイルに対応するテストだけを回す (変えたテスト自身・直に名指すテスト・Go は変えた package と module の lint・test-lint と test-syntax)。
+# 手元の入口はこれ: Claude の Bash から打つ make test / test-full / test-self は serial-run の hook が止める (.serial-run-local-ban。CI と人の端末は止めない)。
+# 回さなかったもの (dir ごと丸ごと・数え上げるテスト・利用側の module など) は「ci」の行に出し、push の後に CI が見る。
+# 緑なら、渡したファイルごとに中身の記録を書く (bin/land が、文書以外の変えたファイルが全部ここで緑だったかを照合する)。
+# 使い方・結果の読み方・rc は scripts/test_unit.sh --help。PATHS が空なら、差から組んだコマンドを出して落ちる。DRY_RUN は 1 のときだけ有効。
+# 何も回さない呼び方 (PATHS が空・DRY_RUN=1) は順番待ちに入れない
+# 例: make test-unit PATHS="_claude/hooks/retro-open.sh src/glogx/ime.go"
+test-unit:
+	@$(if $(filter 1,$(DRY_RUN)),,$(if $(strip $(PATHS)),$(serial_run))) env MAKE="$(MAKE) --no-print-directory" ./scripts/test_unit.sh $(if $(filter 1,$(DRY_RUN)),--dry-run) $(PATHS)
 
 # tests/ 配下の任意ディレクトリを単体実行する汎用入口 (test-changed が選んだテストの並びもここへ渡す)。
 # test-nvim 等の名前付きターゲットと同じ run_tests を使うため挙動は等価

@@ -719,6 +719,90 @@ else
   grep -q 'git の作業ツリーの外' "$work/outside.log" || fail "git の外: 外の枝を通ったと出していない"
 fi
 
+# 21u. make test-unit の記録 (ファイルごと): 分岐点からの差の、文書以外のファイルが全部、その中身で緑だったなら通る
+# urec <name> <path>...: wt の今のファイルを、make test-unit が緑だったものとして記録する (本物の記録の経路 = unit-keys → unit-record)
+urec() {
+  local n=$1; shift
+  (cd "$work/$n/wt" && "$VT" unit-keys "$@" >"$work/$n.keys" && "$VT" unit-record "$work/$n.keys") >/dev/null 2>&1
+}
+wcommit() { git -C "$work/$1/wt" add -A && git -C "$work/$1/wt" commit -qm "$2"; } # wcommit <name> <message>
+setup vu_ok
+ln -s a.txt "$work/vu_ok/wt/link"
+wcommit vu_ok link
+urec vu_ok mine.txt link
+land_raw vu_ok
+expect_rc "変えたファイルが全部 make test-unit で緑なら通る" vu_ok 0
+grep -q '検査済み: 分岐点からの差の、文書以外のファイルが全部' "$work/vu_ok.log" || fail "ファイルごとの記録: 理由を出していない"
+# 緑の後に編集したファイルは、中身が違うので当たらない。止まるときは、足りないファイルを並べたコマンドを出す
+setup vu_edit
+printf 't\n' >"$work/vu_edit/wt/tool.sh"
+wcommit vu_edit tool
+urec vu_edit mine.txt tool.sh
+printf 'mine2\n' >"$work/vu_edit/wt/mine.txt"
+wcommit vu_edit edit
+land_raw vu_edit
+expect_rc "緑の後に編集したファイルがあると止まる" vu_edit 1
+grep -qxF '  make test-unit PATHS="mine.txt"' "$work/vu_edit.log" || fail "緑の後の編集: 編集したファイルだけを並べたコマンドを出していない"
+urec vu_edit mine.txt
+land_raw vu_edit
+expect_rc "編集したファイルを回し直すと通る" vu_edit 0
+# PATHS に入れなかったファイル
+setup vu_missing
+printf 't\n' >"$work/vu_missing/wt/tool.sh"
+printf 'u\n' >"$work/vu_missing/wt/util.sh"
+wcommit vu_missing tools
+urec vu_missing mine.txt
+land_raw vu_missing
+expect_rc "PATHS に入れなかったファイルがあると止まる" vu_missing 1
+grep -qxF '  make test-unit PATHS="tool.sh util.sh"' "$work/vu_missing.log" || fail "入れ忘れ: 足りないファイルを並べたコマンドを出していない"
+# 削除と rename: 消したパス・rename の旧パスも記録が要る。モードだけの変更も別の鍵
+setup vu_del
+git -C "$work/vu_del/wt" mv a.txt c.txt
+git -C "$work/vu_del/wt" rm -q b.txt
+wcommit vu_del move
+urec vu_del mine.txt c.txt b.txt
+land_raw vu_del
+expect_rc "rename の旧パスの記録が無いと止まる" vu_del 1
+grep -qxF '  make test-unit PATHS="a.txt"' "$work/vu_del.log" || fail "rename: 旧パスを並べたコマンドを出していない"
+urec vu_del a.txt
+chmod +x "$work/vu_del/wt/mine.txt"
+wcommit vu_del mode
+land_raw vu_del
+expect_rc "記録の後にモードだけを変えても止まる" vu_del 1
+urec vu_del mine.txt
+land_raw vu_del
+expect_rc "消したパス・旧パス・モードの記録が揃うと通る" vu_del 0
+# 走っている間に中身が変わったファイルは記録しない
+setup vu_midrun
+(cd "$work/vu_midrun/wt" && "$VT" unit-keys mine.txt >"$work/vu_midrun.keys")
+printf 'during\n' >"$work/vu_midrun/wt/mine.txt"
+(cd "$work/vu_midrun/wt" && "$VT" unit-record "$work/vu_midrun.keys") >"$work/vu_midrun.rec" 2>&1
+grep -q '走っている間に中身が変わった' "$work/vu_midrun.rec" || fail "実行中の編集: 記録しないと知らせていない"
+wcommit vu_midrun during
+land_raw vu_midrun
+expect_rc "走っている間に変わったファイルは記録しない" vu_midrun 1
+# 別の worktree が同じパス・同じ中身で緑だった記録も数える
+setup vu_other
+printf 'mine\n' >"$work/vu_other/main/mine.txt"
+(cd "$work/vu_other/main" && "$VT" unit-keys mine.txt >"$work/vu_other.keys" && "$VT" unit-record "$work/vu_other.keys") >/dev/null 2>&1
+rm "$work/vu_other/main/mine.txt"
+land_raw vu_other
+expect_rc "別の worktree の、同じパス・同じ中身の記録は数える" vu_other 0
+# origin の commit を取り込んでも、自分が変えたファイルの中身は同じなので記録は当たる
+setup vu_rebase
+urec vu_rebase mine.txt
+advance vu_rebase other.sh o
+land_raw vu_rebase
+expect_rc "記録の後に origin が進んでも通る" vu_rebase 0
+# 文書以外の差が無い木には当てない (文書だけの差の通り方を変えない)
+setup vu_docs
+git -C "$work/vu_docs/wt" rm -q mine.txt
+mkdir -p "$work/vu_docs/wt/issues"
+printf 'i\n' >"$work/vu_docs/wt/issues/1-x.md"
+wcommit vu_docs docs
+land_raw vu_docs
+if grep -q 'make test-unit が緑だった' "$work/vu_docs.log"; then fail "文書だけの差を、ファイルごとの記録で通した"; else ok "文書だけの差には、ファイルごとの記録を当てない"; fi
+
 # 21g. --untested で通り、理由が出力に残る
 setup vt_untested
 land_raw vt_untested --untested 'gate が壊れていて直す push'
