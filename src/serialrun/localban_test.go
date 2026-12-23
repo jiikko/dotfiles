@@ -80,6 +80,15 @@ func TestLocalBanDeniesDeclaredTargets(t *testing.T) {
 		{"展開を含む cd の後", top, "cd \"$D\" && make test", false},
 		{"( ) の中の cd の後", top, "(cd sub) && make test", false},
 		{"pushd の後", top, "pushd sub; make test", false},
+		{"builtin cd でほかの repo へ出る", top, "builtin cd " + other + " && make test", false},
+		{"command cd でほかの repo へ出る", top, "command cd " + other + " && make test", false},
+		{"chdir でほかの repo へ出る", top, "chdir " + other + " && make test", false},
+		{"env -C でほかの repo を指す", top, "env -C " + other + " make test", false},
+		{"env --chdir= でほかの repo を指す", top, "env --chdir=" + other + " make test", false},
+		{"途中までの綴りの --dir=", top, "make --dir=" + other + " test", false},
+		{"途中までの綴りの --dry", top, "make --dry test", false},
+		{"前置きの MAKEFLAGS", top, "MAKEFLAGS=-n make test", false},
+		{"env の引数の MAKEFLAGS", top, "env MAKEFLAGS=-n make test", false},
 		{"-f つき", top, "make -f other.mk test", false},
 		{"-C が 2 つ", top, "make -C sub -C .. test", false},
 		{"heredoc を含む", top, "cat <<E\nx\nE\nmake test", false},
@@ -120,7 +129,7 @@ func TestLocalBanFollowsJudge(t *testing.T) {
 		{"道具が無ければ止めない", "", false},
 	} {
 		top := banRepo(t, ". test\n. test-full\n", c.judge)
-		got := localBanDenial("cd sub && cd .. && make test && make test-full", top)
+		got := localBanDenial("cd sub && cd .. && make test && make test", top)
 		if (got != "") != c.deny {
 			t.Errorf("%s: deny=%v want %v (%q)", c.name, got != "", c.deny, got)
 		}
@@ -128,11 +137,23 @@ func TestLocalBanFollowsJudge(t *testing.T) {
 			continue
 		}
 		calls, err := os.ReadFile(filepath.Join(top, "judge.calls"))
-		want := strings.Join(localBanJudge[2:], " ") + "\n"
-		// 通した make が 2 つあっても、同じ repo の判定は 1 回で済ませる
+		want := strings.Join(localBanJudge[2:], " ") + " test\n"
+		// 通した make が 2 つあっても、同じ repo の同じ target の判定は 1 回で済ませる
 		if err != nil || string(calls) != want {
 			t.Errorf("%s: 判定の道具の呼び出し=%q err=%v want %q", c.name, calls, err, want)
 		}
+	}
+}
+
+// 判定の道具には、当たった target を渡す (道具は target ごとに通す差を変えられる)
+func TestLocalBanJudgeGetsTargets(t *testing.T) {
+	t.Setenv(localBanReasonEnv, "")
+	top := banRepo(t, ". test\n. test-self\n", "sys.exit(0 if sys.argv[2:] == ['test-self'] else 3) if print('x') is None else 0")
+	if got := localBanDenial("make test-self", top); got != "" {
+		t.Errorf("道具が通す target を止めた: %q", got)
+	}
+	if got := localBanDenial("make test-lint test-self test", top); got == "" {
+		t.Error("道具が止める target の組を通した")
 	}
 }
 

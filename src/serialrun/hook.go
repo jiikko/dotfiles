@@ -604,7 +604,11 @@ func (s *scanner) noteMake() {
 		s.makes = append(s.makes, makeCall{words: append([]string(nil), s.words...), assigns: append([]string(nil), s.assigns...),
 			dir: s.dir, ok: s.dir != "" && !s.dirLost})
 	}
-	switch s.words[0] {
+	words := s.words
+	for len(words) > 1 && (words[0] == "builtin" || words[0] == "command") {
+		words = words[1:]
+	}
+	switch words[0] {
 	case "cd":
 		if len(s.frames) != 1 || len(s.words) != 2 || !plainDir(s.words[1]) {
 			s.dirLost = true
@@ -613,7 +617,7 @@ func (s *scanner) noteMake() {
 		} else {
 			s.dir = filepath.Join(s.dir, s.words[1])
 		}
-	case "pushd", "popd":
+	case "pushd", "popd", "chdir":
 		s.dirLost = true
 	}
 }

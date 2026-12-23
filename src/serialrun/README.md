@@ -119,7 +119,7 @@ make の target の中の重い部分を自分で列に並べている repo (oba
 - 置き場と書式は `.serial-run-self-serialized` と同じ (toplevel の `.serial-run-local-ban`。1 行 1 件 `<toplevel からの dir> <target>`)。宣言の無い repo では何も変わらない
 - 止める条件 (全部): コマンドを読み切れた・make の走る dir (hook の cwd → いちばん外の `cd <dir>` → `-C <dir>`) が宣言の dir と同じ・target のどれかが宣言にある・dry-run 等でない・
   理由が付いていない・判定の道具が rc=3 を返した
-- **判定の道具**: toplevel で `python3 scripts/test_scope.py --local-gate` を呼ぶ (上限 20 秒)。rc=0 は「この差なら通す」、rc=3 は「止める」(stdout が案内になる)。
+- **判定の道具**: toplevel で `python3 scripts/test_scope.py --local-gate <当たった target>...` を呼ぶ (上限 10 秒。hook の上限 20 秒より短くする)。rc=0 は「この差なら通す」、rc=3 は「止める」(stdout が案内になる)。
   どの差を通すかの表は repo の側だけが持つ (dotfiles は `scripts/test_scope.py` の共通の部品の表)。道具が無い・落ちた・時間切れ・ほかの rc は止めない
 - **理由つきで通す**: 同じコマンドの make の前に `MAKE_TEST_REASON='<理由>'` を付ける (`MAKE_TEST_REASON='Go を上げた' make test`。`env` の引数でも、Claude Code の環境でもよい)。
   別の文の `export MAKE_TEST_REASON=…` は読まない
