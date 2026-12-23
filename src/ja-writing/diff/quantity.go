@@ -72,6 +72,10 @@ var (
 	zuNext = pyre.NewLazy(`[、。，．`+stiffKanjiClass+`ァ-ヴA-Za-zＡ-Ｚａ-ｚ]|に`, 0)
 )
 
+// dynamicPatternLimit は覚えておく正規表現の数の上限 (本家の re のキャッシュと同じ 512)。
+// 鍵は文書の語から組むので、上限を外すと、語の種類に比例して 1 つ数十 KB の組んだ正規表現が終わるまで残る。
+const dynamicPatternLimit = 512
+
 var dynamicPatterns = struct {
 	sync.Mutex
 	m map[string]*pyre.Pattern
@@ -84,6 +88,9 @@ func dynamicPattern(source string) *pyre.Pattern {
 	p, ok := dynamicPatterns.m[source]
 	if !ok {
 		p = pyre.MustCompile(source, 0)
+		if len(dynamicPatterns.m) >= dynamicPatternLimit {
+			clear(dynamicPatterns.m)
+		}
 		dynamicPatterns.m[source] = p
 	}
 	return p

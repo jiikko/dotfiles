@@ -51,6 +51,7 @@ func (f *CLIFixture) Root(t TB) string {
 			return
 		}
 		if f.root, f.err = filepath.EvalSymlinks(dir); f.err != nil {
+			_ = os.RemoveAll(dir) // root が空のままなので、Cleanup では消えない
 			return
 		}
 		f.err = placeFiles(f.root, files)
