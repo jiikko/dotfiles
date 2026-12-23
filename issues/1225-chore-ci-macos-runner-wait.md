@@ -57,7 +57,10 @@ A と B は、待ちの無い普段の日の所要をほとんど変えない (T
     (GitHub の記録は「The job was not acquired by Runner of type hosted even after multiple attempts」)
   - Tests は land の push を含む 9 run のうち 8 run が、次の push で取り消された (残る 1 run は順番待ち)。最後の success は 12-23 00:25 の push で、A と C の変更はまだ CI の Tests を通っていない。
     手元では make test-self が緑、make test は issue 1210 の時間切れの 4 本だけが赤 (単独では緑)
-- [ ] CI の Tests・Bench (nvim・tmux) が、A と C を含む commit で緑になることを見る
+- [x] CI の Tests が、A と C を含む commit で緑になることを見る (2026-12-23 14:02 に push した `02b7299c1` が最初)
+  - A と C の後に、取り消されずに終わった Tests は 6 本 (2026-12-24 00:40 の push まで) で、success 4・failure 2。failure の 2 本にテストの失敗は無く、
+    runner の付かない job が打ち切られた (`98cf2a584` で 1 つ、`c1efc2573` で 3 つ)。`78b464715` の Lint も同じ形で赤になった
+- [ ] CI の Bench の nvim が、A と C を含む commit で緑になることを見る。zsh と glogx は `5f91e9339`、tmux は `98cf2a584` の run で緑。nvim は 2 回とも runner が付かずに打ち切られた
 - [ ] B と D をどうするか (ユーザー)。B は、Bench を 1 つの job で続けて測ったときの揺れを先に測る。D は、A と C を入れた後の待ちを見てから決める
 
 ## レビューの結果 (2026-12-23。敵対的レビュー 2 周)
