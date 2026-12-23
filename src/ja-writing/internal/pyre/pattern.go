@@ -201,19 +201,23 @@ func NewText(s string) Text {
 	if t, ok := textCache.texts[s]; ok {
 		return t
 	}
-	textCache.bytes += len(s)
-	if textCache.texts == nil || textCache.bytes > textCacheLimit {
-		textCache.texts, textCache.bytes = map[string]Text{}, len(s)
-	}
 	runes := pyunicode.Runes(s)
 	t := Text{runes, newMarkSet(runes)}
+	bytes := len(s) + 4*cap(t.runes) + 8*cap(t.marks) + textCacheSlot
+	textCache.bytes += bytes
+	if textCache.texts == nil || textCache.bytes > textCacheLimit {
+		textCache.texts, textCache.bytes = map[string]Text{}, bytes
+	}
 	textCache.texts[s] = t
 	return t
 }
 
-// textCacheLimit は覚えておく文字列のバイト数の合計の上限。超えたら全部忘れる。
-// 使うメモリは、字の列 (1 字 4 バイト) と印 (1 字 4〜8 バイト) のぶん、この値の 4〜13 倍になる (日本語だけなら 4〜5 倍、ASCII だけなら 9〜13 倍)。
-const textCacheLimit = 1 << 20
+const (
+	// textCacheLimit は、覚えておくのに使うメモリの見積もりの上限。超えたら全部忘れる。
+	textCacheLimit = 8 << 20
+	// textCacheSlot は 1 本ごとに足す、map の置き場と確保の端数の見積もり。数えないと、短い文字列の多い文書で上限の何倍も使う。
+	textCacheSlot = 128
+)
 
 var textCache struct {
 	mu    sync.Mutex
