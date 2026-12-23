@@ -168,7 +168,7 @@ func choiceJoinedRisk(old, new sentence) *pyjson.Object {
 
 // scopeDocs は 2 つの文書の全文と、その中の語の数 (組の文の語が文書全体でも減ったかを見る。初めて要るときに数えて覚える)。
 type scopeDocs struct {
-	texts [2]string
+	texts [2]haystack
 	count func(scopeKey) int
 }
 
@@ -178,8 +178,8 @@ type scopeKey struct {
 }
 
 func newScopeDocs(s *sides) *scopeDocs {
-	d := &scopeDocs{texts: [2]string{pyunicode.FromRunes(s.texts[0]), pyunicode.FromRunes(s.texts[1])}}
-	d.count = memoize(func(k scopeKey) int { return countMatches(k.pattern, d.texts[k.side]) })
+	d := &scopeDocs{texts: [2]haystack{newHaystack(pyunicode.FromRunes(s.texts[0])), newHaystack(pyunicode.FromRunes(s.texts[1]))}}
+	d.count = memoize(func(k scopeKey) int { return countMatches(k.pattern, d.texts[k.side].text) })
 	return d
 }
 
@@ -236,7 +236,7 @@ func (d *scopeDocs) deadlineRisk(old, new sentence) *pyjson.Object {
 	var words []string
 	for _, m := range mustFinditer(deadlineWord, pyre.NewText(old.text), 0, pyre.NoEnd) {
 		word := group0(m)
-		if strings.Contains(d.texts[1], runeSlice(rs, max(0, m.Start(0)-2), m.End(0))) || (word == "より前に" && strings.Contains(new.text, "前")) {
+		if d.texts[1].contains(runeSlice(rs, max(0, m.Start(0)-2), m.End(0))) || (word == "より前に" && strings.Contains(new.text, "前")) {
 			continue
 		}
 		words = append(words, word)
@@ -248,8 +248,8 @@ func (d *scopeDocs) deadlineRisk(old, new sentence) *pyjson.Object {
 }
 
 // wordRemains は word が doc に残っているか。3 字以上の漢字の語は、2 字ずつに切ったどれかが残っていればよい (上限回数 → 回数が上限に)。
-func wordRemains(word, doc string) bool {
-	if strings.Contains(doc, word) {
+func wordRemains(word string, doc haystack) bool {
+	if doc.contains(word) {
 		return true
 	}
 	if !longKanjiWord.MustFullMatch(word) {
@@ -257,7 +257,7 @@ func wordRemains(word, doc string) bool {
 	}
 	rs := pyunicode.Runes(word)
 	for i := range len(rs) - 1 {
-		if strings.Contains(doc, runeSlice(rs, i, i+2)) {
+		if doc.contains(runeSlice(rs, i, i+2)) {
 			return true
 		}
 	}
@@ -314,9 +314,9 @@ func boundaryRisk(old, new sentence) *pyjson.Object {
 }
 
 // droppedWords は組にならなかった元の文が段落から丸ごと消えた文なら、推敲後の文書にない内容の語 (そうでなければ空)。
-func (s *sides) droppedWords(sn sentence, newDoc string) []string {
+func (s *sides) droppedWords(sn sentence, newDoc haystack) []string {
 	head := runeSlice(pyunicode.Runes(sn.text), 0, 15)
-	if strings.Contains(newDoc, sn.text) || matchAt(droppedHeading, pyre.NewText(s.lines[0][sn.line-1]), 0) || strings.ContainsAny(head, "：:") ||
+	if newDoc.contains(sn.text) || matchAt(droppedHeading, pyre.NewText(s.lines[0][sn.line-1]), 0) || strings.ContainsAny(head, "：:") ||
 		strings.HasPrefix(sn.text, "■") || strings.HasPrefix(sn.text, "【") || !droppedEnd.MustSearch(sn.text) || droppedPreview.MustSearch(sn.text) {
 		return nil
 	}
@@ -330,8 +330,9 @@ func (s *sides) droppedWords(sn sentence, newDoc string) []string {
 }
 
 // droppedSentenceRisks は段落から丸ごと消えた文。変わった塊で文の数が減ったときだけ、組にならなかった元の文を見る。
-func (s *sides) droppedSentenceRisks(groups []*sentenceGroup, newDoc string) []*pyjson.Object {
+func (s *sides) droppedSentenceRisks(groups []*sentenceGroup, newDoc haystack) []*pyjson.Object {
 	var out []*pyjson.Object
+	var kept map[string]bool // 推敲後の文 (初めて要るときに作る)。動いただけの文を、1 つずつ全文から探さない
 	for _, group := range groups {
 		if len(group.old) <= len(group.new) {
 			continue
@@ -341,13 +342,22 @@ func (s *sides) droppedSentenceRisks(groups []*sentenceGroup, newDoc string) []*
 			if paired[i] {
 				continue
 			}
+			if kept == nil {
+				kept = map[string]bool{}
+				for _, after := range s.lineSentences(1, 0, len(s.lines[1])) {
+					kept[after.text] = true
+				}
+			}
+			if kept[sn.text] {
+				continue
+			}
 			if words := s.droppedWords(sn, newDoc); len(words) > 0 {
 				out = append(out, newRisk("dropped_sentence", nil, sn.line, 0, sn.text, "", true, false, wordsDetail(words)))
+				if len(out) >= droppedLimit {
+					return nil
+				}
 			}
 		}
-	}
-	if len(out) >= droppedLimit {
-		return nil
 	}
 	return out
 }

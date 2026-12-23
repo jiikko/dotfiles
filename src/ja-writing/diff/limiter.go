@@ -1,8 +1,6 @@
 package diff
 
 import (
-	"strings"
-
 	"ja-writing/internal/pyjson"
 	"ja-writing/internal/pyre"
 	"ja-writing/internal/pyunicode"
@@ -29,7 +27,7 @@ func limiterCount(text string) int {
 // (同じ塊の別の文へ移した書き換えは、塊の数で外れる)。
 func (s *sides) limiterRisks(groups []*sentenceGroup) []*pyjson.Object {
 	var out []*pyjson.Object
-	newDoc := pyunicode.FromRunes(s.texts[1])
+	newDoc := newHaystack(pyunicode.FromRunes(s.texts[1]))
 	for _, group := range groups {
 		if len(group.pairs) == 0 {
 			continue
@@ -55,7 +53,7 @@ func (s *sides) limiterRisks(groups []*sentenceGroup) []*pyjson.Object {
 			rs := pyunicode.Runes(old.text)
 			var missing []string
 			for _, m := range mustFinditer(limiterWord, pyre.NewText(old.text), 0, pyre.NoEnd) {
-				if !strings.Contains(newDoc, runeSlice(rs, max(0, m.Start(0)-2), m.Start(0)+2)) {
+				if !newDoc.contains(runeSlice(rs, max(0, m.Start(0)-2), m.Start(0)+2)) {
 					missing = append(missing, group0(m))
 				}
 			}

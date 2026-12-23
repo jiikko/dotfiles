@@ -112,7 +112,7 @@ func (s *sides) hedges(groups []*sentenceGroup, risks []*pyjson.Object) *pyjson.
 	regex := hedgeRegex()
 	cover := hedgeCovering(risks)
 	masks := [2]*masker{s.newMasker(0), s.newMasker(1)}
-	var newDoc string
+	var newDoc haystack
 	haveNewDoc := false
 	var out []*pyjson.Object
 	for _, group := range groups {
@@ -160,9 +160,9 @@ func (s *sides) hedges(groups []*sentenceGroup, risks []*pyjson.Object) *pyjson.
 				afterText = withUnpairedText(newBodies, j, pairedNew)
 			} else {
 				if !haveNewDoc {
-					newDoc, haveNewDoc = pyunicode.FromRunes(s.texts[1]), true
+					newDoc, haveNewDoc = newHaystack(pyunicode.FromRunes(s.texts[1])), true
 				}
-				if strings.Contains(newDoc, old.raw) {
+				if newDoc.contains(old.raw) {
 					continue
 				}
 			}

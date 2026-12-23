@@ -1,6 +1,9 @@
 package pyre
 
-import "math/bits"
+import (
+	"math/bits"
+	"unicode/utf8"
+)
 
 // 照合の前の絞り込み。当たる文字列が必ず含む字をパターンから求めておき、文字列に無ければ照合しない (regexp2 も組まない)。
 // lint と diff は数百のパターンを 1 行・1 文ずつに当て、当たらない照合の多くは、パターンの語が文字列に 1 つも無いだけで外れる。
@@ -37,6 +40,31 @@ func newMarkSet(rs []rune) markSet {
 // shift は印の上の桁を markSet の位置にするための桁数。
 func (s markSet) shift() int { return markSetMaxShift - bits.TrailingZeros(uint(len(s))) }
 
+// has は m の印が在るか。shift は s.shift()。
+func (s markSet) has(m mark, shift int) bool { return s[m>>shift>>6]>>(m>>shift&63)&1 != 0 }
+
+// MayContain は、t に s が含まれうるか。偽なら必ず含まれない。真でも、含まれるとは限らない。
+func (t Text) MayContain(s string) bool {
+	if len(t.marks) == 0 {
+		return true
+	}
+	shift, last := t.marks.shift(), rune(-1)
+	for _, r := range s {
+		if r == utf8.RuneError {
+			return true // range は、サロゲートと壊れた字を U+FFFD と区別しない
+		}
+		m := markRune(r)
+		if last >= 0 {
+			m = markPair(last, r)
+		}
+		if !t.marks.has(m, shift) {
+			return false
+		}
+		last = r
+	}
+	return true
+}
+
 // needs は、当たる文字列が必ず含むもの。どれか 1 組の印が全部要る。nil は、要るものを決められない (絞り込まない)。
 type needs [][]mark
 
@@ -54,7 +82,7 @@ func (n needs) absentFrom(s markSet) bool {
 next:
 	for _, set := range n {
 		for _, m := range set {
-			if s[m>>shift>>6]>>(m>>shift&63)&1 == 0 {
+			if !s.has(m, shift) {
 				continue next
 			}
 		}

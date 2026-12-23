@@ -3,7 +3,6 @@ package diff
 import (
 	"sort"
 	"strconv"
-	"strings"
 
 	"ja-writing/internal/bold"
 	"ja-writing/internal/difflib"
@@ -145,12 +144,13 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 	for _, w := range findall(contentWord, r) {
 		rWords[w] = true
 	}
+	oDoc, rDoc := newHaystack(o), newHaystack(r)
 	// 「w not in o」と同じ。o から取った語は o にあるので探さず、ほかの語も、同じ語は o 全体から探し直さない
 	absent := map[string]bool{}
 	notInO := func(w string) bool {
 		found, ok := absent[w]
 		if !ok {
-			found = !oWords[w] && !strings.Contains(o, w)
+			found = !oWords[w] && !oDoc.contains(w)
 			absent[w] = found
 		}
 		return found
@@ -161,7 +161,7 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 		}
 	}
 	for w := range oWords {
-		if !rWords[w] && !strings.Contains(r, w) {
+		if !rWords[w] && !rDoc.contains(w) {
 			out.LostWords = append(out.LostWords, w)
 		}
 	}
@@ -179,7 +179,6 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 	}
 	// 4. 足した部分 (文字単位の差分)。種類か新しい語に当たるものだけ残す
 	if o != r {
-		rText := pyre.NewText(r)
 		for _, op := range opcodes {
 			if op.Tag != "insert" && op.Tag != "replace" {
 				continue
@@ -191,7 +190,7 @@ func RuleCandidatesOf(origRaw, rwRaw, stance string, cache *typeCache) (*RuleCan
 				hit := firstMatch(k.pattern, around)
 				if k.name == "念押し" {
 					// 文書の中の位置で探し、範囲の頭の「んです」のすぐ前の「さ」も見る (田中さんです → 田中さんですので、… を念押しにしない)
-					hit = mustSearchAt(k.pattern, rText, max(0, op.J1-3), op.J2+3)
+					hit = mustSearchAt(k.pattern, rDoc.index, max(0, op.J1-3), op.J2+3)
 				}
 				if hit != nil {
 					kinds = append(kinds, k.name)
