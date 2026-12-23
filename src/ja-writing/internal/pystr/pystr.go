@@ -77,11 +77,8 @@ func LStripChars(s, chars string) string { return lstripFunc(s, inSet(chars)) }
 func RStripChars(s, chars string) string { return rstripFunc(s, inSet(chars)) }
 
 func inSet(chars string) func(rune) bool {
-	set := map[rune]bool{}
-	for _, r := range pyunicode.Runes(chars) {
-		set[r] = true
-	}
-	return func(r rune) bool { return set[r] }
+	set := pyunicode.Runes(chars)
+	return func(r rune) bool { return slices.Contains(set, r) }
 }
 
 func lstripFunc(s string, drop func(rune) bool) string {
