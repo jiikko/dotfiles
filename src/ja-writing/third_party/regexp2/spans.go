@@ -1,0 +1,70 @@
+package regexp2
+
+import "sync"
+
+// spanRunners は FindRunesSpans が使う Runner。正規表現ごとの runnerPool と違い、全部の正規表現で使い回す。
+var spanRunners = sync.Pool{New: func() any { return new(Runner) }}
+
+// FindRunesSpans は input の startAt から探した最初の一致の位置を、番号 0 から groups までのグループの [始まり, 終わり) の並びで返す
+// (参加しなかったグループは -1, -1。一致しなければ nil)。
+//
+// FindRunesMatchStartingAt と同じ探索だが、Match を作らず、後戻りの作業領域も使い回す。
+// 正規表現を多く組んで少しずつ当てる使い方では、Match と正規表現ごとの作業領域の確保が、照合の時間の大きい部分を占める。
+func (re *Regexp) FindRunesSpans(input []rune, startAt, groups int) ([]int, error) {
+	r := spanRunners.Get().(*Runner)
+	r.attach(re)
+	defer r.detach()
+	m, err := r.scan(input, nil, startAt, -1, true, re.MatchTimeout)
+	if m == nil || err != nil {
+		return nil, err
+	}
+	spans := make([]int, 2*(groups+1))
+	for g := range groups + 1 {
+		start, end := -1, -1
+		if i := m.captureIndex(g); m.isMatched(i) {
+			start = m.matchIndex(i)
+			end = start + m.matchLength(i)
+		}
+		spans[2*g], spans[2*g+1] = start, end
+	}
+	return spans, nil
+}
+
+// attach は、ほかの正規表現に使った r を re に使える状態にする。作業領域は、re に要る大きさに足りなければ initMatch が取り直す。
+func (r *Runner) attach(re *Regexp) {
+	r.re, r.code = re, re.code
+	r.initTrackCount()
+	if size := r.runtrackcount * 8; len(r.runtrack) < size || len(r.runstack) < size {
+		r.runcrawl = nil
+	}
+	m := r.runmatch
+	if m == nil {
+		m = &Match{}
+		r.runmatch = m
+	}
+	m.regex, m.sparseCaps = re, re.caps
+	for len(m.matches) < re.capsize {
+		m.matches = append(m.matches, make([]int, 2))
+	}
+	if cap(m.matchcount) < re.capsize {
+		m.matchcount = make([]int, re.capsize)
+	}
+	m.matchcount = m.matchcount[:re.capsize]
+}
+
+// detach は r を spanRunners に戻す。戻した r が正規表現と文字列を持ち続けないように外す。
+func (r *Runner) detach() {
+	r.re, r.code, r.Runtext, r.runmatch.regex, r.runmatch.sparseCaps = nil, nil, nil, nil, nil
+	spanRunners.Put(r)
+}
+
+// captureIndex はグループの番号を matchcount の添字にする。
+func (m *Match) captureIndex(group int) int {
+	if m.sparseCaps == nil {
+		return group
+	}
+	if i, ok := m.sparseCaps[group]; ok {
+		return i
+	}
+	return len(m.matchcount)
+}

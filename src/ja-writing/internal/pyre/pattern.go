@@ -329,21 +329,13 @@ func (p *Pattern) run(f form, t Text, pos, endpos int) (*Match, error) {
 	if err != nil {
 		return nil, err
 	}
-	m, err := re.FindRunesMatchStartingAt(runes, pos)
+	spans, err := re.FindRunesSpans(runes, pos, p.groups)
 	if err != nil {
 		return nil, fmt.Errorf("パターン %q の照合に失敗しました: %w", p.pattern, err)
 	}
 	// formPastEnd は rs[:pos] の末尾 (pos) から探すので、一致は必ず空になる。長さは見ない。
-	if m == nil {
+	if spans == nil {
 		return nil, nil
-	}
-	spans := make([]int, 2*(p.groups+1))
-	spans[0], spans[1] = m.RuneIndex, m.RuneIndex+m.RuneLength
-	for g := 1; g <= p.groups; g++ {
-		spans[2*g], spans[2*g+1] = -1, -1
-		if grp := m.GroupByNumber(g); grp != nil && len(grp.Captures) > 0 {
-			spans[2*g], spans[2*g+1] = grp.RuneIndex, grp.RuneIndex+grp.RuneLength
-		}
 	}
 	return &Match{re: p, text: t, spans: spans}, nil
 }

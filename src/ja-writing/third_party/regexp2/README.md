@@ -1,9 +1,9 @@
-# regexp2 v2.5.2 の写し (dotfiles で 1 か所を直したもの)
+# regexp2 v2.5.2 の写し (dotfiles で 3 か所を直し、入口を 1 つ足したもの)
 
 元: [github.com/dlclark/regexp2](https://github.com/dlclark/regexp2) の `v2` の v2.5.2 (MIT。`LICENSE` と `ATTRIB`)。
 `src/ja-writing/go.mod` の `replace` で使う。写したのはビルドに要るパッケージ (`.`・`syntax`・`helpers`) のテストと fuzz の入口 (`syntax/fuzz.go`) を除いた Go のソースだけ。
 
-## 直した所 (2 か所)
+## 直した所 (3 か所)
 
 1. `syntax/charclass.go` の `mayOverlapByEnumeration` に、1 字ずつ調べる字の数の上限 (`enumerationBudget` = 4096) を足した。
    超えたら調べ切らずに「重なりうる」と答える。なぜ: `internal/pyre` は否定の集合を補集合の範囲で書く (`internal/pyre/emit.go` の `emitSet`。
@@ -19,8 +19,16 @@
 2 を直したので、`MayOverlap` の呼び出し元 (`canBeMadeAtomic` の 3 か所) はどれも「重なりうる → atomic にしない」の向きになり、1 の上限は最適化を見送るだけになる。
 どれも `internal/pyre/regexp2_fork_test.go` が見る (2 は本家の re と同じ答えになることで、3 は上の前のループが atomic になることで見る)。
 
+## 足した所
+
+`spans.go` の `FindRunesSpans`: 一致の位置だけを返す入口。上流の `FindRunesMatchStartingAt` は照合のたびに `Match` を作り、
+正規表現ごとに後戻りの作業領域と `sync.Pool` を持つ。ja-writing は 1 回の実行で数百の正規表現を組んで少しずつ当てるので、
+この確保が diff の確保量の約 20%・lint の約 15% を占めていた。作業領域を全部の正規表現で使い回し、`Match` を作らない。
+上流のファイルは直していない (`Runner` と `Match` の中の欄を読むので、上流が変えたら合わせる)。
+`internal/pyre/regexp2_fork_test.go` の `TestFindRunesSpansMatchesFindRunesMatch` が、`FindRunesMatchStartingAt` と同じ位置になることを見る
+
 ## 新しいバージョンを取り込むとき
 
 1. 上流の新しいバージョンで `mayOverlapByEnumeration` が同じ形か (上限が入っていないか) を見る。上流が直していれば、この写しと `replace` を消す
-2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 1 か所を当て直す
+2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 3 か所を当て直して `spans.go` を残す
 3. `make -C src/ja-writing test` (本家の Python の re と比べる pyre の記録を含む) と、`bench/pybench.sh -g` で前後の所要を比べる

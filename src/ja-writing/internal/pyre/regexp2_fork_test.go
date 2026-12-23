@@ -1,8 +1,12 @@
 package pyre
 
 import (
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/dlclark/regexp2/v2"
 	"github.com/dlclark/regexp2/v2/syntax"
 )
 
@@ -63,5 +67,51 @@ func TestRegexp2EnumeratesTheSmallerSet(t *testing.T) {
 	}
 	if loop.T != syntax.NtSetloopatomic {
 		t.Fatalf("前のループが %v になった (atomic でない)。MayOverlap が字の少ない方を回していない", loop.T)
+	}
+}
+
+// FindRunesSpans (third_party/regexp2/spans.go) は、作業領域を全部の正規表現で使い回す。グループの数・後戻りの深さ・グループの番号の付き方が違う正規表現を
+// 複数の goroutine で入れ替わりに当てて、使い回さない FindRunesMatchStartingAt と同じ位置になることを見る。
+func TestFindRunesSpansMatchesFindRunesMatch(t *testing.T) {
+	var res []*regexp2.Regexp
+	for _, pattern := range []string{
+		`b`, `(?!)`, `()`, `(a)|(b)`, `(?:(a)|(b)|(c))*`, `(a*)(b*)c\1`, `((a)(b)?)+c`, `(x)?(?=(y))`, `(a|ab)(c|bcd)(d*)`, `(?<7>a)(?<3>b)?`, `(?(1)a|(b))*c`,
+		strings.Repeat(`(a)?b?`, 20) + `c`, `(?:a|b|c)*(?:(d)|e)`,
+	} {
+		res = append(res, regexp2.MustCompile(pattern, regexp2.OptionMaxBacktrackingStackSize(-1)))
+	}
+	texts := []string{"", "b", "aab", "abcabcd", "xyyx", "abababcabab", strings.Repeat("abc", 300) + "d"}
+	const groups = 45
+	var wg sync.WaitGroup
+	matched := make([]int, 4)
+	for worker := range matched {
+		wg.Go(func() {
+			for i := range len(res) * len(texts) * 3 {
+				k := i*(worker+1) + worker
+				re, text := res[k%len(res)], []rune(texts[k/len(res)%len(texts)])
+				start := i % (len(text) + 1)
+				m, err := re.FindRunesMatchStartingAt(text, start)
+				if err != nil {
+					t.Error(err)
+				}
+				var want []int
+				if m != nil {
+					matched[worker]++
+					want = slices.Repeat([]int{-1}, 2*(groups+1))
+					for _, g := range re.GetGroupNumbers() {
+						if group := m.GroupByNumber(g); len(group.Captures) > 0 {
+							want[2*g], want[2*g+1] = group.RuneIndex, group.RuneIndex+group.RuneLength
+						}
+					}
+				}
+				if got, err := re.FindRunesSpans(text, start, groups); err != nil || !slices.Equal(got, want) {
+					t.Errorf("%q を %q の %d から: %v %v、期待 %v", re, string(text), start, got, err, want)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if slices.Min(matched) < 50 {
+		t.Fatalf("一致した組が少なすぎる: %v", matched)
 	}
 }
