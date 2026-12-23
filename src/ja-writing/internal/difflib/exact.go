@@ -200,12 +200,12 @@ func (f *exactFinder) bisectLength(alo, ahi, blo, bhi, limit int) Match {
 func (f *exactFinder) firstOfLength(alo, ahi, blo, bhi, size int) (Match, bool) {
 	a, b := f.m.a, f.m.b
 	first := make(map[uint64]int)
-	for offset, h := range f.rollingHashes(b[blo:bhi], size) {
+	for offset, h := range rollingHashes(b[blo:bhi], size, f.tune.hashMask) {
 		if _, ok := first[h]; !ok {
 			first[h] = blo + offset
 		}
 	}
-	for offset, h := range f.rollingHashes(a[alo:ahi], size) {
+	for offset, h := range rollingHashes(a[alo:ahi], size, f.tune.hashMask) {
 		j, ok := first[h]
 		if !ok {
 			continue
@@ -252,7 +252,7 @@ func (f *exactFinder) probe(alo, ahi, blo, bhi, size int) (Match, bool) {
 	}
 	f.probeIndexes = append(f.probeIndexes, probeEntry{size, index})
 	f.stats[pathProbeWhole]++
-	for offset, h := range f.rollingHashes(a[alo:ahi], size) {
+	for offset, h := range rollingHashes(a[alo:ahi], size, f.tune.hashMask) {
 		i := alo + offset
 		gram := a[i : i+size]
 		if j, ok := index.first(h, blo, bhi-size, func(j int) bool { return slices.Equal(b[j:j+size], gram) }, &f.stats[pathHashCollision]); ok {
@@ -273,13 +273,13 @@ func (f *exactFinder) probeLocal(alo, ahi, blo, bhi, size int) (Match, bool) {
 	}
 	f.stats[pathProbeLocalA]++
 	first := make(map[uint64]int)
-	for offset, h := range f.rollingHashes(a[alo:ahi], size) {
+	for offset, h := range rollingHashes(a[alo:ahi], size, f.tune.hashMask) {
 		if _, ok := first[h]; !ok {
 			first[h] = alo + offset
 		}
 	}
 	besti, bestj := -1, -1
-	for offset, h := range f.rollingHashes(b[blo:bhi], size) {
+	for offset, h := range rollingHashes(b[blo:bhi], size, f.tune.hashMask) {
 		i, ok := first[h]
 		if !ok {
 			continue
@@ -525,10 +525,9 @@ type gramIndex struct {
 func (f *exactFinder) newGramIndex(b []rune, q int) *gramIndex {
 	shift := bitLength(len(b))
 	g := &gramIndex{shift: shift, size: q, keep: 1<<(63-shift) - 1, low: 1<<shift - 1}
-	hashes := f.rollingHashes(b, q)
-	g.keys = make([]uint64, len(hashes))
-	for j, h := range hashes {
-		g.keys[j] = (h&g.keep)<<shift | uint64(j)
+	g.keys = make([]uint64, 0, max(0, len(b)-q+1))
+	for j, h := range rollingHashes(b, q, f.tune.hashMask) {
+		g.keys = append(g.keys, (h&g.keep)<<shift|uint64(j))
 	}
 	slices.Sort(g.keys)
 	return g
@@ -569,14 +568,6 @@ func (g *gramIndex) first(h uint64, lo, hi int, same func(j int) bool, collision
 		return true
 	})
 	return found, ok
-}
-
-func (f *exactFinder) rollingHashes(rs []rune, size int) []uint64 {
-	hs := rollingHashes(rs, size)
-	for k := range hs {
-		hs[k] &= f.tune.hashMask
-	}
-	return hs
 }
 
 func (f *exactFinder) polyHash(rs []rune) uint64 { return polyHash(rs) & f.tune.hashMask }

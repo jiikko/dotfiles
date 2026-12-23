@@ -173,17 +173,20 @@ func TestRollingHashesMatchPolyHash(t *testing.T) {
 	r := oracle.LCG(9)
 	rs := r.Runes(500, []rune{'a', 'あ', 0x10FFFF, 0xD800, 0, -1, -0x80000000, 0x7fffffff})
 	for _, size := range []int{1, 2, 13, 256, 500} {
-		hs := rollingHashes(rs, size)
-		if len(hs) != len(rs)-size+1 {
-			t.Fatalf("size %d: %d 個", size, len(hs))
-		}
-		for k, h := range hs {
-			if want := polyHash(rs[k : k+size]); h != want {
-				t.Fatalf("size %d の位置 %d: ずらして求めた hash %d、直接求めると %d", size, k, h, want)
+		next := 0
+		for k, h := range rollingHashes(rs, size, ^uint64(0)) {
+			if want := polyHash(rs[k : k+size]); k != next || h != want {
+				t.Fatalf("size %d の %d 番目: 位置 %d、ずらして求めた hash %d、直接求めると %d", size, next, k, h, want)
 			}
+			next++
+		}
+		if next != len(rs)-size+1 {
+			t.Fatalf("size %d: %d 個", size, next)
 		}
 	}
-	if rollingHashes(rs, 501) != nil || rollingHashes(rs, 0) != nil {
-		t.Fatal("部分が無いときは空")
+	for _, size := range []int{501, 0} {
+		for k := range rollingHashes(rs, size, ^uint64(0)) {
+			t.Fatalf("size %d: 部分が無いのに位置 %d を渡した", size, k)
+		}
 	}
 }
