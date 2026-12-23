@@ -6,15 +6,17 @@ import "sync"
 // 1 回の実行で使う一部だけの費用にした (hook の起動の時間のため)。Go も package の初期化では組まず、Get で組む (同じパターン・同じフラグで pyre を通す)。
 // lint と diff が同じものを持つ (正規表現が数百ある本家の module を写すので、写しを分けない)。
 type Lazy struct {
-	source func() string
-	flags  int
-	once   sync.Once
-	re     *Pattern
+	pattern string
+	source  func() string // nil でなければ、パターンの文字列を作る関数 (pattern は使わない)
+	flags   int
+	once    sync.Once
+	re      *Pattern
 }
 
 // NewLazy は pattern を flags で組む Lazy。
+// 文字列は、そのまま欄に持つ。closure にすると、package の変数に置いた数百本が compiler の作る静的なデータにならず、起動のたびに 1 本ずつ作ることになる。
 func NewLazy(pattern string, flags int) *Lazy {
-	return &Lazy{source: func() string { return pattern }, flags: flags}
+	return &Lazy{pattern: pattern, flags: flags}
 }
 
 // NewLazyFrom はパターンの文字列を、使うときに組む正規表現 (表から文字の組を作る本家の正規表現。表を作る費用も初めて使うときまで払わない)。
@@ -22,15 +24,27 @@ func NewLazyFrom(source func() string, flags int) *Lazy {
 	return &Lazy{source: source, flags: flags}
 }
 
+// Compiled は、組み終わった p を Lazy を受け取る所に渡す。
+func Compiled(p *Pattern) *Lazy {
+	l := &Lazy{pattern: p.pattern, flags: p.given, re: p}
+	l.once.Do(func() {})
+	return l
+}
+
 // Pattern は組まずに読めるパターンの文字列 (本家の _LazyPattern.pattern)。
-func (l *Lazy) Pattern() string { return l.source() }
+func (l *Lazy) Pattern() string {
+	if l.source != nil {
+		return l.source()
+	}
+	return l.pattern
+}
 
 // Flags は組むときのフラグ (re.UNICODE を足す前の値)。
 func (l *Lazy) Flags() int { return l.flags }
 
 // Get は組んだ正規表現。組めなければ panic する (パターンは定数で、組めないのは書き間違い。記録との突き合わせが見つける)。
 func (l *Lazy) Get() *Pattern {
-	l.once.Do(func() { l.re = MustCompile(l.source(), l.flags) })
+	l.once.Do(func() { l.re = MustCompile(l.Pattern(), l.flags) })
 	return l.re
 }
 

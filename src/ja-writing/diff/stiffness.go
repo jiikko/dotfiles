@@ -122,11 +122,11 @@ func anyOf(patterns []*pyre.Lazy) *pyre.Lazy {
 		}
 		sources[i] = l.Pattern()
 	}
-	joined := strings.Join(sources, "|")
-	if _, err := pyre.Compile(joined, 0); err != nil {
+	p, err := pyre.Compile(strings.Join(sources, "|"), 0)
+	if err != nil {
 		return nil
 	}
-	return pyre.NewLazy(joined, 0)
+	return pyre.Compiled(p)
 }
 
 // nominalHit は名詞化の言い回しの当たり (始め, 終わり, 名前)。
