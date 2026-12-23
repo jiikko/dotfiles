@@ -45,7 +45,7 @@ func TestMatchesPythonStr(t *testing.T) {
 	if len(g.Cases) < 1000 {
 		t.Fatalf("記録が %d 件しかない", len(g.Cases))
 	}
-	var withChars, withSurrogate, multiLine int
+	var withChars, withSurrogate, multiLine, blank int
 	for _, c := range g.Cases {
 		s := decode(t, c.S)
 		q := func(name string) string { return name + "(" + string(c.S) + ")" }
@@ -58,6 +58,7 @@ func TestMatchesPythonStr(t *testing.T) {
 		}{
 			{"IsSpace", IsSpace(s), c.IsSpace}, {"IsAlpha", IsAlpha(s), c.IsAlpha}, {"IsAlnum", IsAlnum(s), c.IsAlnum},
 			{"IsDecimal", IsDecimal(s), c.IsDecimal}, {"IsDigit", IsDigit(s), c.IsDigit}, {"IsNumeric", IsNumeric(s), c.IsNumeric},
+			{"IsBlank", IsBlank(pyunicode.Runes(s)), decode(t, c.Strip) == ""},
 		} {
 			if p.got != p.want {
 				t.Fatalf("%s = %v、Python は %v", q(p.name), p.got, p.want)
@@ -79,6 +80,9 @@ func TestMatchesPythonStr(t *testing.T) {
 		}
 		if len(c.Lines) > 1 {
 			multiLine++
+		}
+		if c.IsSpace {
+			blank++
 		}
 		if len(pyunicode.Runes(s)) != c.Len {
 			t.Fatalf("記録の len %d と文字列の字数 %d が違う", c.Len, len(pyunicode.Runes(s)))
@@ -106,9 +110,9 @@ func TestMatchesPythonStr(t *testing.T) {
 			}
 		}
 	}
-	// 記録が空振り (全部が 1 行・chars なし・サロゲートなし) でないこと
-	if withChars < 500 || withSurrogate < 20 || multiLine < 100 {
-		t.Fatalf("記録の偏り: chars つき %d・サロゲートを含む %d・複数行 %d", withChars, withSurrogate, multiLine)
+	// 記録が空振り (全部が 1 行・chars なし・サロゲートなし・空白だけの列なし) でないこと
+	if withChars < 500 || withSurrogate < 20 || multiLine < 100 || blank < 20 {
+		t.Fatalf("記録の偏り: chars つき %d・サロゲートを含む %d・複数行 %d・空白だけ %d", withChars, withSurrogate, multiLine, blank)
 	}
 }
 

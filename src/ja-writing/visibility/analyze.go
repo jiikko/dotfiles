@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"ja-writing/internal/pyre"
+	"ja-writing/internal/pystr"
 	"ja-writing/internal/pyunicode"
 )
 
@@ -584,7 +585,7 @@ func (st *analyzer) containersOf(raw []rune) (prefix, depth int, listItem bool) 
 		st.listIndent = prefix
 	} else if st.listIndent != 0 && depth != 0 && prefix >= st.listIndent {
 		listItem = true
-	} else if st.listIndent != 0 && hasNonSpace(raw) {
+	} else if st.listIndent != 0 && !pystr.IsBlank(raw) {
 		indent := len(raw) - len(lstripSpaceTab(raw))
 		if depth == 0 && indent >= st.listIndent {
 			prefix = st.listIndent

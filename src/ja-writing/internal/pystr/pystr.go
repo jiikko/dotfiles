@@ -56,6 +56,11 @@ func IsNumeric(s string) bool { return allRunes(s, pyunicode.IsNumeric) }
 // Strip は s.strip() (両端の空白を落とす。空白は IsSpace の字)。
 func Strip(s string) string { return RStrip(LStrip(s)) }
 
+// IsBlank は字の列の `s.strip() == ""` (空の列は真)。空白でない字が見つかった所で止まる。長い範囲を Strip するために文字列へ直さない。
+func IsBlank(rs []rune) bool {
+	return !slices.ContainsFunc(rs, func(r rune) bool { return !pyunicode.IsSpace(r) })
+}
+
 // LStrip は s.lstrip()。
 func LStrip(s string) string { return lstripFunc(s, pyunicode.IsSpace) }
 

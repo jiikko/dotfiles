@@ -61,16 +61,6 @@ func stripSpaceTab(r []rune) []rune {
 	return r
 }
 
-// hasNonSpace は bool(s.strip())。Python の空白 (str.isspace) だけの文字列は偽。
-func hasNonSpace(r []rune) bool {
-	for _, c := range r {
-		if !pyunicode.IsSpace(c) {
-			return true
-		}
-	}
-	return false
-}
-
 // pyLowerASCII は s.lower() を、ASCII の語と比べる用途に限って写す。
 // 小文字化で ASCII の字になる非 ASCII の字は U+212A (KELVIN SIGN → k) だけで、U+0130 は "i" と結合点 U+0307 の 2 字になる (ASCII の語とは等しくならない)。
 // 比べる相手が ASCII の語 (worktree・bare・core・true・使える値の一覧) だけの所で使う。

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"ja-writing/internal/pyre"
+	"ja-writing/internal/pystr"
 	"ja-writing/internal/pyunicode"
 )
 
@@ -220,7 +221,7 @@ func decorationBreaks(sentence string) []string {
 		segment := rs[scanned:run.Start(0)]
 		scanned = run.Start(0)
 		segmentText := pyunicode.FromRunes(segment)
-		hasText = hasText || !allSpace(segment)
+		hasText = hasText || !pystr.IsBlank(segment)
 		for i, pair := range endBreakPairs {
 			balance[i] += strings.Count(segmentText, string(pair[0])) - strings.Count(segmentText, string(pair[1]))
 		}
@@ -256,10 +257,6 @@ func endContinuesAt(text pyre.Text, pos int) bool {
 		panic(err)
 	}
 	return m != nil
-}
-
-func allSpace(rs []rune) bool {
-	return !slices.ContainsFunc(rs, func(r rune) bool { return !pyunicode.IsSpace(r) })
 }
 
 // withUndecorated は本家の _with_undecorated。文の並びに、文末の飾りを除いた文と、句点の代わりの絵文字で分けた文を足す (飾りのない文はそのまま)。

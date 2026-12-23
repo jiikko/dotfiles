@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ja-writing/internal/pyre"
+	"ja-writing/internal/pystr"
 	"ja-writing/internal/pyunicode"
 )
 
@@ -300,7 +301,7 @@ func CheckPattern(pattern string) (*CheckedPattern, error) {
 	for _, runs := range branches {
 		kept := []string{}
 		for _, r := range runs {
-			if hasNonSpace(runesOf(r)) {
+			if !pystr.IsBlank(runesOf(r)) {
 				kept = append(kept, r)
 			}
 		}
