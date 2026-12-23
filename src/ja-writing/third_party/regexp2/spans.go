@@ -48,12 +48,8 @@ func (r *Runner) attach(re *Regexp) {
 	}
 	m.regex, m.sparseCaps = re, re.caps
 	for len(m.matches) < re.capsize {
-		m.matches = append(m.matches, make([]int, 2))
+		m.matches, m.matchcount = append(m.matches, make([]int, 2)), append(m.matchcount, 0)
 	}
-	if cap(m.matchcount) < re.capsize {
-		m.matchcount = make([]int, re.capsize)
-	}
-	m.matchcount = m.matchcount[:re.capsize]
 }
 
 // detach は r を spanRunners に戻す。戻した r が正規表現と文字列を持ち続けないように外す。
