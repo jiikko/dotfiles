@@ -480,6 +480,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     - 一致に必ず含まれる字が文字列に無ければ照合しない (`needs.go`)。行頭・句点の直後・末尾のように一致の始まる位置が限られるパターンは、その位置だけを試す (`starts.go`)。
       どちらもパターンの構文木から求め、決められないときは絞らない。当たるはずのものを落とさないことと、実際に絞れていることを `needs_test.go` と `starts_test.go` が見る
     - `NewText` は、字の列に直した文字列を合計 1 MB まで覚える (同じ行・同じ文に、別の正規表現を何度も当てるため)
+    - 消えた語や文が全文に残っているかを 1 つずつ見る所 (`diff/haystack.go`) は、全文から 1 度だけ作った字の印で先に落とし、落とせなかったものだけ全文を読む (`Text.MayContain`)
     - 照合は、写しの regexp2 に足した `FindRunesSpans` で行う (一致の位置だけを返し、作業領域を使い回す。`third_party/regexp2/README.md`)
   - 記録との突き合わせの重い検査 (パターンの `patterns_test.go`・lint の `cli_recording_test.go` と `raw_recording_test.go`・diff の `base_recording_test.go` と `cli_recording_test.go` など) は `-race` で時間の上限を超えるので build tag (`//go:build !race`) で race から外し、`make test` が race なしで別に回す (`norace_tests.sh` が tag のファイルから集める)。どれも 1 つの goroutine で順に呼ぶだけで、race で見つけられるものは無い。
   - 照合に時間の上限は付けない (本家に無い)。入れ子の量指定子による破局的な後戻り (`(a+)+b` など) は本家と同じく戻らない。regexp2 の後戻りの深さの上限は外してある。
