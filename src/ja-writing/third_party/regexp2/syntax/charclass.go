@@ -19,11 +19,7 @@ type CharSet struct {
 	negate     bool
 	anything   bool
 
-	ascii *asciiBitmap
-}
-
-type asciiBitmap struct {
-	bits [2]uint64
+	ascii []bool // 0〜127 の字の答え
 }
 
 type Category struct {
@@ -294,14 +290,14 @@ func NewCharSetRuntime(buf string) CharSet {
 
 // CharIn returns true if the rune is in our character set (either ranges or categories).
 // It handles negations and subtracted sub-charsets.
-func (c CharSet) CharIn(ch rune) bool {
-	if ch >= 0 && ch < 128 && c.ascii != nil {
-		return (c.ascii.bits[ch/64] & (1 << (uint(ch) % 64))) != 0
+func (c *CharSet) CharIn(ch rune) bool {
+	if uint(ch) < uint(len(c.ascii)) {
+		return c.ascii[ch]
 	}
 	return c.charInSlow(ch)
 }
 
-func (c CharSet) charInSlow(ch rune) bool {
+func (c *CharSet) charInSlow(ch rune) bool {
 	val := false
 	// in s && !s.subtracted
 
@@ -360,13 +356,22 @@ func (c *CharSet) prepareASCIIBitmap() {
 	if c.sub != nil {
 		c.sub.prepareASCIIBitmap()
 	}
-	bm := &asciiBitmap{}
-	for i := range rune(128) {
-		if c.charInSlow(i) {
-			bm.bits[i/64] |= 1 << (uint(i) % 64)
+	table := make([]bool, 128)
+	if len(c.categories) > 0 || c.sub != nil {
+		for i := range table {
+			table[i] = c.charInSlow(rune(i))
+		}
+	} else {
+		for i := range table {
+			table[i] = c.negate
+		}
+		for _, r := range c.ranges {
+			for ch := int(r.First); ch <= min(int(r.Last), 127); ch++ {
+				table[ch] = !c.negate
+			}
 		}
 	}
-	c.ascii = bm
+	c.ascii = table
 }
 
 func (c *CharSet) charInCategories(ch rune) bool {

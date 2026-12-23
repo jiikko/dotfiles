@@ -1,10 +1,13 @@
 package pyre
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dlclark/regexp2/v2"
 	"github.com/dlclark/regexp2/v2/syntax"
@@ -134,5 +137,82 @@ func TestFindRunesSpansMatchesFindRunesMatch(t *testing.T) {
 	wg.Wait()
 	if slices.Min(matched) < 50 {
 		t.Fatalf("一致した組が少なすぎる: %v", matched)
+	}
+}
+
+// 集合に入るかは、0〜127 の字は表で、それより後ろは範囲で引く (third_party/regexp2/README.md の「直した所」の 5)。
+// 集合の書き方 (否定・カテゴリ・引き算) ごとに、表の境目をまたぐ字で、集合の意味どおりに当たることを見る。
+func TestRegexp2ClassMembership(t *testing.T) {
+	hexOrKana := func(r rune) bool { return '0' <= r && r <= '9' || 'a' <= r && r <= 'f' || 'ぁ' <= r && r <= 'ん' }
+	for _, c := range []struct {
+		class string
+		want  func(rune) bool
+	}{
+		{`[0-9a-fぁ-ん]`, hexOrKana},
+		{`[^0-9a-fぁ-ん]`, func(r rune) bool { return !hexOrKana(r) }},
+		{`[\x00-\x7E]`, func(r rune) bool { return r <= 0x7E }},
+		{`[\x7F-\x80]`, func(r rune) bool { return r == 0x7F || r == 0x80 }},
+		{`[a-z-[aeiou]]`, func(r rune) bool { return 'a' <= r && r <= 'z' && !strings.ContainsRune("aeiou", r) }},
+		{`[\p{Lu}0-9]`, func(r rune) bool { return unicode.IsUpper(r) || '0' <= r && r <= '9' }},
+		{`[^\p{Lu}]`, func(r rune) bool { return !unicode.IsUpper(r) }},
+	} {
+		re := regexp2.MustCompile(`\G`+c.class, regexp2.OptionMaxBacktrackingStackSize(-1))
+		for _, block := range [][2]rune{{0, 0x180}, {'ぁ' - 2, 'ん' + 2}} {
+			for r := block[0]; r <= block[1]; r++ {
+				spans, err := re.FindRunesSpans([]rune{r}, 0, 0)
+				if err != nil || (spans != nil) != c.want(r) {
+					t.Errorf("%s が %U に当たるか: %v %v、期待 %v", c.class, r, spans != nil, err, c.want(r))
+				}
+			}
+		}
+	}
+}
+
+// 次の 1 字だけで外れると決まる選択肢は、戻り先を積まずに飛ばす (third_party/regexp2/README.md の「直した所」の 6)。
+// 最初の命令 (1 字・文字列・集合・それ以外) と並びの違う選択肢を 5 字までの文字列の全部に当て、同じ左からの優先を持つ標準の regexp と同じ位置になることを見る。
+// 否定の先読みは標準の regexp に無いので、続きの字から答えを決めて比べる。
+func TestRegexp2SkipsOnlyAlternativesThatFail(t *testing.T) {
+	var texts [][]rune
+	for prev := [][]rune{{}}; len(prev[0]) <= 5; {
+		var next [][]rune
+		for _, p := range prev {
+			for _, r := range "abcあい" {
+				next = append(next, append(slices.Clone(p), r))
+			}
+		}
+		texts, prev = append(texts, prev...), next
+	}
+	compile := func(pattern string) *regexp2.Regexp {
+		return regexp2.MustCompile(pattern, regexp2.OptionMaxBacktrackingStackSize(-1))
+	}
+	for _, pattern := range []string{
+		`c(?:a|ab|[bc]|あい|あ)`, `(?:ab|a|b?|c)(?:あい|い)`, `(?:(?:b|c)a|[あい]+b|bc|)c`, `a(?:い|(?:b|あ)い|c)*b`, `(?:[ab]|あ[いc]|c$)(?:c|あ|$)`,
+	} {
+		ours, std := compile(pattern), regexp.MustCompile(pattern)
+		for _, text := range texts {
+			var want []int
+			if at := std.FindStringIndex(string(text)); at != nil {
+				want = []int{utf8.RuneCountInString(string(text)[:at[0]]), utf8.RuneCountInString(string(text)[:at[1]])}
+			}
+			if got, err := ours.FindRunesSpans(text, 0, 0); err != nil || !slices.Equal(got, want) {
+				t.Errorf("%q を %q に当てた位置: %v %v、期待 %v", pattern, string(text), got, err, want)
+			}
+		}
+	}
+	for ahead, follows := range map[string][]string{`b`: {"b"}, `[bい]`: {"b", "い"}, `あい`: {"あい"}, `bc|あ|cc`: {"bc", "あ", "cc"}} {
+		re := compile(`a(?!` + ahead + `)`)
+		for _, text := range texts {
+			var want []int
+			for i, r := range text {
+				rest := string(text[i+1:])
+				if r == 'a' && !slices.ContainsFunc(follows, func(f string) bool { return strings.HasPrefix(rest, f) }) {
+					want = []int{i, i + 1}
+					break
+				}
+			}
+			if got, err := re.FindRunesSpans(text, 0, 0); err != nil || !slices.Equal(got, want) {
+				t.Errorf("%q を %q に当てた位置: %v %v、期待 %v", re, string(text), got, err, want)
+			}
+		}
 	}
 }

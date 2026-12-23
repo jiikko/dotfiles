@@ -266,6 +266,9 @@ func executeDefault(r *Runner) error {
 			continue
 
 		case syntax.Lazybranch:
+			if r.skipFailingBranches() {
+				continue
+			}
 			r.trackPush1(r.textPos())
 			r.advance(1)
 			continue

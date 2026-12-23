@@ -1,6 +1,10 @@
 package regexp2
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/dlclark/regexp2/v2/syntax"
+)
 
 // spanRunners は FindRunesSpans が使う Runner。正規表現ごとの runnerPool と違い、全部の正規表現で使い回す。
 var spanRunners = sync.Pool{New: func() any { return new(Runner) }}
@@ -72,3 +76,34 @@ func (m *Match) captureIndex(group int) int {
 // SetFindStart は、照合を始める位置の探し方を find に替える。find は r.Runtextpos から後ろで、一致が始まりうる最初の位置へ r.Runtextpos を進めて
 // true を返し、無ければ r.Runtextend へ進めて false を返す。一致が始まる位置を飛ばさないのは呼ぶ側の責任。re を照合に使う前に呼ぶ。
 func (re *Regexp) SetFindStart(find func(r *Runner) bool) { re.findFirstChar = find }
+
+// skipFailingBranches は、今の選択肢 (Lazybranch) から、次の 1 字だけで外れると決まるものを飛ばす。飛ばした先が選択肢でなければ true。
+// 選択肢を 1 つずつ試すと、戻り先を積み、外れて、戻り先を下ろして次へ移るので、語を数十並べたパターンでは照合のほとんどがその往復になる。
+func (r *Runner) skipFailingBranches() bool {
+	codes, pos := r.code.Codes, r.codepos
+	atEnd := r.Runtextpos >= r.Runtextend
+	var ch rune
+	if !atEnd {
+		ch = r.Runtext[r.Runtextpos]
+	}
+	for {
+		mayMatch := true
+		switch syntax.InstOp(codes[pos+2]) {
+		case syntax.One:
+			mayMatch = !atEnd && ch == rune(codes[pos+3])
+		case syntax.Multi:
+			mayMatch = !atEnd && ch == r.code.Strings[codes[pos+3]][0]
+		case syntax.Set:
+			mayMatch = !atEnd && r.code.Sets[codes[pos+3]].CharIn(ch)
+		}
+		if mayMatch {
+			r.codepos = pos
+			return false
+		}
+		if pos = codes[pos+1]; syntax.InstOp(codes[pos]) != syntax.Lazybranch {
+			r.codepos = pos
+			r.setOperator(codes[pos])
+			return true
+		}
+	}
+}
