@@ -53,9 +53,9 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 ## 確かめること
 
 - [x] 1212 で集めた過去の本物の赤 13 件に `test-unit` を当てはめ、見逃す件数を数える → 見逃し 4 件 (下)
-- [x] hook: 止める形・通す形・検出しない形 → 下。実物の hook での deny は land の後に確かめる (未確認)
+- [x] hook: 止める形・通す形・検出しない形 → 下。実物の hook での deny も、land の後に確かめた
 - [x] land: 中身が変わったのに古い緑で通る形が無いこと → `tests/bin/test_land.sh` の 8 ケースと、実装をわざと壊す確認で固定 (下)
-- [ ] 所要の前後 (1 ファイルの変更) → `test-unit` の側だけ測った。同じ条件で続けて測る前後の比較は未実測 (下)
+- [x] 所要の前後 (1 ファイルの変更) → 所要は `test-unit` の側だけ測り、前後の比較は未実測のまま閉じる (マシンの負荷の平均が 30〜100 で揺れ、差を読めない)。前後は回すテストの本数で比べた: `_claude/hooks/retro-open.sh` の変更で 57 本 → 2 本
 
 ## 実装の結果 (2026-12-23)
 
@@ -179,7 +179,9 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 
 ### 残り
 
-- hook の実体は本体の checkout から動く。land して本体を pull し、`bin/serial-run` が作り直された後に、実物で deny が出ることを確かめる
+- 実物の hook (2026-12-23、`c1efc2573` を本体へ pull した後): 差の無い本体で `make test` と `make -C <本体> test-self` は deny、`make test-unit PATHS="_claude/hooks/retro-open.sh" DRY_RUN=1` は通った (選んだテスト 2 本、CI に任せたテスト 55 本)
+起票しないもの (困った実例が出たら起こす):
+
 - `make test-unit` は DRY_RUN や `PATHS` が空のときも hook が serial-run で包む (何も回さない呼び方が列に並ぶ)
 - `scripts/ci_scope_miss.py` は `make test` の選び方と比べる。`test-unit` が設計として回さない検査をどう数えるかは決めていない
 - go の無い環境での `scripts/test_unit.sh` の枝は自己テストで見ていない
