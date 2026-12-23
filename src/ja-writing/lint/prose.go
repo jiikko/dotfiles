@@ -27,11 +27,16 @@ import (
 // 本家は analysis の dict に _prose_line_cache・_end_quote_closers・_image_link_start_indexes などの覚えを書き足す。
 // Go は visibility.Analysis に欄を足さず、lint の文脈 document に持つ (document は 1 つの文書の 1 回の実行だけで使い、複数の goroutine から同時に呼ばない)。
 
-// metricOpaqueKinds は指標と文の切り出しが「見えない」とみなす保護された範囲の種類 (本家の _METRIC_OPAQUE_KINDS)。
-var metricOpaqueKinds = []string{"code", "frontmatter", "html_block", "reference_definition", "inline_code", "html_token", "autolink", "link_destination", "image", "bare_url"}
+// metricOpaqueNames は指標と文の切り出しが「見えない」とみなす保護された範囲の種類 (本家の _METRIC_OPAQUE_KINDS)。
+var metricOpaqueNames = []string{"code", "frontmatter", "html_block", "reference_definition", "inline_code", "html_token", "autolink", "link_destination", "image", "bare_url"}
 
-// proseScanKinds は地の文を見るときに伏せる種類 (本家の _PROSE_SCAN_KINDS = 上の種類 + container_prefix)。
-var proseScanKinds = append(slices.Clone(metricOpaqueKinds), "container_prefix")
+var (
+	metricOpaqueKinds = visibility.KindsOf(metricOpaqueNames...)
+	// proseScanKinds は地の文を見るときに伏せる種類 (本家の _PROSE_SCAN_KINDS = metricOpaqueNames + container_prefix)。
+	proseScanKinds  = visibility.KindsOf(append(slices.Clone(metricOpaqueNames), "container_prefix")...)
+	inlineCodeKinds = visibility.KindsOf("inline_code")
+	imageKinds      = visibility.KindsOf("image")
+)
 
 const questionClosers = "」』）)\"'*_"
 
@@ -160,7 +165,7 @@ func endsWithQuestion(sentence string) bool {
 func (d *document) imageOnlyRow(row *visibility.Line, visible string) bool {
 	rowRunes := pyunicode.Runes(row.Raw)
 	if pystr.Strip(visible) == "" {
-		return d.an.RangeOverlapsProtected(row.Start, row.Start+len(rowRunes), []string{"image"})
+		return d.an.RangeOverlapsProtected(row.Start, row.Start+len(rowRunes), imageKinds)
 	}
 	if !strings.HasPrefix(pystr.Strip(row.Raw), "[![") {
 		return false

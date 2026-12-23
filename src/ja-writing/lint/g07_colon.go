@@ -16,7 +16,7 @@ func (s *lintState) g07TrailingColon(r *rowCtx) {
 	if len(rs) == 0 || (rs[len(rs)-1] != '：' && rs[len(rs)-1] != ':') || (len(rs) >= 3 && strings.Trim(r.stripped, ":") == "") {
 		return
 	}
-	visible, err := s.an.LineVisibleText(r.lineNo, []string{"inline_code"})
+	visible, err := s.an.LineVisibleText(r.lineNo, inlineCodeKinds)
 	if err != nil {
 		panic(err)
 	}

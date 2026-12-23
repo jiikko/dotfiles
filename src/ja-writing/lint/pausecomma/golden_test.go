@@ -19,8 +19,8 @@ const (
 
 // proseKinds は本家の _PROSE_SCAN_KINDS (_METRIC_OPAQUE_KINDS と container_prefix)。骨組み (T3 の _prose_visible_text) が入るまで、
 // 試験が見える字を取るのに使う。
-var proseKinds = []string{"code", "frontmatter", "html_block", "reference_definition", "inline_code",
-	"html_token", "autolink", "link_destination", "image", "bare_url", "container_prefix"}
+var proseKinds = visibility.KindsOf("code", "frontmatter", "html_block", "reference_definition", "inline_code",
+	"html_token", "autolink", "link_destination", "image", "bare_url", "container_prefix")
 
 // triggers は本家の driver が行を記録に入れる字 (record_pause_comma.py の TRIGGERS)。
 var triggers = []string{"は、", "が、", "も、", "を、", "を，", "を,"}

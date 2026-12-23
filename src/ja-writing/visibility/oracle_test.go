@@ -219,7 +219,7 @@ func argInt(t *testing.T, a any) int {
 	return v
 }
 
-func (e *env) argKinds(t *testing.T, a any) []string {
+func (e *env) argKinds(t *testing.T, a any) *visibility.Kinds {
 	t.Helper()
 	if a == nil {
 		return nil
@@ -232,7 +232,7 @@ func (e *env) argKinds(t *testing.T, a any) []string {
 	for i, x := range list {
 		out[i] = e.argString(t, x)
 	}
-	return out
+	return visibility.KindsOf(out...)
 }
 
 func (e *env) argRef(t *testing.T, a any) any {
@@ -298,7 +298,7 @@ func (e *env) invoke(t *testing.T, c oracle.Call) (v pyjson.Value, exc *visibili
 		return analysisValue(an), nil
 	case "line_visible_text":
 		an := e.argRef(t, a[0]).(*visibility.Analysis)
-		var kinds []string
+		var kinds *visibility.Kinds
 		if len(a) > 2 {
 			kinds = e.argKinds(t, a[2])
 		}
@@ -309,7 +309,7 @@ func (e *env) invoke(t *testing.T, c oracle.Call) (v pyjson.Value, exc *visibili
 		return s, nil
 	case "range_overlaps_protected":
 		an := e.argRef(t, a[0]).(*visibility.Analysis)
-		var kinds []string
+		var kinds *visibility.Kinds
 		if len(a) > 3 {
 			kinds = e.argKinds(t, a[3])
 		}

@@ -116,7 +116,7 @@ func (m masks) firstEndingAfter(pos int) int {
 
 type lineKey struct {
 	line int
-	kind string // 種類の集合を並べ替えて NUL でつないだもの。nil (全部) は all を立てて区別する
+	kind string // Kinds.key。nil (全部) は all を立てて、空の集合と区別する
 	all  bool
 }
 
@@ -703,11 +703,31 @@ func isTableDelimiterRow(content, previous []rune) bool {
 	return true
 }
 
+// Kinds は LineVisibleText と RangeOverlapsProtected が伏せる種類 (Span.Kind) の集合。nil は全部で、空の集合は何も伏せない。
+// 組むのに並べ替えと鍵づくりが要るので、行ごとに作らず、package の変数に持って使い回す。
+type Kinds struct {
+	names []string
+	key   string // 集合と 1 対 1 の文字列。結果の覚えの鍵
+}
+
+// KindsOf は names の集合 (順と重なりは結果に関わらない)。
+func KindsOf(names ...string) *Kinds {
+	names = slices.Compact(slices.Sorted(slices.Values(names)))
+	// 名前を区切り文字でつなぐと、名前に区切りを含む 1 つの種類 ("a\x00b") が 2 つの種類 ("a" と "b") の集合と同じ鍵になる。長さを前に付けて、集合と鍵を 1 対 1 にする。
+	var key strings.Builder
+	for _, n := range names {
+		key.WriteString(strconv.Itoa(len(n)))
+		key.WriteByte(':')
+		key.WriteString(n)
+	}
+	return &Kinds{names, key.String()}
+}
+
 // mergedMasks は _merged_masks。
-func mergedMasks(spans []Span, kinds map[string]bool) masks {
+func mergedMasks(spans []Span, kinds *Kinds) masks {
 	var chosen []Span
 	for _, sp := range spans {
-		if kinds[sp.Kind] {
+		if slices.Contains(kinds.names, sp.Kind) {
 			chosen = append(chosen, sp)
 		}
 	}
@@ -716,47 +736,28 @@ func mergedMasks(spans []Span, kinds map[string]bool) masks {
 	return masks{m, e}
 }
 
-func kindSet(kinds []string) (map[string]bool, string) {
-	set := map[string]bool{}
-	for _, k := range kinds {
-		set[k] = true
-	}
-	names := make([]string, 0, len(set))
-	for k := range set {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	// 名前を区切り文字でつなぐと、名前に区切りを含む 1 つの種類 ("a\x00b") が 2 つの種類 ("a" と "b") の集合と同じ鍵になる。長さを前に付けて、集合と鍵を 1 対 1 にする。
-	var key strings.Builder
-	for _, n := range names {
-		key.WriteString(strconv.Itoa(len(n)))
-		key.WriteByte(':')
-		key.WriteString(n)
-	}
-	return set, key.String()
-}
-
-func (a *Analysis) masksFor(kinds []string) masks {
+func (a *Analysis) masksFor(kinds *Kinds) masks {
 	if kinds == nil {
 		return masks{a.MaskSpans, a.MaskEnds}
 	}
-	set, key := kindSet(kinds)
-	if m, ok := a.kindMasks[key]; ok {
+	if m, ok := a.kindMasks[kinds.key]; ok {
 		return m
 	}
 	if a.kindMasks == nil {
 		a.kindMasks = map[string]masks{}
 	}
-	m := mergedMasks(a.ProtectedSpans, set)
-	a.kindMasks[key] = m
+	m := mergedMasks(a.ProtectedSpans, kinds)
+	a.kindMasks[kinds.key] = m
 	return m
 }
 
-// LineVisibleText は line_visible_text。選んだ種類 (kinds。nil は全部。空の集合は何も隠さない) の保護された範囲を空白にした、lineNo (1 から) 行目の字。
+// LineVisibleText は line_visible_text。選んだ種類 (kinds) の保護された範囲を空白にした、lineNo (1 から) 行目の字。
 // lineNo は Python の添字と同じ規則で、0 以下は後ろから数え、範囲の外は IndexError。
-func (a *Analysis) LineVisibleText(lineNo int, kinds []string) (string, error) {
-	_, key := kindSet(kinds)
-	ck := lineKey{lineNo, key, kinds == nil}
+func (a *Analysis) LineVisibleText(lineNo int, kinds *Kinds) (string, error) {
+	ck := lineKey{line: lineNo, all: kinds == nil}
+	if kinds != nil {
+		ck.kind = kinds.key
+	}
 	if v, ok := a.lineCache[ck]; ok {
 		return v, nil
 	}
@@ -776,7 +777,7 @@ func (a *Analysis) LineVisibleText(lineNo int, kinds []string) (string, error) {
 	return result, nil
 }
 
-func (a *Analysis) visible(row *Line, kinds []string) string {
+func (a *Analysis) visible(row *Line, kinds *Kinds) string {
 	start := row.Start
 	rawRunes := runesOf(row.Raw)
 	end := start + len(rawRunes)
@@ -803,8 +804,8 @@ func (a *Analysis) visible(row *Line, kinds []string) string {
 	return str(visible)
 }
 
-// RangeOverlapsProtected は range_overlaps_protected (空でない [start, end) が保護された範囲に掛かるか)。kinds の扱いは LineVisibleText と同じ。
-func (a *Analysis) RangeOverlapsProtected(start, end int, kinds []string) bool {
+// RangeOverlapsProtected は range_overlaps_protected (空でない [start, end) が保護された範囲に掛かるか)。
+func (a *Analysis) RangeOverlapsProtected(start, end int, kinds *Kinds) bool {
 	if end <= start {
 		return false
 	}
