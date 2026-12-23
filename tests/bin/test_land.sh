@@ -796,14 +796,22 @@ urec vu_rebase mine.txt
 advance vu_rebase other.sh o
 land_raw vu_rebase
 expect_rc "記録の後に origin が進んでも通る" vu_rebase 0
-# 文書以外の差が無い木には当てない (文書だけの差の通り方を変えない)
+# 分岐点からの差が文書だけなら、どの検査の記録も無い origin の上でも通る。文書でない差が 1 本混ざると止まる
 setup vu_docs
 git -C "$work/vu_docs/wt" rm -q mine.txt
 mkdir -p "$work/vu_docs/wt/issues"
 printf 'i\n' >"$work/vu_docs/wt/issues/1-x.md"
 wcommit vu_docs docs
+advance vu_docs other.sh o
+git -C "$work/vu_docs/wt" fetch -q origin && git -C "$work/vu_docs/wt" rebase -q origin/master
+printf 't\n' >"$work/vu_docs/wt/tool.sh"
+git -C "$work/vu_docs/wt" add tool.sh && git -C "$work/vu_docs/wt" commit -qm tool
 land_raw vu_docs
-if grep -q 'make test-unit が緑だった' "$work/vu_docs.log"; then fail "文書だけの差を、ファイルごとの記録で通した"; else ok "文書だけの差には、ファイルごとの記録を当てない"; fi
+expect_rc "文書だけの差に .sh を 1 本足すと、記録が無ければ止まる" vu_docs 1
+git -C "$work/vu_docs/wt" rm -q tool.sh && git -C "$work/vu_docs/wt" commit -qm untool
+land_raw vu_docs
+expect_rc "分岐点からの差が文書だけなら、記録の無い origin の上でも通る" vu_docs 0
+grep -q '分岐点からの差が文書だけ' "$work/vu_docs.log" || fail "文書だけの差: 理由を出していない"
 # 消したファイルの記録は、消す前の中身 (分岐点の側) が同じときだけ当たる。別の中身を消した記録は使い回せない
 setup vu_delkey
 units="$(git -C "$work/vu_delkey/wt" rev-parse --path-format=absolute --git-common-dir)/verified-units"

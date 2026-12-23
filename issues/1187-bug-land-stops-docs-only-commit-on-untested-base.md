@@ -60,5 +60,7 @@ bin/land の段 1.5 (issue 1146) は、自分の commit の差が issues/ の md
 
 ## 進捗
 
-- [ ] 方針を決める
-- [ ] 実装し、未検査の origin の上に issues の md だけを足した land が通ること、同じ状況で `.sh` を 1 行変えた land が止まることをテストで確かめる
+- [x] 方針: 案 A。`make test-unit` (1226) は木の記録を残さず、手元の `make test` は hook が止めるので、記録の無い origin が普通になった。そのままだと issue だけの land が毎回止まる
+  (2026-12-23 に、1226 を done へ移すだけの land が止まった)
+- [x] 実装し (`scripts/verified_trees.sh` の判定 1.7)、未検査の origin の上に issues の md だけを足した land が通ること、同じ状況で `.sh` を 1 行変えた land が止まることをテストで確かめる。どちらも `tests/bin/test_land.sh` の `vu_docs` の場面。
+  issue のリンク切れを pre-push が止めることは、`tests/githooks/test_pre_push.sh` の 3 番の場面が前から確かめている

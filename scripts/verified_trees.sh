@@ -45,6 +45,8 @@
 #      起点の木が <base> と違う記録は、2 つの起点の差が文書だけのときに限って数える (origin に issues だけの commit が入った後の rebase。
 #      ほかの差があると、別の起点からの差で選んだテストは、この差に関係するテストと同じとは限らない)
 #   1.6 <tree> が <base> の木と同じ → 検査済み (push しても中身は変わらない。差が空の run は記録を書かないので、記録では通せない)
+#   1.7 <base> から <tree> までの差が文書だけ → 検査済み (記録は要らない)。make test-unit は木の記録を残さないので、記録を求めると issue だけの push が毎回止まる。
+#      issues/ の md を読む検査 (リンク・番号) は、issues/ を触る push で githooks/pre-push が回し、CI の Issues も回す。分岐点の木が赤いかは見ない
 #   2. 代わりの組 (memory の「root の make test が重いときの組」): <base> からの差に Go の module (src/<m>/go.mod を持つ dir) の変更が 1 つ以上あり、
 #      module の外の差が文書だけで、<tree> に `test-lint`・`test-unused-excluding-tests`・`test-dupscan-gate` と、要る module ごとの `module:src/<m>` が全部ある → 検査済み。
 #      test-runtime の中で Go を動かすテスト (tests/glogx/・tests/pro-con/ の e2e など) はこの組では回らない (make test でだけ見る。memory が許した組の射程)
@@ -416,6 +418,7 @@ case "${1:-}" in
     git cat-file -e "$base^{tree}" 2>/dev/null || die "基点が無い: $base"
     if has "$tree" test; then echo "検査済み: 全部のテストが緑だった木"; exit 0; fi
     if [ "$(git rev-parse "$tree^{tree}")" = "$(git rev-parse "$base^{tree}")" ]; then echo "検査済み: 分岐点の木と同じ (差が無い)"; exit 0; fi
+    if doc_only "$base" "$tree"; then echo "検査済み: 分岐点からの差が文書だけ"; exit 0; fi
     if scope_ok "$tree" "$base"; then echo "検査済み: 分岐点からの差に関係するテストが緑だった木"; exit 0; fi
     if alt_ok "$tree" "$base"; then echo "検査済み: 代わりの組 (test-lint・test-unused-excluding-tests・test-dupscan-gate・変えた module とそれを使う module) が緑だった木"; exit 0; fi
     # 共通の部品のある差は、ファイルごとの記録では通さない。答えを得られないときも通さない
