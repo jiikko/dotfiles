@@ -65,11 +65,11 @@ func TestWatcherCreationFailureIsLogged(t *testing.T) {
 
 func TestAddFailureIsLoggedExceptMissingDir(t *testing.T) {
 	logged := captureLog(t)
-	for _, err := range []error{nil, &fs.PathError{Op: "open", Path: "/r/refs/tags", Err: syscall.ENOENT}, syscall.EMFILE} {
+	for _, err := range []error{nil, &fs.PathError{Op: "open", Path: "/r/refs/tags", Err: syscall.ENOENT}, &fs.PathError{Op: "lstat", Path: "/r/refs/heads/a/b", Err: syscall.ENOTDIR}, syscall.EMFILE} {
 		c := fswatch.Chain{W: errWatcher{addErr: err}}
 		c.Add("/r")
 	}
-	if len(*logged) != 1 || !strings.Contains((*logged)[0], "too many open files") {
+	if len(*logged) != 1 || !strings.Contains((*logged)[0], `"too many open files" id="/r"`) {
 		t.Fatalf("ログ = %q", *logged)
 	}
 }

@@ -5,6 +5,7 @@ package fswatch
 import (
 	"errors"
 	"io/fs"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -48,11 +49,13 @@ func (c *Chain) EnsureWatcher() bool {
 }
 
 // Add は dir を見張りに加える。失敗しても続け、呼び出し側の次の取り直しで再び試す。
-// 無い dir (refs/tags・消えた group など) は普段から起きるので、ログに残さない。
+// 無い dir (refs/tags・消えた group・消したブランチの親の名前で作ったブランチなど) は普段から起きるので、ログに残さない。
 func (c *Chain) Add(dir string) {
-	if err := c.W.Add(dir); !errors.Is(err, fs.ErrNotExist) {
-		oplog.WarnErr("ファイルの監視", err)
+	err := c.W.Add(dir)
+	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return
 	}
+	oplog.Warn("ファイルの監視", err.Error(), dir) // fsnotify の error はパスを含まないことがある
 }
 
 // EventCmd は fsnotify のイベントを 1 回待ち、debounce の静穏までバーストを畳んでから msg(false) を返す。

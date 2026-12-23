@@ -2,6 +2,7 @@ field Chain.EvArmed
 field Chain.Gen
 field Chain.PollArmed
 field Chain.W
+method Chain.Add
 method Chain.Advance
 method Chain.Close
 method Chain.DropDeadWatcher

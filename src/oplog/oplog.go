@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -155,9 +156,20 @@ func (w *warner) start(log func(string) bool) {
 func Warn(where, reason, id string) { std.warn(time.Now(), where, reason, id) }
 
 // WarnErr は err が nil でなければ残す (続けてよいので呼び出し元へ返さない失敗。キャッシュ・画面の記憶の保存など)。
-// 文面をそのまま書くので、パスと OS の理由のほかに入力を含む error には Failure を使う。
+// ファイルの error は操作・理由と対象のパスに分ける (atomicfile の一時ファイルの名前は毎回違い、文面のままだと同じ失敗が 1 回にまとまらない)。
+// ほかは文面をそのまま書くので、入力を含む error には Failure を使う。
 func WarnErr(where string, err error) {
-	if err != nil {
+	if err == nil {
+		return
+	}
+	var pe *fs.PathError
+	var le *os.LinkError
+	switch {
+	case errors.As(err, &pe):
+		Warn(where, pe.Op+": "+pe.Err.Error(), atomicfile.Target(pe.Path))
+	case errors.As(err, &le):
+		Warn(where, le.Op+": "+le.Err.Error(), le.New)
+	default:
 		Warn(where, err.Error(), "")
 	}
 }

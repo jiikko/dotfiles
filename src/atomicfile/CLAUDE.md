@@ -6,6 +6,7 @@
 
 - `Write(path string, data []byte, perm os.FileMode) error` — 状態キャッシュ・設定・履歴・台帳・操作のログの書き込みに使う (使う module は `scripts/go_module_consumers.sh atomicfile`)
 - `IsTemp(name string) bool` — ファイル名が Write の temp の形か。残骸を掃除する側 (pro-con の relay の sweep・slack-bbs のキャッシュの sweep) が名前の規則を写さずに判定する
+- `Target(path string) string` — temp のパスを、書こうとしていたファイルのパスに戻す (error の文から乱数を外す。oplog が使う)
 
 ## ビルド・テスト
 

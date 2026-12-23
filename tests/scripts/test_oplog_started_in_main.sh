@@ -3,7 +3,7 @@
 #
 # なぜ静的に見るか: 書き先が決まるまで oplog は何も書かず、書けないことも知らせない。この 2 行が消えてもどのテストも利用者も気づかない。
 # main は os.Exit で終わるので、Go のテストからは呼べない。
-# 検出しない形: 呼び出しを main の中の届かない分岐へ移す・別名で import する。
+# 検出しない形: 呼び出しを main の中の届かない所 (os.Exit の後など) へ移す・行末か /* */ のコメントに残す・別名で import する。
 set -uo pipefail
 unset CDPATH
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

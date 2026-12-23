@@ -197,7 +197,7 @@ func appendSubdirs(dirs []string, root string) []string {
 // 🚨 「Add 済み」を自前で覚えて skip しないこと。fsnotify の watch はディレクトリが消えると
 // 黙って失われる (git は refs/heads を packed-refs へ畳んだり rebase 用ディレクトリを作り消し
 // したりする)。Add は冪等なので毎回無条件に呼び、消えて戻った先を取り戻す (issues_watch.go の
-// 同じ注記が起源)。watcher を作れない環境では黙ってポーリングだけに縮退する。
+// 同じ注記が起源)。watcher を作れない環境ではログに残してポーリングだけに縮退する。
 func (m *browseModel) startGitLogWatch() {
 	if len(m.logWatch.dirs) == 0 {
 		return

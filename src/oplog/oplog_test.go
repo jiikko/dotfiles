@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"atomicfile"
 )
 
 // 操作のログは 1 行ずつ追記し、自分だけが読める権限で作り、上限を超えたら新しい方の半分だけを残す。
@@ -138,5 +140,25 @@ func TestWarnErr(t *testing.T) {
 	WarnErr("保存", os.ErrPermission)
 	if len(got) != 1 || !strings.Contains(got[0], "permission denied") {
 		t.Fatalf("ログ = %q", got)
+	}
+}
+
+// 一時ファイルの名前は毎回違うが、同じ保存の失敗は 1 回だけ残す。
+func TestWarnErrFoldsAtomicWriteFailures(t *testing.T) {
+	dir := t.TempDir()
+	blocked := filepath.Join(dir, "dir") // rename で失敗する (置き換える先が空でない dir)
+	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(dir, "無い", "c.json"), blocked} {
+		var got []string
+		StartTo(func(line string) { got = append(got, line) })
+		t.Cleanup(func() { StartTo(nil) })
+		for range 3 {
+			WarnErr("保存", atomicfile.Write(path, nil, 0o600))
+		}
+		if len(got) != 1 || !strings.HasSuffix(got[0], fmt.Sprintf("id=%q", path)) {
+			t.Errorf("%s: ログ = %q", path, got)
+		}
 	}
 }

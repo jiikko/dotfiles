@@ -33,7 +33,7 @@ func (m ScreenMemory[T]) Path() (string, error) {
 	return filepath.Join(base, m.File), nil
 }
 
-// save は記憶を書く。失敗は呼び出し側が握り潰してよい (復元は「できたら嬉しい」機能で、保存できないことを終了時に伝えても
+// save は記憶を書く。失敗は呼び出し側が画面に出さず、ログにだけ残す (復元は「できたら嬉しい」機能で、保存できないことを終了時に伝えても
 // 行動は変わらない)。
 func (m ScreenMemory[T]) Save(v T) error {
 	path, err := m.Path()

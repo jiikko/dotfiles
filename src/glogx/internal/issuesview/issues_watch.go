@@ -96,7 +96,7 @@ func (v *IssuesView) watchCmd() tea.Cmd { return tea.Batch(v.eventCmd(), v.pollC
 // (done/ pending/ とサブグループ) を個別に Add する。予約名の状態ディレクトリ・epic/・全 group dir は
 // 空でも登録する。新しいサブディレクトリの作成は親のイベントとして飛び、取り直し → ここで Add されて
 // 追従する (予約外の名前は md が入ってからの取り直しで初めて Add される。spec §5)。
-// watcher を作れない環境 (fd 上限・未対応 platform) では黙ってポーリングだけに縮退する。
+// watcher を作れない環境 (fd 上限・未対応 platform) ではログに残してポーリングだけに縮退する。
 func (v *IssuesView) startWatch() {
 	if !v.shown {
 		return

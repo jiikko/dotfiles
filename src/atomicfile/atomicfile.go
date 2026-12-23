@@ -16,6 +16,15 @@ const tmpInfix = ".tmp."
 // (写すと、ここの規則を変えたときに掃除が黙って外れる)。
 func IsTemp(name string) bool { return strings.Contains(filepath.Base(name), tmpInfix) }
 
+// Target は、Write の作る temp のパスなら書こうとしていたファイルのパスを返す (それ以外はそのまま)。
+// Write の error は temp の名前を含み、乱数の分だけ毎回違うので、同じ失敗かを見る側が使う。
+func Target(path string) string {
+	if !IsTemp(path) {
+		return path
+	}
+	return path[:strings.LastIndex(path, tmpInfix)]
+}
+
 // Write は temp + rename で path を置き換える (最終的な mode は perm)。write / Close / rename のどの分岐で失敗しても temp を掃除する。
 //
 // temp の名前は `<元のファイル名>.tmp.<乱数>` で、**この中で導出する**。
