@@ -243,6 +243,14 @@ def cases():
         for flavor in ("search", "match", "fullmatch", "finditer", "findall"):
             add(flavor, pattern, s)
         add("sub", pattern, s, arg="[\\g<0>]")
+    # 1 周ごとに取り戻さない繰り返し・取り戻さない繰り返しを包む繰り返し・試す長さの順が決まる入れ子の繰り返し・空になれる本体の +
+    for pattern, s in [
+        ("(?:[ab]+){2,}+", "aa"), ("(?:a|ab){2}+b", "abab"), ("(?:a++)?a", "a"), ("(?:a?+)?a", "a"), ("(?>a?)?a", "a"), ("(?:(?>[ab]?))*b", "b"),
+        ("(?:a{2,4})+", "aaaaa"), ("(?:a{2,4}?){1,2}?(?=a?$)", "aaaa"), ("(?:(?:a|ab){1,2}){2}", "aabab"), ("(?:(?:b|.{2,})+){2}", "baaba"),
+        ("(?:(^)|a)+", "a"), ("(?:(^)|a)+?$", "a"), ("(?:((?<!b))|a)+(?:ab)+", "aab"),
+    ]:
+        for flavor in ("search", "match", "fullmatch", "finditer", "findall"):
+            add(flavor, pattern, s)
     for pattern, s, pos, endpos in [
         ("(?!a)", "bk", 2, 1), ("(?<!x)", "bk", 2, 1), ("(?!x)", "bk", 3, 1), ("$", "ab", 2, 1), ("", "ab", 2, 1), ("\\b", "ab", 2, 1), ("a*", "aaa", 3, 1), ("(?<=a)", "ab", 2, 0),
         ("\\B", "ab", 2, 1), ("^", "ab", 2, 1), ("(?m)^", "a\nb", 2, 1), ("\\Z", "ab", 2, 1),

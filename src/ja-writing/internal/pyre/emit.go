@@ -32,12 +32,12 @@ func simpleBody(s seq) bool {
 	}
 }
 
-// unrollRepeat は、空になれる本体の {m,n} (m >= 1・n は有限で m より大きい) か。
+// unrollRepeat は、空になれる本体の {m,n} (m >= 1・n は m より大きい。+ は {1,}) か。
 // Python の sre は m 回の繰り返しの直後に、本体がそこまで空だったかにかかわらず、もう 1 回の繰り返しを必ず試す (その後は直前が空なら止める)。
 // regexp2 は直前の繰り返しが空なら m 回の直後でも止めるので、groups の値が違う ((a*?){1,2} を "a" に fullmatch すると group 1 は Python が (0,1))。
 // {m} と {0,n-m} に割ると、後ろの {0,n-m} の最初の繰り返しが必ず試される
 func (e *emitter) unrollRepeat(n *node) bool {
-	return n.rkind != repeatPossessive && n.min >= 1 && n.max != maxRepeat && n.max > n.min && e.st.getWidth(n.sub).lo == 0
+	return n.rkind != repeatPossessive && n.min >= 1 && n.max > n.min && e.st.getWidth(n.sub).lo == 0
 }
 
 // needsExplicit は unrollRepeat で割る繰り返しの本体に捕獲グループがあるか。
@@ -242,10 +242,13 @@ func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
 		return e.repeatUnrolled(b, n, flags)
 	}
 	if n.rkind == repeatPossessive {
-		b.WriteString("(?>")
+		b.WriteString("(?>(?>") // Python は 1 周ごとに取り戻さない。中の原子団が無いと、regexp2 は m 回に足りないときに前の周の長さを変えて当てる
 	}
 	if err := e.atom(b, n.sub, flags); err != nil {
 		return err
+	}
+	if n.rkind == repeatPossessive {
+		b.WriteByte(')')
 	}
 	b.WriteString(quantifier(n))
 	switch n.rkind {
@@ -262,6 +265,9 @@ func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
 func (e *emitter) repeatUnrolled(b *strings.Builder, n *node, flags int) *Error {
 	forced := &node{op: opRepeat, sub: n.sub, min: n.min, max: n.min}
 	optional := &node{op: opRepeat, sub: n.sub, min: 0, max: n.max - n.min, rkind: n.rkind}
+	if n.max == maxRepeat {
+		optional.max = maxRepeat
+	}
 	b.WriteString("(?:")
 	for _, part := range []*node{forced, optional} {
 		if err := e.atom(b, part.sub, flags); err != nil {

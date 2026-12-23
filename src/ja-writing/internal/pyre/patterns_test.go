@@ -135,7 +135,7 @@ func TestPatternsMatchPythonRecording(t *testing.T) {
 		if strings.Contains(rec.Pattern, "(?(") {
 			t.Errorf("条件付きグループを含むパターンが記録にある: %q (README の揃わない範囲を見直す)", rec.Pattern)
 		}
-		// possessive と atomic と単独のサロゲートは regexp2 の誤りを踏みうる (README の「揃わない範囲」)。字面でなく構文木で数える
+		// 単独のサロゲートは regexp2 の誤りを踏みうる (README の「揃わない範囲」)。字面でなく構文木で数える
 		if shapes, err := unreliableShapes(rec.Pattern, rec.Flags); err != nil {
 			t.Errorf("%q を読めない: %v", rec.Pattern, err)
 		} else if len(shapes) > 0 {

@@ -6,7 +6,7 @@ import (
 )
 
 // regexp2 の誤りで本家と違う答えを返しうる形 (README の「揃わない範囲」)。パターンの文字列ではなく、pyre の構文木で数える
-// (`a*+` と `(?>a)`、`\ud83d` と `[\ud83d]` のどの書き方でも拾う)。
+// (`\ud83d` と `[\ud83d]` のどちらの書き方でも拾う)。
 // 記録の本家のパターンにこの形が入ったら、ずれが起きる形かを調べ直す。
 func unreliableShapes(pattern string, flags int) ([]string, error) {
 	res, err := parsePattern([]rune(pattern), flags)
@@ -16,12 +16,6 @@ func unreliableShapes(pattern string, flags int) ([]string, error) {
 	var found []string
 	visit(res.body, func(n *node) {
 		switch n.op {
-		case opAtomic:
-			found = append(found, "atomic")
-		case opRepeat:
-			if n.rkind == repeatPossessive {
-				found = append(found, "possessive")
-			}
 		case opLiteral, opNotLiteral:
 			if utf16.IsSurrogate(n.r) {
 				found = append(found, "surrogate")
@@ -32,7 +26,7 @@ func unreliableShapes(pattern string, flags int) ([]string, error) {
 					found = append(found, "surrogate")
 				}
 			}
-		case opAny, opAt, opSubpattern, opBranch, opAssert, opAssertNot, opFailure, opGroupRef, opGroupRefExists:
+		case opAny, opAt, opSubpattern, opBranch, opAssert, opAssertNot, opFailure, opGroupRef, opGroupRefExists, opRepeat, opAtomic:
 		}
 	})
 	return found, nil
@@ -40,11 +34,6 @@ func unreliableShapes(pattern string, flags int) ([]string, error) {
 
 func TestUnreliableShapesFindsEachWritingOfTheShape(t *testing.T) {
 	for _, tc := range []struct{ pattern, want string }{
-		{`(?:a?+)?a`, "possessive"},
-		{`a*+`, "possessive"},
-		{`a{1,2}+b`, "possessive"},
-		{`(?>a?)?a`, "atomic"},
-		{`x(?:(?>ab))`, "atomic"},
 		{`あ\ud83d`, "surrogate"},
 		{`[^\ud83d]`, "surrogate"},
 		{`[\ud7ff-\ud800]`, "surrogate"},
