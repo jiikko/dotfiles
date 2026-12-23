@@ -70,7 +70,7 @@ func decompose(in []rune, compat bool) []rune {
 			out = append(out, r)
 		default:
 			if to, ok := table.lookup(r); ok {
-				out = appendRunes(out, to)
+				out = decodeRunes(out, to)
 			} else {
 				out = append(out, r)
 			}

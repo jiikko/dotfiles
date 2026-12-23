@@ -57,7 +57,8 @@ func TestInvalidBytesAreReadOneByteAtATime(t *testing.T) {
 
 // 断片を 2 つずつ並べて繰り返した文字列を、1 字ずつ読む DecodeRuneInString・1 字ずつ書く AppendRune と突き合わせる。
 func TestRunesAndFromRunesMatchOneCharacterAtATime(t *testing.T) {
-	pieces := []string{"", "a", "é", "日", "😀", "\uFFFD", "\xed\xa0\x80", "\xed\xbf\xbf", "\xed\xa0", "\xed", "\xa0", "\xff", "\xe6\x97", "\xf0\x9f\x98"}
+	pieces := []string{"", "a", "\x7f", "\u0080", "é", "\u07ff", "\u0800", "\u0fff", "\u1000", "日", "\ud7ff", "\ue000", "\uffff", "\U00010000", "😀", "\U0010ffff", "\uFFFD",
+		"\xed\xa0\x80", "\xed\xbf\xbf", "\xed\xa0", "\xed", "\xa0", "\xff", "\xe0\x9f\xbf", "\xe6", "\xe6\x97", "\xe6\x97\xc0", "\xe6\xc0\x97", "\xf0\x9f\x98", "\xf0\x8f\xbf\xbf"}
 	for _, a := range pieces {
 		for _, b := range pieces {
 			for _, repeat := range []int{1, 40, 400} {
@@ -80,6 +81,15 @@ func TestRunesAndFromRunesMatchOneCharacterAtATime(t *testing.T) {
 					t.Fatalf("FromRunes(%U を %d 回) が 1 字ずつ書いた形と違う", want[:min(len(want), 9)], repeat)
 				}
 			}
+		}
+	}
+}
+
+// 文字列からは作れない値も、AppendRunes と AppendRune で同じ形になる。
+func TestAppendRunesMatchesAppendRune(t *testing.T) {
+	for _, r := range []rune{-1, 0, 0x7F, 0x80, 0x7FF, 0x800, 0xD7FF, 0xD800, 0xDFFF, 0xE000, 0xFFFF, 0x10000, 0x10FFFF, 0x110000, 0x7FFFFFFF} {
+		if got, want := AppendRunes([]byte("前"), []rune{r, 'a'}), append(AppendRune([]byte("前"), r), 'a'); string(got) != string(want) {
+			t.Errorf("AppendRunes(%#x) = % x、期待 % x", r, got, want)
 		}
 	}
 }

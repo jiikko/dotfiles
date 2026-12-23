@@ -442,7 +442,7 @@ func (p *Pattern) SubFunc(repl func(*Match) string, t Text, count int) (string, 
 }
 
 func (p *Pattern) subn(repl func(*Match) (string, error), t Text, count int) (string, int, error) {
-	var sb strings.Builder
+	out := make([]byte, 0, 3*t.Len())
 	last, n := 0, 0
 	if count >= 0 {
 		err := p.scan(t, 0, NoEnd, func(m *Match) (bool, error) {
@@ -450,10 +450,7 @@ func (p *Pattern) subn(repl func(*Match) (string, error), t Text, count int) (st
 			if err != nil {
 				return false, err
 			}
-			if last < m.spans[0] {
-				sb.WriteString(t.Slice(last, m.spans[0]))
-			}
-			sb.WriteString(s)
+			out = append(pyunicode.AppendRunes(out, t.runes[last:m.spans[0]]), s...)
 			last = m.spans[1]
 			n++
 			return count == 0 || n < count, nil
@@ -462,10 +459,7 @@ func (p *Pattern) subn(repl func(*Match) (string, error), t Text, count int) (st
 			return "", 0, err
 		}
 	}
-	if last < t.Len() {
-		sb.WriteString(t.Slice(last, t.Len()))
-	}
-	return sb.String(), n, nil
+	return string(pyunicode.AppendRunes(out, t.runes[last:])), n, nil
 }
 
 // Split は pattern.split(string, maxsplit)。グループがあればその文字列も間に入る (参加しなかったグループは Set が偽)。

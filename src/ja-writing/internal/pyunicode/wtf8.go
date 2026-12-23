@@ -33,31 +33,52 @@ func AppendRune(b []byte, r rune) []byte {
 	return utf8.AppendRune(b, r)
 }
 
+// AppendRunes は rs の全部を AppendRune と同じ形で b の後ろに足す。
+// 日本語のほとんどを占める 3 バイトの字は、関数を呼ばずに書く (AppendRune を 1 字ずつ呼ぶ形の 2 倍を超えて速い)。
+func AppendRunes(b []byte, rs []rune) []byte {
+	for _, r := range rs {
+		switch {
+		case uint32(r) < utf8.RuneSelf:
+			b = append(b, byte(r))
+		case uint32(r) >= 0x800 && uint32(r) <= 0xFFFF: // サロゲートも同じ 3 バイトの形
+			b = append(b, 0xE0|byte(r>>12), 0x80|byte(r>>6)&0x3F, 0x80|byte(r)&0x3F)
+		default:
+			b = AppendRune(b, r)
+		}
+	}
+	return b
+}
+
 // Runes は s を 1 字ずつの列にする (単独のサロゲートも 1 字)。
 // 列の大きさをバイト数で取ると日本語では 3 倍になり、字数を先に数えると走査が 1 回増えるので、短い文字列は stack に開いてから写す。
 func Runes(s string) []rune {
 	var short [256]rune
 	if len(s) > len(short) {
-		return appendRunes(make([]rune, 0, len(s)), s)
+		return decodeRunes(make([]rune, 0, len(s)), s)
 	}
-	rs := appendRunes(short[:0], s)
+	rs := decodeRunes(short[:0], s)
 	return append(make([]rune, 0, len(rs)), rs...)
 }
 
-// appendRunes は s を 1 字ずつ out に足す (単独のサロゲートも 1 字)。
-// 1 字ずつ DecodeRuneInString で読むと、range で読んで U+FFFD になった所だけ読み直すより遅い。
-func appendRunes(out []rune, s string) []rune {
-	next := 0 // range はサロゲートの 3 バイトを 3 つの U+FFFD に読むので、読み直した字の終わりまで飛ばす
-	for i, r := range s {
-		if i < next {
+// decodeRunes は s を DecodeRuneInString と同じ読み方で 1 字ずつ out に足す。
+// ASCII と 3 バイトの字は、関数を呼ばずに読む (range も DecodeRuneInString も、ASCII の外の字ごとに関数を呼ぶ)。
+func decodeRunes(out []rune, s string) []rune {
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			out = append(out, rune(c))
+			i++
 			continue
 		}
-		if r == utf8.RuneError {
-			var n int
-			r, n = DecodeRuneInString(s[i:])
-			next = i + n
+		// E1〜EF の後ろに 80〜BF が 2 つ続けば、どの組も 1 字 (サロゲートを含む)。E0 は、続く字によっては正しい形ではないので外す
+		if c > 0xE0 && c < 0xF0 && i+2 < len(s) && s[i+1]&0xC0 == 0x80 && s[i+2]&0xC0 == 0x80 {
+			out = append(out, rune(c&0x0F)<<12|rune(s[i+1]&0x3F)<<6|rune(s[i+2]&0x3F))
+			i += 3
+			continue
 		}
+		r, n := DecodeRuneInString(s[i:])
 		out = append(out, r)
+		i += n
 	}
 	return out
 }
@@ -69,10 +90,7 @@ func FromRunes(rs []rune) string {
 	if 3*len(rs) > len(short) {
 		b = make([]byte, 0, 3*len(rs))
 	}
-	for _, r := range rs {
-		b = AppendRune(b, r)
-	}
-	return string(b)
+	return string(AppendRunes(b, rs))
 }
 
 // RuneCount は s の字数 (Python の len(str))。

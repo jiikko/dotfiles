@@ -257,9 +257,7 @@ func (p *parser) str(end int) (string, int, error) {
 		if c != '"' && c != '\\' {
 			return "", 0, p.errAt("Unterminated string starting at", begin)
 		}
-		for _, r := range p.doc[end:next] {
-			out = pyunicode.AppendRune(out, r)
-		}
+		out = pyunicode.AppendRunes(out, p.doc[end:next])
 		next++
 		if c == '"' {
 			return string(out), next, nil
