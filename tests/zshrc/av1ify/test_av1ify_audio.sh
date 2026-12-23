@@ -161,17 +161,29 @@ setopt err_exit
 assert_contains "$output" "aac 96k" "Non-copy high bitrate uses default 96k"
 assert_not_contains "$output" "アップスケール防止" "No upscale prevention message for high bitrate"
 
-# Test 67: 非copyコーデックで極低ビットレート → 最低32kフロア
-printf '\n## Test 67: Non-copy codec very low bitrate - minimum 32k floor\n'
+# Test 67: 非copyコーデックで極低ビットレート → 元の値のまま引き上げない
+printf '\n## Test 67: Non-copy codec very low bitrate - not raised above the source\n'
 TEST_DIR="$TEST_TMP/test67"
 mkdir -p "$TEST_DIR"
 echo "dummy video" > "$TEST_DIR/input.avi"
 cd "$TEST_DIR" || exit 1
 unsetopt err_exit
-# vorbis 16kbps → 32k にフロア
 output=$(MOCK_ACODEC=vorbis MOCK_AUDIO_BITRATE=16000 av1ify "$TEST_DIR/input.avi" 2>&1 || true)
 setopt err_exit
-assert_contains "$output" "aac 32k" "Very low bitrate is floored to 32k"
+assert_contains "$output" "aac 16k" "Very low bitrate stays at the source value"
+assert_file_exists "$TEST_DIR/input-aac16k-enc.mp4" "Output name has the actual bitrate"
+
+# Test 67b: ビットレートが 0 と報告される → 取得不能として扱う
+printf '\n## Test 67b: Non-copy codec with zero bitrate is treated as unknown\n'
+TEST_DIR="$TEST_TMP/test67b"
+mkdir -p "$TEST_DIR"
+echo "dummy video" > "$TEST_DIR/input.avi"
+cd "$TEST_DIR" || exit 1
+unsetopt err_exit
+output=$(MOCK_ACODEC=vorbis MOCK_AUDIO_BITRATE=0 av1ify "$TEST_DIR/input.avi" 2>&1 || true)
+setopt err_exit
+assert_contains "$output" "aac 96k" "Zero bitrate falls back to the target"
+assert_contains "$output" "ビットレート不明" "Zero bitrate is reported as unknown"
 
 # Test 68: 非copyコーデックでビットレート不明 → デフォルトの96kを使用
 printf '\n## Test 68: Non-copy codec unknown bitrate - uses default\n'

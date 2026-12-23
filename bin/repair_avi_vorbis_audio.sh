@@ -13,7 +13,7 @@ Description:
   Repair broken AVI audio streams by:
     1) extracting raw audio payload from AVI
     2) rebuilding a clean Ogg logical stream from valid page serials
-    3) remuxing original video + repaired audio into AVI (MP3 audio)
+    3) remuxing original video + repaired audio into AVI (MP3 96 kbps audio)
     4) running an audio decode smoke test
 
 Notes:
@@ -172,7 +172,7 @@ ffmpeg -hide_banner -y -v warning \
   -i "$CLEAN_OGG" \
   -map 0:v:0 -map 1:a:0 \
   -c:v copy \
-  -c:a libmp3lame -b:a 128k \
+  -c:a libmp3lame -b:a 96k \
   "$OUTPUT"
 
 echo "Running audio decode smoke test..."

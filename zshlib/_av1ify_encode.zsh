@@ -519,7 +519,8 @@ __av1ify_decide_audio_action() {
 }
 
 # 内部補助: AAC ターゲットビットレートをソースビットレートでキャップする
-# (ソース < target なら最低 32k 〜 ソース値、ソース ≥ target もしくは取得不能なら desired のまま)
+# (ソース < target ならソース値、ソース ≥ target もしくは取得不能なら desired のまま)
+# 下限を設けない。元がそれより低いときに引き上げになる (.claude/rules/no-upscale-in-converters.md)。
 # 引数: $1=in (ffprobe 用), $2=desired (例: "96k")
 # 出力: __AV1IFY_R_AAC_BITRATE = キャップ後の値
 #       __AV1IFY_R_AAC_SRC_BPS = 取得できたソースビットレート (取得失敗なら空)
@@ -533,6 +534,8 @@ __av1ify_cap_aac_bitrate() {
   local src_abitrate
   src_abitrate=$(__ff_stream_field "$in" a:0 stream=bit_rate)
   [[ -z "$src_abitrate" || ! "$src_abitrate" =~ ^[0-9]+$ ]] && return 0
+  # 1 kbps 未満は音声の値としてありえないので取得不能とみなす (-b:a 0k を渡さない)
+  (( src_abitrate < 1000 )) && return 0
   __AV1IFY_R_AAC_SRC_BPS="$src_abitrate"
 
   __av1ify_bitrate_to_bps "$desired"
@@ -540,7 +543,6 @@ __av1ify_cap_aac_bitrate() {
   [[ -z "$target_bps" ]] && return 0
   if (( src_abitrate < target_bps )); then
     local capped_kbps=$(( src_abitrate / 1000 ))
-    (( capped_kbps < 32 )) && capped_kbps=32
     __AV1IFY_R_AAC_BITRATE="${capped_kbps}k"
     __AV1IFY_R_AAC_CAPPED=1
   fi
