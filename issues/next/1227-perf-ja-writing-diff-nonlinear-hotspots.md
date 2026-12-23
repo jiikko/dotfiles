@@ -1,1 +1,0 @@
-../1227-perf-ja-writing-diff-nonlinear-hotspots.md

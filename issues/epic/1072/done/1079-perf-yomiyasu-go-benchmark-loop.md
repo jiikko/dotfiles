@@ -111,7 +111,7 @@ diff と check は 0.15〜0.84 で Go が速い。絶対の時間が長いのは
   - 最も長い check-pair-256k を見るため、diff を in-process で測る `diff/diff_bench_test.go` の `BenchmarkDiffPair` を足した (check は diff と lint を子のプロセスとして起こすので、
     check を in-process で測っても子の分は見えない)。diff-pair-256k は 1 回で 1.1 GB を割り当て、`runtime.madvise` 17%・GC 10%。
     関数では `meaningRisks` (累積 19%。10 個ほどの検出に 2〜5% ずつ散る)・照合の `pyre.(*Pattern).run` (30%。呼び出し元は 10 か所以上に散る)
-  - GOGC を 100 / 200 / 400 / off にしても diff-pair-256k は 1.13〜1.20 秒で揺れの内。off は常駐のメモリが 100 MB → 1.1 GB になる → 採らない
+  - GOGC を 100 / 200 / 400 / off にしても diff-pair-256k は 1.13〜1.20 秒で揺れの内。off は常駐のメモリが 100 MB → 1.1 GB になる → 採らない (→ 1227 で、ほかの費用が半分以下になった後に測り直し、最初の GC だけを遅らせる形を採った)
   - regexp2 の照合ごとの `newMatch` (110 MB) は、見つけた Match を呼び出し側へ渡す API の形から来る。使い回すには API を変えることになり、写しを上流から大きく離すので採らない
   - 試した直し: `diff/numbers.go` の `kanjiBeforeOK`・`kanjiExcludedRepl`・`kanaNumberOK` が、候補ごとに文書全体の rune の並びを文字列に直して Text を作り直していた
     (`runesText(text)`。文字列が毎回新しいので NewText の使い回しも当たらない)。並びと Text を組で渡す形にすると、in-process で割り当て 1.09 GB → 1.00 GB・所要 3% 減。
