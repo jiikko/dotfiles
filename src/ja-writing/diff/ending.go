@@ -309,6 +309,8 @@ func endingChangesFromUnits(ou, ru []EndingUnit) []EndingChange {
 	}
 	// atLeast[ch][t] は、字 ch を t+1 回以上含む元の文の番号の一覧 (番号の順)
 	var atLeast map[rune][][]int
+	// 書き直した文ごとに 0 へ戻して使い回す。map にしない: 「。」や「の」はほとんどの文にあり、足す回数が文の数の 2 乗に近いので、map では数えて番号の順に並べ直す手間が、似かたの計算より重い
+	overlaps := make([]int, len(items))
 	type result struct {
 		best  *EndingUnit
 		score float64
@@ -342,7 +344,7 @@ func endingChangesFromUnits(ou, ru []EndingUnit) []EndingChange {
 					}
 				}
 				// overlaps[i] は、字ごとの min(この文の数, 元の文 i の数) の和 (字の多重集合の重なり。ratio の上限に使う)
-				overlaps := map[int]int{}
+				clear(overlaps)
 				for ch, n := range runeCounts(rewrite) {
 					levels := atLeast[ch]
 					for t := range min(n, len(levels)) {
@@ -352,22 +354,19 @@ func endingChangesFromUnits(ou, ru []EndingUnit) []EndingChange {
 					}
 				}
 				rewriteLen := len(rewrite)
-				// 共通の字が 1 つもない元の文は、overlap_bound が 0 で下の条件に届かないので見なくても同じ。残りは番号の順に見る
-				for _, i := range sortedKeys(overlaps) {
+				for i, overlap := range overlaps {
+					// 共通の字が 1 つもない元の文は、似かたの上限が 0 で下の条件に届かないので見なくても同じ
+					if overlap == 0 {
+						continue
+					}
 					it := items[i]
 					length := len(it.runes)
 					total := length + rewriteLen
-					lengthBound := 1.0
-					if total != 0 {
-						lengthBound = 2.0 * float64(min(length, rewriteLen)) / float64(total)
-					}
+					lengthBound := 2.0 * float64(min(length, rewriteLen)) / float64(total)
 					if lengthBound < endingMinScore || lengthBound <= score {
 						continue
 					}
-					overlapBound := 1.0
-					if total != 0 {
-						overlapBound = 2.0 * float64(overlaps[i]) / float64(total)
-					}
+					overlapBound := 2.0 * float64(overlap) / float64(total)
 					if overlapBound < endingMinScore || overlapBound <= score {
 						continue
 					}
