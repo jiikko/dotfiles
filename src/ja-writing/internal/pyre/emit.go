@@ -242,7 +242,7 @@ func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
 		return e.repeatUnrolled(b, n, flags)
 	}
 	if n.rkind == repeatPossessive {
-		b.WriteString("(?>(?>") // Python は 1 周ごとに取り戻さない。中の原子団が無いと、regexp2 は m 回に足りないときに前の周の長さを変えて当てる
+		b.WriteString("(?>(?>") // Python は 1 周ごとに取り戻さない。内側の (?> が無いと、regexp2 は m 回に足りないときに前の周の長さを変えて当てる
 	}
 	if err := e.atom(b, n.sub, flags); err != nil {
 		return err
