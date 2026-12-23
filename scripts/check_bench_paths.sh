@@ -15,7 +15,7 @@
 #   - vendor/ と src/ の中からの参照 (Go の module は replace で見る)
 #   - repo の root の 1 語だけのファイルのうち、`_` で始まらないもの (setup.sh は見る)
 #   - workflow の paths の flow の形 (`paths: [a, b]`)
-# 出力する文や、key を押したときだけ起こす別名の中のパスも参照に数える (所要に関わらないなら EXEMPT に理由を書く)。行末のコメントは数えない
+# 出力する文や、repo の外の置き場 (~/.local・brew・GOPATH 以外) にある同名の道具、key を押したときだけ起こす別名の中のパスも参照に数える (所要に関わらないなら EXEMPT に理由を書く)。行末のコメントは数えない
 #
 # 使い方: scripts/check_bench_paths.sh [--root <repo>]   (--root はテスト用)
 # rc: 0 覆われている / 1 漏れがある・対象が 0 件・python3 が無い / 2 使い方の誤り

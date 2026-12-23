@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   issue-state:
-    # この workflow だけ ubuntu で回す (ユーザー決定 2026-12-23。issue 1225): macOS の runner は付くまで待つことがあり、
+    # この workflow だけ ubuntu で回す: macOS の runner は付くまで待つことがあり、
     # issues/ だけの push が多い。見るのは md とリンクだけなので platform に依らない。macOS では githooks/pre-push と tests.yml が同じ検査を回す。
     # `ubuntu-latest` にしない (ラベルの移動で、変更と無関係に道具のバージョンが変わる)
     runs-on: ubuntu-24.04

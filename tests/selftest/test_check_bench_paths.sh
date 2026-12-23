@@ -28,6 +28,8 @@ mkdir -p "$BASE"
 ) | tar -x -C "$BASE" || { echo "✗ 写しを作れない"; exit 1; }
 { git -C "$BASE" init -q && git -C "$BASE" add -A -f; } || { echo "✗ 写しの repo を作れない"; exit 1; }
 
+TREE=$(git -C "$BASE" write-tree) || { echo "✗ 写しの木を控えられない"; exit 1; }
+
 WF=.github/workflows/bench.yml
 RULE=.claude/rules/bench-watch-after-push.md
 # edit <ファイル> <awk の引数...>: awk の出力でファイルを置き換える
@@ -41,6 +43,7 @@ drop() { edit "$WF" -v want="- $1" 'index($0, want) == 0'; }
 # shellcheck disable=SC2016 # awk の本文
 pr_drop() { edit "$WF" -v want="- $1" '/^  pull_request:/ { pr = 1 } !(pr && index($0, want))'; }
 add_line() { printf '%s\n' "$2" >> "$1"; }
+add_file() { printf '%s\n' "$2" > "$1" && git add -N -f "$1"; }
 swap() { edit "$1" -v a="$2" -v b="$3" '{ i = index($0, a); if (i) $0 = substr($0, 1, i - 1) b substr($0, i + length(a)); print }'; }
 
 # run <名前> <期待の rc> <出力に含む文字列> <崩すコマンド...>
@@ -56,7 +59,7 @@ run() {
     ng "$name: rc=$rc (期待 $want)、[$text] を含まない。出力:"
     printf '%s\n' "$out" | sed 's/^/      /'
   fi
-  git -C "$BASE" checkout -q -- .
+  git -C "$BASE" read-tree "$TREE" && git -C "$BASE" checkout -q -- . && git -C "$BASE" clean -qfdx || ng "$name: 写しを戻せない"
 }
 
 run intact 0 "✓ Bench の paths" true
@@ -75,6 +78,13 @@ run nested-missing 1 "scripts/tmux_server_watchdog.sh が参照する bin/lib/ui
   run sibling-dirname 1 "bin/tmux-toast が参照する bin/lockman が paths に無い" add_line bin/tmux-toast '"$(dirname "$0")/lockman" x'
   run sibling-expansion 1 "bin/tmux-toast が参照する bin/lockman が paths に無い" add_line bin/tmux-toast '"${BASH_SOURCE[0]%/*}/lockman" x'
   run braced-root 1 "_tmux.conf が参照する bin/land が paths に無い" add_line _tmux.conf "run-shell '\${DOTFILES_DIR:-\$HOME/dotfiles}/bin/land'"
+  run quoted-root 1 "_zshrc が参照する bin/land が paths に無い" add_line _zshrc '"$ROOT_DIR"/bin/land'
+  run lua-concat 1 "nvim/lua/dotfiles/basic.lua が参照する bin/land が paths に無い" add_line nvim/lua/dotfiles/basic.lua 'vim.fn.system(root .. "/bin/land")'
+  run awk-ref 1 "scripts/lib/tmux_x.awk が参照する scripts/issue_done.sh が paths に無い" add_file scripts/lib/tmux_x.awk 'BEGIN { system("scripts/issue_done.sh") }'
+  run hash-in-quotes 1 "_zshrc が参照する bin/land が paths に無い" add_line _zshrc 'print "a # b"; source $HOME/dotfiles/bin/land'
+  run dot-slash 1 "bin/tmux-toast が参照する bin/lockman が paths に無い" add_line bin/tmux-toast 'cd "$HERE" && ./lockman'
+  run outside 0 "✓ Bench の paths" add_line _zshrc 'a="$(brew --prefix)/bin/tmux" b="${HOMEBREW_PREFIX}/bin/tmux" c="$HOME/.local/bin/tmux" d=~/src/x/docs/README.md e=https://github.com/x/y/docs/README.md f=$GOPATH/bin/gopls'
+  run tight-comment 0 "✓ Bench の paths" add_line _zshrc 'alias x=y #bin/land'
   run system-path 0 "✓ Bench の paths" add_line _zshrc 'alias tm=/opt/homebrew/bin/tmux sw="/usr/bin/swift" t2=$HOMEBREW_PREFIX/bin/tmux'
   run trailing-comment 0 "✓ Bench の paths" add_line _zshrc 'setopt no_beep # 理由は scripts/issue_done.sh を見る'
   run comment-ref 0 "✓ Bench の paths" add_line _zshrc '# bin/land を呼ばない'
@@ -83,6 +93,7 @@ run new-replace 1 "足す項目: src/slack-bbs/**" add_line src/glogx/go.mod 're
 run stale-exempt 1 "例外の bin/mp3toaac は" swap _zshrc /bin/mp3toaac /bin/none
 run rule-wider 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' '"README.md"'
 run rule-single-quote 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' "'README.md'"
+run rule-no-quote 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' README.md
 run rule-unreadable 1 "読めない項目がある" swap "$RULE" '"_zshrc"' '"_zshrc'
 run triggers-differ 1 "push と pull_request の paths が違う: _tmux.conf" pr_drop _tmux.conf
 

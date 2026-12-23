@@ -35,7 +35,12 @@ EXEMPT = {
 
 # 行の中のパスらしい語。`$HOME/dotfiles/bin/x` は HOME から、`${DIR}/bin/x` は /bin から始まる
 TOKEN = re.compile(r"/?[\w.@+-]+(?:/[\w.@+-]+)*")
-SYSTEM = re.compile(r"/(?:opt|usr|bin|sbin|etc|var|tmp|private|dev|System|Library|Applications)(?:/|$)")
+# /bin は入れない: `"$ROOT_DIR"/bin/x` の語も /bin から始まり、区別できない (本物の /bin/sh などと同名のファイルは repo に無い)
+SYSTEM = re.compile(r"/(?:opt|usr|sbin|etc|var|tmp|private|dev|System|Library|Applications)(?:/|$)")
+# 語の直前がこの形なら、repo の外の置き場 (`${HOMEBREW_PREFIX}/bin/tmux`・`$(brew --prefix)/bin/tmux`)
+OUTSIDE = re.compile(r"""(?:\$\{?\w*(?:brew|gopath)\w*\}?|\$\([^()]*brew --prefix[^()]*\)|:/)["']?$""", re.I)
+OUTSIDE_VAR = re.compile(r"\w*(?:brew|gopath)\w*$", re.I)
+HOME = re.compile(r"""(?:~|\$HOME|\$\{HOME\})["']?$""")
 CODE = (".sh", ".zsh", ".conf", ".lua", ".awk")
 
 
@@ -45,11 +50,13 @@ def is_code(path, text):
 
 
 def strip_comment(path, line):
-    """行全体か行末のコメントを落とす。tmux の `#{` `#[` は後ろに空白が無いので残る。"""
-    mark = "--" if path.endswith(".lua") else "#"
-    if line.lstrip().startswith(mark):
-        return ""
-    return re.sub(r"\s%s\s.*$" % mark, "", line)
+    """行全体か行末のコメントを落とす。引用符が閉じていない所の印と、tmux の書式 (`#{` `#[` `#(`) は残す。"""
+    mark = "--" if path.endswith(".lua") else r"#(?![{\[(])"
+    for m in re.finditer(r"(?:^|\s)" + mark, line):
+        head = line[:m.start()]
+        if head.count('"') % 2 == 0 and head.count("'") % 2 == 0:
+            return head
+    return line
 
 
 def refs(path, text, tracked, dirs):
@@ -68,13 +75,20 @@ def refs(path, text, tracked, dirs):
         line = strip_comment(path, line)
         for m in TOKEN.finditer(line):
             tok, before = m.group(0), line[:m.start()][-1:]
-            after_var = tok.startswith("/") and before in tuple("})\"'")
+            after_var = tok.startswith("/") and before in tuple("})\"'`")
             parts = tok.strip("/").split("/")
+            if OUTSIDE.search(line[:m.start()]) or before in ("$", "{") and OUTSIDE_VAR.match(parts[0]):
+                continue
+            in_home = before in ("$", "{") and parts[0] == "HOME" and parts.pop(0)
+            if (in_home or tok.startswith("/") and HOME.search(line[:m.start()])) and parts[:1] != ["dotfiles"]:
+                continue
             # repo の bin/ には tmux・swift など同名の shim がある。実体の絶対パスを shim への参照と読まない
-            if SYSTEM.match(tok) and before not in ("}", ")") or before in ("$", "{") and "brew" in parts[0].lower():
+            if SYSTEM.match(tok) and before not in ("}", ")"):
                 continue
             # 置き場の変数からの相対 (`$SCRIPT_DIR/lib/x.sh`・`${0%/*}/x`)
             if after_var:
+                add(os.path.join(here, *parts), near=True)
+            elif parts[0] == ".":
                 add(os.path.join(here, *parts), near=True)
             elif len(parts) > 1 and before in ("$", "{"):
                 add(os.path.join(here, *parts[1:]), near=True)
