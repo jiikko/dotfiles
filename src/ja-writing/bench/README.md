@@ -56,6 +56,11 @@ bench/pybench.sh -n 5 -g before=<dir>/jw-before -g after=<dir>/jw-after <入力�
   そこで 1 回目だけのプロファイルを、プロセスを分けて集める (`-test.benchtime 1x` を何回も打ち、`go tool pprof` に全部を渡す)
 - diff と check の内訳は `diff/diff_bench_test.go` の `BenchmarkDiffPair` (`JA_WRITING_BENCH_BEFORE` と `JA_WRITING_BENCH_AFTER` に組の入力を渡す)。
   check は diff と lint を子のプロセスとして起こすので、check を in-process で測っても子の分は見えない。check の所要の大半は diff なので、こちらで見る
+- 🚨 macOS では、直す所を pprof の CPU の割合で選ばない (issue 1227)。標本を取る信号 (SIGPROF) がシステムコールの直後に届きやすく、
+  `runtime.madvise` が lint の 74%・diff の 61% に見えた (実際の所要は 1 回 0.12 µs)。上の 2 つのベンチを `go test -c` で組んで長く回し、
+  そのプロセスの stack を外から `sample <pid> 20` で読む。確保の量 (`-memprofile`) はこの偏りを受けない
+- 所要の揺れ (1〜4%) より小さい差は、1 回の実行の命令数と cycle (`/usr/bin/time -l` の instructions retired と cycles elapsed) で比べる。前後のバイナリは交互に流す。
+  同じコードを別々にビルドした 2 つの差は、命令数 0.2%・cycle 2.1% だった (2026-12-23、Apple M3 Max)
 
 ## 実際の文書で答えの一致と所要を比べる (`docbench.py`)
 
