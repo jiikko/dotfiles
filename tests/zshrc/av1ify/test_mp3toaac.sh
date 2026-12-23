@@ -207,13 +207,14 @@ if os.environ.get("MARK_SOURCE_ATTACHED_PIC") == "1" and Path(sys.argv[-1]).name
     for stream in data.get("streams", []):
         if stream.get("codec_type") == "video":
             stream.setdefault("disposition", {})["attached_pic"] = 1
-if Path(sys.argv[-1]).name.startswith(".duration-mismatch."):
+if Path(sys.argv[-1]).name.startswith(".duration-"):
+    shift = float(os.environ.get("DURATION_SHIFT", "0.25"))
     for stream in data.get("streams", []):
         if stream.get("duration") not in (None, "N/A"):
-            stream["duration"] = str(float(stream["duration"]) + 0.25)
+            stream["duration"] = str(float(stream["duration"]) + shift)
     duration = data.get("format", {}).get("duration")
     if duration not in (None, "N/A"):
-        data["format"]["duration"] = str(float(duration) + 0.25)
+        data["format"]["duration"] = str(float(duration) + shift)
 print(json.dumps(data))
 PY
 chmod +x "$mock_probe_bin/ffprobe"
@@ -236,6 +237,15 @@ check_contains "$duration_log" "durationが変わりました" "duration error i
 check_no_file "$duration_output" "duration mismatch is not published"
 leftover_count="$(find "$TEST_TMP" -name '.duration-mismatch.*.mp4' -type f | wc -l | tr -d ' ')"
 check_eq "$leftover_count" "0" "temporary output is removed after duration failure"
+
+printf '\n## Duration tolerance is 0.01 seconds\n'
+for case in "0.005:0:accepted" "0.02:1:rejected"; do
+  shift_seconds="${case%%:*}"; rest="${case#*:}"
+  rc=0
+  PATH="$mock_probe_bin:$PATH" REAL_FFPROBE="$real_ffprobe" DURATION_SHIFT="$shift_seconds" \
+    "$TOOL" "$source" --output "$TEST_TMP/duration-shift-$shift_seconds.mp4" >/dev/null 2>&1 || rc=$?
+  check_eq "$rc" "${rest%%:*}" "a $shift_seconds second difference is ${rest#*:}"
+done
 
 printf '\n## Decode failure is rejected and temporary output is removed\n'
 mock_ffmpeg_bin="$TEST_TMP/mock-ffmpeg-bin"

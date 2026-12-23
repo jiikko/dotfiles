@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Any
 
 
-DURATION_TOLERANCE_SECONDS = 0.001
+# 0.001 秒に縮めない。元の MP3 トラックにパケットの時刻の飛びがあると、AAC への変換で詰まり、音が欠けていなくても
+# 長さが変わる (実測: 24 kHz の音声で 117 サンプル = 0.004875 秒)。
+DURATION_TOLERANCE_SECONDS = 0.01
 TARGET_AUDIO_BITRATE = 96_000
 TARGET_AUDIO_BITRATE_LABEL = f"{TARGET_AUDIO_BITRATE // 1000}k"
 BITRATE_RELATIVE_TOLERANCE = 0.10
