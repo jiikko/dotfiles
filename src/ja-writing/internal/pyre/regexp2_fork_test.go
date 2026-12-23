@@ -279,6 +279,9 @@ func TestRegexp2RewritesKeepMatches(t *testing.T) {
 		{`[ab][cd]|[^a]x|[^a]b`, "ac", []int{0, 2}},
 		{`[^😀]b|[^😀]c|d[ef]`, "😁b", []int{0, 2}},
 		{`[^\uffff]b|[^\uffff]c|d[ef]`, "😀b", []int{0, 2}},
+		// 9. まとめると、1 つの範囲だけ抜く形になる集合
+		{`版(?:[^、a]|[^、b]|[あい])`, "版あ", []int{0, 2}},
+		{`(?:[^、a]|[^、b]|あ)版`, "あ版", []int{0, 2}},
 	} {
 		m, err := MustCompile(c.pattern, 0).Search(NewText(c.text), 0, NoEnd)
 		if err != nil || m == nil || !slices.Equal(m.spans[:2], c.want) {

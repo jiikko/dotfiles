@@ -1357,6 +1357,7 @@ func (n *RegexNode) reduceSingleLetterAndNestedAlternations() {
 
 				prev.T = NtSet
 				prev.Set = prevCharClass
+				lastNodeCannotMerge = !prevCharClass.IsMergeable() // まとめた集合が否定の形に変わることがある。そこへ足すと、足した字が抜く字になる
 				if prev.Options&IgnoreCase != 0 {
 					prev.Options &= ^IgnoreCase
 				}
