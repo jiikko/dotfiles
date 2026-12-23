@@ -728,10 +728,12 @@ urec() {
 wcommit() { git -C "$work/$1/wt" add -A && git -C "$work/$1/wt" commit -qm "$2"; } # wcommit <name> <message>
 setup vu_ok
 ln -s a.txt "$work/vu_ok/wt/link"
+mkdir -p "$work/vu_ok/wt/issues"
+printf 'i\n' >"$work/vu_ok/wt/issues/1-x.md"
 wcommit vu_ok link
 urec vu_ok mine.txt link
 land_raw vu_ok
-expect_rc "変えたファイルが全部 make test-unit で緑なら通る" vu_ok 0
+expect_rc "文書以外の変えたファイルが全部 make test-unit で緑なら通る (文書の記録は要らない)" vu_ok 0
 grep -q '検査済み: 分岐点からの差の、文書以外のファイルが全部' "$work/vu_ok.log" || fail "ファイルごとの記録: 理由を出していない"
 # 緑の後に編集したファイルは、中身が違うので当たらない。止まるときは、足りないファイルを並べたコマンドを出す
 setup vu_edit
