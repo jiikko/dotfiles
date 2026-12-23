@@ -1,7 +1,5 @@
 # 1202 (feat): cleanup-tmp-dir で dotfiles 以外の repo の tmp/ を clean_tmp.sh で片付ける手順を入れる
 
-> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-23〜）
-
 起票日: 2026-12-22
 
 ## 概要
@@ -81,6 +79,7 @@ AskUserQuestion の選択肢が 4 つまでなので repo が多いときの選�
   `gh` が cwd の repo を見ること・`issues/` と PR の番号の別・移し先の名前の衝突を直した
   - 却下: 「既知の全 checkout を探す」は、範囲が決まらず走査が終わらない。見た checkout のパスを見せて、漏れをユーザーが指せる形にした。
     「確認を打ち切る条件が無い」は、確かめきれないものを残すと既に決めている。「grader が緩い」は、状態を見ると述べたかだけを見るケースなので直さない
+  - 直した差分への 2 周目の却下: 「対象の checkout の未 push の commit も調べる」は、見るのが `tmp/` の中の patch で、commit は repo の `.git` に残り `tmp/` を片付けても消えない
 - 案 A〜C は多数の repo をまとめて日数で片付ける話として残す (まだ決めていない)
 
 ## 進捗

@@ -1,1 +1,0 @@
-../1202-feat-cleanup-tmp-dir-other-repo-tmp-via-clean-tmp-sh.md
