@@ -10,27 +10,27 @@ import (
 )
 
 var (
-	tagName       = mustRegexp(`</?[A-Za-z][A-Za-z0-9-]*`)
-	attributeName = mustRegexp(`[A-Za-z_:][A-Za-z0-9_.:-]*`)
-	autolink      = mustRegexp("<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\\x00-\\x20]*|" +
-		"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]" +
-		`(?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?` +
-		`(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>)`)
-	bareURL        = mustRegexp(`(?:https?://|www\.)[^\s<>]+`)
-	blankTitleLine = mustRegexp(`(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)`)
-	inlineEvents   = mustRegexp("[\\\\`<\\[\\]hw]")
-	backtickRun    = mustRegexp("`+")
-	urlDomainSplit = mustRegexp(`[/?:#]`)
-	domainSegment  = mustRegexp(`[A-Za-z0-9_-]+`)
+	tagName       = pyre.NewLazy(`</?[A-Za-z][A-Za-z0-9-]*`, 0)
+	attributeName = pyre.NewLazy(`[A-Za-z_:][A-Za-z0-9_.:-]*`, 0)
+	autolink      = pyre.NewLazy("<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\\x00-\\x20]*|"+
+		"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]"+
+		`(?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`+
+		`(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>)`, 0)
+	bareURL        = pyre.NewLazy(`(?:https?://|www\.)[^\s<>]+`, 0)
+	blankTitleLine = pyre.NewLazy(`(?:\r\n|\r|\n)[ \t]*(?:\r\n|\r|\n)`, 0)
+	inlineEvents   = pyre.NewLazy("[\\\\`<\\[\\]hw]", 0)
+	backtickRun    = pyre.NewLazy("`+", 0)
+	urlDomainSplit = pyre.NewLazy(`[/?:#]`, 0)
+	domainSegment  = pyre.NewLazy(`[A-Za-z0-9_-]+`, 0)
 )
 
 // terminatorTokens は _terminator_positions が位置を持つ終わりの印 (本家と同じ 4 つ)。
 var terminatorTokens = []string{"-->", "?>", "]]>", ">"}
 
-var terminatorPatterns = func() map[string]*pyre.Pattern {
-	m := map[string]*pyre.Pattern{}
+var terminatorPatterns = func() map[string]*pyre.Lazy {
+	m := map[string]*pyre.Lazy{}
 	for _, tok := range terminatorTokens {
-		m[tok] = mustRegexp(pyre.Escape(tok))
+		m[tok] = pyre.NewLazy(pyre.Escape(tok), 0)
 	}
 	return m
 }()
@@ -100,7 +100,7 @@ func terminatorPositions(s *source) map[string][]int {
 	out := map[string][]int{}
 	for _, tok := range terminatorTokens {
 		positions := []int{}
-		for _, m := range must(terminatorPatterns[tok].Finditer(s.t, 0, pyre.NoEnd)) {
+		for _, m := range must(terminatorPatterns[tok].Get().Finditer(s.t, 0, pyre.NoEnd)) {
 			positions = append(positions, m.Start(0))
 		}
 		out[tok] = positions
@@ -316,7 +316,7 @@ func inlineProtectedSpans(s *source) []Span {
 	n := len(text)
 	byWidth := map[int][][2]int{}
 	startsByWidth := map[int][]int{}
-	for _, m := range must(backtickRun.Finditer(s.t, 0, pyre.NoEnd)) {
+	for _, m := range must(backtickRun.Get().Finditer(s.t, 0, pyre.NoEnd)) {
 		start, end := m.Span(0)
 		byWidth[end-start] = append(byWidth[end-start], [2]int{start, end})
 		startsByWidth[end-start] = append(startsByWidth[end-start], start)
@@ -424,7 +424,7 @@ func inlineProtectedSpans(s *source) []Span {
 // validWWW は www. で始まる裸の URL が GFM の境界と ASCII のドメインの条件を満たすか (本家の valid_www)。matchStart..matchEnd が一致の範囲。
 func validWWW(text []rune, pos, matchStart, matchEnd int) bool {
 	matched := newSource(text[matchStart:matchEnd])
-	domain := must(urlDomainSplit.Split(matched.t, 1))[0].Value
+	domain := must(urlDomainSplit.Get().Split(matched.t, 1))[0].Value
 	segments := strings.Split(domain, ".")
 	if len(segments) < 2 {
 		return false

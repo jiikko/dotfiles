@@ -13,18 +13,18 @@ import (
 )
 
 var (
-	containerMarker = mustRegexp(`(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)`)
-	setext          = mustRegexp(`^ {0,3}(?:=+|-+)[ \t]*$`)
-	thematic        = mustRegexp(`^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`)
-	fenceOpen       = mustRegexp("^ {0,3}(`{3,}|~{3,})(.*)$")
-	atxHeading      = mustRegexp(`^ {0,3}#{1,6}(?:[ \t]+|$)`)
-	physicalBreak   = mustRegexp(`\r\n|\r|\n`)
-	tableDelimiter  = mustRegexp(`[ \t]*:?-+:?[ \t]*`)
-	htmlDeclaration = mustRegexp(`<![A-Z]`)
-	htmlRawStart    = mustRegexp(`<(?:script|pre|style|textarea)(?:[ \t>]|$)`, pyre.IGNORECASE)
-	htmlRawName     = mustRegexp(`<([A-Za-z]+)`)
-	htmlTagStart    = mustRegexp(`</?([A-Za-z][A-Za-z0-9-]*)(?:[ \t/>]|$)`)
-	htmlTagName     = mustRegexp(`</?([A-Za-z][A-Za-z0-9-]*)`)
+	containerMarker = pyre.NewLazy(`(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)`, 0)
+	setext          = pyre.NewLazy(`^ {0,3}(?:=+|-+)[ \t]*$`, 0)
+	thematic        = pyre.NewLazy(`^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`, 0)
+	fenceOpen       = pyre.NewLazy("^ {0,3}(`{3,}|~{3,})(.*)$", 0)
+	atxHeading      = pyre.NewLazy(`^ {0,3}#{1,6}(?:[ \t]+|$)`, 0)
+	physicalBreak   = pyre.NewLazy(`\r\n|\r|\n`, 0)
+	tableDelimiter  = pyre.NewLazy(`[ \t]*:?-+:?[ \t]*`, 0)
+	htmlDeclaration = pyre.NewLazy(`<![A-Z]`, 0)
+	htmlRawStart    = pyre.NewLazy(`<(?:script|pre|style|textarea)(?:[ \t>]|$)`, pyre.IGNORECASE)
+	htmlRawName     = pyre.NewLazy(`<([A-Za-z]+)`, 0)
+	htmlTagStart    = pyre.NewLazy(`</?([A-Za-z][A-Za-z0-9-]*)(?:[ \t/>]|$)`, 0)
+	htmlTagName     = pyre.NewLazy(`</?([A-Za-z][A-Za-z0-9-]*)`, 0)
 )
 
 var htmlBlockTags = func() map[string]bool {
@@ -45,16 +45,16 @@ var htmlBlockTags = func() map[string]bool {
 // 増える量は読んだ量の平方根。常駐して無数の文書を読む使い方を足すなら、そのとき上限を置く。
 var (
 	compiledMu    sync.Mutex
-	compiledCache = map[string]*pyre.Pattern{}
+	compiledCache = map[string]*pyre.Lazy{}
 )
 
-func cachedRegexp(pattern string, flags int) *pyre.Pattern {
+func cachedRegexp(pattern string, flags int) *pyre.Lazy {
 	key := strconv.Itoa(flags) + ":" + pattern
 	compiledMu.Lock()
 	defer compiledMu.Unlock()
 	p, ok := compiledCache[key]
 	if !ok {
-		p = mustRegexp(pattern, flags)
+		p = pyre.NewLazy(pattern, flags)
 		compiledCache[key] = p
 	}
 	return p
@@ -217,7 +217,7 @@ type physicalRow struct {
 func physicalLines(text []rune, t pyre.Text) []physicalRow {
 	var rows []physicalRow
 	start := 0
-	for _, m := range must(physicalBreak.Finditer(t, 0, pyre.NoEnd)) {
+	for _, m := range must(physicalBreak.Get().Finditer(t, 0, pyre.NoEnd)) {
 		s, e := m.Span(0)
 		rows = append(rows, physicalRow{start, text[start:s], text[s:e]})
 		start = e

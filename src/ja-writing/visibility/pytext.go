@@ -97,14 +97,6 @@ func commaInt(n int) string {
 
 // 正規表現は本家と同じパターン・同じフラグで internal/pyre を通す。pyre の照合は時間の上限を付けないので、失敗するのは内部の矛盾だけで、そのときは panic にする。
 
-func mustRegexp(pattern string, flags ...int) *pyre.Pattern {
-	f := 0
-	for _, x := range flags {
-		f |= x
-	}
-	return pyre.MustCompile(pattern, f)
-}
-
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(fmt.Errorf("visibility: 正規表現の照合に失敗しました: %w", err))
@@ -112,16 +104,16 @@ func must[T any](v T, err error) T {
 	return v
 }
 
-func matchAt(p *pyre.Pattern, t pyre.Text, pos int) *pyre.Match {
-	return must(p.Match(t, pos, pyre.NoEnd))
+func matchAt(l *pyre.Lazy, t pyre.Text, pos int) *pyre.Match {
+	return must(l.Get().Match(t, pos, pyre.NoEnd))
 }
 
-func searchFrom(p *pyre.Pattern, t pyre.Text, pos int) *pyre.Match {
-	return must(p.Search(t, pos, pyre.NoEnd))
+func searchFrom(l *pyre.Lazy, t pyre.Text, pos int) *pyre.Match {
+	return must(l.Get().Search(t, pos, pyre.NoEnd))
 }
 
-func fullMatches(p *pyre.Pattern, r []rune) bool {
-	return must(p.FullMatch(pyre.NewText(str(r)), 0, pyre.NoEnd)) != nil
+func fullMatches(l *pyre.Lazy, r []rune) bool {
+	return must(l.Get().FullMatch(pyre.NewText(str(r)), 0, pyre.NoEnd)) != nil
 }
 
 // stripPy は s.strip()。
