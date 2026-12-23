@@ -81,19 +81,19 @@ func (d *document) proseVisibleText(lineNo int) string {
 // 開きの字ごとの山を持ち、閉じの字が出たら同じ種類の最後の開きと対にする。対にならない開き・閉じはそのまま。
 func maskQuotedSegments(text string) string {
 	rs := pyunicode.Runes(text)
-	closing := map[rune]rune{'「': '」', '『': '』', '[': ']'}
-	stacks := map[rune][]int{}
 	changes := make([]int, len(rs)+1)
 	hasPair := false
-	for index, char := range rs {
-		if closer, ok := closing[char]; ok {
-			stacks[closer] = append(stacks[closer], index)
-		} else if stack := stacks[char]; len(stack) > 0 {
-			start := stack[len(stack)-1]
-			stacks[char] = stack[:len(stack)-1]
-			changes[start]++
-			changes[index+1]--
-			hasPair = true
+	for _, pair := range [][2]rune{{'「', '」'}, {'『', '』'}, {'[', ']'}} {
+		var stack []int
+		for index, char := range rs {
+			if char == pair[0] {
+				stack = append(stack, index)
+			} else if n := len(stack); char == pair[1] && n > 0 {
+				changes[stack[n-1]]++
+				changes[index+1]--
+				stack = stack[:n-1]
+				hasPair = true
+			}
 		}
 	}
 	if !hasPair {
@@ -296,7 +296,7 @@ func (d *document) rule9Context() map[int][]contextSentence {
 		var records []record
 		for _, row := range block.Lines {
 			contexts[row.Line] = []contextSentence{}
-			for _, sentence := range splitAfterMarks(visibleLines[row.Line], "。！？!?") {
+			for _, sentence := range splitAfterMarks(visibleLines[row.Line]) {
 				if pystr.Strip(sentence) != "" {
 					records = append(records, record{row.Line, pystr.Strip(sentence)})
 				}
@@ -318,13 +318,14 @@ func stripEmphasisMarks(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "__", ""), "*", "")
 }
 
-// splitAfterMarks は本家の _LINE_SENTENCE_BREAK.split (マークの直後で切る。空の一致で切るので、末尾がマークなら最後に空の要素が出る)。
-func splitAfterMarks(s, marks string) []string {
+// splitAfterMarks は本家の _LINE_SENTENCE_BREAK.split (「。！？!?」の直後で切る。空の一致で切るので、末尾がマークなら最後に空の要素が出る)。
+func splitAfterMarks(s string) []string {
 	rs := pyunicode.Runes(s)
 	var pieces []string
 	start := 0
 	for i := 1; i <= len(rs); i++ {
-		if strings.ContainsRune(marks, rs[i-1]) {
+		switch rs[i-1] {
+		case '。', '！', '？', '!', '?':
 			pieces = append(pieces, pyunicode.FromRunes(rs[start:i]))
 			start = i
 		}
@@ -335,13 +336,23 @@ func splitAfterMarks(s, marks string) []string {
 // v220ScanText は本家の _v220_scan_text。新しい語の規則が見る行の文字。見える文字から、カギ括弧と引用符の中、英数字の識別子を空白にする。
 func (d *document) v220ScanText(lineNo int) string {
 	visible := stripEmphasisMarks(d.proseVisibleText(lineNo))
-	if strings.ContainsAny(visible, "「『[") {
+	if containsAnyRune(visible, "「『[") {
 		visible = maskQuotedSegments(visible)
 	}
-	if strings.ContainsAny(visible, "“\"‘") {
+	if containsAnyRune(visible, "“\"‘") {
 		visible = blankMatches(v220Quotes, visible)
 	}
 	return blankMatches(v220Identifier, visible)
+}
+
+// containsAnyRune は text に chars のどれかの字があるか。行や文書に数個の字があるかを見るのに、strings.ContainsAny は text の字ごとに chars を探すので遅い。
+func containsAnyRune(text, chars string) bool {
+	for _, c := range chars {
+		if strings.ContainsRune(text, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // blankMatches は re.sub(lambda m: " " * len(m.group()), text) (一致を同じ長さの空白にする)。

@@ -112,7 +112,7 @@ func maskRouteDashes(text string) string {
 
 // dashFinding は本家の _dash_finding。ダッシュの装飾を 1 行に 1 件指摘する (図・区切り線・出典の行は散文ではないので出さない)。
 func dashFinding(text string, lineNo int, snippet string) (finding, bool) {
-	if !strings.ContainsAny(text, dashChars) {
+	if !containsAnyRune(text, dashChars) {
 		return finding{}, false
 	}
 	if isDashAttribution(text) {
@@ -124,7 +124,7 @@ func dashFinding(text string, lineNo int, snippet string) (finding, bool) {
 	}
 	text = pystr.Strip(maskRouteDashes(maskQuotedSegments(linked)))
 	rest := pystr.StripChars(text, dashChars+" \u3000")
-	if !strings.ContainsAny(text, dashChars) || mustSearch(diagramChars, text) || rest == "" {
+	if !containsAnyRune(text, dashChars) || mustSearch(diagramChars, text) || rest == "" {
 		return finding{}, false
 	}
 	// 「――◆――」のように記号だけを挟んだ区切り線や、出典表記の行は散文ではない。

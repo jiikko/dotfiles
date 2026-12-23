@@ -84,25 +84,23 @@ const (
 	negationStackedMessage  = "否定を重ねてから言い切る構文（「AでもBでもない。Cだ。」「Aじゃない、Bです。」）が検出されました。否定している内容を誰も主張していないなら、言い切る文だけにしてください。読み手の思い込みを正す否定なら、一つの文にまとめて残してください。直前で挙げた二つ（問いなど）を両方とも打ち消すだけなら、「どちらでもない。」（敬体なら「どちらでもありません。」）と短く受けてもかまいません。打ち消すほかに、問いにない強めの語や限定、なぜ違うかの説明を含む否定は短くしないでください。"
 )
 
+var pauseOrStop = []string{"。", "、"}
+
 // hasNegativeParallelism は本家の _has_negative_parallelism (「ではなく」の前に「。」「、」でない字があり、後ろに「。」でない字が続く。後ろは「、」を 1 つ挟んでもよい)。
 func hasNegativeParallelism(text string) bool {
-	rs := pyunicode.Runes(text)
-	literal := pyunicode.Runes("ではなく")
-	for position := 0; position+len(literal) <= len(rs); position++ {
-		if string(rs[position:position+len(literal)]) != string(literal) {
-			continue
+	const literal = "ではなく"
+	for at := 0; ; {
+		i := strings.Index(text[at:], literal)
+		if i < 0 {
+			return false
 		}
-		end := position + len(literal)
-		if position > 0 && !strings.ContainsRune("。、", rs[position-1]) && end < len(rs) {
-			if !strings.ContainsRune("。、", rs[end]) {
-				return true
-			}
-			if rs[end] == '、' && end+1 < len(rs) && !strings.ContainsRune("。、", rs[end+1]) {
-				return true
-			}
+		before := text[:at+i]
+		at += i + len(literal)
+		after := strings.TrimPrefix(text[at:], "、")
+		if before != "" && after != "" && !pystr.EndsWithAny(before, pauseOrStop) && !strings.HasPrefix(after, "。") && !strings.HasPrefix(after, "、") {
+			return true
 		}
 	}
-	return false
 }
 
 // g12Negation は行の中の negative_parallelism の判定。出した行は覚えて、g12Document が数える。

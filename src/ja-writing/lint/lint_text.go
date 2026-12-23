@@ -1,8 +1,6 @@
 package lint
 
 import (
-	"strings"
-
 	"ja-writing/internal/pystr"
 	"ja-writing/visibility"
 )
@@ -89,7 +87,7 @@ func detectTraced(text string, c lintContext, trace func(string, *rowCtx)) (*lin
 		return nil, err
 	}
 	s.sentences = s.doc.plainSentenceRecords()
-	s.dashPossible = strings.ContainsAny(text, "—―─━")
+	s.dashPossible = containsAnyRune(text, "—―─━")
 
 	s.g01Document()
 	s.g02SentenceEnd()
@@ -141,7 +139,7 @@ func (s *lintState) eachRow() {
 		}
 		s.step("g12RecordBoldLabel", r)
 		s.g12RecordBoldLabel(r)
-		for _, part := range splitAfterMarks(r.plainText, "。！？!?") {
+		for _, part := range splitAfterMarks(r.plainText) {
 			if clean := pystr.Strip(part); clean != "" {
 				r.lineSentences = append(r.lineSentences, clean)
 			}

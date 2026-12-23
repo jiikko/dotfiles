@@ -443,7 +443,7 @@ func Hits(plain string) []Hit {
 	c := newPauseContext(t)
 	var positions []int
 	for i := 0; i+1 < len(t); i++ {
-		if pauseRuneIn(t[i], "はがも") && t[i+1] == '、' {
+		if t[i+1] == '、' && pauseRuneIn(t[i], "はがも") {
 			positions = append(positions, i)
 		}
 	}

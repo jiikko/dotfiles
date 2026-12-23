@@ -100,10 +100,10 @@ func (s *lintState) slideTexts(lineNo int, heading bool) (visible, masked string
 		visible = pyunicode.FromRunes(chars)
 	}
 	masked = visible
-	if strings.ContainsAny(masked, "「『[") {
+	if containsAnyRune(masked, "「『[") {
 		masked = maskQuotedSegments(masked)
 	}
-	if strings.ContainsAny(masked, "“\"‘") {
+	if containsAnyRune(masked, "“\"‘") {
 		masked = blankMatches(v220Quotes, masked)
 	}
 	if heading && strings.Contains(masked, "'") {
