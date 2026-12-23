@@ -3,6 +3,7 @@
 # PreToolUse(Bash) フック: 重いコマンド (make test / go test / xcodebuild 等) の直前に `serial-run -- ` を差し込み、
 # 順番待ちにする (既定は同じ repo ごと。SERIAL_RUN_SCOPE=machine ならマシン全体)。判定と書き換えの正本は src/serialrun/hook.go (`serial-run hook`)。
 # 長い検証を Bash 1 回の中の素の `&` で背景に回す形は書き換えずに deny する (正本と、止める形・検出しない形は src/serialrun/background.go)。
+# repo が .serial-run-local-ban で宣言した make の target (dotfiles の make test など) も、書き換えずに deny する (正本は src/serialrun/localban.go)。
 # 同じ hook が「長い検証か」の判定 (isHeavy) を持つので、別の hook に語の一覧を写さず、書き換えと deny の順番も 1 本の中で決まる。
 #
 # 🚨 fail-open: どこで失敗しても何も出さずに exit 0 (元のコマンドのまま走る。背景に回す形の deny も出ない)。直列化は便宜で、tool を止める理由にならない。

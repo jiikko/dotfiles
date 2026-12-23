@@ -21,7 +21,8 @@ const wrapPrefix = "serial-run -- "
 // `make test && git push --force` の `git push` への deny が効かなくなる。重い 1 つの単純コマンドの前にだけ差し込めば、
 // 他の部分は元の字面のまま判定される。
 // 🚨 どんな失敗でも tool を止めない (何も出さずに rc=0)。直列化は便宜であって、止める理由にならない。
-// 止めるのは、長い検証を素の `&` で背景に回す形を読み切れたときだけ (backgroundDenial。読み切れなければ止めない)
+// 止めるのは、長い検証を素の `&` で背景に回す形 (backgroundDenial) と、repo が手元で打つのを止めると宣言した make の target (localBanDenial) を
+// 読み切れたときだけ (読み切れなければ止めない)
 func runHook(stdin io.Reader, stdout io.Writer) int {
 	var in struct {
 		ToolName  string         `json:"tool_name"`
@@ -35,8 +36,12 @@ func runHook(stdin io.Reader, stdout io.Writer) int {
 	if !ok {
 		return 0
 	}
-	if reason := backgroundDenial(cmd); reason != "" {
-		logHookDecision(cmd, false, "denied:background")
+	reason, kind := backgroundDenial(cmd), "denied:background"
+	if reason == "" {
+		reason, kind = localBanDenial(cmd, in.Cwd), "denied:local-ban"
+	}
+	if reason != "" {
+		logHookDecision(cmd, false, kind)
 		deny := map[string]map[string]string{"hookSpecificOutput": {
 			"hookEventName":            "PreToolUse",
 			"permissionDecision":       "deny",
@@ -354,6 +359,8 @@ type makeArgs struct {
 	targets   []string // オプション・その値・`VAR=value` を除いた語
 	noRun     bool     // レシピを走らせない呼び方 (dry-run・問い合わせ・usage)
 	elsewhere bool     // -C / -f で別の dir・Makefile を指す (selfserial.go の宣言は cwd の Makefile についてのもの)
+	dirs      []string // -C / --directory の値 (書いた順)
+	otherFile bool     // -f / --file / --makefile で別の Makefile を指す
 }
 
 func readMakeArgs(args []string) makeArgs {
@@ -364,6 +371,7 @@ func readMakeArgs(args []string) makeArgs {
 		case makeValueOpts[a]:
 			if makeElsewhereOpts[a] {
 				ma.elsewhere = true
+				ma.noteElsewhere(a == "-C" || a == "--directory", args[i+1:])
 			}
 			i++
 		case makeNoRunOpts[a] || (shortClusterRe.MatchString(a) && shortClusterHasNoRun(a[1:])):
@@ -372,14 +380,20 @@ func readMakeArgs(args []string) makeArgs {
 			i++ // `-j 8` の数は値 (target ではない)
 		case strings.HasPrefix(a, "--directory=") || strings.HasPrefix(a, "--file=") || strings.HasPrefix(a, "--makefile="):
 			ma.elsewhere = true
+			ma.noteElsewhere(strings.HasPrefix(a, "--directory="), []string{a[strings.IndexByte(a, '=')+1:]})
 		case strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--"):
 			// 短いオプションの束 (`-kC dir` / `-Cdir` / `-f../x`): 左から読み、値を取る文字から後ろは値
 			for j, c := range a[1:] {
 				if !strings.ContainsRune(makeValueShort, c) {
 					continue
 				}
+				val := args[i+1:]
+				if j+2 < len(a) {
+					val = []string{a[j+2:]}
+				}
 				if c == 'C' || c == 'f' {
 					ma.elsewhere = true
+					ma.noteElsewhere(c == 'C', val)
 				}
 				if j+2 == len(a) {
 					i++ // 束の最後が値を取る文字: 次の語はその値
@@ -392,6 +406,16 @@ func readMakeArgs(args []string) makeArgs {
 		}
 	}
 	return ma
+}
+
+// noteElsewhere は -C (isDir) か -f の値を控える。val は値から始まる語の並び (値が無ければ空)
+func (ma *makeArgs) noteElsewhere(isDir bool, val []string) {
+	switch {
+	case !isDir:
+		ma.otherFile = true
+	case len(val) > 0:
+		ma.dirs = append(ma.dirs, val[0])
+	}
 }
 
 // shortClusterHasNoRun は make の短いオプションの束を左から読み、値を取る文字より前にレシピを走らせない文字があるか
@@ -484,6 +508,20 @@ type scanner struct {
 	frames  []bgFrame
 	bgHeavy int  // 長い検証を含む単位を素の & で背景に回した数 (直後の disown で 1 つ減らす)
 	justBg  bool // 直前の単純コマンドの後ろが、長い検証を背景に回した & だった
+
+	// make の呼び出しと、それが走る dir (localBanDenial)。dir は呼ぶ側が入れた起点から、いちばん外の `cd <dir>` だけを辿る
+	assigns []string // 今の単純コマンドの前置きの代入 (`X=1 make test` の X=1)
+	dir     string   // 今の dir (空 = 起点が無い)
+	dirLost bool     // 読み切れない cd (( ) や制御構文の中・展開を含む引数・pushd / popd) があった
+	makes   []makeCall
+}
+
+// makeCall は make の 1 回の呼び出し
+type makeCall struct {
+	words   []string // コマンド語から (前置きの包みを含む)
+	assigns []string
+	dir     string // 走る dir (-C を読む前)。ok が偽なら読み切れていない
+	ok      bool
 }
 
 // bgFrame は入れ子の 1 段。unit は今の単位 (; 改行 && || で切れ、| では切れない) が長い検証を含むか、
@@ -543,6 +581,7 @@ func (s *scanner) endSimple(pipe bool) {
 		if s.nSimple == 0 {
 			s.firstWords = append([]string(nil), s.words...)
 		}
+		s.noteMake()
 		s.nSimple++
 		if changesPath(s.words) {
 			s.pathChanged = true
@@ -556,7 +595,27 @@ func (s *scanner) endSimple(pipe bool) {
 		}
 		s.pipeHeavy = -1
 	}
-	s.words, s.cmdAt = nil, -1
+	s.words, s.cmdAt, s.assigns = nil, -1, nil
+}
+
+// noteMake は今の単純コマンドが make なら控え、cd なら今の dir を進める
+func (s *scanner) noteMake() {
+	if w := unwrapPrefix(stripSerialRun(s.words)); len(w) > 0 && (filepath.Base(w[0]) == "make" || filepath.Base(w[0]) == "gmake") {
+		s.makes = append(s.makes, makeCall{words: append([]string(nil), s.words...), assigns: append([]string(nil), s.assigns...),
+			dir: s.dir, ok: s.dir != "" && !s.dirLost})
+	}
+	switch s.words[0] {
+	case "cd":
+		if len(s.frames) != 1 || len(s.words) != 2 || !plainDir(s.words[1]) {
+			s.dirLost = true
+		} else if filepath.IsAbs(s.words[1]) {
+			s.dir = s.words[1]
+		} else {
+			s.dir = filepath.Join(s.dir, s.words[1])
+		}
+	case "pushd", "popd":
+		s.dirLost = true
+	}
 }
 
 func (s *scanner) scan() ([]int, bool) {
@@ -701,6 +760,7 @@ func (s *scanner) scan() ([]int, bool) {
 					if pathAssignRe.MatchString(src[start:s.i]) {
 						s.pathChanged = true
 					}
+					s.assigns = append(s.assigns, w)
 					continue
 				}
 				if s.afterPipe && compoundOpeners[w] {

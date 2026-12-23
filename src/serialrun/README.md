@@ -110,6 +110,23 @@ make の target の中の重い部分を自分で列に並べている repo (oba
 - hook の「順番待ちに入る」の知らせ (`additionalContext`) は、hook の入力の cwd か、コマンドの先頭の `cd <dir> &&` で dir を読み切れて宣言に当たるときだけ出さない。
   差し込みが 2 か所以上・cd が他にもある・サブシェル・dir に展開 (`$`・`~`) を含む形では、宣言で外れる run にも知らせが出ることがある (`CDPATH` も見ない)
 
+## repo が Claude の Bash から打たせない make の target (`.serial-run-local-ban`)
+
+全部か、差に関係するものを広く回す入口 (dotfiles の `make test`・`test-full`・`test-self`) を、1 ファイルの変更のたびに Claude が打つのを止めたい repo は、
+その target を宣言できる。hook は当たったコマンドを書き換えずに deny し、repo の判定の道具が出した代わりのコマンドを理由に入れる。
+止めるのは Claude Code の Bash ツールだけで、CI・人の端末・スクリプトの中・hook を持ち込まない実行者 (pro-con のテストの係など) は止めない。
+
+- 置き場と書式は `.serial-run-self-serialized` と同じ (toplevel の `.serial-run-local-ban`。1 行 1 件 `<toplevel からの dir> <target>`)。宣言の無い repo では何も変わらない
+- 止める条件 (全部): コマンドを読み切れた・make の走る dir (hook の cwd → いちばん外の `cd <dir>` → `-C <dir>`) が宣言の dir と同じ・target のどれかが宣言にある・dry-run 等でない・
+  理由が付いていない・判定の道具が rc=3 を返した
+- **判定の道具**: toplevel で `python3 scripts/test_scope.py --local-gate` を呼ぶ (上限 20 秒)。rc=0 は「この差なら通す」、rc=3 は「止める」(stdout が案内になる)。
+  どの差を通すかの表は repo の側だけが持つ (dotfiles は `scripts/test_scope.py` の共通の部品の表)。道具が無い・落ちた・時間切れ・ほかの rc は止めない
+- **理由つきで通す**: 同じコマンドの make の前に `MAKE_TEST_REASON='<理由>'` を付ける (`MAKE_TEST_REASON='Go を上げた' make test`。`env` の引数でも、Claude Code の環境でもよい)。
+  別の文の `export MAKE_TEST_REASON=…` は読まない
+- 止めた・通した判断は `hook.log` に残る (`denied:local-ban`・`local-ban:pass`)
+- 読み切れない形は止めない (heredoc・`bash -c '…'`・( ) の中や展開を含む cd の後・`-f`・`-C` が 2 つ以上など)。止める形・検出しない形の一覧は `localban.go` の `localBanDenial`
+- `SERIAL_RUN_HOOK_DISABLE=1` で、この deny も止まる
+
 ## make の入口に組み込む
 
 dotfiles の `make test` は自分で順番待ちに入る (`make/serial-run.mk` の `$(serial_run)` を recipe の先頭に置き、本体は `test-all`)。

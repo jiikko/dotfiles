@@ -44,12 +44,19 @@ func gitOutput(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 	cmd := subproc.GitCommand(ctx, append([]string{"-C", dir}, args...)...)
+	cmd.Env = envWithoutGitLocation()
+	return cmd.Output()
+}
+
+// envWithoutGitLocation は今の環境から、git の場所を決める変数 (GIT_DIR など) を除いたものを返す
+func envWithoutGitLocation() []string {
+	var env []string
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); !subproc.IsGitLocationEnv(name) {
-			cmd.Env = append(cmd.Env, kv)
+			env = append(env, kv)
 		}
 	}
-	return cmd.Output()
+	return env
 }
 
 // gitCommonDir は dir の git の common dir (worktree でも本体の .git) の実パスを返す
