@@ -17,7 +17,7 @@
 合計が短いだけ (カット編集) なら正常として扱い、何もしない。
 
 修復は <名前>_fixed.<拡張子> を同じ場所に作る。元のファイルは変えず、出力先が
-既にあれば何もしない。edit list は全トラックで無視するので、壊れていないトラックに
+既にあれば何もしない。edit list は全トラックで無視するので、どれかのトラックに
 0.5 秒を超える開始位置の調整がある場合は、音ズレを避けるために修復しない。
 data トラック (timecode 等) は引き継がない。
 
@@ -39,6 +39,7 @@ from pathlib import Path
 TOLERANCE = 1.0  # 秒。重複と超過の許容量
 SHIFT_LIMIT = 0.5  # 秒。無視すると音ズレになる開始位置の調整
 MAX_MOOV = 256 * 1024 * 1024  # ファイルが名乗る大きさで確保する上限
+MAX_EDITS = 100_000
 SEVERITY = [0, 3, 4, 65, 1]
 
 
@@ -115,7 +116,7 @@ def edit_entries(elst):
     fmt = ">Qqhh" if version == 1 else ">Iihh"
     step = struct.calcsize(fmt)
     count = struct.unpack_from(">I", elst, 4)[0]
-    if 8 + count * step > len(elst):
+    if count > MAX_EDITS or 8 + count * step > len(elst):
         raise Unsupported("edit list の件数が壊れている")
     return [struct.unpack_from(fmt, elst, 8 + i * step)[:3] for i in range(count)]
 
@@ -142,10 +143,12 @@ def inspect_track(trak, movie_scale):
         start = media_time / media_scale
         if first_start is None:
             first_start = start
-        total += seconds
-        if rate:  # rate 0 は静止で、区間を進めない
+        if rate:  # rate 0 は静止で、実データより長くても正常
+            total += seconds
             spans.append((start, start + seconds))
 
+    # 意図して同じ区間を繰り返す編集 (リプレイ) も重複になる。edit list からは壊れたものと区別できないので、
+    # 異常として扱う (元のファイルは残り、--check で理由を見られる)。
     overlap, reached = 0.0, 0.0
     for start, end in sorted(spans):
         overlap += max(0.0, min(end, reached) - start)
@@ -161,7 +164,7 @@ def inspect_track(trak, movie_scale):
 
 
 def diagnose(path):
-    """(異常の説明の一覧, 修復すると失われる開始位置の調整の秒数)。"""
+    """(異常の説明の一覧, 修復すると失われる開始位置の調整の秒数の最大)。"""
     try:
         moov = read_moov(path)
         if child(moov, b"mvex") is not None:
@@ -177,8 +180,7 @@ def diagnose(path):
         for number, trak in enumerate(traks, 1):
             found, offset = inspect_track(trak, movie_scale)
             problems += [f"トラック {number}: {p}" for p in found]
-            if not found:
-                shift = max(shift, offset)
+            shift = max(shift, offset)
         return problems, shift
     except (struct.error, IndexError) as error:
         raise Unsupported(f"構造が壊れている: {error}") from error
@@ -195,6 +197,12 @@ def sample_counts(path):
         raise RepairFailed(f"ffprobe が失敗: {result.stderr.strip()}")
     rows = [line.strip(",") for line in result.stdout.split()]
     return sorted(r for r in rows if r.split(",")[0] in ("video", "audio", "subtitle"))
+
+
+def has_data_stream(path):
+    result = run(["ffprobe", "-v", "error", "-select_streams", "d", "-show_entries",
+                  "stream=index", "-of", "csv=p=0", f"file:{path}"])
+    return bool(result.stdout.strip())
 
 
 def publish(temp, output):
@@ -248,14 +256,16 @@ def handle(source, check_only):
     for problem in problems:
         print(f"  {problem}")
     if shift > SHIFT_LIMIT:
-        raise Unsupported(f"別のトラックに {shift:.1f} 秒の開始位置の調整があり、外すと音ズレする")
+        raise Unsupported(f"{shift:.1f} 秒の開始位置の調整があり、外すと音ズレする")
     if check_only:
         return 3
-    source = source.resolve()
+    source = source.absolute()
     output = source.with_name(f"{source.stem}_fixed{source.suffix}")
     if os.path.lexists(output):
         raise RepairFailed(f"出力先が既にある: {output}")
     print("  作り直して全体を検証中...", flush=True)
+    if has_data_stream(source):
+        print(f"warn: {source}: data トラックは引き継がない", file=sys.stderr)
     errors = repair(source, output)
     print(f"  出力: {output}")
     if errors:
