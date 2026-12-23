@@ -206,6 +206,12 @@ func checkRecord(rec oracle.PatternRecord, units []unit) string {
 	if p.Flags() != rec.CompiledFlags || p.Groups() != rec.Groups || !maps.Equal(p.GroupIndex(), rec.GroupIndex) {
 		return rec.Pattern + ": flags / groups / groupindex が Python と違う"
 	}
+	// 照合だけでは、必ず含む字がどの単位にも無いパターンや、使わない形の regexp2 が組まれず、組めない書き方に気づけない (needs.go)
+	for f := range formCount {
+		if _, err := p.regexp(f); err != nil {
+			return err.Error()
+		}
+	}
 	digest, matchedUnits, matches, windows, lastDigest, err := recordPattern(p, units)
 	if err != nil {
 		return rec.Pattern + ": " + err.Error()

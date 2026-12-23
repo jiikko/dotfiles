@@ -36,7 +36,7 @@ func findRanges(t *testing.T, pattern string, flags int, text Text) rset {
 
 func TestCategorySetsMatchPythonForEveryCodePoint(t *testing.T) {
 	g := loadPyre(t).Chars
-	text := Text{allRunes()}
+	text := Text{runes: allRunes()}
 	for _, c := range []struct {
 		name    string
 		pattern string
@@ -64,7 +64,7 @@ func TestCategorySetsMatchPythonForEveryCodePoint(t *testing.T) {
 
 func TestWordBoundaryMatchesPythonForEveryCodePoint(t *testing.T) {
 	g := loadPyre(t).Chars
-	text := Text{allRunes()}
+	text := Text{runes: allRunes()}
 	for _, c := range []struct {
 		flags int
 		want  []int
@@ -106,7 +106,7 @@ func TestWordBoundaryMatchesPythonForEveryCodePoint(t *testing.T) {
 }
 
 func candidateText(g oracle.PyreChars) Text {
-	return Text{slices.Clone(g.Candidates)}
+	return Text{runes: slices.Clone(g.Candidates)}
 }
 
 func hitsOf(t *testing.T, p *Pattern, text Text) []rune {

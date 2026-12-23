@@ -43,6 +43,7 @@ type Pattern struct {
 	closeRank  []int
 	core       string
 	filter     string // search の開始位置の絞り込み (startfilter.go)
+	needs      needs  // 当たる文字列が必ず含むもの (needs.go)
 	forms      [formCount]compiled
 }
 
@@ -81,7 +82,7 @@ func translate(pattern string, flags int) (*Pattern, error) {
 	}
 	p := &Pattern{
 		pattern: pattern, given: flags, flags: res.flags, groups: res.groups, groupIndex: map[string]int{}, core: core, filter: res.state.searchFilter(res.body, res.flags),
-		groupNames: make([]string, res.groups+1), closeRank: closeRanks(res.body, res.groups),
+		needs: needsOf(res.body, res.flags), groupNames: make([]string, res.groups+1), closeRank: closeRanks(res.body, res.groups),
 	}
 	for name, i := range res.state.groupDict {
 		p.groupIndex[name] = i
@@ -181,7 +182,10 @@ func (p *Pattern) GroupIndex() map[string]int {
 }
 
 // Text は検索する文字列。コードポイントの列に直したものを持つので、同じ文字列を多くのパターンに当てるときは 1 回だけ作って使い回す。
-type Text struct{ runes []rune }
+type Text struct {
+	runes []rune
+	marks markSet // runes の全体の印 (needs.go)
+}
 
 // NewText は文字列 (WTF-8) を Text にする。
 // 同じ行や文書全体に多くのパターンを当てるので、直した並びを覚えて使い回す。
@@ -196,12 +200,14 @@ func NewText(s string) Text {
 	if textCache.texts == nil || textCache.bytes > textCacheLimit {
 		textCache.texts, textCache.bytes = map[string]Text{}, len(s)
 	}
-	t := Text{pyunicode.Runes(s)}
+	runes := pyunicode.Runes(s)
+	t := Text{runes, newMarkSet(runes)}
 	textCache.texts[s] = t
 	return t
 }
 
 // textCacheLimit は覚えておく文字列のバイト数の合計の上限。超えたら全部忘れる。
+// 使うメモリは、字の列 (1 字 4 バイト) と印 (1 字 4〜8 バイト) のぶん、この値の 4〜13 倍になる (日本語だけなら 4〜5 倍、ASCII だけなら 9〜13 倍)。
 const textCacheLimit = 1 << 20
 
 var textCache struct {
@@ -310,6 +316,9 @@ func clamp(v, n int) int { return min(max(v, 0), n) }
 
 // run は rs[:endpos] の中で、pos から探して最初の一致を返す。
 func (p *Pattern) run(f form, t Text, pos, endpos int) (*Match, error) {
+	if p.needs.absentFrom(t.marks) {
+		return nil, nil
+	}
 	pos, endpos = clamp(pos, t.Len()), clamp(endpos, t.Len())
 	runes := t.runes[:endpos]
 	if pos > endpos {
