@@ -614,17 +614,7 @@ var (
 
 func isSpaceish(r rune) bool { return r == ' ' || r == '\t' || r == 0x3000 }
 
-func stripSpaceish(rs []rune) []rune {
-	end := len(rs)
-	for end > 0 && isSpaceish(rs[end-1]) {
-		end--
-	}
-	start := 0
-	for start < end && isSpaceish(rs[start]) {
-		start++
-	}
-	return rs[start:end]
-}
+func stripSpaceish(rs []rune) []rune { return stripRunes(rs, isSpaceish) }
 
 // ctxKey は数値ごとの (結び付きの手がかり, 値)。手がかりは、表の行なら何列目か、そうでなければ数の直前の 2 字と、数のあとの最初の 2 語。
 type ctxKey struct {

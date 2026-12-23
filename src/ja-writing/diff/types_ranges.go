@@ -29,8 +29,7 @@ const (
 
 func isStop(c rune) bool { return strings.ContainsRune(stopChars, c) }
 
-// notInStops は本家の「s not in '。！？!?'」(部分文字列の判定): 空の文字列は含まれると数えるので偽。
-func notInStops(s string) bool { return s != "" && !strings.Contains("。！？!?", s) }
+func isTrimmed(c rune) bool { return strings.ContainsRune(trimmedChars, c) }
 
 // pySlice は Python のスライス rs[a:b] (範囲の外を詰める。a と b は 0 以上)。
 func pySlice(rs []rune, a, b int) []rune {
@@ -39,6 +38,17 @@ func pySlice(rs []rune, a, b int) []rune {
 		return nil
 	}
 	return rs[a:b]
+}
+
+// stripRunes は rs の両端から drop の字を落とした部分 (写しを作らない)。
+func stripRunes(rs []rune, drop func(rune) bool) []rune {
+	for len(rs) > 0 && drop(rs[0]) {
+		rs = rs[1:]
+	}
+	for len(rs) > 0 && drop(rs[len(rs)-1]) {
+		rs = rs[:len(rs)-1]
+	}
+	return rs
 }
 
 func bodyChars(rs []rune) int {
@@ -152,36 +162,22 @@ func dice(x, y map[string]struct{}) float64 {
 			shared++
 		}
 	}
-	total := len(x) + len(y)
-	if total == 0 {
-		total = 1
-	}
-	return float64(2*shared) / float64(total)
+	return diceOf(shared, len(x), len(y))
 }
+
+// diceOf は大きさが x と y の 2 つの集合に共通のものが shared 個あるときの Dice 係数。
+func diceOf(shared, x, y int) float64 { return float64(2*shared) / float64(max(1, x+y)) }
 
 // rangeSentences は書き直した文章の範囲 [a, b) を、前後の文の切れ目 (句点・改行) まで広げた文。
 func rangeSentences(r []rune, a, b int) string {
-	left := -1
-	for _, c := range stopChars {
-		for i := min(a, len(r)) - 1; i >= 0; i-- {
-			if r[i] == c {
-				left = max(left, i)
-				break
-			}
-		}
+	left := min(a, len(r))
+	for left > 0 && !isStop(r[left-1]) {
+		left--
 	}
-	left++
-	right := len(r)
-	if b != 0 && strings.ContainsRune("。！？!?", r[b-1]) {
-		right = b
-	} else {
-		for _, c := range stopChars {
-			for i := b; i < len(r); i++ {
-				if r[i] == c {
-					right = min(right, i)
-					break
-				}
-			}
+	right := b
+	if b == 0 || !strings.ContainsRune("。！？!?", r[b-1]) {
+		for right < len(r) && !isStop(r[right]) {
+			right++
 		}
 	}
 	if right < len(r) && strings.ContainsRune("。！？!?", r[right]) {
@@ -298,7 +294,7 @@ func typeRanges(o, r []rune, opcodes []difflib.OpCode) []*rangeItem {
 			continue
 		}
 		a, b := mapStart(s[0]), mapEnd(s[1])
-		if b <= a || pystr.StripChars(pyunicode.FromRunes(pySlice(r, a, b)), trimmedChars) == "" {
+		if b <= a || len(stripRunes(pySlice(r, a, b), isTrimmed)) == 0 {
 			continue
 		}
 		if len(groups) > 0 && a < groups[len(groups)-1].b {
@@ -314,9 +310,9 @@ func typeRanges(o, r []rune, opcodes []difflib.OpCode) []*rangeItem {
 	for _, f := range found {
 		for _, g := range groups {
 			if g.a < f[1] && f[0] < g.b {
-				left := pystr.StripChars(pyunicode.FromRunes(pySlice(r, g.a, max(g.a, f[0]))), trimmedChars)
-				right := pystr.StripChars(pyunicode.FromRunes(pySlice(r, min(g.b, f[1]), g.b)), trimmedChars)
-				if pystr.Len(left) >= pystr.Len(right) {
+				left := stripRunes(pySlice(r, g.a, max(g.a, f[0])), isTrimmed)
+				right := stripRunes(pySlice(r, min(g.b, f[1]), g.b), isTrimmed)
+				if len(left) >= len(right) {
 					g.b = max(g.a, f[0])
 				} else {
 					g.a = min(g.b, f[1])
@@ -326,7 +322,7 @@ func typeRanges(o, r []rune, opcodes []difflib.OpCode) []*rangeItem {
 	}
 	kept := groups[:0:0]
 	for _, g := range groups {
-		if pystr.StripChars(pyunicode.FromRunes(pySlice(r, g.a, g.b)), trimmedChars) != "" {
+		if len(stripRunes(pySlice(r, g.a, g.b), isTrimmed)) > 0 {
 			kept = append(kept, g)
 		}
 	}
@@ -402,19 +398,21 @@ func pairGoneSentences(o, r []rune, groups, moved []*rangeItem, gone []goneSente
 		}
 		return grams
 	}
-	ownerGrams := make([]map[string]struct{}, len(rSpans))
-	for i := range rSpans {
-		ownerGrams[i] = map[string]struct{}{}
-		for _, g := range append(slices.Clone(owners[i]), movedOver[i]...) {
-			for k := range gramsOf(g) {
-				ownerGrams[i][k] = struct{}{}
-			}
-		}
-	}
-	spansWith := map[string][]int{}
+	// spansWith は 2 文字の組から、それを含む書き直した文の番号を引く表。unowned は、その文に範囲が掛かっている元の文がその組を含まない文だけの一覧
+	type gramSpans struct{ all, unowned []int }
+	spansWith := map[string]*gramSpans{}
 	for idx, grams := range rGrams {
+		covering := append(slices.Clone(owners[idx]), movedOver[idx]...)
 		for gram := range grams {
-			spansWith[gram] = append(spansWith[gram], idx)
+			spans := spansWith[gram]
+			if spans == nil {
+				spans = &gramSpans{}
+				spansWith[gram] = spans
+			}
+			spans.all = append(spans.all, idx)
+			if !slices.ContainsFunc(covering, func(g *rangeItem) bool { _, ok := gramsOf(g)[gram]; return ok }) {
+				spans.unowned = append(spans.unowned, idx)
+			}
 		}
 	}
 	type candidate struct {
@@ -429,45 +427,37 @@ func pairGoneSentences(o, r []rune, groups, moved []*rangeItem, gone []goneSente
 	// 組にできる書き直した文と字面の近さは、消えた文の 2 文字の組の集合だけで決まる。同じ段落を繰り返す文書では同じ文が何度も消えるので、
 	// 集合ごとに 1 回だけ数えて使い回す (候補は下で (近さ, gi, idx) の順に並べ直すので、作る順が変わっても結果は同じ)。
 	passedByGrams := map[string][]passedPair{}
+	// shared[idx] は len(grams & rGrams[idx])、outside[idx] はそのうち範囲が掛かっている元の文に無い組の数。消えた文の集合ごとに 0 へ戻して使い回す
+	shared, outside := make([]int, len(rSpans)), make([]int, len(rSpans))
 	for gi, g := range gone {
 		grams := bigrams(pyunicode.Runes(g.text))
 		key := gramKey(grams)
 		passed, ok := passedByGrams[key]
 		if !ok {
-			// sharedCounts[idx] は len(grams & rGrams[idx])。共通の組が 1 つもない文は、下の least (3 以上) に届かないので数えなくてよい。
-			sharedCounts := map[int]int{}
+			clear(shared)
+			clear(outside)
 			for gram := range grams {
-				for _, idx := range spansWith[gram] {
-					sharedCounts[idx]++
+				if spans := spansWith[gram]; spans != nil {
+					for _, idx := range spans.all {
+						shared[idx]++
+					}
+					for _, idx := range spans.unowned {
+						outside[idx]++
+					}
 				}
 			}
-			idxs := make([]int, 0, len(sharedCounts))
-			for idx := range sharedCounts {
-				idxs = append(idxs, idx)
-			}
-			sort.Ints(idxs)
-			for _, idx := range idxs {
-				shared := sharedCounts[idx]
+			for idx, n := range shared {
+				if n == 0 {
+					continue
+				}
 				smaller := min(len(grams), len(rGrams[idx]))
 				least := 4
 				if smaller <= 6 {
 					least = 3
 				}
-				if shared < least || 2*shared < smaller {
-					continue
+				if n >= least && 2*n >= smaller && outside[idx] >= least {
+					passed = append(passed, passedPair{diceOf(n, len(grams), len(rGrams[idx])), idx})
 				}
-				outside := 0
-				for k := range grams {
-					if _, in := rGrams[idx][k]; in {
-						if _, owned := ownerGrams[idx][k]; !owned {
-							outside++
-						}
-					}
-				}
-				if outside < least {
-					continue
-				}
-				passed = append(passed, passedPair{dice(grams, rGrams[idx]), idx})
 			}
 			passedByGrams[key] = passed
 		}
@@ -496,9 +486,8 @@ func pairGoneSentences(o, r []rune, groups, moved []*rangeItem, gone []goneSente
 		if entry, ok := usedR[c.ix]; ok {
 			// 改行で折り返した文の前半と後半が同じ文の相手になるときは、まとめて比べる。前半は句点で終わっていない。
 			first, last := entry.spans[0], entry.spans[len(entry.spans)-1]
-			after := pystr.Strip(pyunicode.FromRunes(pySlice(o, last[1], g.s))) == "" &&
-				notInStops(lastRune(pystr.RStrip(pyunicode.FromRunes(pySlice(o, last[0], last[1])))))
-			before := pystr.Strip(pyunicode.FromRunes(pySlice(o, g.e, first[0]))) == "" && notInStops(lastRune(g.text))
+			after := pystr.IsBlank(pySlice(o, last[1], g.s)) && endsMidSentence(pySlice(o, last[0], last[1]))
+			before := pystr.IsBlank(pySlice(o, g.e, first[0])) && endsMidSentence(pySlice(o, g.s, g.e))
 			if !after && !before {
 				continue
 			}
@@ -543,13 +532,14 @@ func pairGoneSentences(o, r []rune, groups, moved []*rangeItem, gone []goneSente
 	return kept, moved
 }
 
-// lastRune は本家の s[-1:] (空なら空の文字列)。
-func lastRune(s string) string {
-	rs := pyunicode.Runes(s)
-	if len(rs) == 0 {
-		return ""
+// endsMidSentence は、文章の範囲 rs が、後ろの空白を除いて句点・感嘆符・疑問符で終わっていないか。空白だけなら偽 (本家の rs.rstrip()[-1:] not in "。！？!?")。
+func endsMidSentence(rs []rune) bool {
+	for n := len(rs); n > 0; n-- {
+		if last := rs[n-1]; !pyunicode.IsSpace(last) {
+			return !strings.ContainsRune("。！？!?", last)
+		}
 	}
-	return pyunicode.FromRunes(rs[len(rs)-1:])
+	return false
 }
 
 // gramKey は 2 文字の組の集合を 1 つの文字列にする (並べてつなぐ。どれも 2 文字なので区切りは要らない)。
