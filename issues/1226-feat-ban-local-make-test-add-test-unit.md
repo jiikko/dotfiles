@@ -66,7 +66,7 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 - **禁止は repo の宣言ファイル `.serial-run-local-ban` と、repo の判定の道具 (`scripts/test_scope.py --local-gate`) に分けた**。`src/serialrun` は make の文面を読んで宣言と突き合わせるだけで、
   dotfiles の「共通の部品」の表を持たない。宣言の無い repo は止まらない
 - **land の `test-unit` の照合は、文書以外の差が 1 本以上ある木にだけ当てる**。文書だけの差を通す今の挙動 (1187) を変えない。木の記録と、ファイルごとの記録は混ぜずに、どちらか一方で全部を満たしたときに通す
-- **Go は、module の Makefile の `test` が `go test <flag> ./...` の 1 行で、`export`・`GOFLAGS`・`$` の展開・`ifneq ($(CI),)` 以外の条件が無いときだけ package 単位で回す** (flag をそのまま使う)。そうでない module は `make -C <module> test` で全体を回し、理由を出す
+- **Go は module 全体を回す** (`make -C src/<m> lint` と `test`)。package 単位で回す形は、レビューの後に取り消した (下の「Go を package 単位で回す案を却下した理由」)
 - `make test-changed` は止めない (pro-con の取り込みの係の入口。中の `test-full` は script が呼ぶので hook を通らない)
 
 ### 過去の赤 13 件 (1212 の調査の「本物」の連なり)
@@ -74,7 +74,7 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 数え方: 今の木の選び方で、連なりの窓の差のファイルを全部 `PATHS` に渡したと仮定して、赤くなった検査を `test-unit` が回すかを見た (実行はしていない。今は無いパスを含む連なりが 0〜5 本ある)。
 `test-lint` は毎回回るので、Lint の target の 4 件は「回す」に数えた。
 
-- 回す: 9 件
+- 回す: 9 件 (レビューの後の数え直しでは 10 件。下の「数え直した値」)
 - 見逃す: 4 件 — dupscan gate (1 run) / unused (6 run) / `tests/githooks/test_pre_push.sh` (17 run。差 32 本) / `tests/claude/test_codex_drive_effort_consistency.sh` の 12-14 の連なり (2 run。差 18 本)
 - `make test` の選び方なら 13 件とも回す。見逃す 4 件は push の後に CI で分かる (設計の「失うもの」)
 
@@ -82,7 +82,7 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 
 - 止める: 素の `make <target>` / `-C <dir>`・`-C<dir>`・`--directory=` / いちばん外の `cd` (絶対・相対。`;`・`&&`・改行のあと) / `serial-run`・`env`・`runtimeout` の前置き / `( )` の中の make / パイプやリダイレクトつき。別の文の `export MAKE_TEST_REASON=…` は理由に数えない
 - 通す: 宣言に無い target (`test-unit`・`test-lint`・`test-dir`・`test-changed` など) / 宣言の無い repo / dry-run (`-n`) / 理由つき (`MAKE_TEST_REASON='…'` を前置き・`env` の引数・`serial-run` の前・hook の環境のどれかに置く) / 判定の道具が rc=0 (差に共通の部品がある)
-- 検出しない: heredoc の中 / `((` / 展開を含む `cd` / `( )` の中の `cd` / `pushd`・`popd` / `-f` / `-C` が 2 つ以上 / `bash -c '…'` / スクリプトや pro-con のテストの係から呼ぶ make。判定の道具が無い・落ちた・20 秒で終わらないときも通す (hook は失敗したらコマンドを止めない)
+- 検出しない: heredoc の中 / `((` / 展開を含む `cd` / `( )` の中の `cd` / `pushd`・`popd` / `-f` / `-C` が 2 つ以上 / `bash -c '…'` / スクリプトや pro-con のテストの係から呼ぶ make。判定の道具が無い・落ちた・10 秒で終わらないときも通す (hook は失敗したらコマンドを止めない)
 - 判定の道具の所要は約 2.1 秒 (止める対象の make を打ったときだけ掛かる)
 - 作ったバイナリを worktree の cwd で直に呼んだところ、`make test`・`cd <wt> && make test-full`・`make -C <wt> test-self` は「共通の部品: Makefile」で通った (この差が `Makefile` を含むため)。deny は Go のテスト (偽の判定の道具) と自己テスト (本物の `--local-gate` が rc=3) で別々に確かめた
 
@@ -109,6 +109,57 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
 - land で木の記録とファイルごとの記録を混ぜて満たす: どの検査がどの中身を見たかが追えなくなる
 - `make test-changed` も止める: 取り込みの係が検査を見つけられなくなる
 - `test-unit` から `test-lint` を外す: 所要の大半を占めるが、コメントや待ちの書き方の違反が push の後まで分からなくなる。再提起するなら、`test-lint` を変えたファイルだけに当てたときの見逃しを数えてから
+
+## 敵対的レビューの結果と対応 (2026-12-23。opus)
+
+指摘は P1 2 件・P2 6 件・P3 7 件。採った 14 件、受け入れた 1 件 (P3-2)。P3 の 7 件目は、依頼文に番号が無かった文書の食い違いをここでは P3-7 と数えた。
+
+| 指摘 | 中身 | 対応 |
+|---|---|---|
+| P1-1 | テストの無い package のファイルを渡すと、0 本の緑が記録される | 採った。Go は module 全体を回す (下) |
+| P1-2 | 同じ module の、変えた package を使う側の package の赤が漏れる | 採った。同上 |
+| P2-1 | `go.mod`・module の `Makefile` を渡しても module 全体にならない | 採った。同上 |
+| P2-2 | `go:embed` で埋め込む `.md` を渡しても module 全体にならない | 採った。同上 |
+| P2-3 | `tests/claude/test_claude_mods.sh` は CI で skip するので、`test-unit` が選ばないと、どこでも走らない | 採った。`test-scope: reads` で dir を書いたテストを `test-unit` も選ぶようにし、このテストに `_claude/mods` の宣言を足した |
+| P2-4 | submodule の参照 (mode 160000) を含む差で、land が案内するコマンドが rc=64 | 採った。参照は指す commit と mode 160000 を鍵にして受ける |
+| P2-5 | `make test-unit PATHS=… GOFLAGS=-run=X` の緑が記録される | 採った。`PATHS`・`DRY_RUN` 以外の変数の上書きと `-i`・`-e` があれば記録しない。判定は `scripts/verified_trees.sh` の `narrowed_flags` の 1 か所で、`make test` の記録と共用する |
+| P2-6 | `make -n test-unit` がテストを回し、記録も書く | 採った。`-n`・`-t`・`-q` では選んだものを出すだけにした。recipe が `$(MAKE)` を含み make が -n でも走らせるので、止めるのは `scripts/test_unit.sh` |
+| P3-1 | 消したファイルの鍵が `deleted 000000 <path>` だけで、別の中身を消した記録を使い回せる | 採った。鍵に消す前の blob (push 先との分岐点の側) を入れ、land は差の旧 blob と比べる |
+| P3-2 | 別々の回の緑の記録を混ぜた組でも land が通る (同じ module の中でも) | 受け入れた。組み合わせを検査するのは `make test` と CI の役目で、ファイルごとの記録は「その中身のファイルを渡した検査が緑だった」ことだけを言う。回ごとの組を記録に持つと、1 ファイルを直すたびに全部を回し直すことになり、`test-unit` を足した目的と合わない。`scripts/verified_trees.sh` の冒頭の「見ないもの」に書いた。再提起するなら、この組み合わせで CI が赤くなった実例を数えてから |
+| P3-3 | 共通の部品 (Makefile・`tests/lib/` など) を変えた差が、`test-unit` の記録だけで land を通る | 採った。共通の部品のある差はファイルごとの記録では通さず、`make test` を案内する。表は `scripts/test_scope.py` だけが持ち、照合の側は `--common` で聞く。道具が答えないときも通さない |
+| P3-4 | cwd が dotfiles のとき、`builtin cd <他 repo> && make test`・`command cd`・`chdir`・`env -C`・`make --dir=`・`MAKEFLAGS=-n make test` を誤って止める | 採った。行き先や実行の有無を読み切れない形として通す |
+| P3-5 | `PATHS="./bin/ci-log"` の記録は、鍵のパスが land の差のパスと合わない | 採った。`./`・`//`・末尾の `/` を `scripts/test_scope.py` の `clean_path` で揃え、記録の鍵もそのパスを使う |
+| P3-6 | settings の hook の上限と、判定の道具の上限が同じ 20 秒 | 採った。道具の側を 10 秒にした |
+| P3-7 | 文書が「手元の `make test` が正本」「仕組みを変えたら `make test-self`」と求めるのに、hook が止める | 採った。`make test-self` は、`scripts/test_scope.py` が「self が要る」とする差 (`SELF_EXACT`・`SELF_PREFIX`) では hook が通す。それ以外 (`check_*.sh`・golangci の設定・`.serial-run-self-serialized`) は `test-unit` が名指しの自己テストを回すと文書に書いた |
+
+### Go を package 単位で回す案を却下した理由
+
+上の「設計から変えた点」の package 単位の行は取り消す。`src/<m>/` の下のファイルを渡したら、いつも `make -C src/<m> lint` と `test` を回す。
+
+- package を選ぶと、テストの無い package・同じ module の利用側の package・`go.mod`・`Makefile`・埋め込むファイルのそれぞれに別の規則が要り、どれも 1 回目の実装で漏れた (P1 2 件・P2 2 件)
+- module 全体を回しても、関係しない package は go test のキャッシュが省く。変更なしの 2 回目は glogx が 1 秒 (19 package とも cached)・pro-con が 3 秒。キャッシュの無い 1 回目は 56 秒と 23 秒 (coordinator の実測)
+- 再提起するなら、キャッシュが働いた状態で module 全体の所要が長い module を名指しし、その module だけの数字を添える
+
+### `test-scope: reads` の宣言と、CI が skip するテスト
+
+- `reads` を書いたテストは 5 本: `tests/bin/test_ja_textlint.sh` (`src/ja-writing`)・`tests/bin/test_git_location_env.sh` (`bin`・`scripts`・`githooks`・`_claude/hooks`)・`tests/tmux/test_float_new_pane.sh` (`bin`・`scripts`)・`tests/githooks/test_pre_push.sh` (`githooks`・`issues`・`tests/issues`・`tests/lib`・`bin/lib`・`docs`・`README.md`)・今回足した `tests/claude/test_claude_mods.sh` (`_claude/mods`)
+- 全部を `test-unit` に含めても、1 ファイルあたりに増えるのは 0〜3 本 (`bin/`・`scripts/` の下で 2 本、`githooks/` の下で 2 本)。選ぶ規則を 1 つに保てるので、全部含めた
+- `$CI` を見て分かれるテストは 2 本。CI で必ず skip するのは `tests/claude/test_claude_mods.sh` の 1 本 (runner に claude が無い)。`tests/tmux/test_fork_scratch.sh` は逆で、手元の Darwin で skip し CI で走る
+
+### 数え直した値
+
+- 過去の赤 13 件: 回す 10 件 / 見逃す 3 件 (dupscan gate・unused・`tests/claude/test_codex_drive_effort_consistency.sh` の 12-14 の連なり)。`tests/githooks/test_pre_push.sh` (17 run) は `reads` の宣言で回るようになった。数え方は上の節と同じ (実行はしていない)
+- 所要 (各 1 回。列の待ちを含むかは分けていない): `make test-unit PATHS="_claude/hooks/retro-open.sh"` 127 秒 (前の計測は 98 秒。`_claude/hooks` を `reads` に書いたテストが 1 本増えた。同じ条件で続けて測っていないので、差の内訳は主張しない) / `PATHS="src/glogx/internal/app/cache_io.go"` は 1 回目 111 秒・変更なしの 2 回目 97 秒 (2 回目は 19 package とも cached。残りは glogx の lint と `test-lint`・`test-syntax`)
+- 実装をわざと壊す確認: 今回の直しに 31 本。1 回目で想定どおり赤が 15 本。緑のままが 3 本あり (共通の部品かを答える道具が落ちても通す / 取り出している submodule の鍵を index から取る / target を渡さない `--local-gate` が仕組みの差を通す)、テストを足して赤を確かめた。
+  残りは、壊し方が compile できなかった 1 本、期待した文言や基準の指定が違った 9 本、止まらなくなった `make -n` で本物の検査が走り出して時間切れになった 2 本 (テストに 60 秒の上限を足した)、
+  壊した行が `make test` の側の同じ式だったので `test-unit` の側に当て直した 1 本で、当て直して全部赤
+- 回した検査 (どれも rc=0): `make -C src/serialrun lint`・`test` / `tests/selftest/test_test_scope.sh`・`test_test_unit.sh` (93 件) / `tests/bin/test_land.sh` / `tests/claude/test_claude_mods.sh` / `make test-lint` / `make test-dupscan-gate`。全体の `make test` と `make test-self` は回していない
+
+### 見ないもの (受け入れた範囲)
+
+- 別々の回の記録を混ぜた組 (P3-2)
+- hook: `builtin cd`・`env -C`・途中までの綴りの長いオプション・`MAKEFLAGS=` の前置きの後の make は止めない (読み切れない形は通す、の側に寄せた)
+- land は、取り出した submodule のある worktree を段 1 で断る。submodule の参照の照合は `scripts/verified_trees.sh check` を直に呼ぶテストで確かめた
 
 ### 残り
 
