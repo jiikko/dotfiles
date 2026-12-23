@@ -124,7 +124,7 @@ mod が**同じ script** を呼んで、出力を desktop の部品に直して�
    cd _claude/mods && claude plugin validate desktop-statusline && claude plugin test desktop-statusline
    ```
 
-   repo 全体の検査は `bash tests/claude/test_claude_mods.sh` (`make test` に含まれる。CI は claude が無いので skip し、手元が正本)
+   repo 全体の検査は `bash tests/claude/test_claude_mods.sh` (`_claude/mods/` の下のファイルを渡した `make test-unit` が必ず選ぶ。CI は claude が無いので skip し、手元が正本)
 4. 新しいテストは**変異を 1 つ当てて red になる**ことを確かめる (`_claude/rules/mutation-verify-new-tests.md`)
 5. commit → worktree の中で **`bin/land`** (push → `scripts/pull_main_checkout.sh` で `~/dotfiles` を追い付かせる → worktree を消す)。
    mod が読まれるのは `~/dotfiles` の実体なので、**pull するまで反映されない**
