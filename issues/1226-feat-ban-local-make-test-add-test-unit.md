@@ -165,6 +165,12 @@ Go のバージョンや共通の部品のような横断的な変更のとき�
   壊した行が `make test` の側の同じ式だったので `test-unit` の側に当て直した 1 本で、当て直して全部赤
 - 回した検査 (どれも rc=0): `make -C src/serialrun lint`・`test` / `tests/selftest/test_test_scope.sh`・`test_test_unit.sh` (93 件) / `tests/bin/test_land.sh` / `tests/claude/test_claude_mods.sh` / `make test-lint` / `make test-dupscan-gate`。全体の `make test` と `make test-self` は回していない
 
+### push の前の全体の検査 (2026-12-23)
+
+- `make test-self`: rc=0 (331 秒)
+- `make test` (共通の部品を変えた差なので全部に切り替わる): 2 回とも rc=2 (1537 秒・1846 秒)。落ちたのは 2 回とも時間の上限を持つ同じ 3 件で、1210 の問題。3 件だけを回すと rc=0。
+  そのため `bin/land --untested` で push した (理由に 1210 を書いた)
+
 ### 見ないもの (受け入れた範囲)
 
 - 別々の回の記録を混ぜた組 (P3-2)
