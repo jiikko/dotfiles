@@ -186,34 +186,30 @@ func (p *Pattern) GroupIndex() map[string]int {
 type Text struct{ runes []rune }
 
 // NewText は文字列 (WTF-8) を Text にする。
-// 同じ行に多くのパターンを当てるので、直近に直した文字列と並びを textCacheSize 本まで覚えて使い回す。
+// 同じ行や文書全体に多くのパターンを当てるので、直した並びを覚えて使い回す。
 // 並びは共有するので、Text と照合 (regexp2 も) は並びを読むだけにする (書き換えると、同じ文字列の別の Text が変わる)。
 func NewText(s string) Text {
 	textCache.mu.Lock()
 	defer textCache.mu.Unlock()
-	for i := range textCache.entries {
-		if e := &textCache.entries[i]; e.ok && e.s == s {
-			return e.t
-		}
+	if t, ok := textCache.texts[s]; ok {
+		return t
+	}
+	textCache.bytes += len(s)
+	if textCache.texts == nil || textCache.bytes > textCacheLimit {
+		textCache.texts, textCache.bytes = map[string]Text{}, len(s)
 	}
 	t := Text{pyunicode.Runes(s)}
-	textCache.entries[textCache.next] = textCacheEntry{s: s, t: t, ok: true}
-	textCache.next = (textCache.next + 1) % textCacheSize
+	textCache.texts[s] = t
 	return t
 }
 
-const textCacheSize = 8
-
-type textCacheEntry struct {
-	s  string
-	t  Text
-	ok bool
-}
+// textCacheLimit は覚えておく文字列のバイト数の合計の上限。超えたら全部忘れる。
+const textCacheLimit = 1 << 20
 
 var textCache struct {
-	mu      sync.Mutex
-	entries [textCacheSize]textCacheEntry
-	next    int
+	mu    sync.Mutex
+	texts map[string]Text
+	bytes int
 }
 
 // Len はコードポイントの数。
