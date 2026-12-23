@@ -314,6 +314,117 @@ has "起点は origin の push 先との merge-base" base "$base"
 has "commit 済みの差を読む" test tests/bin/test_gate.sh
 has "commit 後の未 commit の差も読む" test tests/bin/test_key.sh
 
+echo "[手元の make test を通す差か (--local-gate) と、差から組むコマンド (--suggest)]"
+gate() { gate_rc=0; gate_out=$("$SCOPE" --root "$F" --local-gate 2>&1) || gate_rc=$?; }
+gate
+if [ "$gate_rc" -eq 3 ]; then ok "共通の部品が無い差は rc=3"; else ng "共通の部品が無い差で rc=$gate_rc: $gate_out"; fi
+want='make test-unit PATHS="bin/gate docs/guide.md scripts/key.sh tests/bin/test_new.sh"'
+if grep -qF -- "$want" <<<"$gate_out"; then ok "止めるときは、差のファイルを並べたコマンドを出す"; else ng "コマンドが無い: $gate_out"; fi
+sug=$("$SCOPE" --root "$F" --suggest 2>&1)
+if [ "$sug" = "$want" ]; then ok "--suggest は差のファイルを並べたコマンドだけを出す"; else ng "--suggest: $sug"; fi
+printf 'x:\n' >> "$F/Makefile"
+gate
+if [ "$gate_rc" -eq 0 ] && grep -qF '共通の部品: Makefile' <<<"$gate_out"; then ok "共通の部品のある差は rc=0 で理由を出す"; else ng "共通の部品のある差で rc=$gate_rc: $gate_out"; fi
+git -C "$F" checkout -q -- Makefile
+printf 'x\n' >> "$F/devtool/lib/u.sh"
+gate
+if [ "$gate_rc" -eq 0 ]; then ok "共通の部品の symlink の実体を変えた差も rc=0"; else ng "symlink の実体で rc=$gate_rc: $gate_out"; fi
+git -C "$F" checkout -q -- devtool/lib/u.sh
+: > "$F/src/shared.yml"
+gate
+if [ "$gate_rc" -eq 0 ]; then ok "src/ 直下のファイルの差は rc=0"; else ng "src/ 直下で rc=$gate_rc: $gate_out"; fi
+rm "$F/src/shared.yml"
+gate_rc=0
+gate_out=$("$SCOPE" --root "$WORK" --local-gate 2>&1) || gate_rc=$?
+if [ "$gate_rc" -ne 3 ]; then ok "git の外では止めない (rc=$gate_rc)"; else ng "git の外で rc=3"; fi
+
+echo "[渡したファイルに対応するものだけ (--unit)]"
+unit() { scope "$F" --unit --paths "$@"; }
+unit bin/gate
+has "直に名指すテスト" test tests/bin/test_gate.sh
+has "直に名指す自己テストも回す" selftest tests/selftest/test_self_gate.sh
+has "毎回の target" always test-lint
+has "パスごとの選んだテストを出す" for bin/gate
+why "パスごとの行にテストの名前を並べる" for "tests/bin/test_gate.sh tests/selftest/test_self_gate.sh"
+no_kind "全部には切り替えない" full
+unit conf/a.sh
+has "名指すテスト" test tests/bin/test_one.sh
+hasnt "数え上げるテストは回さない" test tests/bin/test_enum.sh
+why "回さなかったものを ci の行に出す" ci "数え上げる"
+unit tests/bin/test_b.sh
+has "変えたテスト自身" test tests/bin/test_b.sh
+[ "$(count test)" -eq 1 ] && ok "同じ dir のほかのテストは回さない" || ng "変えたテスト以外も選んだ: $(count test) 本"
+unit tests/zshrc/a/setup_helper.sh
+has "helper を使うテスト" test tests/zshrc/a/test_za.sh
+unit tests/lib/helper.sh
+no_kind "共通の部品でも全部には切り替えない" full
+why "全部に切り替わる差だと ci の行に出す" ci "全部に切り替わる"
+unit bin/orphan
+has "対応するテストが無いファイルは notest" notest bin/orphan
+[ "$(count test)" -eq 0 ] && ok "対応するテストが無ければ 0 本のまま" || ng "テストを選んだ: $(count test) 本"
+unit docs/guide.md ext/data.txt
+has "消したファイルも受ける (宣言でそのパスを名指すテスト)" test tests/bin/test_reads.sh
+has "dir を読む宣言だけでは選ばない" notest ext/data.txt
+unit bin/m1run
+has "コードで名指すテスト" test tests/bin/test_m1.sh
+hasnt "コメントで名指すだけのテストは回さない" test tests/bin/test_m1comment.sh
+unit docs/read.md
+has ".md は読むテスト" test tests/bin/test_md.sh
+hasnt ".md をコメントで名指すだけのテストは回さない" test tests/bin/test_mdcomment.sh
+
+mkdir -p "$F/src/m1/sub/testdata"
+printf 'package sub\n// guide.txt を読む\n' > "$F/src/m1/sub/x.go"
+: > "$F/src/m1/sub/testdata/in.txt"
+: > "$F/src/m1/guide.txt"
+: > "$F/src/m1/lone.txt"
+: > "$F/src/m1/NOTE.md"
+printf 'lint:\n\ttrue\n\ntest:\n\tgo test -race ./...\n' > "$F/src/m1/Makefile"
+printf 'test:\n\tgo test -race ./...\n\tgo test -tags x ./...\n' > "$F/src/m2/Makefile"
+gorun() { awk -F'\t' -v m="$1" '$1 == "gorun" && $2 == m { print $3 }' <<<"$out"; }
+unit src/m1/main.go
+has ".go は package だけ" gopkg m1
+[ "$(gorun m1)" = "go test -race ." ] && ok "go test の flag は module の Makefile のもの" || ng "gorun: $(gorun m1)"
+hasnt "module 全体にはしない" module m1
+why "利用側の module は ci の行に名前を出す" ci "m2"
+why "unused と dupscan gate は ci の行" ci "unused.yml"
+why "パスごとの行に module を出す" for "go:m1"
+unit src/m1/sub/x.go src/m1/main.go
+[ "$(gorun m1)" = "go test -race . ./sub" ] && ok "同じ module の package をまとめる" || ng "gorun: $(gorun m1)"
+unit src/m1/sub/testdata/in.txt
+[ "$(gorun m1)" = "go test -race ./sub" ] && ok "testdata はその親の package" || ng "gorun: $(gorun m1)"
+unit src/m1/guide.txt
+[ "$(gorun m1)" = "go test -race ./sub" ] && ok ".go 以外は、名前を書いた .go の package" || ng "gorun: $(gorun m1)"
+unit src/m1/lone.txt
+has "どの .go も名指さないファイルは module 全体" module m1
+unit src/m1/go.mod src/m1/main.go
+has "go.mod は module 全体" module m1
+no_kind "module 全体のときは package の行を出さない" gorun
+unit src/m1/NOTE.md
+has "どの .go も名指さない .md は notest" notest src/m1/NOTE.md
+unit src/m2/main.go
+has "test の recipe が 2 行の module は全体" module m2
+why "全体にした理由を出す" module "1 行でない"
+unit src/m3/main.go
+has "Makefile の無い module は全体" module m3
+for mk in 'export X := 1\ntest:\n\tgo test -race ./...\n' 'test: gen\n\tgo test -race ./...\n' 'test:\n\tgo test $(FLAGS) ./...\n' \
+  'test:\n\tgo test -race ./...\nifeq ($(X),)\n\t./more.sh\nendif\n' 'test:\n\tX=1 go test -race ./...\n'; do
+  # shellcheck disable=SC2059 # 書式に \n と \t を含む Makefile の本文を渡す
+  printf "$mk" > "$F/src/m1/Makefile"
+  unit src/m1/main.go
+  has "package だけにしない Makefile: $(printf '%s' "$mk" | head -c 24)" module m1
+done
+printf 'test:\n\t# 説明\n\tgo test -race -count=1 ./...\nifneq ($(CI),)\n\t./ci-only.sh\nendif\n' > "$F/src/m1/Makefile"
+unit src/m1/main.go
+[ "$(gorun m1)" = "go test -race -count=1 ." ] && ok "CI でだけ足す行とコメントは数えない" || ng "gorun: $(gorun m1)"
+
+for args in "--unit" "--unit --paths nosuch.sh" "--unit --paths bin" "--unit --paths /etc/passwd" "--unit --paths ../x" "--unit --base HEAD --paths bin/gate" \
+  "--suggest --paths bin/gate" "--local-gate --unit"; do
+  rc=0
+  # shellcheck disable=SC2086 # 引数の並びを空白で分けて渡す
+  "$SCOPE" --root "$F" $args >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -eq 64 ]; then ok "rc=64: $args"; else ng "rc=$rc (期待 64): $args"; fi
+done
+
 echo "[使い方の誤り]"
 for args in "--paths" "--paths ../x" "--paths /etc/passwd" "--nosuch" "--base HEAD --paths x"; do
   rc=0

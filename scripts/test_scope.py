@@ -8,6 +8,10 @@
   scripts/test_scope.py --paths <path>...    差を渡す (repo の root からの相対パス。無いパスは削除として扱う)
   scripts/test_scope.py --tsv ...            1 行 1 項目の `種類<TAB>名前<TAB>理由` で出す (scripts/test_changed.sh が読む)
   scripts/test_scope.py --root <repo> ...    別の checkout を読む (指定しないときは、この script のある repo)
+  scripts/test_scope.py --unit --paths <path>...   渡したファイルに対応するテストだけを選ぶ (make test-unit の選び方。下の「--unit の選び方」)
+  scripts/test_scope.py --suggest            git の差から、そのまま打てる `make test-unit PATHS="..."` を 1 行出す (差が無ければ何も出さない)
+  scripts/test_scope.py --local-gate         git の差に共通の部品があるかを答える (serial-run の hook が、手元の make test を通すかの判定に使う。
+                                             rc=0 = ある (1 行目に理由) / rc=3 = 無い (make test-unit の案内を出す))
 
 出力の種類 (--tsv の 1 列目。指定しないときは同じ内容を見出しつきで出す):
   base      差の起点の commit
@@ -21,6 +25,11 @@
   selftest  差のファイルを名指す自己テスト (tests/selftest/。`make test` には入らず `make test-self` が回す)
   self      `make test-self` も要る (検査の仕組みを変えた)
   notest    対応するテストが無い差 (文書など。lint は毎回見る)
+  --unit のときだけ出る種類:
+  gopkg     package だけを回す Go の module (名前は module、理由に package)。lint は module 全体
+  gorun     その module で打つ go test のコマンド (3 列目。module の Makefile の test の flag を写したもの)
+  ci        回さずに CI に任せたもの (名前は種類と件数。指定しない選び方なら回すもの)
+  for       渡したパスごとの、選んだテスト (3 列目に空白区切り。Go は go:<module>。1 本も無ければ空)
 
 選び方:
   - テストの本文が名指すファイル (basename の一致)。変えた道具を呼ぶ道具までを 1 段辿る (Makefile・setup.sh・_zshrc・_tmux.conf・_claude/settings.json は辿らない)
@@ -44,10 +53,22 @@
   - 全部に切り替える: 共通の部品 (Makefile・make/・tests/lib/・bin/lib/・.github/actions/・runner と gate の道具・この道具。symlink は実体のパスでも照らす)・
     src/ 直下のファイル (文書を除く)・名指すテストが 1 本も無い道具・起点を決められないとき
 
+--unit の選び方 (--paths のファイルごと):
+  - 回す: 変えたテスト自身 / そのファイルを直に名指すテスト (呼ぶ道具の 1 段は辿らない。自己テストも含む) / そのファイルそのものを書いた `test-scope: reads` のテスト /
+    src/<m>/ の .go は、その package の go test と module の lint (testdata/ の下は testdata の親の package。.go でないファイルは、名前を書いた .go の package。
+    どの .go も書いていない .md は回さない。go.mod などは module 全体)
+  - package だけを回すのは、module の Makefile の test が `go test <flag> ./...` の 1 行だけのとき (flag をそのまま使う)。
+    ほかの形 (prerequisite・2 本目のコマンド・export) の module は module 全体 (`make -C src/<m> test`) を回す
+  - 回さない (ci の行に出す): dir ごと丸ごと・数え上げるテスト・`test-scope: always`・dir を書いた reads・呼ぶ道具の 1 段・module の binary を起こす shell のテスト・
+    利用側の module・unused・dupscan gate・make test-self
+  - 対応するテストが 1 本も無いファイルは notest に名前を出す (lint だけ)
+  - パスの誤り (rc=64): 絶対パス・`..`・dir・ignore されたファイル・今も無く、HEAD にも push 先との merge-base にも無いパス (打ち間違い)。
+    今は無く、HEAD か merge-base に在るパスは削除として受ける (名指していたテストを回す)
+
 読まないもの: テストがパスを変数で組んで読むファイル (宣言で補う)・2 段以上の呼び出し (zshlib は丸ごとで補う)・
   src/<m> を読む道具 (shim 以外) を名指すテスト・PATH から素の名前で起こす shim。
 
-終了コード: 0 = 選べた (full・empty を含む) / 64 = 使い方の誤り / 1 = repo を読めない
+終了コード: 0 = 選べた (full・empty を含む) / 64 = 使い方の誤り・--unit のパスの誤り / 1 = repo を読めない / 3 = --local-gate で共通の部品が無い
 """
 import os
 import re
@@ -101,6 +122,25 @@ ASSIGN = re.compile(r"(?:^|[;&|(]|\bthen\b|\bdo\b)\s*(?:local\s+|typeset\s+|expo
 VAR_BEFORE = re.compile(r"\$\{?(\w+)\}?\"?/$")
 SHIM = re.compile(r"bin/[^/]+$")
 CONF_SCRIPT = re.compile(r"/((?:scripts|bin)/[A-Za-z0-9_.\-]+)")
+
+
+def common_part(p, full_real):
+    """p が共通の部品 (変えたら全部を回すもの) なら理由を返す。違えば None。full_real は full_real_of の結果。"""
+    if p in FULL_EXACT or p.startswith(FULL_PREFIX):
+        return "共通の部品: %s" % p
+    if p in full_real:
+        return "共通の部品: %s (%s の実体)" % (p, full_real[p])
+    return None
+
+
+def full_real_of(root, files):
+    """共通の部品が symlink なら、実体を変えても同じ部品が変わる → {実体のパス: 部品のパス}"""
+    out = {}
+    for f in files:
+        if (f in FULL_EXACT or f.startswith(FULL_PREFIX)) and os.path.islink(os.path.join(root, f)):
+            real = os.path.relpath(os.path.realpath(os.path.join(root, f)), os.path.realpath(root))
+            out[real] = f
+    return out
 
 
 def is_test(path):
@@ -178,12 +218,7 @@ class Repo:
         for m in self.modules:
             self.module_paths[m] = ci_paths.trigger_paths(self._read(".github/workflows/src_%s.yml" % m), "push")
         self.target_paths = {t: ci_paths.trigger_paths(self._read(".github/workflows/" + w), "push") for t, w in TARGET_WORKFLOWS.items()}
-        # 共通の部品が symlink なら、実体を変えても同じ部品が変わる
-        self.full_real = {}
-        for f in files:
-            if (f in FULL_EXACT or f.startswith(FULL_PREFIX)) and os.path.islink(os.path.join(root, f)):
-                real = os.path.relpath(os.path.realpath(os.path.join(root, f)), os.path.realpath(root))
-                self.full_real[real] = f
+        self.full_real = full_real_of(root, files)
         self.conf_load = set()
         for line in self._read("_tmux.conf").split("\n"):
             if CONF_LOAD.match(line):
@@ -211,6 +246,12 @@ class Repo:
         for b in bases:
             out |= self.names.get(b, set())
         return out
+
+    def naming_in_code(self, path):
+        """path の basename を、コメントでない行に書いているテスト。1 本も無ければ、コメントで名指すテストまで広げる (0 本にしない)。"""
+        got = self.naming(path, 0)
+        pat = re.compile(r"(?<![\w.\-])" + re.escape(os.path.basename(path)) + r"(?![\w\-])")
+        return {t for t in got if pat.search(self.code[t])} or got
 
     def reading(self, path):
         """path を repo の root からのパスで、コメントでない行に書いているテスト (同じ名前の多い文書を basename で引かない)。"""
@@ -329,12 +370,13 @@ class Plan:
     def rows(self):
         """(種類, 名前, 理由) を出す順に返す。"""
         out = []
-        kinds = ("base", "tree", "full", "empty", "always", "self") if self.full else ("base", "tree", "empty", "always", "test", "target", "module", "selftest", "self", "notest")
+        kinds = ("base", "tree", "full", "empty", "always", "self") if self.full else (
+            "base", "tree", "empty", "always", "test", "target", "module", "gopkg", "gorun", "selftest", "self", "notest", "ci", "for")
         for kind in kinds:
             if kind == "full":
                 out.append(("full", "make test-full", self.full))
                 continue
-            for k, n in sorted(self.order) if kind in ("test", "module", "selftest") else self.order:
+            for k, n in sorted(self.order) if kind in ("test", "module", "gopkg", "gorun", "selftest") else self.order:
                 if k == kind:
                     why = self.items[(k, n)]
                     out.append((k, n, why[0] + (" (ほか %d 件の理由)" % (len(why) - 1) if len(why) > 1 else "")))
@@ -378,11 +420,9 @@ def select(repo, changes):
             pick(repo.under("tests/issues"), "%s: 削除したパスを issue の本文が指していないかを見る" % p)
         if p in SELF_EXACT or p.startswith(SELF_PREFIX):
             plan.add("self", "make test-self", "%s: 検査の仕組み" % p)
-        if p in FULL_EXACT or p.startswith(FULL_PREFIX):
-            switch("共通の部品: %s" % p)
-            continue
-        if p in repo.full_real:
-            switch("共通の部品: %s (%s の実体)" % (p, repo.full_real[p]))
+        common = common_part(p, repo.full_real)
+        if common:
+            switch(common)
             continue
         mods = [m for m in repo.modules if ci_paths.matches(repo.module_paths[m], p)]
         for m in mods:
@@ -456,8 +496,196 @@ def select(repo, changes):
     return plan
 
 
-def changes_from_git(root, base):
-    """→ (起点の commit, 作業ツリーの木, [(状態, パス)]) か (None, 理由, None)。"""
+GO_TEST_ALL = re.compile(r"^go test (.*?)\s*\./\.\.\.$")
+MAKE_ENV = re.compile(r"^(export|unexport|SHELL|\.SHELLFLAGS|GOFLAGS)\b", re.M)
+
+
+def module_test_flags(text):
+    """module の Makefile (text) の test が `go test <flag> ./...` の 1 行だけなら flag を返す。違えば None。
+
+    None のときは package だけを回さない: 2 本目のコマンド・prerequisite・export した変数を、package だけの go test は落とす。"""
+    lines = text.split("\n")
+    if "test:" not in lines or MAKE_ENV.search(text):
+        return None
+    recipe = []
+    for line in lines[lines.index("test:") + 1:]:
+        if line.startswith("\t"):
+            if not line.strip().startswith("#"):
+                recipe.append(line.strip())
+        elif line.strip() and not line.startswith("#"):
+            # CI でだけ足す行は、手元の make test でも走らない
+            if line.startswith("if") and line.strip() != "ifneq ($(CI),)":
+                return None
+            break
+    m = GO_TEST_ALL.match(recipe[0]) if len(recipe) == 1 else None
+    # make が展開する `$` を含む flag は、そのまま shell に渡すと別の意味になる
+    return m.group(1) if m and "$" not in m.group(1) else None
+
+
+def go_packages(repo, m, p):
+    """src/<m>/ の下の p を変えたときに回す package (module からの `./<dir>` の並び)。module 全体なら None、回すものが無ければ []。"""
+    mod = "src/%s/" % m
+    rel = p[len(mod):]
+
+    def pkg(d):
+        return "./" + d if d else "."
+
+    def has_go(d):
+        return any(f.endswith(".go") and os.path.dirname(f) == (mod + d).rstrip("/") for f in repo.files)
+
+    if rel.endswith(".go"):
+        d = os.path.dirname(rel)
+        return [pkg(d)] if has_go(d) else None
+    parts = rel.split("/")
+    if "testdata" in parts[:-1]:
+        d = "/".join(parts[:parts.index("testdata")])
+        return [pkg(d)] if has_go(d) else None
+    pat = re.compile(r"(?<![\w.\-])" + re.escape(os.path.basename(rel)) + r"(?![\w\-])")
+    dirs = sorted({os.path.dirname(f[len(mod):]) for f in repo.files if f.startswith(mod) and f.endswith(".go") and pat.search(repo._read(f))})
+    if dirs:
+        return [pkg(d) for d in dirs]
+    return [] if rel.endswith(".md") else None
+
+
+def select_unit(repo, changes):
+    """changes: [(状態, パス)] → Plan。渡したファイルに対応するテストだけを選び、指定しない選び方 (select) との差を ci の行に出す。"""
+    plan = Plan()
+    for t in ALWAYS:
+        plan.add("always", t, "毎回回す")
+    chosen = set()
+    per = {}
+    gomods = {}  # module → package の集合 (None は module 全体)
+
+    def pick(p, tests, why):
+        for t in sorted(tests):
+            chosen.add(t)
+            per[p].append(t)
+            if is_selftest(t):
+                plan.add("selftest", t, why)
+            elif t.endswith(".bats"):
+                plan.add("target", "test-bats", "%s ← %s" % (t, why))
+            else:
+                plan.add("test", t, why)
+
+    for st, p in changes:
+        per[p] = []
+        seg = p.split("/")[1] if p.startswith("src/") and p.count("/") >= 2 else None
+        if seg in repo.modules:
+            pkgs = go_packages(repo, seg, p)
+            if pkgs is None:
+                gomods[seg] = None
+                plan.add("module", seg, "%s: package を決められないので module 全体" % p)
+            elif pkgs and gomods.get(seg, set()) is not None:
+                gomods.setdefault(seg, set()).update(pkgs)
+            if pkgs is None or pkgs:
+                per[p].append("go:" + seg)
+        elif is_test(p) or (p.startswith("tests/") and os.path.basename(p).startswith("test_") and p.endswith(".sh")):
+            if p in repo.files and is_test(p):
+                pick(p, [p], "変えたテスト")
+            pick(p, repo.using(p), "%s を使うテスト" % p)
+        else:
+            pick(p, repo.reading(p) if p.endswith(".md") else repo.naming_in_code(p), "%s を直に名指すテスト" % p)
+        pick(p, [t for t, d in repo.reads if d == p], "%s: テストの宣言 (test-scope: reads)" % p)
+        if not per[p]:
+            plan.add("notest", p, "対応するテストが 0 本 (lint だけ)")
+    for m in sorted(gomods):
+        flags = module_test_flags(repo._read("src/%s/Makefile" % m))
+        if gomods[m] is None:
+            continue
+        if flags is None:
+            plan.add("module", m, "Makefile の test が `go test <flag> ./...` の 1 行でないので module 全体")
+        else:
+            pkgs = " ".join(sorted(gomods[m]))
+            plan.add("gopkg", m, "lint は module 全体、test は %s" % pkgs)
+            plan.add("gorun", m, ("go test %s %s" % (flags, pkgs)).replace("  ", " "))
+
+    wide = select(repo, changes)
+    if wide.full:
+        plan.add("ci", "全部", "指定しない選び方なら全部に切り替わる差 (%s)" % wide.full)
+    left = {}
+    for kind, name in wide.order:
+        if kind in ("test", "selftest") and name not in chosen:
+            why = re.sub(r"^\S+: ", "", wide.items[(kind, name)][0])
+            left[why] = left.get(why, 0) + 1
+    for why in sorted(left, key=lambda w: (-left[w], w)):
+        plan.add("ci", "テスト %d 本" % left[why], why)
+    users = [m for m in wide.names("module") if m not in gomods]
+    if users:
+        plan.add("ci", "Go の module %d 個" % len(users), "利用側など (lint と test): " + " ".join(sorted(users)))
+    for t in wide.names("target"):
+        if t not in plan.names("target"):
+            plan.add("ci", t, wide.items[("target", t)][0])
+    if wide.names("self"):
+        plan.add("ci", "make test-self", wide.items[("self", "make test-self")][0])
+    for st, p in changes:
+        plan.add("for", p, " ".join(per[p]))
+    return plan
+
+
+def unit_changes(repo, root, paths):
+    """--unit の --paths を検査して [(状態, パス)] を返す。誤りがあれば (None, 理由)。"""
+    known = None
+    changes = []
+    for p in paths:
+        while p.startswith("./"):
+            p = p[2:]
+        if not p or p.startswith("/") or ".." in p.split("/"):
+            return None, "repo の root からの相対パスで渡す: %s" % p
+        full = os.path.join(root, p)
+        if os.path.lexists(full):
+            if os.path.isdir(full) and not os.path.islink(full):
+                return None, "ディレクトリは渡せない (ファイルを 1 本ずつ渡す): %s" % p
+            if p not in repo.files:
+                return None, "git が ignore しているファイルは渡せない: %s" % p
+            changes.append(("M", p))
+            continue
+        if known is None:
+            known = set()
+            revs = ["HEAD"]
+            start, _, _ = changes_from_git(root, None, tree=False)
+            if start:
+                revs.append(start)
+            for rev in revs:
+                r = subprocess.run(["git", "-C", root, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", rev], capture_output=True)
+                if r.returncode == 0:
+                    known |= set(r.stdout.decode("utf-8", "replace").split("\0"))
+        if p not in known:
+            return None, "無いパス (打ち間違いか。削除したファイルなら、HEAD か push 先との分岐点に在るパスを渡す): %s" % p
+        changes.append(("D", p))
+    return changes, None
+
+
+def suggest(changes):
+    """差から、そのまま打てる make test-unit のコマンドを返す (渡せるパスが無ければ空)。空白を含むパスは PATHS に渡せないので外す。"""
+    paths = [p for _, p in changes if not re.search(r"\s", p)]
+    return 'make test-unit PATHS="%s"' % " ".join(paths) if paths else ""
+
+
+def local_gate(root):
+    """手元の make test を通す差か。→ (rc, 文)"""
+    start, got, changes = changes_from_git(root, None)
+    if start is None:
+        return 0, "起点を決められない (%s)" % got
+    out = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z", "--"] + sorted(FULL_EXACT) + [d.rstrip("/") for d in FULL_PREFIX],
+                         capture_output=True)
+    real = full_real_of(root, [f for f in out.stdout.decode("utf-8", "replace").split("\0") if f]) if out.returncode == 0 else {}
+    for _, p in changes:
+        why = common_part(p, real)
+        if why is None and p.startswith("src/") and "/" not in p[4:] and not p.endswith(".md"):
+            why = "src/ 直下のファイル: %s" % p
+        if why:
+            return 0, why
+    cmd = suggest(changes)
+    lines = ["差に共通の部品 (Makefile・make/・tests/lib/・bin/lib/・Go のバージョンなど。scripts/test_scope.py の FULL_EXACT と FULL_PREFIX) が無い。"]
+    if cmd:
+        lines.append("変えたファイルに対応するテストだけを回す: %s" % cmd)
+    else:
+        lines.append("差が無い (push 先との分岐点から作業ツリーまで)。lint だけなら make test-lint")
+    return 3, "\n".join(lines)
+
+
+def changes_from_git(root, base, tree=True):
+    """→ (起点の commit, 作業ツリーの木, [(状態, パス)]) か (None, 理由, None)。tree=False なら起点だけを決めて (起点, None, None)。"""
     def run(*cmd):
         return subprocess.run(cmd, cwd=root, capture_output=True, text=True)
 
@@ -476,6 +704,8 @@ def changes_from_git(root, base):
         if r.returncode != 0:
             return None, "起点の commit が無い: %s" % base, None
         base = r.stdout.strip()
+    if not tree:
+        return base, None, None
     r = run(os.path.join(TOOLS, "scripts/verified_trees.sh"), "tree")
     tree = r.stdout.strip()
     if r.returncode != 0 or not tree:
@@ -493,13 +723,14 @@ def changes_from_git(root, base):
 
 def render(rows, changes):
     heads = {"base": "起点", "tree": "作業ツリーの木", "full": "🚨 全部に切り替える", "empty": "差が無い", "always": "毎回回す target", "test": "テスト", "target": "target",
-             "module": "Go の module (lint と test)", "selftest": "自己テスト (make test-self の側)", "self": "make test-self も要る", "notest": "対応するテストが無い差"}
+             "module": "Go の module (lint と test)", "selftest": "自己テスト (make test-self の側)", "self": "make test-self も要る", "notest": "対応するテストが無い差",
+             "gopkg": "Go の package (lint は module 全体)", "gorun": "go test のコマンド", "ci": "回さずに CI に任せたもの", "for": "パスごとの選んだテスト"}
     lines = ["[test-scope] 差 %d 本" % len(changes)]
     last = None
     for kind, name, why in rows:
         if kind != last:
             n = sum(1 for k, _, _ in rows if k == kind)
-            lines.append("%s%s:" % (heads[kind], " %d 本" % n if kind in ("test", "module", "selftest") else ""))
+            lines.append("%s%s:" % (heads[kind], " %d 本" % n if kind in ("test", "module", "gopkg", "selftest") else ""))
             last = kind
         lines.append("  %s  ← %s" % (name, why))
     return "\n".join(lines)
@@ -510,6 +741,8 @@ def main(argv):
     tsv = False
     base = None
     paths = None
+    unit = False
+    mode = None
     args = list(argv)
     while args:
         a = args.pop(0)
@@ -518,6 +751,10 @@ def main(argv):
             return 0
         if a == "--tsv":
             tsv = True
+        elif a == "--unit":
+            unit = True
+        elif a in ("--suggest", "--local-gate"):
+            mode = a
         elif a in ("--root", "--base"):
             if not args:
                 print("test_scope: %s に値が無い" % a, file=sys.stderr)
@@ -538,6 +775,22 @@ def main(argv):
     if paths is not None and not paths:
         print("test_scope: --paths にパスが無い", file=sys.stderr)
         return 64
+    if unit and paths is None:
+        print("test_scope: --unit は --paths と一緒に渡す", file=sys.stderr)
+        return 64
+    if mode and (unit or paths is not None or base is not None):
+        print("test_scope: %s はほかの選び方の引数と一緒に渡せない" % mode, file=sys.stderr)
+        return 64
+    if mode == "--local-gate":
+        rc, text = local_gate(root)
+        print(text)
+        return rc
+    if mode == "--suggest":
+        start, _, changes = changes_from_git(root, None)
+        cmd = suggest(changes) if start else ""
+        if cmd:
+            print(cmd)
+        return 0
     try:
         repo = Repo(root)
     except RuntimeError as e:
@@ -547,7 +800,13 @@ def main(argv):
         print("test_scope: %s にテストが 1 本も見つからない" % root, file=sys.stderr)
         return 1
     start = None
-    if paths is not None:
+    if unit:
+        changes, bad = unit_changes(repo, root, paths)
+        if changes is None:
+            print("test_scope: %s" % bad, file=sys.stderr)
+            return 64
+        plan = select_unit(repo, changes)
+    elif paths is not None:
         changes = []
         for p in paths:
             while p.startswith("./"):
