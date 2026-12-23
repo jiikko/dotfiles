@@ -118,9 +118,7 @@ func closeRanks(body seq, groups int) []int {
 	var walk func(s seq)
 	walk = func(s seq) {
 		for _, n := range s {
-			for _, child := range []seq{n.sub, n.item, n.yes, n.no} {
-				walk(child)
-			}
+			walk(n.sub)
 			for _, alt := range n.alts {
 				walk(alt)
 			}

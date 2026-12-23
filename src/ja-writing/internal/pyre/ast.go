@@ -2,7 +2,7 @@ package pyre
 
 // 構文木 (CPython の re._parser の SubPattern の写し)。
 
-type opKind int
+type opKind uint8
 
 const (
 	opLiteral opKind = iota
@@ -21,7 +21,7 @@ const (
 	opAtomic
 )
 
-type atKind int
+type atKind uint8
 
 const (
 	atBeginning atKind = iota
@@ -58,7 +58,7 @@ type setItem struct {
 	cat    category
 }
 
-type repeatKind int
+type repeatKind uint8
 
 const (
 	repeatGreedy repeatKind = iota
@@ -68,31 +68,22 @@ const (
 
 type seq []*node
 
+// node は構文木の 1 つの節。1 回の実行で数百のパターンを読んで捨てるので、違う種類の節が同じ欄を使い回し、小さく保つ。
 type node struct {
-	op opKind
-	r  rune // opLiteral / opNotLiteral
+	op     opKind
+	at     atKind     // opAt
+	rkind  repeatKind // opRepeat
+	negate bool       // opIn
+	behind bool       // opAssert / opAssertNot: 後読みか
+	r      rune       // opLiteral / opNotLiteral
 
-	items  []setItem // opIn
-	negate bool
+	group              int // opSubpattern: 捕獲するグループの番号 (捕獲しないなら 0)。opGroupRef / opGroupRefExists: 参照するグループの番号
+	addFlags, delFlags int // opSubpattern
+	min, max           int // opRepeat。max が maxRepeat なら上限なし
 
-	at atKind
-
-	group              int // opSubpattern: 捕獲するグループの番号 (捕獲しないなら 0)
-	addFlags, delFlags int
-	sub                seq // opSubpattern / opAtomic / opAssert / opAssertNot
-
-	alts []seq // opBranch
-
-	min, max int // opRepeat。max が maxRepeat なら上限なし
-	rkind    repeatKind
-	item     seq
-
-	dir int // opAssert / opAssertNot: 1 は先読み、-1 は後読み
-
-	ref   int // opGroupRef / opGroupRefExists
-	yes   seq
-	no    seq
-	hasNo bool
+	items []setItem // opIn
+	sub   seq       // opSubpattern / opAtomic / opAssert / opAssertNot / opRepeat の中身
+	alts  []seq     // opBranch の選択肢。opGroupRefExists は、参加したときの中身と、(あれば) 参加しなかったときの中身
 }
 
 // maxRepeat は繰り返しの上限なしを表す値 (_sre.MAXREPEAT)。
@@ -142,7 +133,7 @@ func (st *state) getWidth(s seq) width {
 			w := st.getWidth(n.sub)
 			lo, hi = satAdd(lo, w.lo), satAdd(hi, w.hi)
 		case opRepeat:
-			w := st.getWidth(n.item)
+			w := st.getWidth(n.sub)
 			lo = satAdd(lo, satMul(w.lo, n.min))
 			if n.max == maxRepeat && w.hi != 0 {
 				hi = maxWidth
@@ -152,13 +143,13 @@ func (st *state) getWidth(s seq) width {
 		case opLiteral, opNotLiteral, opAny, opIn:
 			lo, hi = lo+1, hi+1
 		case opGroupRef:
-			w := st.groupWidths[n.ref]
+			w := st.groupWidths[n.group]
 			lo, hi = satAdd(lo, w.lo), satAdd(hi, w.hi)
 		case opGroupRefExists:
-			w := st.getWidth(n.yes)
+			w := st.getWidth(n.alts[0])
 			i, j := w.lo, w.hi
-			if n.hasNo {
-				w2 := st.getWidth(n.no)
+			if len(n.alts) > 1 {
+				w2 := st.getWidth(n.alts[1])
 				i, j = min(i, w2.lo), max(j, w2.hi)
 			} else {
 				i = 0
@@ -174,9 +165,7 @@ func (st *state) getWidth(s seq) width {
 func visit(s seq, fn func(*node)) {
 	for _, n := range s {
 		fn(n)
-		for _, child := range []seq{n.sub, n.item, n.yes, n.no} {
-			visit(child, fn)
-		}
+		visit(n.sub, fn)
 		for _, alt := range n.alts {
 			visit(alt, fn)
 		}

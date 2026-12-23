@@ -36,7 +36,7 @@ func simpleBody(s seq) bool {
 // regexp2 は直前の繰り返しが空なら m 回の直後でも止めるので、groups の値が違う ((a*?){1,2} を "a" に fullmatch すると group 1 は Python が (0,1))。
 // {m} と {0,n-m} に割ると、後ろの {0,n-m} の最初の繰り返しが必ず試される
 func (e *emitter) unrollRepeat(n *node) bool {
-	return n.rkind != repeatPossessive && n.min >= 1 && n.max != maxRepeat && n.max > n.min && e.st.getWidth(n.item).lo == 0
+	return n.rkind != repeatPossessive && n.min >= 1 && n.max != maxRepeat && n.max > n.min && e.st.getWidth(n.sub).lo == 0
 }
 
 // needsExplicit は unrollRepeat で割る繰り返しの本体に捕獲グループがあるか。
@@ -44,7 +44,7 @@ func (e *emitter) needsExplicit(body seq) bool {
 	found := false
 	visit(body, func(n *node) {
 		if n.op == opRepeat && e.unrollRepeat(n) {
-			visit(n.item, func(c *node) { found = found || c.op == opSubpattern && c.group != 0 })
+			visit(n.sub, func(c *node) { found = found || c.op == opSubpattern && c.group != 0 })
 		}
 	})
 	return found
@@ -65,8 +65,9 @@ func emitRune(b *strings.Builder, r rune) {
 		b.WriteRune(r)
 	case r <= 0xFFFF:
 		b.WriteString(`\u`)
-		hex := strings.ToUpper(strconv.FormatInt(int64(r), 16))
-		b.WriteString(strings.Repeat("0", 4-len(hex)) + hex)
+		for shift := 12; shift >= 0; shift -= 4 {
+			b.WriteByte("0123456789ABCDEF"[r>>shift&0xF])
+		}
 	default:
 		b.WriteRune(r)
 	}
@@ -121,6 +122,19 @@ func emitClass(b *strings.Builder, s rset) {
 func (e *emitter) seq(b *strings.Builder, s seq, flags int) *Error {
 	for _, n := range s {
 		if err := e.node(b, n, flags); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// branches は選択肢を | で区切って書く。
+func (e *emitter) branches(b *strings.Builder, alts []seq, flags int) *Error {
+	for i, alt := range alts {
+		if i > 0 {
+			b.WriteByte('|')
+		}
+		if err := e.seq(b, alt, flags); err != nil {
 			return err
 		}
 	}
@@ -195,13 +209,8 @@ func (e *emitter) node(b *strings.Builder, n *node, flags int) *Error {
 		return e.subpattern(b, n, flags)
 	case opBranch:
 		b.WriteString("(?:")
-		for i, alt := range n.alts {
-			if i > 0 {
-				b.WriteByte('|')
-			}
-			if err := e.seq(b, alt, flags); err != nil {
-				return err
-			}
+		if err := e.branches(b, n.alts, flags); err != nil {
+			return err
 		}
 		b.WriteByte(')')
 	case opRepeat:
@@ -211,21 +220,15 @@ func (e *emitter) node(b *strings.Builder, n *node, flags int) *Error {
 	case opFailure:
 		b.WriteString("(?!)")
 	case opGroupRef:
-		ref := `\k<` + strconv.Itoa(n.ref) + `>`
+		ref := `\k<` + strconv.Itoa(n.group) + `>`
 		if ignore {
 			ref = "(?i:" + ref + ")"
 		}
 		b.WriteString(ref)
 	case opGroupRefExists:
-		b.WriteString("(?(" + strconv.Itoa(n.ref) + ")")
-		if err := e.seq(b, n.yes, flags); err != nil {
+		b.WriteString("(?(" + strconv.Itoa(n.group) + ")")
+		if err := e.branches(b, n.alts, flags); err != nil {
 			return err
-		}
-		if n.hasNo {
-			b.WriteByte('|')
-			if err := e.seq(b, n.no, flags); err != nil {
-				return err
-			}
 		}
 		b.WriteByte(')')
 	case opAtomic:
@@ -255,7 +258,7 @@ func (e *emitter) subpattern(b *strings.Builder, n *node, flags int) *Error {
 }
 
 func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
-	if e.pastEnd && simpleBody(n.item) {
+	if e.pastEnd && simpleBody(n.sub) {
 		b.WriteString("(?!)")
 		return nil
 	}
@@ -265,7 +268,7 @@ func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
 	if n.rkind == repeatPossessive {
 		b.WriteString("(?>")
 	}
-	if err := e.atom(b, n.item, flags); err != nil {
+	if err := e.atom(b, n.sub, flags); err != nil {
 		return err
 	}
 	b.WriteString(quantifier(n))
@@ -281,11 +284,11 @@ func (e *emitter) repeat(b *strings.Builder, n *node, flags int) *Error {
 
 // repeatUnrolled は unrollRepeat の {m,n} を {m} と {0,n-m} の 2 つに割って書く。
 func (e *emitter) repeatUnrolled(b *strings.Builder, n *node, flags int) *Error {
-	forced := &node{op: opRepeat, item: n.item, min: n.min, max: n.min}
-	optional := &node{op: opRepeat, item: n.item, min: 0, max: n.max - n.min, rkind: n.rkind}
+	forced := &node{op: opRepeat, sub: n.sub, min: n.min, max: n.min}
+	optional := &node{op: opRepeat, sub: n.sub, min: 0, max: n.max - n.min, rkind: n.rkind}
 	b.WriteString("(?:")
 	for _, part := range []*node{forced, optional} {
-		if err := e.atom(b, part.item, flags); err != nil {
+		if err := e.atom(b, part.sub, flags); err != nil {
 			return err
 		}
 		b.WriteString(quantifier(part))
@@ -298,13 +301,13 @@ func (e *emitter) repeatUnrolled(b *strings.Builder, n *node, flags int) *Error 
 }
 
 func (e *emitter) assertion(b *strings.Builder, n *node, flags int) *Error {
-	if n.dir < 0 {
+	if n.behind {
 		w := e.st.getWidth(n.sub)
 		if w.lo != w.hi {
 			return newError(ClassError, "look-behind requires fixed-width pattern")
 		}
 	}
-	if e.pastEnd && n.dir < 0 && e.st.getWidth(n.sub).lo > 0 {
+	if e.pastEnd && n.behind && e.st.getWidth(n.sub).lo > 0 {
 		// 後読みの本体は ptr の直前の字を読むが、その字は endpos の外で、本家はそれを読めない (本体は必ず失敗する)
 		if n.op == opAssertNot {
 			b.WriteString("(?:)")
@@ -313,8 +316,15 @@ func (e *emitter) assertion(b *strings.Builder, n *node, flags int) *Error {
 		}
 		return nil
 	}
-	open := map[[2]bool]string{{true, false}: "(?=", {true, true}: "(?!", {false, false}: "(?<=", {false, true}: "(?<!"}
-	b.WriteString(open[[2]bool{n.dir > 0, n.op == opAssertNot}])
+	b.WriteString("(?")
+	if n.behind {
+		b.WriteByte('<')
+	}
+	if n.op == opAssertNot {
+		b.WriteByte('!')
+	} else {
+		b.WriteByte('=')
+	}
 	if err := e.seq(b, n.sub, flags); err != nil {
 		return err
 	}

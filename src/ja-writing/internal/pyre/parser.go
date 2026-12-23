@@ -25,7 +25,7 @@ const (
 
 var flagLetters = map[rune]int{'i': IGNORECASE, 'L': LOCALE, 'm': MULTILINE, 's': DOTALL, 'x': VERBOSE, 'a': ASCII, 'u': UNICODE}
 
-// token は字 1 つか、バックスラッシュとその次の字 (nil は入力の終わり)。
+// token は字 1 つか、バックスラッシュとその次の字 (nil は入力の終わり)。パターンの字の列の一部をそのまま指すので、書き換えない。
 type token []rune
 
 func (t token) is(r rune) bool     { return len(t) == 1 && t[0] == r }
@@ -54,17 +54,15 @@ func (t *tokenizer) advance() {
 		t.next = nil
 		return
 	}
-	ch := t.src[index]
-	if ch == '\\' {
-		index++
-		if index >= len(t.src) {
+	end := index + 1
+	if t.src[index] == '\\' {
+		if end >= len(t.src) {
 			panic(newPatternError("bad escape (end of pattern)", t.src, len(t.src)-1))
 		}
-		t.next = token{ch, t.src[index]}
-	} else {
-		t.next = token{ch}
+		end++
 	}
-	t.index = index + 1
+	t.next = token(t.src[index:end:end])
+	t.index = end
 }
 
 func (t *tokenizer) match(r rune) bool {
@@ -385,7 +383,7 @@ func sameNode(a, b *node) bool {
 	case opIn:
 		return a.negate == b.negate && slices.Equal(a.items, b.items)
 	case opGroupRef:
-		return a.ref == b.ref
+		return a.group == b.group
 	default:
 		return false
 	}
@@ -434,7 +432,8 @@ func mergeBranch(items []seq) seq {
 func atNode(k atKind) *node { return &node{op: opAt, at: k} }
 
 func parse(src *tokenizer, st *state, verbose bool, nested int, first bool) seq {
-	var sp seq
+	var short [8]*node
+	sp := seq(short[:0])
 	for {
 		this := src.next
 		if this == nil || this.in("|)") {
@@ -468,7 +467,7 @@ func parse(src *tokenizer, st *state, verbose bool, nested int, first bool) seq 
 			case escAt:
 				sp = append(sp, atNode(res.at))
 			case escGroupRef:
-				sp = append(sp, &node{op: opGroupRef, ref: res.group})
+				sp = append(sp, &node{op: opGroupRef, group: res.group})
 			}
 		case !this.in(specialChars):
 			sp = append(sp, &node{op: opLiteral, r: this[0]})
@@ -498,7 +497,7 @@ func parse(src *tokenizer, st *state, verbose bool, nested int, first bool) seq 
 			sp = append(sp[:i], rest...)
 		}
 	}
-	return sp
+	return slices.Clone(sp)
 }
 
 func parseSet(src *tokenizer) *node {
@@ -635,7 +634,7 @@ func parseRepeat(src *tokenizer, this token, sp seq) seq {
 	case src.match('+'):
 		kind = repeatPossessive
 	}
-	sp[len(sp)-1] = &node{op: opRepeat, min: lo, max: hi, rkind: kind, item: item}
+	sp[len(sp)-1] = &node{op: opRepeat, min: lo, max: hi, rkind: kind, sub: item}
 	return sp
 }
 
@@ -769,11 +768,11 @@ func parseNamedBackref(src *tokenizer, st *state) *node {
 		panic(src.errorAt("cannot refer to an open group", runeLen(name)+1))
 	}
 	st.checkLookbehindGroup(gid, src)
-	return &node{op: opGroupRef, ref: gid}
+	return &node{op: opGroupRef, group: gid}
 }
 
 func parseLook(src *tokenizer, st *state, verbose bool, nested int, char token, start int) *node {
-	dir := 1
+	behind := false
 	prev := -1
 	if char.is('<') {
 		char = src.get()
@@ -783,14 +782,14 @@ func parseLook(src *tokenizer, st *state, verbose bool, nested int, char token, 
 		if !char.in("=!") {
 			panic(src.errorAt("unknown extension ?<"+char.text(), len(char)+2))
 		}
-		dir = -1
+		behind = true
 		prev = st.lookbehindGroups
 		if prev < 0 {
 			st.lookbehindGroups = st.groups()
 		}
 	}
 	p := parseSub(src, st, verbose, nested+1)
-	if dir < 0 && prev < 0 {
+	if behind && prev < 0 {
 		st.lookbehindGroups = -1
 	}
 	if !src.match(')') {
@@ -798,9 +797,9 @@ func parseLook(src *tokenizer, st *state, verbose bool, nested int, char token, 
 	}
 	switch {
 	case char.is('='):
-		return &node{op: opAssert, dir: dir, sub: p}
+		return &node{op: opAssert, behind: behind, sub: p}
 	case len(p) > 0:
-		return &node{op: opAssertNot, dir: dir, sub: p}
+		return &node{op: opAssertNot, behind: behind, sub: p}
 	default:
 		return &node{op: opFailure}
 	}
@@ -827,10 +826,9 @@ func parseConditional(src *tokenizer, st *state, verbose bool, nested int, start
 		}
 	}
 	st.checkLookbehindGroup(condGroup, src)
-	n := &node{op: opGroupRefExists, ref: condGroup, yes: parse(src, st, verbose, nested+1, false)}
+	n := &node{op: opGroupRefExists, group: condGroup, alts: []seq{parse(src, st, verbose, nested+1, false)}}
 	if src.match('|') {
-		n.no = parse(src, st, verbose, nested+1, false)
-		n.hasNo = true
+		n.alts = append(n.alts, parse(src, st, verbose, nested+1, false))
 		if src.next.is('|') {
 			panic(src.errorAt("conditional backref with more than two branches", 0))
 		}
