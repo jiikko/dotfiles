@@ -331,14 +331,6 @@ func positiveNames(a, b map[string]int) []string {
 	return out
 }
 
-func countNames(names []string) map[string]int {
-	m := map[string]int{}
-	for _, name := range names {
-		m[name]++
-	}
-	return m
-}
-
 func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *string) pyjson.Value {
 	level := "review"
 	if docType != nil && slices.Contains(stiffInfoDocTypes, *docType) {
@@ -420,7 +412,7 @@ func (s *sides) stiffness(full *fullDiff, groups []*sentenceGroup, docType *stri
 	}
 	// 1 文の名詞化: 変わった文に、組の原文の文になかった名詞化の言い回しが出て、漢字が 2 字以上増えた
 	for _, p := range sortedPairs {
-		names := positiveNames(countNames(valuesOf(p.n.text).names), countNames(valuesOf(p.o.text).names))
+		names := positiveNames(countOf(valuesOf(p.n.text).names), countOf(valuesOf(p.o.text).names))
 		if len(names) == 0 {
 			continue
 		}

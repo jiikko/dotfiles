@@ -291,11 +291,13 @@ func GeneratePyreTables(g PyreGolden) ([]byte, error) {
 	}
 	b.WriteString("}\n\n")
 	b.WriteString("// loweredRanges は lowerPairs の字 (小文字化で別の字になる字) の範囲。\nvar loweredRanges = [...]runeRange{\n")
-	for i, last := 0, 0; i < len(g.Tables.Lower); i = last + 1 {
-		for last = i; last+1 < len(g.Tables.Lower) && g.Tables.Lower[last+1].X == g.Tables.Lower[last].X+1; {
+	for i := 0; i < len(g.Tables.Lower); {
+		last := i
+		for last+1 < len(g.Tables.Lower) && g.Tables.Lower[last+1].X == g.Tables.Lower[last].X+1 {
 			last++
 		}
 		fmt.Fprintf(&b, "\t{0x%x, 0x%x},\n", g.Tables.Lower[i].X, g.Tables.Lower[last].X)
+		i = last + 1
 	}
 	b.WriteString("}\n\n")
 	b.WriteString("// casedRanges は _sre.unicode_iscased が真の範囲。\nvar casedRanges = [...]runeRange{\n")
