@@ -114,7 +114,7 @@ func TestStartsFindsMatchesAroundEveryStop(t *testing.T) {
 // 前後の字が何通りもあると、絞る手間の方が大きくなる。求める途中で打ち切るので、選択肢が何千あっても遅くならない。
 func TestStartsGivesUpOnManyCharacters(t *testing.T) {
 	for _, pattern := range []string{
-		`(?<=[^。])い`, `(?<=[あ-ん])い`, `(?<=[あ-う])い|(?<=[さ-す])い`, `(?<=[あ-う])い|[さ-す]い`, `^い|[あ-う]い|[さ-す]い`,
+		`(?<=[^。])い`, `(?<=[あ-ん])い`, `(?<=[0-4a-e])い`, `(?<=[あ-う])い|(?<=[さ-す])い`, `(?<=[あ-う])い|[さ-す]い`, `^い|[あ-う]い|[さ-す]い`,
 	} {
 		if p := MustCompile(pattern, 0); p.starts != nil {
 			t.Errorf("%q の始まりうる位置を、前の字 %q と次の字 %q で絞った", pattern, string(p.starts.prev), string(p.starts.next))
