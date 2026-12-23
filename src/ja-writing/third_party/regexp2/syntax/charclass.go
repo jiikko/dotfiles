@@ -753,6 +753,10 @@ func (c *CharSet) addSubtraction(sub *CharSet) {
 
 func (c *CharSet) addRange(chMin, chMax rune) {
 	c.ranges = append(c.ranges, SingleRange{First: chMin, Last: chMax})
+	// 2 つ以上の範囲の後ろに離して足すときは、並びも形も変わらないので canonicalize を省く (範囲を昇順に並べたクラスを読むのが、範囲の数の 2 乗にならないように)
+	if n := len(c.ranges); n > 2 && chMin > c.ranges[n-2].Last+1 {
+		return
+	}
 	c.canonicalize()
 }
 

@@ -1,9 +1,9 @@
-# regexp2 v2.5.2 の写し (dotfiles で 3 か所を直し、入口を 1 つ足したもの)
+# regexp2 v2.5.2 の写し (dotfiles で 4 か所を直し、入口を 1 つ足したもの)
 
 元: [github.com/dlclark/regexp2](https://github.com/dlclark/regexp2) の `v2` の v2.5.2 (MIT。`LICENSE` と `ATTRIB`)。
 `src/ja-writing/go.mod` の `replace` で使う。写したのはビルドに要るパッケージ (`.`・`syntax`・`helpers`) のテストと fuzz の入口 (`syntax/fuzz.go`) を除いた Go のソースだけ。
 
-## 直した所 (3 か所)
+## 直した所 (4 か所)
 
 1. `syntax/charclass.go` の `mayOverlapByEnumeration` に、1 字ずつ調べる字の数の上限 (`enumerationBudget` = 4096) を足した。
    超えたら調べ切らずに「重なりうる」と答える。なぜ: `internal/pyre` は否定の集合を補集合の範囲で書く (`internal/pyre/emit.go` の `emitSet`。
@@ -15,9 +15,12 @@
 3. `syntax/charclass.go` の `MayOverlap` で、両方の集合が 1 字ずつ数えられる (引き算もカテゴリも無い) ときは、字の少ない方を回す (上流は後ろの集合を回す)。
    2 の条件は大きい前のループの側を回すので、そのままだと 1 の上限で「重なりうる」に倒れ、上流では atomic にしていたループ
    (`[々-〆ァ-ヶー一-龥]*[ぁ-ん]*(?=\n?\z)` の前のループ) が atomic でなくなり、長い漢字の並びで約 6 倍遅くなっていた。重なるかの答えは向きによらない
+4. `syntax/charclass.go` の `addRange` で、並んでいる範囲の後ろに離して足すときは `canonicalize` (並べ直しとまとめ) を省いた。
+   上流は 1 つ足すたびに全部を並べ直すので、`internal/pyre` が `\w`・`\s` などを開いた数百の範囲のクラスの組み立てが、範囲の数の 2 乗で伸びていた
+   (`[^\W_]` 1 本で 1.8ms。diff の正規表現の組み立ての 23%)。できる集合は同じ
 
 2 を直したので、`MayOverlap` の呼び出し元 (`canBeMadeAtomic` の 3 か所) はどれも「重なりうる → atomic にしない」の向きになり、1 の上限は最適化を見送るだけになる。
-どれも `internal/pyre/regexp2_fork_test.go` が見る (2 は本家の re と同じ答えになることで、3 は上の前のループが atomic になることで見る)。
+どれも `internal/pyre/regexp2_fork_test.go` が見る (2 は本家の re と同じ答えになることで、3 は上の前のループが atomic になることで、4 は範囲の順を変えたクラスと同じ集合になることで見る)。
 
 ## 足した所
 
@@ -30,5 +33,5 @@
 ## 新しいバージョンを取り込むとき
 
 1. 上流の新しいバージョンで `mayOverlapByEnumeration` が同じ形か (上限が入っていないか) を見る。上流が直していれば、この写しと `replace` を消す
-2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 3 か所を当て直して `spans.go` を残す
+2. 直していなければ、同じパッケージのテストと fuzz の入口を除く Go のソースを写し直し、上の 4 か所を当て直して `spans.go` を残す
 3. `make -C src/ja-writing test` (本家の Python の re と比べる pyre の記録を含む) と、`bench/pybench.sh -g` で前後の所要を比べる

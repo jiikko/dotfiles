@@ -70,6 +70,27 @@ func TestRegexp2EnumeratesTheSmallerSet(t *testing.T) {
 	}
 }
 
+// 範囲を昇順に並べたクラスも、順を入れ替えたクラスも、同じ集合になる (third_party/regexp2/README.md の「直した所」の 4)。
+func TestRegexp2ClassRangeOrderDoesNotMatter(t *testing.T) {
+	dump := func(class string) string {
+		tree, err := syntax.Parse(class, syntax.ParseOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tree.Dump()
+	}
+	for _, c := range []struct{ name, ascending, shuffled string }{
+		{"離れている", `[0-9A-Fa-fあ-ん]`, `[あ-んa-f0-9A-F]`},
+		{"隣り合う", `[0-9A-Fa-fg-z]`, `[g-za-f0-9A-F]`},
+		{"重なる", `[0-9A-Fa-fe-z]`, `[e-z0-9a-fA-F]`},
+		{"前の範囲に含まれる", `[0-9A-Fa-zc-d]`, `[c-da-z0-9A-F]`},
+	} {
+		if a, b := dump(c.ascending), dump(c.shuffled); a != b {
+			t.Errorf("%s: %s と %s が違う集合になった\n%s\n%s", c.name, c.ascending, c.shuffled, a, b)
+		}
+	}
+}
+
 // FindRunesSpans (third_party/regexp2/spans.go) は、作業領域を全部の正規表現で使い回す。グループの数・後戻りの深さ・グループの番号の付き方が違う正規表現を
 // 複数の goroutine で入れ替わりに当てて、使い回さない FindRunesMatchStartingAt と同じ位置になることを見る。
 func TestFindRunesSpansMatchesFindRunesMatch(t *testing.T) {

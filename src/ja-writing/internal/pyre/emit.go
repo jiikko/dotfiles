@@ -3,6 +3,7 @@ package pyre
 import (
 	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // 構文木を regexp2 のパターンの文字列に直す。フラグは _compiler の _compile と同じく、部分パターンごとの (?i:...) などで変わる。
@@ -59,17 +60,18 @@ func combineFlags(flags, add, del int) int {
 
 func rulesFor(flags int) caseRules { return caseRules{ascii: flags&UNICODE == 0} }
 
+// emitRune は字を 1 つ書く。そのまま書けるのは ASCII の英数字と、ASCII の外の字 (regexp2 の構文の記号は ASCII にしかない)。
+// ASCII の外まで \uXXXX にすると、regexp2 が 1 字ごとに 6 字を読み直して節を作り、組み立てが重くなる。
+// 単独のサロゲートは UTF-8 で書けないので \uXXXX にする。
 func emitRune(b *strings.Builder, r rune) {
 	switch {
-	case r < 0x80 && (r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'):
+	case r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z', r >= 0x80 && !utf16.IsSurrogate(r):
 		b.WriteRune(r)
-	case r <= 0xFFFF:
+	default:
 		b.WriteString(`\u`)
 		for shift := 12; shift >= 0; shift -= 4 {
 			b.WriteByte("0123456789ABCDEF"[r>>shift&0xF])
 		}
-	default:
-		b.WriteRune(r)
 	}
 }
 
@@ -82,9 +84,11 @@ func emitSet(b *strings.Builder, s rset) {
 		emitRune(b, s[0].lo)
 	default:
 		{
-			// 補集合の形 (ほぼ全部の字から 1 字だけ抜く集合を含む) は、regexp2 が「1 字以外」の集合として扱い、先頭が \A などの選択肢のあとに置くと
-			// 後戻りを間違える ((?:\A|;)[^a] が ";ab" に当たらない)。[^😀] や [^\U0010ffff] のように抜く字が BMP の外でも同じ。
-			// 0xFFFF で 2 つのクラスの選択肢に割ると、その扱いにならない
+			// 1 字だけ抜く集合を 1 つのクラスで書くと、regexp2 は「1 字以外」の節 (Notone) にし、前に字の選択肢や 0 回からの繰り返しがあるときに、
+			// 当たりの先頭になりうる字を間違える ((?:\A|;)[^a] が ";ab" に当たらない。写しの syntax/prefixanalyzer.go の tryFindFirstCharClass が、
+			// それまでに集めた字に a を足してから全体を否定する)。[^😀] や [^\U0010ffff] のように抜く字が BMP の外でも同じ。
+			// 0xFFFF で 2 つのクラスの選択肢に割ると、その節にならない。割った 2 つは regexp2 が読むときに 1 つの集合へまとめるので、
+			// 写しを直して 1 つのクラスで書いても速くならない (実際の文書の diff・lint で命令の差は 0.6% 以下)
 			var low, high rset
 			for _, r := range s {
 				if r.lo <= 0xFFFF {
