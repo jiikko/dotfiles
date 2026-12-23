@@ -65,6 +65,7 @@ func Main(ctx context.Context, env cmdenv.Env) int {
 // Run はプロセスの入口。args は os.Args[1:]。シグナルの受け方と Env を整えてから body (本番は Main) を呼び、終了コードを返す。
 // 受けるシグナルは args の先頭の subcommand で決める (body を差し替えても、同じ名前の subcommand と同じ受け方になる)。
 func Run(args []string, body Body) int {
+	deferFirstGC()
 	ctx := context.Background()
 	if len(args) > 0 {
 		if stops := listening(subcommands[args[0]].stops); len(stops) > 0 {
