@@ -11,8 +11,8 @@
 # 回すもの: scripts/test_scope.py --unit が選んだもの (規則は `scripts/test_scope.py --help` の「--unit の選び方」)。
 #   - 毎回: test-lint と test-syntax
 #   - 変えたテスト自身と、渡したファイルを直に名指すテスト (自己テストも)
-#   - src/<m>/ の Go: その module の lint と、変えた package の go test (flag は module の Makefile の test のもの)。
-#     package だけを回せない module は module 全体 (理由を出す)
+#   - `test-scope: reads` で、渡したファイルか祖先の dir を書いたテスト
+#   - src/<m>/ の下のファイル: その module の lint と test の全部 (`make -C src/<m> lint`・`test`)。関係しない package は go test のキャッシュが省く
 #   回さないもの (dir ごと丸ごと・数え上げるテスト・利用側の module・unused・dupscan gate・make test-self) は、
 #   「CI に任せた」の行に種類と件数を出す。push の後に CI で分かる。
 #
@@ -21,6 +21,8 @@
 #   - `[test-unit] ci <種類と件数>`: 回さずに CI に任せたもの。Go の共有の module を変えたときは、利用側の module の名前が出る
 #   - 最後の `記録した` の行: bin/land が照合する、ファイルごとの緑の記録 (scripts/verified_trees.sh unit-record)。
 #     記録しないファイル: 走っている間に中身が変わった・選んだテストが全部 skip (exit 77) した
+#   - 記録しない run: PATHS・DRY_RUN 以外の変数を make の命令行で上書きした (`GOFLAGS=-run=X` など。範囲を絞りうる)・`make -i`・`make -e`
+#   - `make -n`・`-t`・`-q` では、選んだものを出すだけで何も回さず、記録もしない (--dry-run と同じ)
 #
 # rc: 0 = 選んだものが全部緑 / 1 = 失敗・選べない・選んだのに結果の無いテストがある / 64 = パスが無い・パスの誤り (何も回していない)
 set -uo pipefail
@@ -60,6 +62,12 @@ unset TEST_RAN_OUT
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 
+norun=$(scripts/verified_trees.sh narrowed --norun) || norun=""
+if [ -n "$norun" ]; then
+  echo "$tag make のフラグ ($norun) はレシピを走らせない呼び方なので、何も回さない"
+  dry_run=1
+fi
+
 plan="$work/plan.tsv"
 rc=0
 python3 scripts/test_scope.py --unit --tsv --paths "$@" >"$plan" || rc=$?
@@ -74,7 +82,7 @@ names() { awk -F'\t' -v k="$1" '$1 == k { print $2 }' "$plan"; }
 
 while IFS=$'\t' read -r kind name why; do
   case "$kind" in
-    for | gorun) ;;
+    for) ;;
     *) printf '%s %-8s %s  ← %s\n' "$tag" "$kind" "$name" "$why" ;;
   esac
 done <"$plan"
@@ -84,8 +92,11 @@ if [ "$dry_run" -eq 1 ]; then
   exit 0
 fi
 
+# 鍵のパスは、選び方の道具が揃えたもの (for の行) を使う。渡されたままの綴り (`./a`) で控えると、bin/land の差のパスと合わない
+paths=()
+while IFS= read -r p; do paths+=("$p"); done < <(names for)
 keys="$work/keys"
-if ! scripts/verified_trees.sh unit-keys "$@" >"$keys" 2>"$work/keys.err"; then
+if ! scripts/verified_trees.sh unit-keys "${paths[@]}" >"$keys" 2>"$work/keys.err"; then
   # 記録できないだけで、検査は回す
   echo "⚠ $tag 検査の前のファイルの中身を控えられなかった (緑でも記録しない): $(head -1 "$work/keys.err")" >&2
   : >"$keys"
@@ -118,7 +129,7 @@ if [ -s "$selflist" ]; then
 fi
 unset TEST_RAN_OUT
 
-gomods=$(names module; names gopkg)
+gomods=$(names module)
 if [ -n "$gomods" ] && ! command -v go >/dev/null 2>&1; then
   echo "✗ $tag go が無いので、Go の lint と test を回せない" >&2
   failed="$failed go"
@@ -127,14 +138,7 @@ fi
 for m in $gomods; do
   # lint が落ちても test を回す (CI は 2 つを別の job で回す)
   run "src/$m:lint" "${mk[@]}" -C "src/$m" lint
-  cmd=$(awk -F'\t' -v m="$m" '$1 == "gorun" && $2 == m { print $3 }' "$plan")
-  if [ -n "$cmd" ]; then
-    echo "$tag src/$m: $cmd"
-    # shellcheck disable=SC2016 # $1・$2 は中の bash が展開する
-    run "src/$m:test" env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL bash -c 'cd "$1" && eval "$2"' _ "src/$m" "$cmd"
-  else
-    run "src/$m:test" "${mk[@]}" -C "src/$m" test
-  fi
+  run "src/$m:test" "${mk[@]}" -C "src/$m" test
 done
 
 want="$work/want"
@@ -176,7 +180,10 @@ while IFS=$'\t' read -r key mode path; do
     printf '%s\t%s\t%s\n' "$key" "$mode" "$path" >>"$keep"
   fi
 done <"$keys"
-if [ -s "$keep" ]; then
+over=$(scripts/verified_trees.sh narrowed PATHS DRY_RUN) || over="(判定できない)"
+if [ -n "$over" ]; then
+  echo "⚠ $tag 緑だが、make のフラグか命令行の変数の上書き ($over) で範囲を絞りうるので、記録しない" >&2
+elif [ -s "$keep" ]; then
   scripts/verified_trees.sh unit-record "$keep" || echo "⚠ $tag 緑だが、記録を書けなかった (bin/land はこのファイルを未検査とみなす)" >&2
 fi
 echo "$tag 渡したファイルに対応するものだけを回した。回していないものは上の ci の行 (push の後に CI で分かる)"

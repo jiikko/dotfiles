@@ -166,7 +166,8 @@ test-all:
 test-changed:
 	@./scripts/test_changed.sh $(if $(filter 1,$(DRY_RUN)),--dry-run) $(PATHS)
 
-# 渡したファイルに対応するテストだけを回す (変えたテスト自身・直に名指すテスト・Go は変えた package と module の lint・test-lint と test-syntax)。
+# 渡したファイルに対応するテストだけを回す (変えたテスト自身・直に名指すテスト・dir を書いた test-scope: reads のテスト・src/<m>/ の下は module の lint と test の全部・test-lint と test-syntax)。
+# make -n / -t / -q では選んだものを出すだけで、何も回さず記録もしない (recipe は $(MAKE) を含むので -n でも走る。止めるのは scripts/test_unit.sh)。
 # 手元の入口はこれ: Claude の Bash から打つ make test / test-full / test-self は serial-run の hook が止める (.serial-run-local-ban。CI と人の端末は止めない)。
 # 回さなかったもの (dir ごと丸ごと・数え上げるテスト・利用側の module など) は「ci」の行に出し、push の後に CI が見る。
 # 緑なら、渡したファイルごとに中身の記録を書く (bin/land が、文書以外の変えたファイルが全部ここで緑だったかを照合する)。

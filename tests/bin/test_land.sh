@@ -804,6 +804,46 @@ printf 'i\n' >"$work/vu_docs/wt/issues/1-x.md"
 wcommit vu_docs docs
 land_raw vu_docs
 if grep -q 'make test-unit が緑だった' "$work/vu_docs.log"; then fail "文書だけの差を、ファイルごとの記録で通した"; else ok "文書だけの差には、ファイルごとの記録を当てない"; fi
+# 消したファイルの記録は、消す前の中身 (分岐点の側) が同じときだけ当たる。別の中身を消した記録は使い回せない
+setup vu_delkey
+units="$(git -C "$work/vu_delkey/wt" rev-parse --path-format=absolute --git-common-dir)/verified-units"
+git -C "$work/vu_delkey/wt" rm -q b.txt
+wcommit vu_delkey del
+urec vu_delkey mine.txt
+printf 'deleted:%s\t000000\tb.txt\t1\t/x\ndeleted\t000000\tb.txt\t1\t/x\n' "$(printf 'ほかの中身\n' | git hash-object --stdin)" >>"$units"
+land_raw vu_delkey
+expect_rc "別の中身を消した記録・中身の無い削除の記録では通らない" vu_delkey 1
+urec vu_delkey b.txt
+land_raw vu_delkey
+expect_rc "消す前の中身が同じ削除の記録なら通る" vu_delkey 0
+# 共通の部品を変えた差は、ファイルごとの記録が揃っていても通さず、make test を案内する
+setup vu_common
+printf 'x:\n' >"$work/vu_common/wt/Makefile"
+wcommit vu_common makefile
+urec vu_common mine.txt Makefile
+land_raw vu_common
+expect_rc "共通の部品を変えた差は、ファイルごとの記録だけでは通らない" vu_common 1
+grep -qxF '  Makefile' "$work/vu_common.log" || fail "共通の部品: 部品の名前を出していない"
+grep -qxF '  make test' "$work/vu_common.log" || fail "共通の部品: make test を案内していない"
+if grep -q 'make test-unit PATHS' "$work/vu_common.log"; then fail "共通の部品: make test-unit を案内した"; fi
+# submodule の参照 (mode 160000) は、指す commit を鍵にして受ける。指す先を進めたら当たらない
+setup vu_gitlink
+git init -q "$work/vu_gitlink.sub" && git -C "$work/vu_gitlink.sub" commit -q --allow-empty -m s1
+if git -C "$work/vu_gitlink/wt" -c protocol.file.allow=always submodule add -q "$work/vu_gitlink.sub" sub >/dev/null 2>&1; then
+  wcommit vu_gitlink sub
+  urec vu_gitlink mine.txt sub .gitmodules
+  git -C "$work/vu_gitlink/wt/sub" commit -q --allow-empty -m s2
+  wcommit vu_gitlink bump
+  # land は取り出した submodule のある worktree を段 1 で断るので、照合の道具を直に呼ぶ
+  vcheck() { (cd "$work/vu_gitlink/wt" && "$VT" check "$(git rev-parse 'HEAD^{tree}')" "$(git merge-base HEAD origin/master)") >"$work/vu_gitlink.log" 2>&1; }
+  vcheck || true
+  if grep -qxF '  make test-unit PATHS="sub"' "$work/vu_gitlink.log"; then ok "submodule の指す先を進めたら、回し直しを求める"; else fail "submodule の指す先を進めても止まらない"; sed 's/^/    | /' "$work/vu_gitlink.log" | tail -12; fi
+  urec vu_gitlink sub
+  vcheck || true
+  if grep -q '検査済み: 分岐点からの差の、文書以外のファイルが全部' "$work/vu_gitlink.log"; then ok "submodule の参照の記録が当たる"; else fail "submodule の参照: 記録が当たらない"; sed 's/^/    | /' "$work/vu_gitlink.log" | tail -12; fi
+else
+  fail "一時の repo に submodule を足せない"
+fi
 
 # 21g. --untested で通り、理由が出力に残る
 setup vt_untested

@@ -2,7 +2,7 @@
 # 渡したファイルに対応するテストだけを回す本体 (scripts/test_unit.sh) が、選んだものを全部回し、
 # 結果の無いテストを緑にせず、緑だったファイルだけを中身つきで記録することを確かめる。
 #
-# 手段: test_unit.sh と記録の道具を一時の repo に写し、選び方の道具・make・go を偽物にして、呼ばれ方と記録を見る。本物のテストは回さない。
+# 手段: test_unit.sh と記録の道具を一時の repo に写し、選び方の道具と make を偽物にして、呼ばれ方と記録を見る。本物のテストは回さない。
 set -uo pipefail
 unset CDPATH
 export TEST_FAIL_LEDGER=
@@ -23,7 +23,7 @@ hasnt() { if grep -qE -- "$2" "$3"; then ng "$1 (在る: $2)"; else ok "$1"; fi;
 R="$W/repo"
 mkdir -p "$R/scripts" "$R/bin/lib" "$R/tests/selftest" "$R/src/m1/p" "$R/src/m2"
 cp "$ROOT_DIR/scripts/test_unit.sh" "$ROOT_DIR/scripts/verified_trees.sh" "$R/scripts/"
-cp "$ROOT_DIR/bin/lib/git_location_env.sh" "$R/bin/lib/"
+cp "$ROOT_DIR/bin/lib/git_location_env.sh" "$ROOT_DIR/bin/lib/origin_push.sh" "$R/bin/lib/"
 # 偽の選び方の道具: --suggest は SUGGEST を、ほかは PLAN のファイルを出す。PLAN_RC があればその rc で落ちる。受けた引数は scope.args に残す
 cat >"$R/scripts/test_scope.py" <<PY
 import os, sys
@@ -66,7 +66,8 @@ done
 exit 0
 EOF
 mkdir -p "$W/fakebin"
-printf '#!/bin/sh\necho "go $* (cwd=$(pwd))" >> "%s"\nexit "${FAKE_GO_RC:-0}"\n' "$W/calls" >"$W/fakebin/go"
+# go は在るかだけを見られる (module の lint と test は make が回す)
+printf '#!/bin/sh\nexit 0\n' >"$W/fakebin/go"
 chmod +x "$W/fakemake" "$W/fakebin/go"
 
 plan() { printf '%s\n' "$@" | tr '|' '\t' >"$W/plan"; }
@@ -89,7 +90,7 @@ reset_units() { rm -f "$UNITS"; }
 FULL=(
   'always|test-lint|毎回回す' 'always|test-syntax|毎回回す'
   'test|tests/x.sh|a.sh を直に名指すテスト' 'selftest|tests/selftest/s.sh|a.sh を直に名指すテスト' 'target|test-bats|tests/a.bats'
-  'gopkg|m1|lint は module 全体、test は ./p' 'gorun|m1|go test -race ./p' 'module|m2|Makefile の test が 1 行でない'
+  'module|m1|src/m1/p/x.go: module 全体の lint と test'
   'notest|none.sh|対応するテストが 0 本 (lint だけ)' 'ci|テスト 12 本|bin/ を数え上げるテスト' 'ci|Go の module 2 個|利用側など (lint と test): glogx doctor'
   'for|a.sh|tests/x.sh tests/selftest/s.sh' 'for|b.sh|tests/x.sh' 'for|none.sh|' 'for|src/m1/p/x.go|go:m1'
 )
@@ -114,7 +115,7 @@ has "--help は結果の読み方と rc を出す" '^rc: 0 = ' "$W/help.log"
 
 echo "[選んだものを全部回す]"
 reset_units
-run full MAKEFLAGS=n -- "${ALL[@]}"
+run full MAKEFLAGS='k -- PATHS=a.sh\ b.sh DRY_RUN=0' -- "${ALL[@]}"
 rc_is "全部緑なら rc=0" 0 full
 has "選び方の道具に --unit とパスを渡す" '^--unit --tsv --paths a\.sh b\.sh none\.sh src/m1/p/x\.go$' "$W/scope.args"
 has "毎回の target" '^test-lint$' "$W/calls"
@@ -122,11 +123,8 @@ has "毎回の target (2)" '^test-syntax$' "$W/calls"
 has "テストは一覧で渡す" '^test-listed TEST_LIST=' "$W/calls"
 has "自己テストは test-dir で回す" '^test-dir DIR=tests/selftest/s\.sh ?$' "$W/calls"
 has "target を回す" '^test-bats$' "$W/calls"
-has "module の lint (package だけの module も)" '^-C src/m1 lint$' "$W/calls"
-has "package だけの go test を module の dir で回す" "^go test -race \./p \(cwd=$R/src/m1\)$" "$W/calls"
-hasnt "package だけの module は make test を呼ばない" '^-C src/m1 test$' "$W/calls"
-has "module 全体の lint" '^-C src/m2 lint$' "$W/calls"
-has "module 全体の test" '^-C src/m2 test$' "$W/calls"
+has "module 全体の lint" '^-C src/m1 lint$' "$W/calls"
+has "module 全体の test" '^-C src/m1 test$' "$W/calls"
 hasnt "全部を回す入口は呼ばない" '^(test|test-full|test-self|test-all)$' "$W/calls"
 hasnt "外の make のフラグを中の make に渡さない" 'makeflags=\[.+\]' "$W/calls"
 has "CI に任せたものを出す" 'ci +テスト 12 本' "$W/full.log"
@@ -151,13 +149,13 @@ run dropbats FAKE_DROP=tests/a.bats -- "${ALL[@]}"
 rc_is "結果の無い bats があれば rc=1" 1 dropbats
 run red FAKE_FAIL=test-lint -- "${ALL[@]}"
 rc_is "target が落ちたら rc=1" 1 red
-has "1 本目の失敗で止めない" '^-C src/m2 test$' "$W/calls"
+has "1 本目の失敗で止めない" '^-C src/m1 test$' "$W/calls"
 has "失敗した名前を出す" '失敗: test-lint' "$W/red.log"
-run gored FAKE_GO_RC=1 -- "${ALL[@]}"
-rc_is "package の go test が落ちたら rc=1" 1 gored
+run gored FAKE_FAIL=test -- "${ALL[@]}"
+rc_is "module の test が落ちたら rc=1" 1 gored
 run lintred FAKE_FAIL=lint -- "${ALL[@]}"
 rc_is "module の lint が落ちたら rc=1" 1 lintred
-has "lint が落ちても test を回す" '^go test -race' "$W/calls"
+has "lint が落ちても test を回す" '^-C src/m1 test$' "$W/calls"
 [ ! -e "$UNITS" ] && ok "どの赤でも記録しない" || ng "赤なのに記録した"
 
 echo "[記録しないファイル]"
@@ -177,6 +175,54 @@ run dry -- --dry-run "${ALL[@]}"
 rc_is "--dry-run は rc=0" 0 dry
 [ ! -s "$W/calls" ] && [ ! -e "$UNITS" ] && ok "--dry-run は何も回さず、記録しない" || ng "--dry-run が make を呼んだか記録した"
 has "--dry-run でも選んだものを出す" 'test +tests/x\.sh' "$W/dry.log"
+
+echo "[make のフラグと変数の上書き]"
+for flags in n ' -t' 'kq -- PATHS=a.sh' ' --dry-run' ' --just'; do
+  reset_units
+  run norun MAKEFLAGS="$flags" -- "${ALL[@]}"
+  rc_is "レシピを走らせない make のフラグ [$flags] は rc=0" 0 norun
+  if [ ! -s "$W/calls" ] && [ ! -e "$UNITS" ]; then ok "[$flags] は何も回さず、記録しない"; else ng "[$flags] で make を呼んだか記録した"; fi
+  has "[$flags] でも選んだものを出す" 'test +tests/x\.sh' "$W/norun.log"
+done
+for flags in 'PATHS=a.sh\ b.sh GOFLAGS=-run=X' 'i' ' -e -- PATHS=a.sh' 'TEST_LIST=/x PATHS=a.sh'; do
+  reset_units
+  run over MAKEFLAGS="$flags" -- "${ALL[@]}"
+  rc_is "範囲を絞りうる上書き [$flags] でも検査は回す" 0 over
+  has "[$flags] でも検査は回す" '^test-lint$' "$W/calls"
+  [ ! -e "$UNITS" ] && ok "[$flags] の緑は記録しない" || ng "[$flags] の緑を記録した"
+  has "[$flags] は記録しないと知らせる" '範囲を絞りうるので、記録しない' "$W/over.log"
+done
+
+# 本物の Makefile の recipe: $(MAKE) を含む行は make -n でも走るので、止めるのは test_unit.sh の側
+RC=0
+env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TEST_RAN_OUT make -n -C "$ROOT_DIR" test-unit PATHS=scripts/test_unit.sh >"$W/realn.log" 2>&1 || RC=$?
+rc_is "本物の make -n test-unit は rc=0" 0 realn
+has "本物の make -n test-unit は何も回さないと知らせる" 'dry-run: 何も実行していない' "$W/realn.log"
+hasnt "本物の make -n test-unit は記録しない" '記録した' "$W/realn.log"
+
+echo "[鍵: 綴りを揃えたパス・消したファイル・submodule の参照]"
+reset_units
+run spell -- ./a.sh b.sh none.sh src/m1/p/x.go
+rc_is "./ つきで渡しても rc=0" 0 spell
+if recorded a.sh && ! recorded ./a.sh; then ok "記録のパスは、選び方の道具が揃えたもの"; else ng "記録のパスが渡した綴りのまま: $(cut -f3 "$UNITS" 2>/dev/null | tr '\n' ' ')"; fi
+reset_units
+old=$(git -C "$R" rev-parse HEAD:b.sh)
+rm "$R/b.sh"
+run del -- "${ALL[@]}"
+rc_is "消したファイルを渡しても rc=0" 0 del
+if grep -q "^deleted:$old	000000	b.sh	" "$UNITS"; then ok "消したファイルの鍵は、消す前の中身を含む"; else ng "消したファイルの鍵: $(grep '	b.sh	' "$UNITS")"; fi
+git -C "$R" show HEAD:b.sh >"$R/b.sh"
+reset_units
+git init -q "$W/subsrc" && git -C "$W/subsrc" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m s
+subsha=$(git -C "$W/subsrc" rev-parse HEAD)
+if (cd "$R" && GIT_CONFIG_GLOBAL=/dev/null git -c protocol.file.allow=always submodule add -q "$W/subsrc" sub) >/dev/null 2>&1; then
+  plan 'always|test-lint|毎回回す' 'notest|sub|対応するテストが 0 本 (lint だけ)' 'for|sub|'
+  run gitlink -- sub
+  rc_is "submodule の参照を渡しても rc=0" 0 gitlink
+  if grep -q "^$subsha	160000	sub	" "$UNITS"; then ok "submodule の参照の鍵は、指す commit と mode 160000"; else ng "submodule の鍵: $(cat "$UNITS" 2>/dev/null)"; fi
+else
+  ng "一時の repo に submodule を足せない"
+fi
 
 echo ""
 if [ "$fail" -ne 0 ]; then

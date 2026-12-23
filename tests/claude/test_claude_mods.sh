@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
+# test-scope: reads _claude/mods
 # _claude/mods/*/ (Claude Code の mods = 関数 hook の plugin) を自動で見つけ、各 mod に
 # `claude plugin validate` と `claude plugin test` を回す。あわせて settings の env が
 # この置き場所を読ませているかを見る (配線がずれると、検査は緑のまま本番は 1 本も読まない)。
 #
 # 🚨 CI では claude の要る検査を skip する (exit 77)。CI の runner に claude が無く、入れると毎回その時点の最新版になる。
 #   mods の API は early access でリリースごとに変わるので、CI の版は手元で実際に動いている engine と一致しない。
-#   手元の `make test` (コミット前のゲート) を正本にする。手元で claude が見つからないときは skip にせず失敗にする
+#   手元の `make test-unit` を正本にする (上の宣言で、_claude/mods の下を渡すとこのテストが必ず選ばれる)。手元で claude が見つからないときは skip にせず失敗にする
 #   (CI 以外で黙って検査が消える形にしない)。CI で回すと決めたら、版を固定して入れる手当てと一緒にここを直す。
 #   settings の配線の検査は claude が要らないので、CI でも skip の前に走る。
 #
@@ -43,7 +44,7 @@ source "$repo/bin/lib/claude_bin.sh"
 resolve_rc=0
 claude_bin="$(resolve_claude)" || resolve_rc=$?
 if [ "$resolve_rc" -eq 1 ] && [ -n "${CI:-}" ]; then
-  echo "- SKIP: CI に claude が無いので mods の validate / test を検査していない (手元の make test が正本)"
+  echo "- SKIP: CI に claude が無いので mods の validate / test を検査していない (手元の make test-unit が正本)"
   exit 77
 elif [ "$resolve_rc" -eq 1 ]; then
   echo "✗ claude が見つからない (CI 以外では mods の検査を skip しない)" >&2
