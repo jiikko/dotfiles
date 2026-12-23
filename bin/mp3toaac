@@ -7,6 +7,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from typing import Any
 
 DURATION_TOLERANCE_SECONDS = 0.001
 TARGET_AUDIO_BITRATE = 96_000
+TARGET_AUDIO_BITRATE_LABEL = f"{TARGET_AUDIO_BITRATE // 1000}k"
 BITRATE_RELATIVE_TOLERANCE = 0.10
 
 
@@ -204,7 +206,15 @@ def decode_entire_file(path: Path, ffmpeg: str) -> None:
 
 
 def default_output_path(source: Path) -> Path:
-    return source.with_name(f"{source.stem}-aac-96k.mp4")
+    # av1ify の命名規則 (zshlib/_av1ify_encode.zsh の __av1ify_build_final_out) に揃える。
+    # aac タグを -enc の後ろに付けない。付けると av1ify が変換済みと認識できず、同じ元動画を再変換する。
+    stem = source.stem
+    suffix = "-enc" if stem.endswith("-enc") else ""
+    stem = stem.removesuffix("-enc")
+    # 他の理由の check_ng (avsync など) は消さない。音声を AAC にしても解消しない。
+    # 末尾の数字は、同名のファイルがあるときに __av1ify_mark_issue が付ける連番。
+    stem = re.sub(r"-check_ng-trim-drops-audio[0-9]*$", "", stem)
+    return source.with_name(f"{stem}-aac{TARGET_AUDIO_BITRATE_LABEL}{suffix}.mp4")
 
 
 def parse_args() -> argparse.Namespace:
@@ -216,7 +226,10 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("input", type=Path, help="入力動画 (音声トラックはすべてMP3)")
-    parser.add_argument("-o", "--output", type=Path, help="出力MP4のパス (省略時: <入力名>-aac-96k.mp4)")
+    parser.add_argument("-o", "--output", type=Path, help=(
+        "出力MP4のパス (省略時: <入力名>-aac96k.mp4。入力名の末尾が -enc なら <名前>-aac96k-enc.mp4 とし、"
+        "av1ify が付けた -check_ng-trim-drops-audio は取り除く)"
+    ))
     return parser.parse_args()
 
 
@@ -303,7 +316,7 @@ def main() -> int:
                 "-profile:a",
                 "aac_low",
                 "-b:a",
-                "96k",
+                TARGET_AUDIO_BITRATE_LABEL,
                 "-t",
                 f"{source_duration:.9f}",
                 "-movflags",

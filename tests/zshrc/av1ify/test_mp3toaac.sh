@@ -78,7 +78,7 @@ help_output=$("$TOOL" --help 2>&1)
 check_contains "$help_output" "AAC-LC 96 kbps" "--help describes the output format"
 
 source="$TEST_TMP/source.mp4"
-output="$TEST_TMP/source-aac-96k.mp4"
+output="$TEST_TMP/source-aac96k.mp4"
 ffmpeg -nostdin -hide_banner -v error -y \
   -f lavfi -i 'testsrc2=size=160x120:rate=15:duration=3' \
   -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=3' \
@@ -125,6 +125,42 @@ after_hash="$(shasum -a 256 "$output" | awk '{print $1}')"
 check_eq "$rc" "1" "an existing destination is rejected"
 check_contains "$overwrite_log" "すでにあります" "overwrite rejection is explained"
 check_eq "$after_hash" "$before_hash" "existing output content remains unchanged"
+
+printf '\n## Default output name replaces the trim-drops-audio mark with the AAC bitrate\n'
+# 入力名は av1ify が実際に付ける名前を使い、出力名は av1ify の変換済み判定に通す。
+source "$ROOT_DIR/zshlib/_av1ify.zsh"
+naming_dir="$TEST_TMP/naming"
+mkdir -p "$naming_dir"
+check_default_name() {
+  local input="$1" expected="$2"
+  local -i rc=0
+  local log
+  log=$("$TOOL" "$input" 2>&1) || rc=$?
+  check_eq "$rc" "0" "${input:t} converts without --output"
+  check_file "$naming_dir/$expected" "${input:t} -> $expected"
+  if (( rc != 0 )); then printf '%s\n' "$log" >&2; fi
+}
+
+cp "$source" "$naming_dir/movie-enc.mp4"
+__av1ify_mark_issue "$naming_dir/movie-enc.mp4" "check_ng-trim-drops-audio"
+marked="$REPLY"
+check_default_name "$marked" "movie-aac96k-enc.mp4"
+mv "$marked" "$TEST_TMP/first-mark.mp4"
+if __av1ify_match_existing_variant "$naming_dir/movie.avi"; then
+  check_eq "${REPLY:t}" "movie-aac96k-enc.mp4" "av1ify recognizes the output as already converted"
+else
+  bad "av1ify does not recognize the output as already converted"
+fi
+
+cp "$source" "$naming_dir/b-720p-enc.mp4"
+: > "$naming_dir/b-720p-check_ng-trim-drops-audio-enc.mp4"
+__av1ify_mark_issue "$naming_dir/b-720p-enc.mp4" "check_ng-trim-drops-audio"
+check_default_name "$REPLY" "b-720p-aac96k-enc.mp4"
+
+cp "$source" "$naming_dir/c-check_ng-avsync-enc.mp4"
+check_default_name "$naming_dir/c-check_ng-avsync-enc.mp4" "c-check_ng-avsync-aac96k-enc.mp4"
+cp "$source" "$naming_dir/plain.mp4"
+check_default_name "$naming_dir/plain.mp4" "plain-aac96k.mp4"
 
 printf '\n## Non-MP3 input is rejected without an output\n'
 aac_source="$TEST_TMP/aac-source.mp4"
