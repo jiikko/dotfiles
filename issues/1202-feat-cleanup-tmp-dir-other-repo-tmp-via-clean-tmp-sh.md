@@ -1,5 +1,7 @@
 # 1202 (feat): cleanup-tmp-dir で dotfiles 以外の repo の tmp/ を clean_tmp.sh で片付ける手順を入れる
 
+> 🚨 **担当中: M4Pro-MacBook-Pro (glogx)**（2026-12-23〜）
+
 起票日: 2026-12-22
 
 ## 概要
