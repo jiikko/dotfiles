@@ -2,6 +2,7 @@ package pyre
 
 import (
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -137,6 +138,22 @@ func TestFindRunesSpansMatchesFindRunesMatch(t *testing.T) {
 	wg.Wait()
 	if slices.Min(matched) < 50 {
 		t.Fatalf("一致した組が少なすぎる: %v", matched)
+	}
+}
+
+// 作業領域は、前に当てた正規表現に足りる大きさのまま残る。小さい正規表現の後に、後戻りの多い正規表現を当てても足りる。
+func TestFindRunesSpansGrowsStorageLeftBySmallerPattern(t *testing.T) {
+	small := regexp2.MustCompile(`a`, regexp2.OptionMaxBacktrackingStackSize(-1))
+	large := regexp2.MustCompile(strings.Repeat(`(?:a|ab)`, 80)+`c`, regexp2.OptionMaxBacktrackingStackSize(-1))
+	text := []rune(strings.Repeat("a", 80) + "c")
+	// sync.Pool を空にして、次に使う作業領域を small の大きさで作らせる
+	runtime.GC()
+	runtime.GC()
+	if _, err := small.FindRunesSpans(text, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if spans, err := large.FindRunesSpans(text, 0, 0); err != nil || !slices.Equal(spans, []int{0, len(text)}) {
+		t.Errorf("一致の位置: %v %v、期待 [0 %d]", spans, err, len(text))
 	}
 }
 

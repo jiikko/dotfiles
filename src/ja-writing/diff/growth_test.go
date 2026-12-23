@@ -19,7 +19,7 @@ import (
 
 // 文の数を 2 倍にしたとき、比較が確保する量もおよそ 2 倍で済む。文の組ごとに文字列・字の列・map を作る書き方が戻ると、3 倍から 7 倍になる。
 // 所要ではなく確保した量で見る (所要は機械の空き具合で変わる)。確保をしない総当たりの伸びは、ここでは見えない。
-// 上限の 2.6 は、文の組ごとに作っていたときの 2.97 倍・2.99 倍・7.29 倍と、作らなくなった後の 1.91〜2.11 倍のあいだに置いた。
+// 上限の 2.4 は、文の組ごとに作っていたときの 2.97 倍・3.11 倍・7.29 倍と、作らなくなった後の 1.56〜2.12 倍のあいだに置いた。
 func TestAllocationGrowsInProportionToSentences(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -60,7 +60,8 @@ func TestAllocationGrowsInProportionToSentences(t *testing.T) {
 			compare(before, strings.Join(list, "\n\n"))
 		}},
 		{"全部の文が 1 行にある", func(from, n int) {
-			compare(strings.Join(paragraphs(from, n, "を使う。"), ""), strings.Join(paragraphs(from, n, "を使います。"), ""))
+			line := strings.Join(paragraphs(from, n, "を使う。"), "")
+			compare(line, strings.NewReplacer("ます。", "る。", "できる", "できます", "三十", "四十", "ください", "もらう").Replace(line))
 		}},
 		{"文末の種類を比べる", func(from, n int) {
 			units := func(ending string) []EndingUnit {
@@ -83,7 +84,7 @@ func TestAllocationGrowsInProportionToSentences(t *testing.T) {
 			allocated(n) // 正規表現の組み立てのように、初めの 1 回だけの確保を除く
 			small, large := allocated(n), allocated(2*n)
 			t.Logf("%d 文で %.1f MB、%d 文で %.1f MB (%.2f 倍)", n, small/1e6, 2*n, large/1e6, large/small)
-			if large > 2.6*small {
+			if large > 2.4*small {
 				t.Errorf("文の数を %d から %d にすると、確保した量が %.2f 倍になった", n, 2*n, large/small)
 			}
 		})

@@ -17,7 +17,7 @@ func TestNewTextKeepsWithinTheLimit(t *testing.T) {
 		return len(textCache.texts), bytes
 	}
 	line := strings.Repeat("覚える文字列。", 500)
-	most := 0
+	most, alone := 0, 0
 	for i := range 3 * textCacheLimit / len(line) {
 		s := strconv.Itoa(i%7) + line + strconv.Itoa(i)
 		if NewText(s).String() != s {
@@ -28,9 +28,12 @@ func TestNewTextKeepsWithinTheLimit(t *testing.T) {
 			t.Fatalf("%d 本目で %d バイトを覚えていて、上限 %d を超えた", i, bytes, textCacheLimit)
 		}
 		most = max(most, texts)
+		if texts == 1 {
+			alone++ // 初めの 1 本か、全部を忘れた直後
+		}
 	}
-	if most < 2 {
-		t.Fatalf("覚えている文字列が %d 本を超えない (使い回せていない)", most)
+	if most < 2 || alone > 5 {
+		t.Fatalf("覚えている文字列は最も多いときで %d 本、1 本だけのときが %d 回 (上限の 3 倍を渡したので、全部を忘れるのは 3 回ほど)", most, alone)
 	}
 	huge := strings.Repeat("長", textCacheLimit)
 	NewText(huge)
