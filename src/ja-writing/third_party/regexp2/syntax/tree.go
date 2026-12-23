@@ -1671,8 +1671,8 @@ func (n *RegexNode) reduceConcatenationWithAdjacentStrings() {
 	}
 }
 
-// Nested repeaters just get multiplied with each other if they're not
-// too lumpy
+// Nested repeaters just get multiplied with each other, in the cases
+// allowed below
 func (n *RegexNode) reduceRep() *RegexNode {
 	// Repeating a literal empty expression has no observable effect. In addition to
 	// being unnecessary, retaining the loop would require one backtracking frame per

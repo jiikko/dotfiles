@@ -13,7 +13,7 @@ type emitter struct {
 	// explicit は捕獲グループを (?<N>...) と番号つきで書く。同じグループを 2 か所に書く (unrollRepeat) ときの印で、
 	// regexp2 は同じ番号のグループを 1 つのグループにまとめる
 	explicit bool
-	// pastEnd は pos > endpos の match (開始位置が末尾より後ろ) 用に書く。本家は 1 字を読む繰り返し (_simple な本体) と、末尾の位置の判定を満たせない。
+	// pastEnd は pos > endpos の match (開始位置が末尾より後ろ) 用に書く。本家は 1 字を読む繰り返し (_simple な本体)・字を読む後読み・末尾の位置の判定を満たせない。
 	pastEnd bool
 }
 
