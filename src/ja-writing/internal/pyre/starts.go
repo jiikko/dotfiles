@@ -8,7 +8,7 @@ import (
 
 // 一致が始まりうる位置を、前後の 1 字か、末尾からの字数だけで絞る。
 // regexp2 は、行頭の ^・句点の直後 ((?<=。))・行末の $ で決まる形でも、全部の位置で照合を始めてみる (1 字あたり 30〜60ns)。
-// 先頭の字だけで決まる形と、文字列の先頭だけで始まる形は regexp2 が自分で絞るので、ここでは扱わない。
+// 一致の最初の字だけで決まる形と、文字列の先頭だけで始まる形は regexp2 が自分で絞るので、ここでは扱わない。
 
 // starts は一致が始まりうる位置の条件。begin・prev・next のどれか 1 つが成り立つ位置のうち、次の字が first にある所だけを試す。
 // tail が 0 でなければ、tail だけを見る。
@@ -16,7 +16,7 @@ type starts struct {
 	begin bool   // 文字列の先頭
 	prev  []rune // 前の字がどれか
 	next  []rune // 次の字がどれか
-	first []rune // 一致の最初の字がどれか。空なら、決められないか、字を読まない一致がある
+	first []rune // 一致の最初の字がどれか。空なら絞らない
 	mask  uint64 // prev と next の字の下 6 ビット。1 回の比べで、どれでもない字を飛ばす
 	tail  int    // 末尾からこの字数以内
 }
@@ -28,12 +28,8 @@ const (
 
 // startsOf は、パターンの一致が始まりうる位置。決められないときと、regexp2 が自分で絞る形は nil。
 func (st *state) startsOf(body seq, flags int) *starts {
-	out, lead := &starts{}, &starts{}
-	known := out.add(body, flags, false)
-	// first が無いと、(?<=[たいなる])版 のように前の字がありふれた形で、regexp2 が「版」を探すより遅くなる。
-	if lead.add(body, flags, true) && len(lead.next) <= startsMaxRunes {
-		out.first = lead.next
-	}
+	out := &starts{}
+	known := out.add(body, flags)
 	runes := slices.Concat(out.prev, out.next)
 	if known && out.begin && len(runes) == 0 {
 		return nil
@@ -47,6 +43,10 @@ func (st *state) startsOf(body seq, flags int) *starts {
 	for _, r := range runes {
 		out.mask |= 1 << (r & 63)
 	}
+	// first が無いと、(?<=[たいなる])版 のように前の字がありふれた形で、regexp2 が「版」を探すより遅くなる。
+	if first, read, ok := firstOf(body, flags); ok && read && len(first) <= startsMaxRunes {
+		out.first = first
+	}
 	return out
 }
 
@@ -59,14 +59,13 @@ func (st *state) tailOf(body seq, flags int) int {
 }
 
 // add は s から始まる一致の位置を条件に足す。決められなければ false。
-// nextOnly なら、^ と後読みを読み飛ばして、最初に読む字だけを next に足す。
-func (st *starts) add(s seq, flags int, nextOnly bool) bool {
+func (st *starts) add(s seq, flags int) bool {
 	for _, n := range s {
 		switch n.op {
 		case opAssertNot:
 			continue
 		case opAt:
-			if nextOnly || n.at != atBeginning && n.at != atBeginningString {
+			if n.at != atBeginning && n.at != atBeginningString {
 				continue
 			}
 			st.begin = true
@@ -75,7 +74,7 @@ func (st *starts) add(s seq, flags int, nextOnly bool) bool {
 			}
 			return true
 		case opAssert:
-			if nextOnly || !n.behind || len(n.sub) == 0 {
+			if !n.behind || len(n.sub) == 0 {
 				continue
 			}
 			chars, ok := charsOf(n.sub[len(n.sub)-1], flags)
@@ -89,14 +88,14 @@ func (st *starts) add(s seq, flags int, nextOnly bool) bool {
 			st.next = withRunes(st.next, chars...)
 			return ok
 		case opSubpattern:
-			return st.add(n.sub, combineFlags(flags, n.addFlags, n.delFlags), nextOnly)
+			return st.add(n.sub, combineFlags(flags, n.addFlags, n.delFlags))
 		case opAtomic:
-			return st.add(n.sub, flags, nextOnly)
+			return st.add(n.sub, flags)
 		case opRepeat:
-			return n.min > 0 && st.add(n.sub, flags, nextOnly)
+			return n.min > 0 && st.add(n.sub, flags)
 		case opBranch:
 			for _, alt := range n.alts {
-				if !st.add(alt, flags, nextOnly) {
+				if !st.add(alt, flags) {
 					return false
 				}
 			}
@@ -106,6 +105,40 @@ func (st *starts) add(s seq, flags int, nextOnly bool) bool {
 		}
 	}
 	return false
+}
+
+// firstOf は、s に当たる並びの最初の字がどれか。字を読まずに終わりうるときは read が偽で、そのときの最初の字は s の後ろにもある。
+func firstOf(s seq, flags int) (first []rune, read, ok bool) {
+	for _, n := range s {
+		var chars []rune
+		read, ok = false, true
+		switch n.op {
+		case opAt, opAssert, opAssertNot:
+		case opLiteral, opIn:
+			read = true
+			chars, ok = charsOf(n, flags)
+		case opSubpattern:
+			chars, read, ok = firstOf(n.sub, combineFlags(flags, n.addFlags, n.delFlags))
+		case opAtomic:
+			chars, read, ok = firstOf(n.sub, flags)
+		case opRepeat:
+			chars, read, ok = firstOf(n.sub, flags)
+			read = read && n.min > 0
+		case opBranch:
+			read = true
+			for _, alt := range n.alts {
+				one, altRead, altOK := firstOf(alt, flags)
+				chars, read, ok = withRunes(chars, one...), read && altRead, ok && altOK
+			}
+		default:
+			ok = false
+		}
+		first = withRunes(first, chars...)
+		if read || !ok {
+			return first, read, ok
+		}
+	}
+	return first, false, true
 }
 
 // withRunes は rs に、more のうちまだ無い字を足す。
