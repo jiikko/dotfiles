@@ -36,6 +36,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/jiikko/dotfiles/src/tuikit/foreground"
+	"github.com/jiikko/dotfiles/src/tuikit/highlight"
 
 	"pro-con/backend"
 	"pro-con/config"
@@ -48,11 +49,14 @@ import (
 	"pro-con/ui"
 	"pro-con/upgrade"
 
+	"oplog"
 	"subproc"
 )
 
 func main() {
 	dispatcher.GuardInheritedLock() // 入れ替え (505) で引き継いだ dispatcher の lock を、何かを起こす前に子へ渡らない形にする
+	oplog.Start("pro-con")
+	highlight.SetFailure(oplog.Failure("highlight"))
 	os.Exit(runInherited())
 }
 

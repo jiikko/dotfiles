@@ -18,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/jiikko/dotfiles/src/tuikit/caret"
 	"github.com/jiikko/dotfiles/src/tuikit/foreground"
+	"github.com/jiikko/dotfiles/src/tuikit/highlight"
 	"github.com/jiikko/dotfiles/src/tuikit/layout"
 	"github.com/jiikko/dotfiles/src/tuikit/termcaps"
 	"github.com/jiikko/dotfiles/src/tuikit/termsync"
@@ -25,6 +26,7 @@ import (
 	"github.com/jiikko/dotfiles/src/tuikit/toast"
 
 	"atomicfile"
+	"oplog"
 	"subproc"
 	"treefiler/filer"
 	"treefiler/perflog"
@@ -286,7 +288,11 @@ func parseArgs(args []string) (dir, cwdFile string, help bool, err error) {
 	return dir, cwdFile, false, nil
 }
 
-func main() { os.Exit(run(os.Args[1:], nil)) }
+func main() {
+	oplog.Start("treefiler")
+	highlight.SetFailure(oplog.Failure("highlight"))
+	os.Exit(run(os.Args[1:], nil))
+}
 
 // run は main の本体で、終了コードを返す (usage の rc)。extra はテストが入力と出力を差し替える tea の Option (nil なら端末)。
 func run(args []string, extra []tea.ProgramOption) int {

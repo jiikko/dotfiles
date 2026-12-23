@@ -17,6 +17,7 @@ import (
 	"mac-lan-manager/netinfo"
 	"mac-lan-manager/prefs"
 	"mac-lan-manager/setup"
+	"oplog"
 	"subproc"
 	"subproc/clipboard"
 )
@@ -33,7 +34,7 @@ func Options() (lanmgr.Options, error) {
 	}
 	var log func(string)
 	if p, err := DefaultLogPath(); err == nil {
-		log = FileLog(p)
+		log = oplog.File(p)
 	}
 	return lanmgr.Options{
 		Log:        log, // 操作のログ (~/Library/Logs/mac-lan-manager.log)

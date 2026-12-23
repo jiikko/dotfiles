@@ -62,3 +62,7 @@ replace github.com/jiikko/dotfiles/src/testwait => ../testwait
 replace proctree => ../proctree
 
 replace github.com/jiikko/dotfiles/src/ctxwait => ../ctxwait
+
+replace oplog => ../oplog
+
+require oplog v0.0.0

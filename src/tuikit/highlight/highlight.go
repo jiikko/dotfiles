@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
@@ -221,12 +222,38 @@ func hlEscapeFor(t chroma.TokenType) string {
 // (生成物・minify) は色を諦める。
 const maxLineBytes = 1024
 
+// failure は色付けを諦めたときの知らせ先 (SetFailure)。描画と裏の goroutine の両方から読む。
+var failure atomic.Pointer[func(lang string, cause any)]
+
+// SetFailure は、lexer の panic・字句解析の失敗・終わらない lexer で色なしにしたときに呼ぶ関数を決める (指定しなければ何もしない)。
+// cause は recover した値か error で、文面にコードの中身を含みうる (regexp2 の時間切れ)。そのままログに書かない。
+// 描画の中から行ごとに呼ぶので、同じ失敗をまとめるのは受け取る側が行う。
+func SetFailure(f func(lang string, cause any)) { failure.Store(&f) }
+
+// errEndless は lexer が 1 行の長さに見合わない数のトークンを出したとき。
+type errEndless struct{}
+
+func (errEndless) Error() string { return "lexer が終わらない" }
+
+func reportFailure(lex chroma.Lexer, cause any) {
+	f := failure.Load()
+	if f == nil || *f == nil {
+		return
+	}
+	lang := ""
+	if cfg := lex.Config(); cfg != nil {
+		lang = cfg.Name
+	}
+	(*f)(lang, cause)
+}
+
 // 🚨 chroma の lexer は入力によって panic する (v2.27.0 の YANG の `/* a /* b`・Spade の `'a`。定義に無い状態へ移る)。
 // 描画の中で落ちると画面ごと終わるので、受け止めて色なしで出す。
 func codeLine(lex chroma.Lexer, code string) (out string) {
 	defer func() {
-		if recover() != nil {
+		if v := recover(); v != nil {
 			out = code
+			reportFailure(lex, v)
 		}
 	}()
 	if lex == nil || code == "" || len(code) > maxLineBytes {
@@ -234,6 +261,7 @@ func codeLine(lex chroma.Lexer, code string) (out string) {
 	}
 	it, err := lex.Tokenise(nil, code)
 	if err != nil {
+		reportFailure(lex, err)
 		return code
 	}
 	var b strings.Builder
@@ -243,6 +271,7 @@ func codeLine(lex chroma.Lexer, code string) (out string) {
 	rest := 4*len(code) + 64
 	for token := it(); token != chroma.EOF; token = it() {
 		if rest--; rest < 0 {
+			reportFailure(lex, errEndless{})
 			return code
 		}
 		v := strings.TrimRight(token.Value, "\n")

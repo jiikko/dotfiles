@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"fmt"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
@@ -219,5 +220,18 @@ func TestLangSurvivesLexerPanic(t *testing.T) {
 		if got := Lang(lang, code); got != code {
 			t.Errorf("%s: 素のまま出ていない: %q", lang, got)
 		}
+	}
+}
+
+// 色付けを諦めた行は、言語と原因を知らせる。
+func TestFailureIsReported(t *testing.T) {
+	var got []string
+	SetFailure(func(lang string, cause any) { got = append(got, lang+"/"+fmt.Sprintf("%T", cause)) })
+	t.Cleanup(func() { SetFailure(nil) })
+	Lang("go", "x := 1")
+	Lang("yang", "/* a /* b")
+	Lang("jungle", "x = 1 /* y")
+	if len(got) != 2 || !strings.HasPrefix(got[0], "YANG/") || got[1] != "Jungle/highlight.errEndless" {
+		t.Errorf("知らせ = %q", got)
 	}
 }

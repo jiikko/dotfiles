@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/fsnotify/fsnotify"
+
+	"oplog"
 )
 
 // Chain は「fsnotify のイベント待ち + 保険のポーリング」の 2 本のチェーンの札と watcher を持つ
@@ -36,6 +38,7 @@ func (c *Chain) EnsureWatcher() bool {
 	if c.W == nil {
 		w, err := NewDirWatcher()
 		if err != nil {
+			oplog.Warn("fswatch", "監視を始められない (ポーリングだけで続ける): "+err.Error(), "")
 			return false
 		}
 		c.W = w
@@ -64,11 +67,12 @@ func (c *Chain) EventCmd(debounce time.Duration, arm func() (msg func(closed boo
 			if !ok {
 				return msg(true)
 			}
-		case _, ok := <-w.Errors():
+		case err, ok := <-w.Errors():
 			if !ok {
 				return msg(true)
 			}
-			// エラーは握って観測へ倒す (指紋が正本なので、測り直せば辻褄は合う)
+			warnWatchErr(err)
+			// 続けて観測する (指紋が正本なので、測り直せば辻褄は合う)
 		}
 		drainWatchEvents(w, debounce)
 		return msg(false)
@@ -175,6 +179,13 @@ var NewDirWatcher = func() (DirWatcher, error) {
 	return fsWatcher{w: w}, nil
 }
 
+// warnWatchErr は監視の途中のエラーを残す (nil はチャネルが閉じたとき)。
+func warnWatchErr(err error) {
+	if err != nil {
+		oplog.Warn("fswatch", err.Error(), "")
+	}
+}
+
 // drainWatchEvents は quiet の間イベントが来なくなるまで吸う (バーストの畳み込み)。
 func drainWatchEvents(w DirWatcher, quiet time.Duration) {
 	timer := time.NewTimer(quiet)
@@ -189,7 +200,8 @@ func drainWatchEvents(w DirWatcher, quiet time.Duration) {
 				<-timer.C
 			}
 			timer.Reset(quiet) // まだ書いている: 静まるまで待つ
-		case <-w.Errors(): //nolint:errcheck // watcher のエラーは読み捨てる (止めずに保険のポーリングに任せる)
+		case err := <-w.Errors(): // 止めずに保険のポーリングに任せる
+			warnWatchErr(err)
 		case <-timer.C:
 			return
 		}

@@ -12,6 +12,8 @@ import (
 	"github.com/jiikko/dotfiles/src/testwait"
 
 	"github.com/jiikko/dotfiles/src/tuikit/termwidth"
+
+	"oplog"
 )
 
 // paneText は右の欄 (縦線の右) の行。
@@ -278,7 +280,13 @@ func TestPaneFolderStopsWaiting(t *testing.T) {
 
 // 裏の読み込みの panic はプロセスを落とさず、欄に理由を 1 行出す。
 func TestPaneLoaderPanicIsNote(t *testing.T) {
-	r := loadPaneSafe(func(paneKey) paneResult { panic("boom") }, paneKey{name: "x.go"}, 7)
+	var logged []string
+	oplog.StartTo(func(line string) { logged = append(logged, line) })
+	t.Cleanup(func() { oplog.StartTo(nil) })
+	r := loadPaneSafe(func(paneKey) paneResult { panic("boom") }, paneKey{name: "x.go", path: "/w/x.go"}, 7)
+	if len(logged) != 1 || !strings.Contains(logged[0], "/w/x.go") {
+		t.Errorf("ログ = %q", logged)
+	}
 	if r.gen != 7 || !strings.Contains(r.note, "内部エラー") {
 		t.Fatalf("panic の結果: gen %d note %q", r.gen, r.note)
 	}

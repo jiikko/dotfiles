@@ -24,10 +24,15 @@ import (
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
 
+	"github.com/jiikko/dotfiles/src/tuikit/highlight"
 	"github.com/jiikko/dotfiles/src/tuikit/widthenv"
+
+	"oplog"
 )
 
 func main() {
+	oplog.Start("glogx")
+	highlight.SetFailure(oplog.Failure("highlight"))
 	os.Exit(run(os.Args[1:]))
 }
 

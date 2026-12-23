@@ -35,6 +35,7 @@
 | [`atomicfile`](atomicfile/README.md) | 途中の状態を残さないファイル書き込み (temp + rename) |
 | [`safefs`](safefs/README.md) | 上書きしない作成・名前の変更・ゴミ箱への移動 |
 | [`proctree`](proctree/README.md) | プロセスの子孫を集めて止める。`proctree/childrun` は子を 1 本起こして待つ道具の共通部 (秒の引数・rc・死に直し) |
+| [`oplog`](oplog/README.md) | 画面を占有する道具 (glogx・treefiler など) の運用のログを `~/Library/Logs/<道具>.log` へ書く |
 | [`userdirs`](userdirs/README.md) | 道具ごとの設定の置き場 (`~/.config/<app>`) を 1 か所で決め、置き場を変えたときに 1 回だけ引っ越す |
 | [`ctxwait`](ctxwait/README.md) | 取り消しで抜けられる待ち: ctx 付きの sleep (`ctxwait.Sleep`) と、他のプロセスが持つ flock を取れるまで待つ (`ctxwait.Flock`) |
 | [`testwait`](testwait/README.md) | Go のテストで条件が成り立つまで上限つきで待つ (`testwait.Until` / `Poll`)。時間切れで待った時間・子孫のプロセス・goroutine を出す。各 module のテストが replace で取り込む |

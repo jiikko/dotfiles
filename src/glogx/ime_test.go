@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"oplog"
 )
 
 func stubInputSources(t *testing.T, current func() (string, bool), selectSource func(string) bool) {
@@ -68,6 +70,28 @@ func TestIMESwitchFinish(t *testing.T) {
 		}
 		if len(selected) != 2 || selected[0] != asciiInputSource || selected[1] != japanese {
 			t.Fatalf("選択順=%v", selected)
+		}
+	})
+
+	t.Run("元へ戻せなかったらログに残す", func(t *testing.T) {
+		var logged []string
+		oplog.StartTo(func(line string) { logged = append(logged, line) })
+		t.Cleanup(func() { oplog.StartTo(nil) })
+		current := "com.example.Japanese"
+		stubInputSources(t,
+			func() (string, bool) { return current, true },
+			func(id string) bool {
+				if id != asciiInputSource {
+					return false
+				}
+				current = id
+				return true
+			},
+		)
+		restore, _ := beginIMESwitch().finish()
+		restore()
+		if len(logged) != 1 || !strings.Contains(logged[0], "com.example.Japanese") {
+			t.Fatalf("ログ = %q", logged)
 		}
 	})
 

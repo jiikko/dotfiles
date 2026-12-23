@@ -9,6 +9,8 @@ import (
 	"github.com/jiikko/dotfiles/src/tuikit/highlight"
 	"github.com/jiikko/dotfiles/src/tuikit/markdown"
 	"github.com/jiikko/dotfiles/src/tuikit/termwidth"
+
+	"oplog"
 )
 
 // pane.go は右の 3 割に常に出すプレビューの欄 (2026-10-30 ユーザー依頼「左 7 割をツリーにして、右 3 割を preview に。
@@ -131,6 +133,7 @@ func (p *paneState) offer(r paneResult) {
 func loadPaneSafe(load func(paneKey) paneResult, k paneKey, gen int) (r paneResult) {
 	defer func() {
 		if v := recover(); v != nil {
+			oplog.Failure("pane")(k.path, v)
 			r = paneResult{gen: gen, key: k, note: fmt.Sprintf("表示できません (内部エラー: %v): %s", v, k.name)}
 		}
 	}()

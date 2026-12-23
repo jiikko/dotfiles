@@ -3,7 +3,11 @@
 // Text Input Source Services (TIS) を直接呼び出して行う。
 package main
 
-import "time"
+import (
+	"time"
+
+	"oplog"
+)
 
 // asciiInputSource は macOS 標準の英数キーボードレイアウトの入力ソース ID。
 const asciiInputSource = "com.apple.keylayout.ABC"
@@ -61,7 +65,8 @@ func (s *imeSwitch) finish() (restore func(), warn string) {
 		return noop, "TIS で英数への切替を確認できませんでした"
 	}
 	return func() {
-		// TUI は既に閉じていて警告を表示できないため、復元失敗は握りつぶす。
-		_ = switchInputSource(s.prev)
+		if !switchInputSource(s.prev) { // TUI は既に閉じていて画面には出せない
+			oplog.Warn("ime", "終了時に入力ソースを元へ戻せない", s.prev)
+		}
 	}, ""
 }

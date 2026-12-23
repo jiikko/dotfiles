@@ -16,6 +16,7 @@ on:
       - 'src/subproc/**'     # replace で取り込む共有 module (git の起動)
       - 'src/atomicfile/**'  # replace で取り込む共有 module (設定・場所の保存)
       - 'src/userdirs/**'  # replace で取り込む共有 module (設定の置き場。issue 777)
+      - 'src/oplog/**'  # replace で取り込む共有 module (運用のログ)
       - 'src/tuikit/**'      # replace で取り込む共有 module (幅の単一情報源)
       - scripts/golangci_lint.sh   # 全プロジェクトの make lint が通る共有の入口
       - src/.golangci.yml          # lint の設定の共通の塊 (golangci_lint.sh が差分と合成する)
@@ -34,6 +35,7 @@ on:
       - 'src/subproc/**'     # replace で取り込む共有 module (git の起動)
       - 'src/atomicfile/**'  # replace で取り込む共有 module (設定・場所の保存)
       - 'src/userdirs/**'  # replace で取り込む共有 module (設定の置き場。issue 777)
+      - 'src/oplog/**'  # replace で取り込む共有 module (運用のログ)
       - 'src/tuikit/**'      # replace で取り込む共有 module (幅の単一情報源)
       - scripts/golangci_lint.sh   # 全プロジェクトの make lint が通る共有の入口
       - src/.golangci.yml          # lint の設定の共通の塊 (golangci_lint.sh が差分と合成する)
