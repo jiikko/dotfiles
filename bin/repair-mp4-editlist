@@ -53,6 +53,7 @@ class RepairFailed(Exception):
 
 def boxes(data):
     """data 直下の box を (type, payload) で返す。"""
+    # 末尾の 8 バイト未満の余りは拒否しない。詰め物を置く muxer があっても読めるようにするため。
     pos = 0
     while pos + 8 <= len(data):
         size, kind = struct.unpack_from(">I4s", data, pos)
@@ -154,6 +155,8 @@ def inspect_track(trak, movie_scale):
         overlap += max(0.0, min(end, reached) - start)
         reached = max(reached, end)
 
+    # 区間が実データの終わりを越えるだけのもの (重複も超過も無い) は判定に入れない。edit list を外しても
+    # 無いデータは戻らないので、この道具では直せない。その形で再生できないファイルが出たら見直す。
     problems = []
     if overlap > TOLERANCE:
         problems.append(f"同じ区間を重ねて再生する ({overlap:.1f} 秒)")
@@ -259,6 +262,7 @@ def handle(source, check_only):
         raise Unsupported(f"{shift:.1f} 秒の開始位置の調整があり、外すと音ズレする")
     if check_only:
         return 3
+    # 拡張子の無い入力は ffmpeg が出力形式を決められず失敗する (rc=1)。形式を推測して補うことはしない。
     source = source.absolute()
     output = source.with_name(f"{source.stem}_fixed{source.suffix}")
     if os.path.lexists(output):
