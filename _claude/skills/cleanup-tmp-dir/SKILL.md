@@ -220,7 +220,9 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `~/dotfiles/_claude`) を 1 本のスクリプトで `<D>/repo-tmp-<repo>.tsv` に取る
 3. 分ける。次のどれかに当たるものは**残す**:
    - 使用中 (`lsof` に出る) か、中が 2 日以内に更新された
-   - 道具・文書が置き場として指している (`tmp/bin`・skill の出力の dir・`.skill-tmpdir` の印のある dir)。終わった issue の記録に名前があるだけなら、残す理由にしない
+   - 道具・文書が、今も中のファイルを使う (`tmp/bin` に入れた実行ファイルなど)。終わった issue の記録に名前があるだけなら、残す理由にしない。
+     skill の出力の dir (`.skill-tmpdir` の印のある `tmp/<skill 名>/`) と、道具が次の実行で作り直す出力先は、名前だけで残さない。中の `<session-id>/` や出力を 1 つずつ、この一覧のほかの条件で分ける
+     (残す中身があれば親の dir は残し、終わった中身だけを移す。全部が終わっていれば dir ごと移してよい。`skill-tmpdir` が次の回に作り直す)
    - 関わる issue / PR が open。名前の番号を `issues/` と、`(cd <repo> && gh pr list --state all --limit 1000 --json number,state,title)` で引く (cwd の repo の PR が出るので、対象の repo へ移って打つ)。
      `issues/` の番号と PR の番号は別の列なので、名前 (`issue-…`・`pr…`) と中の文書でどちらかを決める。番号の無いものも中のログと文書から探す
    - レビュー・調査の結論が issue・PR・コードに移ったと確かめられない。中の `.md` を読み、指摘の語で `issues/` を探す。patch は、足した行が origin の本流の branch に在るかを見る
