@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert MP3 audio tracks in a video to AAC-LC 96 kbps and validate the MP4."""
+"""Convert MP3 audio tracks in a video to AAC-LC (at most 96 kbps) and validate the MP4."""
 
 from __future__ import annotations
 
@@ -19,8 +19,7 @@ from typing import Any
 # 0.001 秒に縮めない。元の MP3 トラックにパケットの時刻の飛びがあると、AAC への変換で詰まり、音が欠けていなくても
 # 長さが変わる (実測: 24 kHz の音声で 117 サンプル = 0.004875 秒)。
 DURATION_TOLERANCE_SECONDS = 0.01
-TARGET_AUDIO_BITRATE = 96_000
-TARGET_AUDIO_BITRATE_LABEL = f"{TARGET_AUDIO_BITRATE // 1000}k"
+MAX_AUDIO_BITRATE_KBPS = 96
 BITRATE_RELATIVE_TOLERANCE = 0.10
 
 
@@ -63,6 +62,13 @@ def is_actual_video_stream(stream: dict[str, Any]) -> bool:
         stream.get("codec_type") == "video"
         and not stream.get("disposition", {}).get("attached_pic", 0)
     )
+
+
+def target_bitrate_kbps(source_audio: dict[str, Any]) -> int:
+    source_bitrate = number(source_audio.get("bit_rate"))
+    if source_bitrate is None or source_bitrate < 1000:
+        return MAX_AUDIO_BITRATE_KBPS
+    return min(MAX_AUDIO_BITRATE_KBPS, int(source_bitrate // 1000))
 
 
 def compare_timing(label: str, source: Any, output: Any, field: str) -> float:
@@ -115,16 +121,17 @@ def validate_streams(source: dict[str, Any], output: dict[str, Any]) -> tuple[fl
         raise Mp3ToAacError(
             f"音声トラック数が変わりました: 入力 {len(source_audio)} / 出力 {len(output_audio)}"
         )
-    for index, stream in enumerate(output_audio):
+    for index, (source_stream, stream) in enumerate(zip(source_audio, output_audio)):
         label = stream_label("audio", index)
         if stream.get("codec_name") != "aac" or stream.get("profile") != "LC":
             raise Mp3ToAacError(f"{label}がAAC-LCになっていません")
         bitrate = number(stream.get("bit_rate"))
         if bitrate is not None:
-            relative_difference = abs(bitrate - TARGET_AUDIO_BITRATE) / TARGET_AUDIO_BITRATE
+            target_kbps = target_bitrate_kbps(source_stream)
+            relative_difference = abs(bitrate / 1000 - target_kbps) / target_kbps
             if relative_difference > BITRATE_RELATIVE_TOLERANCE:
                 raise Mp3ToAacError(
-                    f"{label}の平均ビットレートが96 kbpsから大きく外れています: "
+                    f"{label}の平均ビットレートが{target_kbps} kbpsから大きく外れています: "
                     f"{bitrate / 1000:.1f} kbps"
                 )
 
@@ -207,7 +214,7 @@ def decode_entire_file(path: Path, ffmpeg: str) -> None:
         raise Mp3ToAacError(f"全編デコード中にエラーが出ました\n{result.stderr.strip()}")
 
 
-def default_output_path(source: Path) -> Path:
+def default_output_path(source: Path, bitrate_kbps: int) -> Path:
     # av1ify の命名規則 (zshlib/_av1ify_encode.zsh の __av1ify_build_final_out) に揃える。
     # aac タグを -enc の後ろに付けない。付けると av1ify が変換済みと認識できず、同じ元動画を再変換する。
     stem = source.stem
@@ -216,12 +223,13 @@ def default_output_path(source: Path) -> Path:
     # 他の理由の check_ng (avsync など) は消さない。音声を AAC にしても解消しない。
     # 末尾の数字は、同名のファイルがあるときに __av1ify_mark_issue が付ける連番。
     stem = re.sub(r"-check_ng-trim-drops-audio[0-9]*$", "", stem)
-    return source.with_name(f"{stem}-aac{TARGET_AUDIO_BITRATE_LABEL}{suffix}.mp4")
+    return source.with_name(f"{stem}-aac{bitrate_kbps}k{suffix}.mp4")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="MP3音声の動画を、映像をコピーしたままAAC-LC 96 kbpsのMP4に変換し、出力を自己検証する。",
+        description="MP3音声の動画を、映像をコピーしたままAAC-LCのMP4に変換し、出力を自己検証する。"
+        f"ビットレートは{MAX_AUDIO_BITRATE_KBPS} kbps。元の音声がそれより低ければ元の値に合わせ、引き上げない。",
         epilog=(
             "字幕やデータ等のストリームがある入力は、取りこぼし防止のため変換を拒否します。 "
             f"長さ・開始時刻の差が{DURATION_TOLERANCE_SECONDS:.3f}秒を超えた場合も失敗として出力を残しません。"
@@ -229,7 +237,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("input", type=Path, help="入力動画 (音声トラックはすべてMP3)")
     parser.add_argument("-o", "--output", type=Path, help=(
-        "出力MP4のパス (省略時: <入力名>-aac96k.mp4。入力名の末尾が -enc なら <名前>-aac96k-enc.mp4 とし、"
+        "出力MP4のパス (省略時: <入力名>-aac<ビットレート>k.mp4。入力名の末尾が -enc なら <名前>-aac<ビットレート>k-enc.mp4 とし、"
         "av1ify が付けた -check_ng-trim-drops-audio は取り除く)"
     ))
     return parser.parse_args()
@@ -245,17 +253,6 @@ def main() -> int:
         source = source_path.resolve(strict=True)
         if not source.is_file():
             raise Mp3ToAacError(f"入力が通常ファイルではありません: {source}")
-        output_arg = args.output if args.output else default_output_path(source)
-        output = output_arg.expanduser().absolute()
-        if output.suffix.lower() != ".mp4":
-            raise Mp3ToAacError("出力ファイルの拡張子は .mp4 にしてください")
-        if output.resolve(strict=False) == source:
-            raise Mp3ToAacError("入力ファイルを上書きできません")
-        if not output.parent.is_dir():
-            raise Mp3ToAacError(f"出力先フォルダがありません: {output.parent}")
-        if output.exists():
-            raise Mp3ToAacError(f"出力ファイルがすでにあります (上書きしません): {output}")
-
         ffmpeg = shutil.which("ffmpeg")
         ffprobe = shutil.which("ffprobe")
         if not ffmpeg or not ffprobe:
@@ -290,6 +287,18 @@ def main() -> int:
             codecs = ", ".join(str(stream.get("codec_name", "unknown")) for stream in source_audio)
             raise Mp3ToAacError(f"すべての音声トラックがMP3ではありません (検出: {codecs})")
 
+        bitrates_kbps = [target_bitrate_kbps(stream) for stream in source_audio]
+        output_arg = args.output if args.output else default_output_path(source, max(bitrates_kbps))
+        output = output_arg.expanduser().absolute()
+        if output.suffix.lower() != ".mp4":
+            raise Mp3ToAacError("出力ファイルの拡張子は .mp4 にしてください")
+        if output.resolve(strict=False) == source:
+            raise Mp3ToAacError("入力ファイルを上書きできません")
+        if not output.parent.is_dir():
+            raise Mp3ToAacError(f"出力先フォルダがありません: {output.parent}")
+        if output.exists():
+            raise Mp3ToAacError(f"出力ファイルがすでにあります (上書きしません): {output}")
+
         with tempfile.NamedTemporaryFile(
             prefix=f".{output.stem}.", suffix=".mp4", dir=output.parent, delete=False
         ) as temp_file:
@@ -317,8 +326,11 @@ def main() -> int:
                 "aac",
                 "-profile:a",
                 "aac_low",
-                "-b:a",
-                TARGET_AUDIO_BITRATE_LABEL,
+                *(
+                    argument
+                    for index, kbps in enumerate(bitrates_kbps)
+                    for argument in (f"-b:a:{index}", f"{kbps}k")
+                ),
                 "-t",
                 f"{source_duration:.9f}",
                 "-movflags",
@@ -329,7 +341,8 @@ def main() -> int:
             ]
             print(f"入力: {source}", flush=True)
             print(f"出力予定: {output}", flush=True)
-            print("映像をコピーし、MP3音声をAAC-LC 96 kbpsに変換します…", flush=True)
+            bitrate_text = ", ".join(f"{kbps} kbps" for kbps in bitrates_kbps)
+            print(f"映像をコピーし、MP3音声をAAC-LC ({bitrate_text}) に変換します…", flush=True)
             conversion = subprocess.run(command, check=False)
             if conversion.returncode != 0:
                 raise Mp3ToAacError(f"ffmpeg変換に失敗しました (終了コード {conversion.returncode})")
@@ -354,8 +367,8 @@ def main() -> int:
             ]
             sizes = ", ".join(
                 f"{int(stream.get('channels', 0))}ch/{stream.get('sample_rate', '?')}Hz/"
-                f"{(number(stream.get('bit_rate')) or TARGET_AUDIO_BITRATE) / 1000:.1f}kbps"
-                for stream in output_audio
+                f"{(number(stream.get('bit_rate')) or kbps * 1000) / 1000:.1f}kbps"
+                for stream, kbps in zip(output_audio, bitrates_kbps)
             )
             duration = number(output_info.get("format", {}).get("duration"))
             print("検証OK: AAC-LC、音声トラック数・チャンネル・サンプルレートを保持", flush=True)

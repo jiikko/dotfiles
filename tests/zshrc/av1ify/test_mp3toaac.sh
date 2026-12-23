@@ -74,8 +74,8 @@ format_duration() {
 
 printf '\n=== mp3toaac tests ===\n\n'
 
-help_output=$("$TOOL" --help 2>&1)
-check_contains "$help_output" "AAC-LC 96 kbps" "--help describes the output format"
+help_output=$(COLUMNS=500 "$TOOL" --help 2>&1)
+check_contains "$help_output" "96 kbps" "--help describes the bitrate limit"
 
 source="$TEST_TMP/source.mp4"
 output="$TEST_TMP/source-aac96k.mp4"
@@ -161,6 +161,30 @@ cp "$source" "$naming_dir/c-check_ng-avsync-enc.mp4"
 check_default_name "$naming_dir/c-check_ng-avsync-enc.mp4" "c-check_ng-avsync-aac96k-enc.mp4"
 cp "$source" "$naming_dir/plain.mp4"
 check_default_name "$naming_dir/plain.mp4" "plain-aac96k.mp4"
+
+printf '\n## A source below 96 kbps is not raised\n'
+ffmpeg -nostdin -hide_banner -v error -y -i "$source" \
+  -f lavfi -i 'anoisesrc=color=pink:sample_rate=24000:duration=3' \
+  -map 0:v:0 -map 1:a:0 -c:v copy -c:a libmp3lame -b:a 56k "$naming_dir/low-enc.mp4"
+source_kbps=$(( $(stream_field "$naming_dir/low-enc.mp4" a:0 bit_rate) / 1000 ))
+check_default_name "$naming_dir/low-enc.mp4" "low-aac${source_kbps}k-enc.mp4"
+low_bitrate="$(stream_field "$naming_dir/low-aac${source_kbps}k-enc.mp4" a:0 bit_rate)"
+if (( source_kbps < 60 && low_bitrate > 0 && low_bitrate < 62000 )); then
+  printf '✓ AAC bitrate stays near the source (%s kbps -> %s bps)\n' "$source_kbps" "$low_bitrate"
+else
+  bad "AAC bitrate was raised ($source_kbps kbps -> $low_bitrate bps)"
+fi
+
+printf '\n## Each audio track is limited by its own source bitrate\n'
+ffmpeg -nostdin -hide_banner -v error -y -i "$source" -i "$naming_dir/low-enc.mp4" \
+  -map 0:v:0 -map 0:a:0 -map 1:a:0 -c copy "$naming_dir/two-tracks.mp4"
+check_default_name "$naming_dir/two-tracks.mp4" "two-tracks-aac96k.mp4"
+second_bitrate="$(stream_field "$naming_dir/two-tracks-aac96k.mp4" a:1 bit_rate)"
+if (( second_bitrate > 0 && second_bitrate < 62000 )); then
+  printf '✓ the lower track is not raised (%s bps)\n' "$second_bitrate"
+else
+  bad "the lower track was raised ($second_bitrate bps)"
+fi
 
 printf '\n## Non-MP3 input is rejected without an output\n'
 aac_source="$TEST_TMP/aac-source.mp4"
