@@ -50,7 +50,14 @@ A と B は、待ちの無い普段の日の所要をほとんど変えない (T
   - `paths` に当たるファイルだけの木で bench_zsh・bench_tmux・bench_glogx が通った。nvim の bench はこの形では確かめていない
 - [x] C: Issues を `ubuntu-24.04` へ移した。issue 133 の「CI は macOS」の例外で、対象の platform は macOS のまま
   - ubuntu 24.04 のコンテナで検査 6 本を回すと 1 本落ちた。原因は `scripts/lib/claim_banner.awk` の正規表現 `^ {0,3}(...)` で mawk が異常終了すること。書き換えて 6 本とも通った
-- [ ] push の後の CI で、Issues が ubuntu の runner で緑になることと、待ちの長さを見る
+- [x] push の後の CI (2026-12-23 10:23〜12:25 の記録)
+  - C: Issues は ubuntu の runner で検査 6 本とも緑。land の push を含む 8 run が、作成から 9〜17 秒で全部終わった
+  - A: land の後に Tests が起動した push 8 回のうち、Bench が起動したのは 2 回
+  - Bench は zsh と glogx が緑 (開始までの待ちは 36 分と 53 分)。nvim と tmux は runner が付かないまま約 55 分で打ち切られた
+    (GitHub の記録は「The job was not acquired by Runner of type hosted even after multiple attempts」)
+  - Tests は land の push を含む 9 run のうち 8 run が、次の push で取り消された (残る 1 run は順番待ち)。最後の success は 12-23 00:25 の push で、A と C の変更はまだ CI の Tests を通っていない。
+    手元では make test-self が緑、make test は issue 1210 の時間切れの 4 本だけが赤 (単独では緑)
+- [ ] CI の Tests・Bench (nvim・tmux) が、A と C を含む commit で緑になることを見る
 - [ ] B と D をどうするか (ユーザー)。B は、Bench を 1 つの job で続けて測ったときの揺れを先に測る。D は、A と C を入れた後の待ちを見てから決める
 
 ## レビューの結果 (2026-12-23。敵対的レビュー 2 周)
