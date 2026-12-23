@@ -169,7 +169,7 @@ func needsOfSet(n *node, flags int) needs {
 	var out needs
 	for _, it := range n.items {
 		if it.kind != itemLiteral {
-			return nil
+			return nil // 範囲も 1 字ずつの印にすると、調べる数が増えて、lint も diff も 1〜3% 遅くなる
 		}
 		out = append(out, []mark{markRune(it.lo)})
 	}

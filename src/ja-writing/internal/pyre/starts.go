@@ -16,13 +16,13 @@ type starts struct {
 	begin bool   // 文字列の先頭
 	prev  []rune // 前の字がどれか
 	next  []rune // 次の字がどれか
-	first []rune // 一致の最初の字がどれか。空なら絞らない
+	first rset   // 一致の最初の字がどれか。空なら絞らない
 	mask  uint64 // prev と next の字の下 6 ビット。1 回の比べで、どれでもない字を飛ばす
 	tail  int    // 末尾からこの字数以内
 }
 
 const (
-	startsMaxRunes = 8 // prev と next・first に持つ字の数の上限。これを超えるなら絞らない
+	startsMaxRunes = 8 // prev と next に持つ字の数の上限。これを超えるなら絞らない
 	startsMaxTail  = 8 // tail の上限
 )
 
@@ -37,15 +37,15 @@ func (st *state) startsOf(body seq, flags int) *starts {
 	if tail := st.tailOf(body, flags); tail > 0 && tail <= startsMaxTail {
 		return &starts{tail: tail}
 	}
-	if !known || !out.begin && len(out.prev) == 0 || len(runes) > startsMaxRunes {
+	if !known || !out.begin && len(out.prev) == 0 {
 		return nil
 	}
 	for _, r := range runes {
 		out.mask |= 1 << (r & 63)
 	}
 	// first が無いと、(?<=[たいなる])版 のように前の字がありふれた形で、regexp2 が「版」を探すより遅くなる。
-	if first, read, ok := firstOf(body, flags); ok && read && len(first) <= startsMaxRunes {
-		out.first = first
+	if first, read, ok := firstOf(body, flags); ok && read {
+		out.first = normalize(first)
 	}
 	return out
 }
@@ -95,8 +95,8 @@ func (st *starts) add(s seq, flags int) bool {
 			return n.min > 0 && st.add(n.sub, flags)
 		case opBranch:
 			for _, alt := range n.alts {
-				if !st.add(alt, flags) {
-					return false
+				if !st.add(alt, flags) || len(st.prev)+len(st.next) > startsMaxRunes {
+					return false // 用語の一覧のように選択肢が数千あるので、上限を超えたら残りを読まない
 				}
 			}
 			return true
@@ -108,15 +108,15 @@ func (st *starts) add(s seq, flags int) bool {
 }
 
 // firstOf は、s に当たる並びの最初の字がどれか。字を読まずに終わりうるときは read が偽で、そのときの最初の字は s の後ろにもある。
-func firstOf(s seq, flags int) (first []rune, read, ok bool) {
+func firstOf(s seq, flags int) (first []runeRange, read, ok bool) {
 	for _, n := range s {
-		var chars []rune
+		var chars []runeRange
 		read, ok = false, true
 		switch n.op {
 		case opAt, opAssert, opAssertNot:
 		case opLiteral, opIn:
 			read = true
-			chars, ok = charsOf(n, flags)
+			chars, ok = setOf(n, flags)
 		case opSubpattern:
 			chars, read, ok = firstOf(n.sub, combineFlags(flags, n.addFlags, n.delFlags))
 		case opAtomic:
@@ -128,12 +128,12 @@ func firstOf(s seq, flags int) (first []rune, read, ok bool) {
 			read = true
 			for _, alt := range n.alts {
 				one, altRead, altOK := firstOf(alt, flags)
-				chars, read, ok = withRunes(chars, one...), read && altRead, ok && altOK
+				chars, read, ok = append(chars, one...), read && altRead, ok && altOK
 			}
 		default:
 			ok = false
 		}
-		first = withRunes(first, chars...)
+		first = append(first, chars...)
 		if read || !ok {
 			return first, read, ok
 		}
@@ -151,23 +151,32 @@ func withRunes(rs []rune, more ...rune) []rune {
 	return rs
 }
 
-// charsOf は n が当たる字の全部。字の並びで書かれた 1 字の形だけを読む。
+// charsOf は n が当たる字の全部。startsMaxRunes を超えるなら false。
 func charsOf(n *node, flags int) ([]rune, bool) {
-	if flags&IGNORECASE != 0 || n.negate {
+	set, ok := setOf(n, flags)
+	var out []rune
+	for _, r := range set {
+		if int(r.hi-r.lo) >= startsMaxRunes-len(out) {
+			return nil, false
+		}
+		for c := r.lo; c <= r.hi; c++ {
+			out = append(out, c)
+		}
+	}
+	return out, ok
+}
+
+// setOf は n が当たる字の集合。1 字と集合のほかは求めない。
+// 大小を無視する形も求めない (本家のパターンにも利用者の正規表現にも、位置を絞れてこの形のものは無い)。
+func setOf(n *node, flags int) (rset, bool) {
+	if flags&IGNORECASE != 0 {
 		return nil, false
 	}
 	switch n.op {
 	case opLiteral:
-		return []rune{n.r}, true
+		return single(n.r), true
 	case opIn:
-		var out []rune
-		for _, it := range n.items {
-			if it.kind != itemLiteral || len(out) == startsMaxRunes {
-				return nil, false
-			}
-			out = append(out, it.lo)
-		}
-		return out, true
+		return classSet(n.items, n.negate, false, rulesFor(flags)), true
 	default:
 		return nil, false
 	}
@@ -175,7 +184,7 @@ func charsOf(n *node, flags int) ([]rune, bool) {
 
 // canStart は、i から始まる一致がありうるか (次の字だけで決める)。
 func (st *starts) canStart(r *regexp2.Runner, i int) bool {
-	return len(st.first) == 0 || i < r.Runtextend && slices.Contains(st.first, r.Runtext[i])
+	return len(st.first) == 0 || i < r.Runtextend && st.first.contains(r.Runtext[i])
 }
 
 // find は r.Runtextpos から後ろで、一致が始まりうる最初の位置へ進める。無ければ末尾へ進めて false (regexp2 の探索の約束)。

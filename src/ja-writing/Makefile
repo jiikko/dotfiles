@@ -14,7 +14,7 @@ lint:
 	./deadcode_check.sh
 
 # 記録との突き合わせの重い検査 (internal/pyre の全パターン・lint の CLI と検出の記録・diff の関数の記録と資料との照合の記録) は -race を付けると時間の上限を超えるので
-# build tag で race から外し、race なしで別に回す。どれも 1 つの goroutine で順に呼ぶだけで、race で見つけられるものが無い
+# build tag で race から外し、race なしで別に回す (正規表現を作って比べる internal/pyre/filters_test.go も同じ)。どれも 1 つの goroutine で順に呼ぶだけで、race で見つけられるものが無い
 # (hook の締め切りの goroutine とタイマーは、記録でなく check/hook_test.go が race つきで見る)。
 # race なしで回すテストは norace_tests.sh が tag のファイルから集める (手書きの一覧を置かない。一覧は tag のファイルにテストを足すたびに漏れる)。
 test:
