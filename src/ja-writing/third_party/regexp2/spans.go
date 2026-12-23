@@ -69,9 +69,22 @@ func (m *Match) captureIndex(group int) int {
 	return len(m.matchcount)
 }
 
-// SetFindStart は、照合を始める位置の探し方を find に替える。find は r.Runtextpos から後ろで、一致が始まりうる最初の位置へ r.Runtextpos を進めて
-// true を返し、無ければ r.Runtextend へ進めて false を返す。一致が始まる位置を飛ばさないのは呼ぶ側の責任。re を照合に使う前に呼ぶ。
-func (re *Regexp) SetFindStart(find func(r *Runner) bool) { re.findFirstChar = find }
+// SetFindStart は、照合を始める位置を find でも絞る。find は、今の位置 (r.Runtextpos) で一致が始まりえなければ前へ進める。進めた先で始まりうるかは
+// もう一度呼んで確かめるので、途中で止めてよい。末尾まで無ければ false を返す。始まりうる位置を飛ばさないのは呼ぶ側の責任。re を照合に使う前に呼ぶ。
+// regexp2 自身の探索を find で置き換えない。最初の字がまれな正規表現では、その字を直接探す方が何倍も速い。
+func (re *Regexp) SetFindStart(find func(r *Runner) bool) {
+	re.findFirstChar = func(r *Runner) bool {
+		for {
+			at := r.Runtextpos
+			if !find(r) || !findFirstCharDefault(r) {
+				return false
+			}
+			if r.Runtextpos == at {
+				return true
+			}
+		}
+	}
+}
 
 // skipFailingBranches は、今の選択肢 (Lazybranch) から、次の 1 字だけで外れると決まるものを飛ばす。飛ばした先が選択肢でなければ true。
 // 選択肢を 1 つずつ試すと、戻り先を積み、外れて、戻り先を下ろして次へ移るので、語を数十並べたパターンでは照合のほとんどがその往復になる。

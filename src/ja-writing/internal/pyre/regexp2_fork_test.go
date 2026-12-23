@@ -141,6 +141,19 @@ func TestFindRunesSpansMatchesFindRunesMatch(t *testing.T) {
 	}
 }
 
+// 位置を絞る関数を渡しても、最初の字は regexp2 が直接探す。やめても答えは同じで、まれな字で始まる正規表現が何倍も遅くなるだけなので、尋ねた回数で見る。
+func TestSetFindStartKeepsTheOwnSearch(t *testing.T) {
+	re, asked := regexp2.MustCompile(`版`), 0
+	re.SetFindStart(func(*regexp2.Runner) bool { asked++; return true })
+	spans, err := re.FindRunesSpans([]rune(strings.Repeat("あ", 1_000)+"版"), 0, 0)
+	if err != nil || !slices.Equal(spans, []int{1_000, 1_001}) {
+		t.Fatalf("一致の位置: %v %v", spans, err)
+	}
+	if asked > 5 {
+		t.Errorf("最初の字が 1 か所にしか無いのに、始まりうるかを %d か所で尋ねた", asked)
+	}
+}
+
 // 作業領域は、前に当てた正規表現に足りる大きさのまま残る。小さい正規表現の後に、後戻りの多い正規表現を当てても足りる。
 func TestFindRunesSpansGrowsStorageLeftBySmallerPattern(t *testing.T) {
 	small := regexp2.MustCompile(`a`, regexp2.OptionMaxBacktrackingStackSize(-1))

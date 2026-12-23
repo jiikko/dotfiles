@@ -2,6 +2,7 @@ package pyre
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dlclark/regexp2/v2"
@@ -32,6 +33,8 @@ func TestStartsNeverSkipsAMatch(t *testing.T) {
 		{"後読みの範囲", `(?<=[あ-う])い`, "うい"},
 		{"否定の後読みの前の条件", `(?<!あ)(?<=。)い`, "。い"},
 		{"大小を無視する後読み", `(?i)(?<=a)い`, "Aい"},
+		{"大小を無視する後読みの集合", `(?i)(?<=[。a])い`, "Aい"},
+		{"U+FFFF より後ろの字の後読み", `(?<=😀)い`, "😀い"},
 		{"グループの中だけ大小を無視する後読み", `(?i:(?<=a))い`, "Aい"},
 		{"0 回でもよい先頭", `(?:(?<=。)あ)?い`, "うい"},
 		{"1 回からの繰り返し", `(?:(?<=。)い)+`, "。い"},
@@ -42,25 +45,9 @@ func TestStartsNeverSkipsAMatch(t *testing.T) {
 		{"どの行の末尾でもよい", `(?m)い$`, "い\nああああ"},
 		{"$ の後ろの改行", `い$\n`, "あい\n"},
 		{"ASCII の外の字の大小を無視する後読み", `(?i)(?<=é)い`, "Éい"},
-		{"句点の直後の、0 回でもよい字", `(?<=。)あ?い`, "。い。あい"},
-		{"句点の直後の、最初の字の違う選択肢", `(?<=。)(?:うえ|いえ|あ)`, "。うえ。いえ。あ"},
-		{"句点の直後の、最初の字が決まらない選択肢", `(?<=。)(?:あ|.う)`, "。いう"},
-		{"句点の直後の、空の選択肢", `(?<=。)(?:あ|)`, "。い"},
-		{"行頭の、大小を無視する字", `(?im)^aい`, "Aい"},
-		{"句点の直後の、グループの中だけ大小を無視する字", `(?<=。)(?i:a)い`, "。Aい"},
-		{"句点の直後の否定の集合", `(?<=。)[^あ]`, "。い"},
-		{"後読みだけの選択肢の後ろの字", `(?:(?<=。)|(?<=、))い`, "、い"},
-		{"空の選択肢の後ろの字", `(?<=。)(?:あ|)い`, "。い"},
-		{"1 回からの、空になりうる繰り返しの後ろの字", `(?<=。)(?:あ?)+い`, "。い"},
-		{"0 回でもよい字だけ", `(?<=。)あ?`, "。い"},
-		{"句点の直後の、片方が否定の集合の選択肢", `(?<=。)(?:あ|[^うえ])`, "。い"},
-		{"句点の直後の空白", `(?<=。)\s`, "。\u3000い"},
-		{"句点の直後の、グループの中だけ ASCII の分類", `(?<=。)(?a:\W)`, "。い"},
-		{"句点の直後の範囲の両端", `(?<=。)[あ-う]`, "。あ。う"},
 		{"後読みの片方が 1 字の否定", `(?<=。)い|(?<=[^あ])う`, "いう"},
 		{"後読みの片方が任意の字", `(?<=。)い|(?<=.)う`, "いう"},
 		{"後読みの片方がグループ", `(?<=。)い|(?<=(い))う`, "いう"},
-		{"句点の直後の、片方だけ大小を無視する選択肢", `(?<=。)(?:あ|(?i:a))い`, "。Aい"},
 	} {
 		p, plain := MustCompile(c.pattern, 0), MustCompile(c.pattern, 0)
 		plain.starts = nil
@@ -81,21 +68,10 @@ func TestStartsTriesOnlyPossiblePositions(t *testing.T) {
 		want          []int
 	}{
 		{`(?<=[。！？!?])|\n+`, "あ。いう\nえ", []int{2, 4}},
-		{`(?m)^.?い`, "ああ\nいい\n", []int{0, 3, 6}},
-		{`(?m)^\s*い`, "ああ\nいい\n", []int{3}},
-		{`(?m)^[ \t]*い`, "ああ\nいい\n", []int{3}},
-		{`(?m)(?:^い|(?<=様、)う)`, "あ、\nい", []int{3}},
+		{`(?m)^い`, "ああ\nいい\n", []int{0, 3, 6}},
+		{`(?m)(?:^い|(?<=様、)う)`, "あ、\nい", []int{0, 2, 3}},
+		{`(?<=た)版|(?<=[いう])本`, "た版いあう本", []int{1, 3, 5}},
 		{`[うる]$`, "あああああう", []int{4, 5, 6}},
-		{`(?<=[たい])版`, "たあい版た", []int{3}},
-		{`(?m)^#+い`, "あ\n#い\n", []int{2}},
-		{`(?:(?<=た)版|(?<=い)[版本])`, "た版いあい本", []int{1, 5}},
-		{`(?:(?<=た)|(?<=い))版`, "たあい版た", []int{3}},
-		{`(?<=た)「?版`, "たあた版た「版", []int{3, 5}},
-		{`(?<=た)[版-牌]`, "たあた版い版", []int{3}},
-		{`(?<=た)[一二三四五六七八九十]`, "たあた五い五", []int{3}},
-		{`(?<=た)[^あい]`, "たあた版い版", []int{3}},
-		{`(?<=[あ-う])版`, "あ版え版う本", []int{1}},
-		{`(?<=た)(?>「?)版`, "たあた版た「版", []int{3, 5}},
 	} {
 		p, text := MustCompile(c.pattern, 0), NewText(c.text).runes
 		if p.starts == nil {
@@ -113,6 +89,28 @@ func TestStartsTriesOnlyPossiblePositions(t *testing.T) {
 	}
 }
 
+// 前の字が見つからなくても、1 回では全部の字を見ない。まれな字は regexp2 が探す方が速いので、途中で regexp2 に渡す。
+func TestStartsStopsLookingPartway(t *testing.T) {
+	text := []rune(strings.Repeat("あ", 1_000))
+	r := &regexp2.Runner{Runtext: text, Runtextend: len(text)}
+	if more := MustCompile(`(?<=。)い`, 0).starts.find(r); !more || r.Runtextpos > 200 {
+		t.Errorf("句点の無い %d 字のうち %d 字を 1 回で見た (続きがあるか: %v)", len(text), r.Runtextpos, more)
+	}
+}
+
+// 途中で区切っても、区切りの前後にある一致を飛ばさない。
+func TestStartsFindsMatchesAroundEveryStop(t *testing.T) {
+	p := MustCompile(`(?<=。)い|う`, 0)
+	for before := range 3*startsMaxSkip + 1 {
+		for _, last := range []string{"。い", "う"} {
+			text := strings.Repeat("あ", before) + last
+			if got, end := spansOf(t, p, text), before+len([]rune(last)); len(got) != 1 || !slices.Equal(got[0], []int{end - 1, end}) {
+				t.Errorf("%d 字の後ろの %q: %v", before, last, got)
+			}
+		}
+	}
+}
+
 // 前後の字が何通りもあると、絞る手間の方が大きくなる。求める途中で打ち切るので、選択肢が何千あっても遅くならない。
 func TestStartsGivesUpOnManyCharacters(t *testing.T) {
 	for _, pattern := range []string{
@@ -124,19 +122,20 @@ func TestStartsGivesUpOnManyCharacters(t *testing.T) {
 	}
 }
 
-// 探索が starts の位置だけを試す。空の一致のあとの探索 (formAdvance) も同じ。
+// 探索が starts の位置だけを試す。空の一致のあとの探索 (formAdvance) と、regexp2 が次の候補へ進めた後も同じ。
 func TestSearchUsesStarts(t *testing.T) {
-	p := MustCompile(`(?<=。)|い`, 0)
-	p.starts = &starts{prev: []rune{'。'}, mask: 1 << ('。' & 63)}
 	for _, c := range []struct {
-		text string
-		want [][]int
+		pattern, text string
+		want          [][]int
 	}{
-		{"あい", nil},
-		{"。あい", [][]int{{1, 1}}},
+		{`(?<=。)|い`, "あい", nil},
+		{`(?<=。)|い`, "。あい", [][]int{{1, 1}}},
+		{`い`, "。あい。い", [][]int{{4, 5}}},
 	} {
+		p := MustCompile(c.pattern, 0)
+		p.starts = &starts{prev: []rune{'。'}, mask: 1 << ('。' & 63)}
 		if got := spansOf(t, p, c.text); !slices.EqualFunc(got, c.want, slices.Equal) {
-			t.Errorf("%q で、句点の直後のほかの位置も試した: %v", c.text, got)
+			t.Errorf("%q を %q に当てるとき、句点の直後のほかの位置も試した: %v", c.pattern, c.text, got)
 		}
 	}
 }

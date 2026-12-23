@@ -38,9 +38,11 @@
 `Runner` と `Match` の中の欄を読むので、上流が変えたら合わせる。
 `internal/pyre/regexp2_fork_test.go` の `TestFindRunesSpansMatchesFindRunesMatch` が、`FindRunesMatchStartingAt` と同じ位置になることを見る
 
-`SetFindStart`: 照合を始める位置の探し方を差し替える入口。上流は、行頭・句点の直後・行末で始まる位置が決まる形でも全部の位置を試す。
-`internal/pyre/starts.go` が、パターンから求めた位置だけを試す関数を渡す (差し込み口の `findFirstChar` は、上流が生成したコードのために持っているもの)。
-`internal/pyre/starts_test.go` の `TestSearchUsesStarts` が、差し替えた関数を探索が使うことを見る
+`SetFindStart`: 照合を始める位置を、渡した関数でも絞る入口。上流は、行頭・句点の直後・行末で始まる位置が決まる形でも全部の位置を試す。
+`internal/pyre/starts.go` が、パターンから求めた位置だけを認める関数を渡す。上流の探索 (`findFirstCharDefault`。最初の字や決まった並びを探す) と交互に進め、
+両方が認めた位置で照合を始める (差し込み口の `findFirstChar` は、上流が生成したコードのために持っているもの)。
+渡した関数を探索が使うことは `internal/pyre/starts_test.go` の `TestSearchUsesStarts` が、上流の探索も残ることは `internal/pyre/regexp2_fork_test.go` の
+`TestSetFindStartKeepsTheOwnSearch` が見る
 
 ## 新しいバージョンを取り込むとき
 

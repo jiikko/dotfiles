@@ -19,7 +19,7 @@ func (m patternMaker) pick(from ...string) string { return from[m.IntN(len(from)
 func (m patternMaker) one() piece {
 	ones := []piece{
 		{"あ", "あ"}, {"い", "い"}, {"。", "。"}, {"a", "a"}, {`\n`, "\n"}, {".", "う"}, {`\s`, "\n"}, {`\w`, "a"}, {"[あい]", "い"},
-		{"[^あ]", "い"}, {"[^あい]", "。"}, {"[あ-う]", "う"}, {"(い)", "い"}, {"(?i:a)", "A"}, {`(?a:\W)`, "う"},
+		{"[^あ]", "い"}, {"[^あい]", "。"}, {"[あ-う]", "う"}, {"(い)", "い"}, {"(?i:a)", "A"}, {`(?a:\W)`, "う"}, {"[a。]", "a"}, {"😀", "😀"},
 	}
 	return ones[m.IntN(len(ones))]
 }
@@ -37,7 +37,9 @@ func (m patternMaker) part(depth int) piece {
 		return piece{m.pick("(?<!", "(?=", "(?!") + m.one().pattern + ")", ""}
 	case k < 5:
 		return piece{m.pick("^", "$", `\b`), ""}
-	case k < 7 && depth > 0:
+	case k < 6:
+		return piece{m.pick(`\1`, "(?(1)い)", "(?(1)い|う)"), ""} // 1 番のグループが無い正規表現は、組めないので使わない
+	case k < 8 && depth > 0:
 		in := m.alternatives(depth - 1)
 		return piece{m.pick("(?:", "(?:", "(", "(?>", "(?i:", "(?m:") + in.pattern + ")" + m.pick("", "", "?", "+"), in.text}
 	default:
@@ -73,14 +75,14 @@ func TestFiltersNeverChangeTheMatches(t *testing.T) {
 	m := patternMaker{rand.New(rand.NewPCG(1227, 1))}
 	letters := func() (s string) {
 		for range m.IntN(4) {
-			s += m.pick("あ", "い", "う", "。", "a", "A", "\n")
+			s += m.pick("あ", "い", "う", "。", "a", "A", "\n", "😀")
 		}
 		return s
 	}
 	filtered, matched := 0, 0
-	for range 4_000 {
+	for range 6_000 {
 		made := m.alternatives(2)
-		pattern := m.pick("", "(?m)") + made.pattern
+		pattern := m.pick("", "", "(?m)", "(?i)") + made.pattern
 		p, err := Compile(pattern, 0)
 		if err != nil {
 			continue
@@ -101,7 +103,7 @@ func TestFiltersNeverChangeTheMatches(t *testing.T) {
 			}
 		}
 	}
-	if filtered < 1_000 || matched < 2_000 { // 今の作り方では 1,400 本と 3,300 組ほど
+	if filtered < 1_000 || matched < 2_000 { // 今の作り方では 1,400 本と 3,200 組ほど
 		t.Errorf("位置を絞った正規表現が %d 本、それが当たった組が %d しか無い", filtered, matched)
 	}
 }
