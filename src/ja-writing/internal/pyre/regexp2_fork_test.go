@@ -289,3 +289,20 @@ func TestRegexp2RewritesKeepMatches(t *testing.T) {
 		}
 	}
 }
+
+// 集合の番号を引く鍵から作り直した集合は、元と同じ集合になる (third_party/regexp2/README.md の「直した所」の 11 で、書く側と読む側を揃えて直した)。
+func TestRegexp2CharSetSurvivesItsKey(t *testing.T) {
+	for _, class := range []string{`[^a\x{E000}-\x{FFFF}]`, `[\x{D83D}-\x{DE00}あ-ん\x{1F600}-\x{10FFFF}]`, `[\p{Lu}\P{Nd}a-z-[aeiou]]`} {
+		tree, err := syntax.Parse(class, syntax.ParseOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		node := tree.Root
+		for node.Set == nil {
+			node = node.Children[0]
+		}
+		if got := syntax.NewCharSetRuntime(string(node.Set.Hash())); !got.Equals(node.Set) {
+			t.Errorf("%s が %s になった", class, got.String())
+		}
+	}
+}

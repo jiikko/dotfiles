@@ -248,6 +248,9 @@ def cases():
         ("(?:[ab]+){2,}+", "aa"), ("(?:a|ab){2}+b", "abab"), ("(?:a++)?a", "a"), ("(?:a?+)?a", "a"), ("(?>a?)?a", "a"), ("(?:(?>[ab]?))*b", "b"),
         ("(?:a{2,4})+", "aaaaa"), ("(?:a{2,4}?){1,2}?(?=a?$)", "aaaa"), ("(?:(?:a|ab){1,2}){2}", "aabab"), ("(?:(?:b|.{2,})+){2}", "baaba"),
         ("(?:(^)|a)+", "a"), ("(?:(^)|a)+?$", "a"), ("(?:((?<!b))|a)+(?:ab)+", "aab"),
+        # 範囲の端が、サロゲートか U+FFFD かだけで違う集合 (否定の集合の端は、書いた字の隣になる)
+        ("[^a\ue000-\uffff]\u3044[^a\ufffe\uffff]", "b\u3044\ue000"), ("[\ud800-\udbff][\udc00-\udfff]", "\ud83d\ude00"),
+        ("[\ud800-\udbff][\udc00-\udfff]", "\ud83d\ud83d"), ("[\ud83d\u3044][\ufffd\u3044]", "\ud83d\ufffd"),
     ]:
         for flavor in ("search", "match", "fullmatch", "finditer", "findall"):
             add(flavor, pattern, s)

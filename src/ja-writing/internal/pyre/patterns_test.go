@@ -135,11 +135,10 @@ func TestPatternsMatchPythonRecording(t *testing.T) {
 		if strings.Contains(rec.Pattern, "(?(") {
 			t.Errorf("条件付きグループを含むパターンが記録にある: %q (README の揃わない範囲を見直す)", rec.Pattern)
 		}
-		// 単独のサロゲートは regexp2 の誤りを踏みうる (README の「揃わない範囲」)。字面でなく構文木で数える
-		if shapes, err := unreliableShapes(rec.Pattern, rec.Flags); err != nil {
+		if surrogate, err := writesLoneSurrogate(rec.Pattern, rec.Flags); err != nil {
 			t.Errorf("%q を読めない: %v", rec.Pattern, err)
-		} else if len(shapes) > 0 {
-			t.Errorf("README の揃わない範囲の形 %v を含むパターンが記録にある: %q (README を見直す)", shapes, rec.Pattern)
+		} else if surrogate {
+			t.Errorf("単独のサロゲートを字として書いたパターンが記録にある: %q (README の揃わない範囲を見直す)", rec.Pattern)
 		}
 	}
 	// 数の照合は記録を作る側 (py/record_patterns.py の static_literals) が、本家のソースの字面と ast の 2 通りで取りこぼしを止める。

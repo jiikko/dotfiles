@@ -228,10 +228,14 @@ func (c CharSet) mapHashFill(buf *bytes.Buffer) {
 
 	_ = binary.Write(buf, binary.LittleEndian, int32(len(c.ranges)))
 	_ = binary.Write(buf, binary.LittleEndian, int32(len(c.categories)))
+	// 上流と違って字を UTF-8 にしない。サロゲートがどれも U+FFFD になり、範囲の端だけが違う集合を同じ物と数える
+	buf.Grow(8 * len(c.ranges))
+	b := buf.AvailableBuffer()
 	for _, r := range c.ranges {
-		buf.WriteRune(r.First)
-		buf.WriteRune(r.Last)
+		b = binary.LittleEndian.AppendUint32(b, uint32(r.First))
+		b = binary.LittleEndian.AppendUint32(b, uint32(r.Last))
 	}
+	buf.Write(b)
 	for _, ct := range c.categories {
 		// write the length of the cat and indicate if it's negated
 		if ct.Negate {
@@ -259,12 +263,7 @@ func NewCharSetRuntime(buf string) CharSet {
 	_ = binary.Read(b, binary.LittleEndian, &lenCats)
 
 	retVal.ranges = make([]SingleRange, lenRanges)
-	for i := 0; i < int(lenRanges); i++ {
-		r := SingleRange{}
-		r.First, _, _ = b.ReadRune()
-		r.Last, _, _ = b.ReadRune()
-		retVal.ranges[i] = r
-	}
+	_ = binary.Read(b, binary.LittleEndian, retVal.ranges)
 
 	retVal.categories = make([]Category, lenCats)
 	for i := 0; i < int(lenCats); i++ {
