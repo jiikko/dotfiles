@@ -161,7 +161,7 @@
   - splitlines が区切るのは `\x1c`〜`\x1e` で、`\x1f` は入らない (`\s` は `\x1c`〜`\x1f`)
 - pyre: `feat(yomiyasu): internal/pyre を作る (Python の re を regexp2 v2 で写す層)`
   - 構文木への読み込みは CPython の `re._parser` の写し。`\s \w \d \b` と re.I は Python の表を字の範囲に開く
-  - regexp2 の後戻りの誤り: 幅の無い選択肢 (`(?:^|;)` など) の後に「1 字以外」の集合が来ると当たりを落とす。補集合を 0xFFFF で 2 つに割って避けた (`TestZeroWidthAlternativeBeforeComplementSet`)
+  - regexp2 の後戻りの誤り: 幅の無い選択肢 (`(?:^|;)` など) の後に「1 字以外」の集合が来ると当たりを落とす。補集合を 0xFFFF で 2 つに割って避けた (`TestZeroWidthAlternativeBeforeComplementSet`) → 1227 で解消 (写しの regexp2 を直し、割るのをやめた)
 - 検査: module の lint・test (race つき。パターンの突き合わせは race 無しの 1 本)・`make test-dupscan-gate`・`scripts/go_packages_index.sh --check` が通った。
   実装をわざと壊して落ちることを `mutate-verify-list` で 52 本確かめた (係ごとに 8・35・9)
 - 記録の大きさ: golden 4.3 MB・入力の集まり 2.4 MB・生成した表 `tables_gen.go` 363 KB
@@ -192,8 +192,8 @@ P1 は 0 件、P2 は 3 件、P3 は 6 項目 (1 周目の P2 5 件・P3 の再�
 
 | 指摘 | 扱い | 結果 |
 |---|---|---|
-| P2-A possessive / atomic を、空になれる繰り返しの中に置くと当たりを落とす (`(?:a?+)?a` を "a" に。regexp2 v2.5.2 の誤り) | 直せないので README の「揃わない範囲」に書き、記録に入ったら落ちる検査を足す。本家の検査器 (`check_pattern`) が `?+` `{m,n}+` `(?>` を断ることを本家のコードで確かめた | README に書いた。`TestPatternsMatchPythonRecording` が記録の全パターンを pyre の構文木で数える (`unreliableShapes`。書き方に依らない)。記録に possessive・atomic は 0 個 |
-| P3-A 先頭が U+FFFF の字のパターンの search が、開始位置より後ろの一致を落とす (regexp2 の `FindRunesMatch`) | P2-A と同じ | README に書き、同じ検査で U+FFFF を字や集合の端に明示した形を数える。検査器は U+FFFF の字そのものを受ける (`\u` の書き方は断る) ので、`flag-patterns.txt` に U+FFFF を書くとずれうると README に書いた |
+| P2-A possessive / atomic を、空になれる繰り返しの中に置くと当たりを落とす (`(?:a?+)?a` を "a" に。regexp2 v2.5.2 の誤り) | 直せないので README の「揃わない範囲」に書き、記録に入ったら落ちる検査を足す。本家の検査器 (`check_pattern`) が `?+` `{m,n}+` `(?>` を断ることを本家のコードで確かめた | README に書いた。`TestPatternsMatchPythonRecording` が記録の全パターンを pyre の構文木で数える (`unreliableShapes`。書き方に依らない)。記録に possessive・atomic は 0 個 → 1227 で解消 (写しの regexp2 と書き出しを直し、この形を数える検査を外した) |
+| P3-A 先頭が U+FFFF の字のパターンの search が、開始位置より後ろの一致を落とす (regexp2 の `FindRunesMatch`) | P2-A と同じ | README に書き、同じ検査で U+FFFF を字や集合の端に明示した形を数える。検査器は U+FFFF の字そのものを受ける (`\u` の書き方は断る) ので、`flag-patterns.txt` に U+FFFF を書くとずれうると README に書いた → 1227 で解消 (写しの regexp2 を直した) |
 | P2-B sandbox の汚れの検査が `TMPDIR` の symlink を素通りする | `filepath.EvalSymlinks` を通してから辿る | 直した。symlink の `TMPDIR` を 3 つの印ごとに断るテスト (`TestNewSandboxRefusesSymlinkedTmpdirUnderMarker`) |
 | P3-B sandbox のテストが実装の `upstreamMarkers` を回す | 守る名前をテストに直に書く | 直した |
 | P2-C 変数に入れてから渡す literal (`markdown_visibility.py` の `html_until`) を集められず、数の照合は空振りする (印の数は作り方からして必ず同じ) | ast で名前の代入を全部集め、ast と別の数え方 (本家のソースの `re.xxx(` の字面を行ごとに数える) で照合し、読み残しは理由つきの一覧 (`UNREAD_OK` 41 行) にあるものだけを許す。入力の集まりに HTML の塊の文書を足す。README の主張を範囲に合わせる | 直した。literal は 95 → 107 個になり、`-->` `\?>` `\]\]>` `>` と、`</pre\s*>` などの動的なパターンが記録に入った。HTML の塊の開始の判定 (`<(?:script|pre|style|textarea)...`) は 0 件から 12 件に当たる。照合は golden を作るときの Python 側で止める (CI は Python を動かさないので、Go の側は literal の数の下限と、4 つの literal が記録にあることを見る) |
