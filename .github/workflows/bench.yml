@@ -11,7 +11,7 @@ name: Bench
 
 on:
   # 測る対象か計測の仕組みを変えた push でだけ走らせる (issue 1225)。macOS の runner は付くまで待つことがあり、関係の無い push の
-  # Bench 4 job がその順番待ちを伸ばす。一覧の漏れは make test-lint の test-bench-paths (scripts/check_bench_paths.sh) が落とす
+  # Bench 4 job がその順番待ちを伸ばす。一覧の漏れは make test-lint の test-bench-paths (scripts/check_bench_paths.sh。検出しない形はその冒頭) が落とす
   push:
     branches: [master]
     paths:

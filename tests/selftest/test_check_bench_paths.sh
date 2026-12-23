@@ -56,7 +56,7 @@ run() {
     ng "$name: rc=$rc (期待 $want)、[$text] を含まない。出力:"
     printf '%s\n' "$out" | sed 's/^/      /'
   fi
-  git -C "$BASE" checkout-index -a -f
+  git -C "$BASE" checkout -q -- .
 }
 
 run intact 0 "✓ Bench の paths" true
@@ -66,11 +66,24 @@ run hook-missing 1 "_tmux.conf が参照する _claude/hooks/tmux-mark-seen.sh �
 # conf → scripts/tmux_* → bin/lib と、2 段辿った先
 run nested-missing 1 "scripts/tmux_server_watchdog.sh が参照する bin/lib/uint.sh が paths に無い" drop bin/lib/uint.sh
 # shellcheck disable=SC2016 # 書き込む行の中身
-run new-ref 1 "_zshrc が参照する bin/land が paths に無い" add_line _zshrc 'source $HOME/dotfiles/bin/land'
-run comment-ref 0 "✓ Bench の paths" add_line _zshrc '# bin/land を呼ばない'
+{
+  run new-ref 1 "_zshrc が参照する bin/land が paths に無い" add_line _zshrc 'source $HOME/dotfiles/bin/land'
+  run root-file 1 "_zshrc が参照する _pryrc が paths に無い" add_line _zshrc 'source $HOME/dotfiles/_pryrc'
+  run other-top-dir 1 "_nviminit.lua が参照する theme/colors.yml が paths に無い" add_line _nviminit.lua 'dofile(config_dir .. "/theme/colors.yml")'
+  run lua-ref 1 "nvim/lua/dotfiles/basic.lua が参照する scripts/issue_done.sh が paths に無い" add_line nvim/lua/dotfiles/basic.lua 'vim.fn.system("~/dotfiles/scripts/issue_done.sh")'
+  run action-ref 1 "setup-nvim/action.yml が参照する scripts/issue_done.sh が paths に無い" add_line .github/actions/setup-nvim/action.yml '      run: scripts/issue_done.sh'
+  run sibling-dirname 1 "bin/tmux-toast が参照する bin/lockman が paths に無い" add_line bin/tmux-toast '"$(dirname "$0")/lockman" x'
+  run sibling-expansion 1 "bin/tmux-toast が参照する bin/lockman が paths に無い" add_line bin/tmux-toast '"${BASH_SOURCE[0]%/*}/lockman" x'
+  run braced-root 1 "_tmux.conf が参照する bin/land が paths に無い" add_line _tmux.conf "run-shell '\${DOTFILES_DIR:-\$HOME/dotfiles}/bin/land'"
+  run system-path 0 "✓ Bench の paths" add_line _zshrc 'alias tm=/opt/homebrew/bin/tmux sw="/usr/bin/swift" t2=$HOMEBREW_PREFIX/bin/tmux'
+  run trailing-comment 0 "✓ Bench の paths" add_line _zshrc 'setopt no_beep # 理由は scripts/issue_done.sh を見る'
+  run comment-ref 0 "✓ Bench の paths" add_line _zshrc '# bin/land を呼ばない'
+}
 run new-replace 1 "足す項目: src/slack-bbs/**" add_line src/glogx/go.mod 'replace slack-bbs => ../slack-bbs'
 run stale-exempt 1 "例外の bin/mp3toaac は" swap _zshrc /bin/mp3toaac /bin/none
 run rule-wider 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' '"README.md"'
+run rule-single-quote 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' "'README.md'"
+run rule-unreadable 1 "読めない項目がある" swap "$RULE" '"_zshrc"' '"_zshrc'
 run triggers-differ 1 "push と pull_request の paths が違う: _tmux.conf" pr_drop _tmux.conf
 
 [ "$fails" -eq 0 ] || { echo "✗ $fails 件失敗"; exit 1; }

@@ -179,7 +179,7 @@ A-B が取れた。
   `stray \ before t` と警告してリテラル `t` として扱う** (= 行中の実タブにマッチしない)
 - POSIX ERE にタブの escape は無い。`\s` は両方が受ける (実測)
 
-dotfiles は **2026-08-28 に macOS 専用**になり (issue 133。CI も全 workflow が macOS runner)、
+dotfiles は **2026-08-28 に macOS 専用**になり (issue 133。CI も macOS runner。例外は後から ubuntu へ移した issues.yml だけ)、
 GNU grep を被せて回す `make test-gnu` と `scripts/check_platform_dialect.sh` は
 **「正しい macOS の書き方を弾く」側に回ったので撤去された**。本文の項は
 **複数 platform を対象にする repo では引き続き適用される**ため規範としては残し、経緯だけここへ移した。

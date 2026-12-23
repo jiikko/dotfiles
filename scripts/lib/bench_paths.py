@@ -21,6 +21,7 @@ ENTRIES = (
 
 # paths に入れない参照先 → 理由。参照が無くなったら消す (残っていれば落とす)
 EXEMPT = {
+    "_zshenv.example": "未設定のときの案内の文に出るだけ",
     "_claude/skills": "起動時に裏で link の数を数えるだけ (~/.claude が無い bench では何もしない)",
     "_claude/workflows": "同上",
     "bin/glogx": "key を押したときの popup だけが起こす",
@@ -32,36 +33,72 @@ EXEMPT = {
     "setup.sh": "起動時に裏で hash を取るだけで、中身は所要に関わらない",
 }
 
-REF = re.compile(r"(?<![\w.-])((?:scripts|bin|zshlib|vendor|_claude|src|tests|mac|nvim)/[\w./-]*[\w-]|setup\.sh)")
-NEAR = re.compile(r"/((?:lib/)?[\w-]+\.(?:sh|zsh|awk|py))\b")
-SHELL = (".sh", ".zsh", ".conf")
+# 行の中のパスらしい語。`$HOME/dotfiles/bin/x` は HOME から、`${DIR}/bin/x` は /bin から始まる
+TOKEN = re.compile(r"/?[\w.@+-]+(?:/[\w.@+-]+)*")
+SYSTEM = re.compile(r"/(?:opt|usr|bin|sbin|etc|var|tmp|private|dev|System|Library|Applications)(?:/|$)")
+CODE = (".sh", ".zsh", ".conf", ".lua", ".awk")
 
 
 def is_code(path, text):
-    return path.endswith(SHELL) or path in ENTRIES or (path.startswith("bin/") and text.startswith("#!"))
+    return (path.endswith(CODE) or path in ENTRIES and not path.endswith((".ci", ".json"))
+            or path.startswith(".github/actions/") or (path.startswith("bin/") and text.startswith("#!")))
+
+
+def strip_comment(path, line):
+    """行全体か行末のコメントを落とす。tmux の `#{` `#[` は後ろに空白が無いので残る。"""
+    mark = "--" if path.endswith(".lua") else "#"
+    if line.lstrip().startswith(mark):
+        return ""
+    return re.sub(r"\s%s\s.*$" % mark, "", line)
 
 
 def refs(path, text, tracked, dirs):
-    """path のコメントでない行が指す、repo に在るファイルと dir。"""
-    mark = "--" if path.endswith(".lua") else "#"
+    """path のコメントでない所が指す、repo に在るファイルと dir。"""
     here = os.path.dirname(path)
     out = set()
+
+    def add(p, near=False):
+        p = os.path.normpath(p)
+        if p in tracked or (not near and p in dirs and "/" in p):
+            out.add(p)
+            return True
+        return False
+
     for line in text.split("\n"):
-        if line.lstrip().startswith(mark):
-            continue
-        cands = [m.group(1) for m in REF.finditer(line)] + [os.path.join(here, m.group(1)) for m in NEAR.finditer(line)]
-        for c in map(os.path.normpath, cands):
-            if c in tracked or (c in dirs and "/" in c):
-                out.add(c)
+        line = strip_comment(path, line)
+        for m in TOKEN.finditer(line):
+            tok, before = m.group(0), line[:m.start()][-1:]
+            after_var = tok.startswith("/") and before in tuple("})\"'")
+            parts = tok.strip("/").split("/")
+            # repo の bin/ には tmux・swift など同名の shim がある。実体の絶対パスを shim への参照と読まない
+            if SYSTEM.match(tok) and before not in ("}", ")") or before in ("$", "{") and "brew" in parts[0].lower():
+                continue
+            # 置き場の変数からの相対 (`$SCRIPT_DIR/lib/x.sh`・`${0%/*}/x`)
+            if after_var:
+                add(os.path.join(here, *parts), near=True)
+            elif len(parts) > 1 and before in ("$", "{"):
+                add(os.path.join(here, *parts[1:]), near=True)
+            for i in range(len(parts)):
+                # 1 語だけの名前は、この repo の設定ファイルの形 (`_zshrc`) で、前に dir があるときだけ
+                if i == len(parts) - 1 and not ((i or after_var) and (parts[i].startswith("_") or parts[i] == "setup.sh")):
+                    break
+                if add("/".join(parts[i:])):
+                    break
     return out
 
 
 def rule_globs(text):
-    """rule の frontmatter の paths: の項目。"""
+    """rule の frontmatter の paths: の項目。読めない行があれば None。"""
     head = text.split("---", 2)
-    if len(head) < 3:
-        return []
-    return re.findall(r'^\s*-\s*"([^"]+)"\s*$', head[1], re.M)
+    out = []
+    for line in head[1].split("\n") if len(head) == 3 else []:
+        if not re.match(r"\s*-\s", line):
+            continue
+        m = re.match(r"""\s*-\s+(?:"([^"]+)"|'([^']+)'|([^\s"'#]+))\s*(?:#.*)?$""", line)
+        if not m:
+            return None
+        out.append(m.group(1) or m.group(2) or m.group(3))
+    return out
 
 
 def main(argv):
@@ -115,6 +152,9 @@ def main(argv):
         bad.append("例外の %s は、もう参照されていないか paths に入っている (EXEMPT から消す)" % r)
 
     globs = rule_globs(read(RULE))
+    if globs is None:
+        bad.append("%s の frontmatter の paths に読めない項目がある" % RULE)
+        globs = []
     ruled = [f for f in sorted(tracked) if ci_paths.matches(globs, f)]
     for f in ruled:
         if not ci_paths.matches(push, f):

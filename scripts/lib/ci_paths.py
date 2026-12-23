@@ -1,6 +1,6 @@
 """GitHub Actions の workflow の `on.<trigger>.paths` を読み、パスが覆われているかを答える。
 
-scripts/check_go_test_outside_refs.sh・scripts/test_scope.py・scripts/ci_scope_miss.py が import する (paths の読み方を 2 つ持たない)。
+scripts/check_go_test_outside_refs.sh・scripts/check_bench_paths.sh・scripts/test_scope.py・scripts/ci_scope_miss.py が import する (paths の読み方を 2 つ持たない)。
 """
 import re
 
