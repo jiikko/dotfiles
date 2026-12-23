@@ -2,6 +2,7 @@ package pyre
 
 import (
 	"slices"
+	"sort"
 	"sync"
 
 	"ja-writing/internal/pyunicode"
@@ -58,15 +59,6 @@ func complement(s rset) rset {
 	return out
 }
 
-// size は s の字の数。
-func (s rset) size() int {
-	n := 0
-	for _, r := range s {
-		n += int(r.hi-r.lo) + 1
-	}
-	return n
-}
-
 func (s rset) contains(r rune) bool {
 	i, ok := slices.BinarySearchFunc(s, r, func(e runeRange, r rune) int {
 		switch {
@@ -82,21 +74,22 @@ func (s rset) contains(r rune) bool {
 
 // minus は a から b を引く。
 func minus(a, b rset) rset {
-	return intersect(a, complement(b))
-}
-
-func intersect(a, b rset) rset {
 	var out rset
-	i, j := 0, 0
-	for i < len(a) && j < len(b) {
-		lo, hi := max(a[i].lo, b[j].lo), min(a[i].hi, b[j].hi)
-		if lo <= hi {
-			out = append(out, runeRange{lo, hi})
+	i := 0
+	for _, r := range a {
+		i += sort.Search(len(b)-i, func(k int) bool { return b[i+k].hi >= r.lo })
+		next := r.lo
+		for ; i < len(b) && b[i].lo <= r.hi; i++ {
+			if b[i].lo > next {
+				out = append(out, runeRange{next, b[i].lo - 1})
+			}
+			next = b[i].hi + 1
+			if next > r.hi {
+				break // b[i] は a の次の範囲にもかかりうるので、進めない
+			}
 		}
-		if a[i].hi < b[j].hi {
-			i++
-		} else {
-			j++
+		if next <= r.hi {
+			out = append(out, runeRange{next, r.hi})
 		}
 	}
 	return out
@@ -158,70 +151,19 @@ func categorySet(cat category, ascii bool) rset {
 
 // foldPreimage は「小文字にした字が s に入る字」の集合を返す (re.I の IN_UNI_IGNORE が、照合する字を小文字にしてから集合に当てる規則)。
 func (c caseRules) foldPreimage(s rset) rset {
-	idx := c.foldIndex()
-	out := minus(s, idx.changed)
-	var add []runeRange
-	if s.size() <= len(idx.byLower) {
-		// 小さい集合 (re.I の 1 字の literal など) は、集合の字から小文字にすると入る字を引く。下の全部の組を回す形と同じ答え
-		for _, r := range s {
-			for ch := r.lo; ch <= r.hi; ch++ {
-				for _, x := range idx.byLower[ch] {
-					add = append(add, runeRange{x, x})
-				}
-			}
-		}
-	} else {
-		for _, p := range c.changed() {
-			if s.contains(p.lower) {
-				add = append(add, runeRange{p.x, p.x})
-			}
+	var upper []runeRange
+	for _, r := range s {
+		for _, p := range c.loweredTo(r.lo, r.hi) {
+			upper = append(upper, runeRange{p.x, p.x})
 		}
 	}
-	return union(out, normalize(add))
-}
-
-// foldIndex は foldPreimage が毎回作っていた表 (小文字にすると変わる字の集合と、小文字から元の字への表)。caseRules ごとに 1 回だけ作る。
-type foldIndex struct {
-	changed rset
-	byLower map[rune][]rune
-}
-
-var foldIndexes [2]struct {
-	once sync.Once
-	idx  foldIndex
-}
-
-func (c caseRules) foldIndex() *foldIndex {
-	slot := &foldIndexes[0]
-	if c.ascii {
-		slot = &foldIndexes[1]
-	}
-	slot.once.Do(func() {
-		pairs := c.changed()
-		points := make([]runeRange, 0, len(pairs))
-		byLower := make(map[rune][]rune, len(pairs))
-		for _, p := range pairs {
-			points = append(points, runeRange{p.x, p.x})
-			byLower[p.lower] = append(byLower[p.lower], p.x)
-		}
-		slot.idx = foldIndex{changed: normalize(points), byLower: byLower}
-	})
-	return &slot.idx
+	return union(minus(s, c.lowered()), normalize(upper))
 }
 
 // lowerImage は範囲 [lo, hi] の各字を小文字にした字の集合に、同じ大文字を持つ別の小文字を足したもの
 // (_optimize_charset が文字の集合の範囲を charmap に写す規則)。
 func (c caseRules) lowerImage(lo, hi rune) rset {
-	r := rangeSet(lo, hi)
-	var changed, lowered []runeRange
-	for _, p := range c.changed() {
-		if lo <= p.x && p.x <= hi {
-			changed = append(changed, runeRange{p.x, p.x})
-			lowered = append(lowered, runeRange{p.lower, p.lower})
-		}
-	}
-	image := union(minus(r, normalize(changed)), normalize(lowered))
-	return c.withExtras(image)
+	return c.withExtras(union(minus(rangeSet(lo, hi), c.lowered()), c.lowercaseOf(lo, hi)))
 }
 
 // withExtras は集合の字に対応する別の小文字を足す。
@@ -278,7 +220,7 @@ func classSet(items []setItem, negate, ignore bool, rules caseRules) rset {
 			if it.hi > 0xFFFF {
 				// 0xFFFF を超える字の範囲は、字を小文字にした値か、それを大文字にした値が範囲に入るかで照合する (RANGE_UNI_IGNORE)。
 				// 大文字にする表は無いので、範囲の中で小文字化の対象の字の小文字化先を、大文字化の逆写像とみなす (0xFFFF を超える字では成り立つ)
-				parts = append(parts, rangeSet(it.lo, it.hi), upperPreimage(it.lo, it.hi, rules))
+				parts = append(parts, rangeSet(it.lo, it.hi), rules.lowercaseOf(it.lo, it.hi))
 				hascased = true
 			} else if rules.anyCased(it.lo, it.hi) {
 				hascased = true
@@ -297,12 +239,11 @@ func classSet(items []setItem, negate, ignore bool, rules caseRules) rset {
 	return s
 }
 
-func upperPreimage(lo, hi rune, rules caseRules) rset {
+// lowercaseOf は [lo, hi] のうち小文字化で別の字になる字の、小文字の集合。
+func (c caseRules) lowercaseOf(lo, hi rune) rset {
 	var out []runeRange
-	for _, p := range rules.changed() {
-		if lo <= p.x && p.x <= hi {
-			out = append(out, runeRange{p.lower, p.lower})
-		}
+	for _, p := range c.loweredIn(lo, hi) {
+		out = append(out, runeRange{p.lower, p.lower})
 	}
 	return normalize(out)
 }

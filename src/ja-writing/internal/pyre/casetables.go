@@ -55,14 +55,42 @@ func (c caseRules) isCased(r rune) bool {
 	return isCasedUnicode(r)
 }
 
-// changed は小文字化で別の字になる字 (昇順)。
-func (c caseRules) changed() []lowerPair {
+// loweredIn は [lo, hi] のうち、小文字化で別の字になる字。
+func (c caseRules) loweredIn(lo, hi rune) []lowerPair {
+	pairs := lowerPairs[:]
 	if c.ascii {
-		return asciiUpperPairs
+		pairs = asciiUpperPairs
 	}
-	return lowerPairs[:]
+	return pairsIn(pairs, lo, hi, func(p lowerPair) rune { return p.x })
 }
 
+// loweredTo は、小文字化で [lo, hi] の別の字になる字。
+func (c caseRules) loweredTo(lo, hi rune) []lowerPair {
+	pairs := lowerPairsByLower[:]
+	if c.ascii {
+		pairs = asciiUpperPairs
+	}
+	return pairsIn(pairs, lo, hi, func(p lowerPair) rune { return p.lower })
+}
+
+// pairsIn は key の昇順に並んだ pairs のうち、key が [lo, hi] に入る所。
+func pairsIn(pairs []lowerPair, lo, hi rune, key func(lowerPair) rune) []lowerPair {
+	first := sort.Search(len(pairs), func(i int) bool { return key(pairs[i]) >= lo })
+	n := sort.Search(len(pairs)-first, func(i int) bool { return key(pairs[first+i]) > hi })
+	return pairs[first : first+n]
+}
+
+// lowered は小文字化で別の字になる字の集合。
+func (c caseRules) lowered() rset {
+	if c.ascii {
+		return asciiUpper
+	}
+	return loweredRanges[:]
+}
+
+var asciiUpper = rangeSet('A', 'Z')
+
+// asciiUpperPairs は字の昇順で、小文字の昇順でもある。
 var asciiUpperPairs = func() []lowerPair {
 	out := make([]lowerPair, 0, 26)
 	for r := 'A'; r <= 'Z'; r++ {

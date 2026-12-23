@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go/format"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -280,6 +281,21 @@ func GeneratePyreTables(g PyreGolden) ([]byte, error) {
 	b.WriteString("// lowerPairs は re の IGNORECASE の小文字化 (_sre.unicode_tolower) が字を別の字にするもの {字, 小文字}。字の昇順。\nvar lowerPairs = [...]lowerPair{\n")
 	for _, p := range g.Tables.Lower {
 		fmt.Fprintf(&b, "\t{0x%x, 0x%x},\n", p.X, p.Lower)
+	}
+	b.WriteString("}\n\n")
+	b.WriteString("// lowerPairsByLower は lowerPairs を小文字の昇順 (同じ小文字なら字の昇順) に並べたもの。\nvar lowerPairsByLower = [...]lowerPair{\n")
+	byLower := slices.Clone(g.Tables.Lower)
+	slices.SortStableFunc(byLower, func(a, b LowerPair) int { return int(a.Lower - b.Lower) })
+	for _, p := range byLower {
+		fmt.Fprintf(&b, "\t{0x%x, 0x%x},\n", p.X, p.Lower)
+	}
+	b.WriteString("}\n\n")
+	b.WriteString("// loweredRanges は lowerPairs の字 (小文字化で別の字になる字) の範囲。\nvar loweredRanges = [...]runeRange{\n")
+	for i, last := 0, 0; i < len(g.Tables.Lower); i = last + 1 {
+		for last = i; last+1 < len(g.Tables.Lower) && g.Tables.Lower[last+1].X == g.Tables.Lower[last].X+1; {
+			last++
+		}
+		fmt.Fprintf(&b, "\t{0x%x, 0x%x},\n", g.Tables.Lower[i].X, g.Tables.Lower[last].X)
 	}
 	b.WriteString("}\n\n")
 	b.WriteString("// casedRanges は _sre.unicode_iscased が真の範囲。\nvar casedRanges = [...]runeRange{\n")
