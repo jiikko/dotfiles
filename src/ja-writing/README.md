@@ -480,7 +480,7 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     - 一致に必ず含まれる字が文字列に無ければ照合しない (`needs.go`)。行頭・句点の直後・末尾のように一致の始まる位置が限られるパターンは、その位置だけを試す (`starts.go`)。
       どちらもパターンの構文木から求め、決められないときは絞らない。実際に絞れていることは `needs_test.go` と `starts_test.go` が見る。
       当たるはずのものを落とさないことは、その 2 本の規則ごとの例と、本家の記録との突き合わせ (`patterns_test.go` など) が見る
-    - `NewText` は、字の列に直した文字列を、使うメモリの見積もりで 8 MB まで覚える (同じ行・同じ文に、別の正規表現を何度も当てるため)
+    - `NewText` は、字の列に直した文字列を、使うメモリの見積もりで 16 MB まで覚える (同じ行・同じ文に、別の正規表現を何度も当てるため)
     - 消えた語や文が全文に残っているかを 1 つずつ見る所 (`diff/haystack.go`) は、全文から 1 度だけ作った字の印で先に落とし、落とせなかったものだけ全文を読む (`Text.MayContain`)
     - 照合は、写しの regexp2 に足した `FindRunesSpans` で行う (一致の位置だけを返し、作業領域を使い回す。`third_party/regexp2/README.md`)
   - 記録との突き合わせの重い検査 (パターンの `patterns_test.go`・lint の `cli_recording_test.go` と `raw_recording_test.go`・diff の `base_recording_test.go` と `cli_recording_test.go` など) は `-race` で時間の上限を超えるので build tag (`//go:build !race`) で race から外し、`make test` が race なしで別に回す (`norace_tests.sh` が tag のファイルから集める)。どれも 1 つの goroutine で順に呼ぶだけで、race で見つけられるものは無い。
@@ -502,11 +502,12 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     ② 先頭が U+FFFF の字のパターン (`\uffffa` `[\uffff]a` など) の search が、開始位置より後ろの一致を落とす (`\uffffa` を "x\uffffa" に search すると Python は (1,3)、Go は一致なし。先頭からの一致は当たる。regexp2 の `FindRunesMatch` の誤り)。
     利用者が書く `flag-patterns.txt` は本家の検査器 (`markdown_visibility.check_pattern`) を通るので、①は検査器が断る (`?+` `{m,n}+` は「所有の繰り返し」、`(?>` は「原子団」として拒否される。本家のコードと手元の 3.15.0 で確かめた)。
     ②の U+FFFF の字そのもの (`\u` の書き方は検査器が断る) は検査器が受けるので、`flag-patterns.txt` に U+FFFF を書くとずれうる。
-    ③ 単独のサロゲートを 2 回以上繰り返すパターンが当たらない (`\ud83d{2}` を U+D83D が 2 つ並ぶ文字列に search すると Python は (0,2)、Go は一致なし。
-    regexp2 が決まった回数の繰り返しを文字の並びに開くときに Go の `string` を通し、サロゲートが U+FFFD に変わる。`\ud83d+` と `\ud83d\ud83d` は当たる)。
+    ③ 単独のサロゲートを含む文字の並びか集合が 2 つ以上あるパターンと、単独のサロゲートを決まった回数だけ繰り返すパターンは、当たりを落とすことも、余計に当たることもある
+    (`[\ud800-\udbff][\udc00-\udfff]` は、U+D83D U+DE00 に Python では (0,2)、Go では一致なし。U+D83D が 2 つ並ぶ文字列に Python では一致なし、Go では (0,2)。`\ud83d{2}` は当たらず、`\ud83d+` と `\ud83d\ud83d` は当たる)。
+    regexp2 が、並びと集合の番号を引く鍵 (`syntax/writer.go` の `stringCode`・`setCode`) と、繰り返しを開いた並び (`syntax/tree.go`) を Go の `string` で作るので、どのサロゲートも U+FFFD に変わる。
     本家のパターンには無く、`flag-patterns.txt` は UTF-8 として読むので、利用者のパターンにも入らない。
   - 揃わない範囲: 後読みの中のグループを後ろで参照するパターン (`(?<=(a))b\1`) の pos > endpos の `match` は、Python では一致なし、Go では error になる
-    (範囲の外の後読みをグループごと `(?!)` に直すので、参照先が無くなる)。本家が窓つきで呼ぶパターンに後方参照は無い。
+    (範囲の外の後読みをグループごと `(?!)` に直すので、参照先が無くなる)。本家のパターンに、後読みの中にグループを持つものは無い。
   - 揃わない範囲: 繰り返しの回数が regexp2 の上限 (`capture group number out of range`) を超える `a{4294967294}` (Python の上限 MAXREPEAT 未満)。本家のパターンに無い大きさで、`a{4294967295}` 以上は Python と同じ `OverflowError`。
   - 揃わない範囲: `\N{名前}` (字の名前の表を持たない。`PatternError` で断る)・
     `lastindex` / `lastgroup` (下の項)・IGNORECASE の後方参照 (regexp2 の大文字小文字の規則)・
