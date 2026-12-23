@@ -10,24 +10,30 @@ import (
 // regexp2 は、行頭の ^・句点の直後 ((?<=。))・行末の $ で決まる形でも、全部の位置で照合を始めてみる (1 字あたり 30〜60ns)。
 // 先頭の字だけで決まる形と、文字列の先頭だけで始まる形は regexp2 が自分で絞るので、ここでは扱わない。
 
-// starts は一致が始まりうる位置の条件。begin・prev・next のどれか 1 つが成り立つ位置だけを試す。tail が 0 でなければ、tail だけを見る。
+// starts は一致が始まりうる位置の条件。begin・prev・next のどれか 1 つが成り立つ位置のうち、次の字が first にある所だけを試す。
+// tail が 0 でなければ、tail だけを見る。
 type starts struct {
 	begin bool   // 文字列の先頭
 	prev  []rune // 前の字がどれか
 	next  []rune // 次の字がどれか
+	first []rune // 一致の最初の字がどれか。空なら、決められないか、字を読まない一致がある
 	mask  uint64 // prev と next の字の下 6 ビット。1 回の比べで、どれでもない字を飛ばす
 	tail  int    // 末尾からこの字数以内
 }
 
 const (
-	startsMaxRunes = 8 // prev と next に持つ字の数の上限。これを超えるなら絞らない
+	startsMaxRunes = 8 // prev と next・first に持つ字の数の上限。これを超えるなら絞らない
 	startsMaxTail  = 8 // tail の上限
 )
 
 // startsOf は、パターンの一致が始まりうる位置。決められないときと、regexp2 が自分で絞る形は nil。
 func (st *state) startsOf(body seq, flags int) *starts {
-	out := &starts{}
-	known := out.add(body, flags)
+	out, lead := &starts{}, &starts{}
+	known := out.add(body, flags, false)
+	// first が無いと、(?<=[たいなる])版 のように前の字がありふれた形で、regexp2 が「版」を探すより遅くなる。
+	if lead.add(body, flags, true) && len(lead.next) <= startsMaxRunes {
+		out.first = lead.next
+	}
 	runes := slices.Concat(out.prev, out.next)
 	if known && out.begin && len(runes) == 0 {
 		return nil
@@ -53,45 +59,44 @@ func (st *state) tailOf(body seq, flags int) int {
 }
 
 // add は s から始まる一致の位置を条件に足す。決められなければ false。
-func (st *starts) add(s seq, flags int) bool {
+// nextOnly なら、^ と後読みを読み飛ばして、最初に読む字だけを next に足す。
+func (st *starts) add(s seq, flags int, nextOnly bool) bool {
 	for _, n := range s {
 		switch n.op {
 		case opAssertNot:
 			continue
 		case opAt:
-			switch n.at {
-			case atBeginning, atBeginningString:
-				st.begin = true
-				if n.at == atBeginning && flags&MULTILINE != 0 {
-					st.prev = append(st.prev, '\n')
-				}
-				return true
-			default:
+			if nextOnly || n.at != atBeginning && n.at != atBeginningString {
 				continue
 			}
+			st.begin = true
+			if n.at == atBeginning && flags&MULTILINE != 0 {
+				st.prev = withRunes(st.prev, '\n')
+			}
+			return true
 		case opAssert:
-			if !n.behind || len(n.sub) == 0 {
+			if nextOnly || !n.behind || len(n.sub) == 0 {
 				continue
 			}
 			chars, ok := charsOf(n.sub[len(n.sub)-1], flags)
 			if !ok {
 				continue
 			}
-			st.prev = append(st.prev, chars...)
+			st.prev = withRunes(st.prev, chars...)
 			return true
 		case opLiteral, opIn:
 			chars, ok := charsOf(n, flags)
-			st.next = append(st.next, chars...)
+			st.next = withRunes(st.next, chars...)
 			return ok
 		case opSubpattern:
-			return st.add(n.sub, combineFlags(flags, n.addFlags, n.delFlags))
+			return st.add(n.sub, combineFlags(flags, n.addFlags, n.delFlags), nextOnly)
 		case opAtomic:
-			return st.add(n.sub, flags)
+			return st.add(n.sub, flags, nextOnly)
 		case opRepeat:
-			return n.min > 0 && st.add(n.sub, flags)
+			return n.min > 0 && st.add(n.sub, flags, nextOnly)
 		case opBranch:
 			for _, alt := range n.alts {
-				if !st.add(alt, flags) {
+				if !st.add(alt, flags, nextOnly) {
 					return false
 				}
 			}
@@ -101,6 +106,16 @@ func (st *starts) add(s seq, flags int) bool {
 		}
 	}
 	return false
+}
+
+// withRunes は rs に、more のうちまだ無い字を足す。
+func withRunes(rs []rune, more ...rune) []rune {
+	for _, r := range more {
+		if !slices.Contains(rs, r) {
+			rs = append(rs, r)
+		}
+	}
+	return rs
 }
 
 // charsOf は n が当たる字の全部。字の並びで書かれた 1 字の形だけを読む。
@@ -125,6 +140,11 @@ func charsOf(n *node, flags int) ([]rune, bool) {
 	}
 }
 
+// canStart は、i から始まる一致がありうるか (次の字だけで決める)。
+func (st *starts) canStart(r *regexp2.Runner, i int) bool {
+	return len(st.first) == 0 || i < r.Runtextend && slices.Contains(st.first, r.Runtext[i])
+}
+
 // find は r.Runtextpos から後ろで、一致が始まりうる最初の位置へ進める。無ければ末尾へ進めて false (regexp2 の探索の約束)。
 func (st *starts) find(r *regexp2.Runner) bool {
 	text, i := r.Runtext, r.Runtextpos
@@ -132,7 +152,7 @@ func (st *starts) find(r *regexp2.Runner) bool {
 		r.Runtextpos = max(i, r.Runtextend-st.tail)
 		return true
 	}
-	if i == 0 && st.begin || i > 0 && slices.Contains(st.prev, text[i-1]) {
+	if (i == 0 && st.begin || i > 0 && slices.Contains(st.prev, text[i-1])) && st.canStart(r, i) {
 		return true
 	}
 	for ; i < r.Runtextend; i++ {
@@ -144,7 +164,7 @@ func (st *starts) find(r *regexp2.Runner) bool {
 			r.Runtextpos = i
 			return true
 		}
-		if slices.Contains(st.prev, c) {
+		if slices.Contains(st.prev, c) && st.canStart(r, i+1) {
 			r.Runtextpos = i + 1
 			return true
 		}
