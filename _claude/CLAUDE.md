@@ -192,7 +192,7 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | issue-writeback, issue更新漏れ, 書き戻し漏れ, issue更新した? | `issue-writeback` (本文の追記漏れ。done 移動は issue-sync) |
 | improve-debug-api, debug API と人の操作の経路の差, debug API 専用の処理を減らす | `improve-debug-api` (repo の値は各 repo の debug API の docs の節) |
 | verify-branch, ブランチの動作確認, 差分が動くか確かめて, 修正の動作確認 | `verify-branch` (種類ごとの動かし方は同じ dir の rails.md / go-server.md / swift-app.md、repo の値は各 repo の `.claude/verify-branch.md` など) |
-| pr-review-merge, PR をレビューして OK ならマージ, PR のマージまで進めて | `pr-review-merge` (問題が本当に存在するかから見る。マージを頼まれていないレビューは codex-review / cross-review) |
+| pr-review-merge, PR をレビューして OK ならマージ, PR のマージまで進めて, PR の URL か番号だけ渡して「これをやって」 | `pr-review-merge` (問題が本当に存在するかから見る。マージを頼まれていないレビューは codex-review / cross-review) |
 | dupscan, 重複したメソッド, 既にあるヘルパー, 書く前に探す, セルフレビューで写し, 呼び出し元 (Swift / Go) | `dupscan` (Swift と Go。def / refs は Swift だけ) |
 | start-issues-ops, issue運用を始める, issuesディレクトリを作る | `start-issues-ops` |
 | mac-healthcheck, Mac の健康診断, 暴走プロセス, メモリリーク, 買い替えの判断 | `mac-healthcheck` |
