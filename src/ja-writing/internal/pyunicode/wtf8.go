@@ -34,19 +34,41 @@ func AppendRune(b []byte, r rune) []byte {
 }
 
 // Runes は s を 1 字ずつの列にする (単独のサロゲートも 1 字)。
+// 列の大きさをバイト数で取ると日本語では 3 倍になり、字数を先に数えると走査が 1 回増えるので、短い文字列は stack に開いてから写す。
 func Runes(s string) []rune {
-	out := make([]rune, 0, len(s))
-	for i := 0; i < len(s); {
-		r, n := DecodeRuneInString(s[i:])
+	var short [256]rune
+	if len(s) > len(short) {
+		return appendRunes(make([]rune, 0, len(s)), s)
+	}
+	rs := appendRunes(short[:0], s)
+	return append(make([]rune, 0, len(rs)), rs...)
+}
+
+// appendRunes は s を 1 字ずつ out に足す (単独のサロゲートも 1 字)。
+// 1 字ずつ DecodeRuneInString で読むと、range で読んで U+FFFD になった所だけ読み直すより遅い。
+func appendRunes(out []rune, s string) []rune {
+	next := 0 // range はサロゲートの 3 バイトを 3 つの U+FFFD に読むので、読み直した字の終わりまで飛ばす
+	for i, r := range s {
+		if i < next {
+			continue
+		}
+		if r == utf8.RuneError {
+			var n int
+			r, n = DecodeRuneInString(s[i:])
+			next = i + n
+		}
 		out = append(out, r)
-		i += n
 	}
 	return out
 }
 
 // FromRunes は Runes の逆。
 func FromRunes(rs []rune) string {
-	b := make([]byte, 0, len(rs))
+	var short [384]byte
+	b := short[:0]
+	if 3*len(rs) > len(short) {
+		b = make([]byte, 0, 3*len(rs))
+	}
 	for _, r := range rs {
 		b = AppendRune(b, r)
 	}

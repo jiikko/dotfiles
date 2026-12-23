@@ -2,6 +2,7 @@ package pyunicode
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -51,6 +52,35 @@ func TestInvalidBytesAreReadOneByteAtATime(t *testing.T) {
 	}
 	if r, n := DecodeRuneInString(""); r != utf8.RuneError || n != 0 {
 		t.Errorf("空文字列を読むと %U・%d", r, n)
+	}
+}
+
+// 断片を 2 つずつ並べて繰り返した文字列を、1 字ずつ読む DecodeRuneInString・1 字ずつ書く AppendRune と突き合わせる。
+func TestRunesAndFromRunesMatchOneCharacterAtATime(t *testing.T) {
+	pieces := []string{"", "a", "é", "日", "😀", "\uFFFD", "\xed\xa0\x80", "\xed\xbf\xbf", "\xed\xa0", "\xed", "\xa0", "\xff", "\xe6\x97", "\xf0\x9f\x98"}
+	for _, a := range pieces {
+		for _, b := range pieces {
+			for _, repeat := range []int{1, 40, 400} {
+				s := strings.Repeat(a+b, repeat)
+				var want []rune
+				for i := 0; i < len(s); {
+					r, n := DecodeRuneInString(s[i:])
+					want = append(want, r)
+					i += n
+				}
+				got := Runes(s)
+				if !slices.Equal(got, want) {
+					t.Fatalf("Runes(% x を %d 回) = %U、期待 %U", a+b, repeat, got[:min(len(got), 9)], want[:min(len(want), 9)])
+				}
+				var text []byte
+				for _, r := range want {
+					text = AppendRune(text, r)
+				}
+				if FromRunes(got) != string(text) {
+					t.Fatalf("FromRunes(%U を %d 回) が 1 字ずつ書いた形と違う", want[:min(len(want), 9)], repeat)
+				}
+			}
+		}
 	}
 }
 

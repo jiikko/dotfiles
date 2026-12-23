@@ -79,14 +79,6 @@ func decompose(in []rune, compat bool) []rune {
 	return out
 }
 
-// appendRunes は表の文字列 (サロゲートを含まない UTF-8) を字に開いて足す。
-func appendRunes(out []rune, s string) []rune {
-	for _, r := range s {
-		out = append(out, r)
-	}
-	return out
-}
-
 // reorder は結合クラスが 0 でない字の連なりを、クラスの昇順に安定に並べ替える (正準順序)。
 func reorder(buf []rune) {
 	for i := 0; i < len(buf); {
