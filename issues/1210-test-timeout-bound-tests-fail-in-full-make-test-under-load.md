@@ -27,6 +27,8 @@
 - 2026-12-23 に issue 1226 の変更 (`make test-unit` と hook) の木で全体を 2 回回し、2 回とも同じ 3 件だけが落ちた: `test_deny_piped_push_then_destroy.sh`・
   `test_ja_textlint_on_commit.sh`・`test_ja_textlint_on_edit.sh` (ログの rc=124 は 8 行と 28 行)。3 件とも、この変更のファイルを読まない。
   1 回目の後に 3 件だけを回すと rc=0 (負荷の平均は回し終えた時点で 31)。run の終わりの負荷の平均 (1 分・5 分・15 分) は 1 回目が 98・78・68、2 回目が 46・66・114
+- 同じ日に issue 1187 の変更 (`bin/land`・`scripts/verified_trees.sh`) の木で 1 回回し、5 件が落ちた: 上の 3 件と `test_deny_bare_tmux_kill.sh`・`test_server_watchdog.sh`。
+  run の終わりの負荷の平均は 92・109・112。同じ木で 1 本ずつ回すと 5 件とも rc=0 (18・16・99・54・63 秒。回し終えた時点の 1 分の平均は 54・58・107・51・24)
 - 影響: 共通の部品を変えた差は `make test` の緑の記録が無いと `bin/land` を通らないので、混んでいる間は `--untested` が要る
 
 ## 対応方針
