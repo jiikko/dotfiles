@@ -1448,13 +1448,6 @@ func multiplyMaxLength(x, y int) int {
 	return x * y
 }
 
-func maxLessThanTwiceMin(max, min int) bool {
-	if min <= math.MaxInt32/2 {
-		return max < min*2
-	}
-	return max != math.MaxInt32
-}
-
 func canCombineCounts(nodeMin, nodeMax, nextMin, nextMax int) bool {
 	// We shouldn't have an infinite minimum; bail if we find one. Also check for the
 	// degenerate case where we'd make the min overflow or go infinite when it wasn't already.
@@ -1696,22 +1689,18 @@ func (n *RegexNode) reduceRep() *RegexNode {
 	for len(u.Children) > 0 {
 		child := u.Children[0]
 
-		// 試す長さの順が変わらない、1 字の繰り返しだけをまとめる。下限が 2 以上だと変わる
-		// ((?:a{2,4})+ は 4 字を先に試すが、a{2,} は 5 字あれば 5 字を先に試す)
+		// 試す長さの順が変わらない形だけをまとめる: 1 字の繰り返し (下限が 2 以上だと変わる。(?:a{2,4})+ は 4 字を先に試すが、
+		// a{2,} は 5 字あれば 5 字を先に試す) と、? を直に重ねたもの (残すと、後ろが外れるたびに同じ位置から試し直す)
 		valid := false
 		switch child.T {
 		case NtOneloop, NtNotoneloop, NtSetloop:
 			valid = t == NtLoop && child.M <= 1
 		case NtOnelazy, NtNotonelazy, NtSetlazy:
 			valid = t == NtLazyloop && child.M <= 1
+		case t:
+			valid = u.M == 0 && u.N == 1 && child.M == 0 && child.N == 1
 		}
 		if !valid {
-			break
-		}
-
-		// child can be too lumpy to blur, e.g., (a {100,105}) {3} or (a {2,})?
-		// [but things like (a {2,})+ are not too lumpy...]
-		if u.M == 0 && child.M > 1 || maxLessThanTwiceMin(child.N, child.M) {
 			break
 		}
 

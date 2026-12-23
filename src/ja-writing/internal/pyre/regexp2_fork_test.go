@@ -282,10 +282,35 @@ func TestRegexp2RewritesKeepMatches(t *testing.T) {
 		// 9. まとめると、1 つの範囲だけ抜く形になる集合
 		{`版(?:[^、a]|[^、b]|[あい])`, "版あ", []int{0, 2}},
 		{`(?:[^、a]|[^、b]|あ)版`, "あ版", []int{0, 2}},
+		{`版(?:[^ac]|a|c)`, "版c", []int{0, 2}},
 	} {
 		m, err := MustCompile(c.pattern, 0).Search(NewText(c.text), 0, NoEnd)
 		if err != nil || m == nil || !slices.Equal(m.spans[:2], c.want) {
 			t.Errorf("%+q を %+q に当てた位置が、本家の re の %v と違う: %v %v", c.pattern, c.text, c.want, m, err)
+		}
+	}
+}
+
+// ? を直に重ねた形は、1 つの ? と同じ命令になる (third_party/regexp2/README.md の「直した所」の 10)。
+// 重なったまま残しても答えは同じで、重ねた数と並べた数で所要だけが伸びるので、本家の記録との比べでは気づけない。
+func TestRegexp2MergesNestedOptionals(t *testing.T) {
+	codes := func(pattern string) []int {
+		tree, err := syntax.Parse(pattern, syntax.ParseOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := syntax.Write(tree)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code.Codes
+	}
+	for _, c := range []struct{ nested, single string }{
+		{`の(?:(?:(?:版本)?)?)?様`, `の(?:版本)?様`},
+		{`の(?:(?:(版|本い)??)??)??様`, `の(?:(版|本い))??様`},
+	} {
+		if got, want := codes(c.nested), codes(c.single); !slices.Equal(got, want) {
+			t.Errorf("%s の命令が %s と違う\n%v\n%v", c.nested, c.single, got, want)
 		}
 	}
 }
