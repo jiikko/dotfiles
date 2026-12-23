@@ -72,6 +72,7 @@ func TestStartsTriesOnlyPossiblePositions(t *testing.T) {
 		{`(?m)(?:^い|(?<=様、)う)`, "あ、\nい", []int{0, 2, 3}},
 		{`(?<=た)版|(?<=[いう])本`, "た版いあう本", []int{1, 3, 5}},
 		{`[うる]$`, "あああああう", []int{4, 5, 6}},
+		{`[うる]{7}$`, "あああううううううう", []int{2, 3, 4, 5, 6, 7, 8, 9, 10}},
 	} {
 		p, text := MustCompile(c.pattern, 0), NewText(c.text).runes
 		if p.starts == nil {
@@ -90,11 +91,17 @@ func TestStartsTriesOnlyPossiblePositions(t *testing.T) {
 }
 
 // 前の字が見つからなくても、1 回では全部の字を見ない。まれな字は regexp2 が探す方が速いので、途中で regexp2 に渡す。
+// 句点と印の違う字 (「ん」) はまとめて飛ばし、印の同じ字 (「あ」) は 1 字ずつ確かめる手間がかかるので早く渡す。
 func TestStartsStopsLookingPartway(t *testing.T) {
-	text := []rune(strings.Repeat("あ", 1_000))
-	r := &regexp2.Runner{Runtext: text, Runtextend: len(text)}
-	if more := MustCompile(`(?<=。)い`, 0).starts.find(r); !more || r.Runtextpos > 200 {
-		t.Errorf("句点の無い %d 字のうち %d 字を 1 回で見た (続きがあるか: %v)", len(text), r.Runtextpos, more)
+	for _, c := range []struct {
+		filler      string
+		least, most int
+	}{{"ん", 50, 100}, {"あ", 1, 10}} {
+		text := []rune(strings.Repeat(c.filler, 1_000))
+		r := &regexp2.Runner{Runtext: text, Runtextend: len(text)}
+		if more := MustCompile(`(?<=。)い`, 0).starts.find(r); !more || r.Runtextpos < c.least || r.Runtextpos > c.most {
+			t.Errorf("句点の無い %q の並び %d 字のうち %d 字を 1 回で見た (期待 %d〜%d 字。続きがあるか: %v)", c.filler, len(text), r.Runtextpos, c.least, c.most, more)
+		}
 	}
 }
 
@@ -103,9 +110,11 @@ func TestStartsFindsMatchesAroundEveryStop(t *testing.T) {
 	p := MustCompile(`(?<=。)い|う`, 0)
 	for before := range 3*startsMaxSkip + 1 {
 		for _, last := range []string{"。い", "う"} {
-			text := strings.Repeat("あ", before) + last
-			if got, end := spansOf(t, p, text), before+len([]rune(last)); len(got) != 1 || !slices.Equal(got[0], []int{end - 1, end}) {
-				t.Errorf("%d 字の後ろの %q: %v", before, last, got)
+			for _, filler := range []string{"ん", "あ", "んんんあ"} { // 「あ」は印が句点と同じ
+				text := string([]rune(strings.Repeat(filler, before))[:before]) + last
+				if got, end := spansOf(t, p, text), before+len([]rune(last)); len(got) != 1 || !slices.Equal(got[0], []int{end - 1, end}) {
+					t.Errorf("%q の並び %d 字の後ろの %q: %v", filler, before, last, got)
+				}
 			}
 		}
 	}
@@ -122,7 +131,7 @@ func TestStartsGivesUpOnManyCharacters(t *testing.T) {
 	}
 }
 
-// 探索が starts の位置だけを試す。空の一致のあとの探索 (formAdvance) と、regexp2 が次の候補へ進めた後も同じ。
+// 探索が starts の位置だけを試す。空の一致のあとの探索 (formAdvance)・regexp2 が次の候補へ進めた後・find が途中で止まった位置も同じ。
 func TestSearchUsesStarts(t *testing.T) {
 	for _, c := range []struct {
 		pattern, text string
@@ -131,6 +140,7 @@ func TestSearchUsesStarts(t *testing.T) {
 		{`(?<=。)|い`, "あい", nil},
 		{`(?<=。)|い`, "。あい", [][]int{{1, 1}}},
 		{`い`, "。あい。い", [][]int{{4, 5}}},
+		{`い`, strings.Repeat("ん", startsMaxSkip) + "い", nil},
 	} {
 		p := MustCompile(c.pattern, 0)
 		p.starts = &starts{prev: []rune{'。'}, mask: 1 << ('。' & 63)}

@@ -23,9 +23,12 @@ type starts struct {
 const (
 	startsMaxRunes = 8 // prev と next に持つ字の数の上限。これを超えるなら絞らない
 	startsMaxTail  = 8 // tail の上限
-	// startsMaxSkip は find が 1 回に見る字数の上限。無いと、regexp2 がまれな字を直接探す (1 字 0.3ns) 方が速い形でも、find が全部の字を 1 つずつ (1〜4ns) 見る。
-	// 64 字なら照合を 1 回始めてみる手間 (30〜60ns) と同じくらいなので、regexp2 が見つけた位置ごとに見ても、絞らないときとほぼ同じ所要に収まる。
-	startsMaxSkip = 64
+	// startsMaxSkip は find が 1 回に見る字数の上限。無いと、regexp2 がまれな字や並びを直接探す方が速い形でも、find が末尾まで見る (最大で、絞らないときの 5.8 倍かかる)。
+	// startsMissCost は、印が当たったのに違う字だったときに、その上限から引く字数。その 1 字には、飛ばせる字 (0.5ns) の 20 倍近い手間がかかる。
+	// 引かないと、前の字と印を分け合う字の多い文書で、絞らないときの 1.8 倍かかる (英文に `(?<=[!%)/234(])` で始まる語を当てるなど)。
+	// 2 つで、どの集合でも、1 回に見る手間が照合を 1 回始めてみる手間 (50〜70ns) と同じくらいまでに収まる。だから、regexp2 が見つけた位置ごとに見ても、絞らないときとほぼ同じ所要で済む。
+	startsMaxSkip  = 64
+	startsMissCost = 8
 )
 
 // startsOf は、パターンの一致が始まりうる位置。決められないときと、regexp2 が自分で絞る形は nil。
@@ -148,7 +151,8 @@ func (st *starts) find(r *regexp2.Runner) bool {
 	if i == 0 && st.begin || i > 0 && slices.Contains(st.prev, text[i-1]) {
 		return true
 	}
-	for end := min(i+startsMaxSkip, r.Runtextend); i < end; i++ {
+	stop := i + startsMaxSkip
+	for end := min(stop, r.Runtextend); i < end; i++ {
 		c := text[i]
 		if st.mask>>(c&63)&1 == 0 {
 			continue
@@ -161,6 +165,8 @@ func (st *starts) find(r *regexp2.Runner) bool {
 			r.Runtextpos = i + 1
 			return true
 		}
+		stop -= startsMissCost
+		end = min(stop, r.Runtextend)
 	}
 	r.Runtextpos = i
 	return i < r.Runtextend
