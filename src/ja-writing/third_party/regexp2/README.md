@@ -1,4 +1,4 @@
-# regexp2 v2.5.2 の写し (dotfiles で 4 か所を直し、入口を 1 つ足したもの)
+# regexp2 v2.5.2 の写し (dotfiles で 4 か所を直し、入口を 2 つ足したもの)
 
 元: [github.com/dlclark/regexp2](https://github.com/dlclark/regexp2) の `v2` の v2.5.2 (MIT。`LICENSE` と `ATTRIB`)。
 `src/ja-writing/go.mod` の `replace` で使う。写したのはビルドに要るパッケージ (`.`・`syntax`・`helpers`) のテストと fuzz の入口 (`syntax/fuzz.go`) を除いた Go のソースだけ。
@@ -22,13 +22,17 @@
 2 を直したので、`MayOverlap` の呼び出し元 (`canBeMadeAtomic` の 3 か所) はどれも「重なりうる → atomic にしない」の向きになり、1 の上限は最適化を見送るだけになる。
 どれも `internal/pyre/regexp2_fork_test.go` が見る (2 は本家の re と同じ答えになることで、3 は上の前のループが atomic になることで、4 は範囲の順を変えたクラスと同じ集合になることで見る)。
 
-## 足した所
+## 足した所 (`spans.go`)
 
-`spans.go` の `FindRunesSpans`: 一致の位置だけを返す入口。上流の `FindRunesMatchStartingAt` は照合のたびに `Match` を作り、
+`FindRunesSpans`: 一致の位置だけを返す入口。上流の `FindRunesMatchStartingAt` は照合のたびに `Match` を作り、
 正規表現ごとに後戻りの作業領域と `sync.Pool` を持つ。ja-writing は 1 回の実行で数百の正規表現を組んで少しずつ当てるので、
 この確保が diff の確保量の約 20%・lint の約 15% を占めていた。作業領域を全部の正規表現で使い回し、`Match` を作らない。
 上流のファイルは直していない (`Runner` と `Match` の中の欄を読むので、上流が変えたら合わせる)。
 `internal/pyre/regexp2_fork_test.go` の `TestFindRunesSpansMatchesFindRunesMatch` が、`FindRunesMatchStartingAt` と同じ位置になることを見る
+
+`SetFindStart`: 照合を始める位置の探し方を差し替える入口。上流は、行頭・句点の直後・行末で始まる位置が決まる形でも全部の位置を試す。
+`internal/pyre/starts.go` が、パターンから求めた位置だけを試す関数を渡す (差し込み口の `findFirstChar` は、上流が生成したコードのために持っているもの)。
+`internal/pyre/starts_test.go` の `TestSearchUsesStarts` が、差し替えた関数を探索が使うことを見る
 
 ## 新しいバージョンを取り込むとき
 

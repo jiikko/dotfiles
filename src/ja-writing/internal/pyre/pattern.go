@@ -42,8 +42,9 @@ type Pattern struct {
 	groupNames []string
 	closeRank  []int
 	core       string
-	filter     string // search の開始位置の絞り込み (startfilter.go)
-	needs      needs  // 当たる文字列が必ず含むもの (needs.go)
+	filter     string  // search の開始位置の絞り込み (startfilter.go)
+	needs      needs   // 当たる文字列が必ず含むもの (needs.go)
+	starts     *starts // 一致が始まりうる位置 (starts.go)
 	forms      [formCount]compiled
 }
 
@@ -82,7 +83,7 @@ func translate(pattern string, flags int) (*Pattern, error) {
 	}
 	p := &Pattern{
 		pattern: pattern, given: flags, flags: res.flags, groups: res.groups, groupIndex: map[string]int{}, core: core, filter: res.state.searchFilter(res.body, res.flags),
-		needs: needsOf(res.body, res.flags), groupNames: make([]string, res.groups+1), closeRank: closeRanks(res.body, res.groups),
+		needs: needsOf(res.body, res.flags), starts: res.state.startsOf(res.body, res.flags), groupNames: make([]string, res.groups+1), closeRank: closeRanks(res.body, res.groups),
 	}
 	for name, i := range res.state.groupDict {
 		p.groupIndex[name] = i
@@ -158,6 +159,10 @@ func (p *Pattern) regexp(f form) (*regexp2.Regexp, error) {
 		c.re, c.err = regexp2.Compile(src, regexp2.OptionMaxBacktrackingStackSize(-1))
 		if c.err != nil {
 			c.err = fmt.Errorf("パターン %q を regexp2 に直した %q が compile できません: %w", p.pattern, src, c.err)
+			return
+		}
+		if p.starts != nil && (f == formSearch || f == formAdvance) {
+			c.re.SetFindStart(p.starts.find)
 		}
 	})
 	return c.re, c.err

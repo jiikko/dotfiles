@@ -1,0 +1,99 @@
+package pyre
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/dlclark/regexp2/v2"
+)
+
+func spansOf(t *testing.T, p *Pattern, text string) (out [][]int) {
+	t.Helper()
+	ms, err := p.Finditer(NewText(text), 0, NoEnd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		out = append(out, m.spans)
+	}
+	return out
+}
+
+// 開始位置を絞っても、絞らないときと同じ一致になる。1 行が 1 つの規則で、規則が余分な位置を飛ばすと一致が消える。
+func TestStartsNeverSkipsAMatch(t *testing.T) {
+	for _, c := range []struct{ name, pattern, text string }{
+		{"文字列の先頭か句点の直後", `^い|(?<=。)い`, "い。い"},
+		{"行頭か句点の直後", `(?m)^い|(?<=。)い`, "あ\nい。い"},
+		{"句点の直後か改行", `(?<=。)|\n+`, "あ。い\n\nう"},
+		{"空の一致のあとの同じ位置", `(?<=。)|い`, "。い。い"},
+		{"2 字の後読み", `(?<=あ。)い`, "あ。い"},
+		{"後読みの集合", `(?<=[。！])い`, "！い。い"},
+		{"後読みの否定の集合", `(?<=[^。！])い`, "あい"},
+		{"後読みの範囲", `(?<=[あ-う])い`, "うい"},
+		{"否定の後読みの前の条件", `(?<!あ)(?<=。)い`, "。い"},
+		{"大小を無視する後読み", `(?i)(?<=a)い`, "Aい"},
+		{"グループの中だけ大小を無視する後読み", `(?i:(?<=a))い`, "Aい"},
+		{"0 回でもよい先頭", `(?:(?<=。)あ)?い`, "うい"},
+		{"1 回からの繰り返し", `(?:(?<=。)い)+`, "。い"},
+		{"選択肢の片方の位置が決まらない", `(?<=。)い|.う`, "いう。い"},
+		{"行頭の選択肢の片方が字から始まる", `(?m)^い|う`, "あう\nい"},
+		{"末尾の改行の前", `い$`, "い\n"},
+		{"末尾の字数の決まった並び", `[あい]{3}$`, "うああい"},
+		{"どの行の末尾でもよい", `(?m)い$`, "い\nああああ"},
+		{"$ の後ろの改行", `い$\n`, "あい\n"},
+	} {
+		p, plain := MustCompile(c.pattern, 0), MustCompile(c.pattern, 0)
+		plain.starts = nil
+		got, want := spansOf(t, p, c.text), spansOf(t, plain, c.text)
+		if len(want) == 0 {
+			t.Fatalf("%s: %q が %q に当たらない (行の書き間違い)", c.name, c.pattern, c.text)
+		}
+		if !slices.EqualFunc(got, want, slices.Equal) {
+			t.Errorf("%s: %q を %q に当てると %v (絞らなければ %v)", c.name, c.pattern, c.text, got, want)
+		}
+	}
+}
+
+// 絞り込みが外れても答えは変わらず遅くなるだけなので、試す位置そのものを見る。
+func TestStartsTriesOnlyPossiblePositions(t *testing.T) {
+	for _, c := range []struct {
+		pattern, text string
+		want          []int
+	}{
+		{`(?<=[。！？!?])|\n+`, "あ。いう\nえ", []int{2, 4}},
+		{`(?m)^[ \t]*い`, "ああ\nいい\n", []int{0, 3, 6}},
+		{`(?m)(?:^い|(?<=様、)う)`, "あ、\nい", []int{0, 2, 3}},
+		{`[うる]$`, "あああああう", []int{4, 5, 6}},
+	} {
+		p, text := MustCompile(c.pattern, 0), NewText(c.text).runes
+		if p.starts == nil {
+			t.Errorf("%q の開始位置を絞らない", c.pattern)
+			continue
+		}
+		r := &regexp2.Runner{Runtext: text, Runtextend: len(text)}
+		var got []int
+		for ; r.Runtextpos <= len(text) && p.starts.find(r); r.Runtextpos++ {
+			got = append(got, r.Runtextpos)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%q を %q に当てるときに試す位置が %v (期待 %v)", c.pattern, c.text, got, c.want)
+		}
+	}
+}
+
+// 探索が starts の位置だけを試す。空の一致のあとの探索 (formAdvance) も同じ。
+func TestSearchUsesStarts(t *testing.T) {
+	p := MustCompile(`(?<=。)|い`, 0)
+	p.starts = &starts{prev: []rune{'。'}, mask: 1 << ('。' & 63)}
+	for _, c := range []struct {
+		text string
+		want [][]int
+	}{
+		{"あい", nil},
+		{"。あい", [][]int{{1, 1}}},
+	} {
+		if got := spansOf(t, p, c.text); !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("%q で、句点の直後のほかの位置も試した: %v", c.text, got)
+		}
+	}
+}

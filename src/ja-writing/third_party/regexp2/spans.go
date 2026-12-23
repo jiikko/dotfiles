@@ -68,3 +68,7 @@ func (m *Match) captureIndex(group int) int {
 	}
 	return len(m.matchcount)
 }
+
+// SetFindStart は、照合を始める位置の探し方を find に替える。find は r.Runtextpos から後ろで、一致が始まりうる最初の位置へ r.Runtextpos を進めて
+// true を返し、無ければ r.Runtextend へ進めて false を返す。一致が始まる位置を飛ばさないのは呼ぶ側の責任。re を照合に使う前に呼ぶ。
+func (re *Regexp) SetFindStart(find func(r *Runner) bool) { re.findFirstChar = find }
