@@ -502,8 +502,8 @@ dotfiles では `_claude/settings.json` の 5 つのイベント (本家の `--p
     ② 先頭が U+FFFF の字のパターン (`\uffffa` `[\uffff]a` など) の search が、開始位置より後ろの一致を落とす (`\uffffa` を "x\uffffa" に search すると Python は (1,3)、Go は一致なし。先頭からの一致は当たる。regexp2 の `FindRunesMatch` の誤り)。
     利用者が書く `flag-patterns.txt` は本家の検査器 (`markdown_visibility.check_pattern`) を通るので、①は検査器が断る (`?+` `{m,n}+` は「所有の繰り返し」、`(?>` は「原子団」として拒否される。本家のコードと手元の 3.15.0 で確かめた)。
     ②の U+FFFF の字そのもの (`\u` の書き方は検査器が断る) は検査器が受けるので、`flag-patterns.txt` に U+FFFF を書くとずれうる。
-    ③ 単独のサロゲートを含む文字の並びか集合が 2 つ以上あるパターンと、単独のサロゲートを決まった回数だけ繰り返すパターンは、当たりを落とすことも、余計に当たることもある
-    (`[\ud800-\udbff][\udc00-\udfff]` は、U+D83D U+DE00 に Python では (0,2)、Go では一致なし。U+D83D が 2 つ並ぶ文字列に Python では一致なし、Go では (0,2)。`\ud83d{2}` は当たらず、`\ud83d+` と `\ud83d\ud83d` は当たる)。
+    ③ 単独のサロゲートを U+FFFD に置き換えると同じになる文字の並びどうし・集合どうしがあるパターンと、単独のサロゲートを決まった回数だけ繰り返すパターンは、当たりを落とすことも、余計に当たることもある
+    (`[\ud800-\udbff][\udc00-\udfff]` は、U+D83D U+DE00 に Python では (0,2)、Go では一致なし。U+D83D が 2 つ並ぶ文字列に当てる match と fullmatch は、Python では一致なし、Go では (0,2)。`[\ud83dい][\ufffdい]` は U+D83D U+FFFD に Python では (0,2)、Go では一致なし。`\ud83d{2}` は当たらず、`\ud83d+` と `\ud83d\ud83d` は当たる)。
     regexp2 が、並びと集合の番号を引く鍵 (`syntax/writer.go` の `stringCode`・`setCode`) と、繰り返しを開いた並び (`syntax/tree.go`) を Go の `string` で作るので、どのサロゲートも U+FFFD に変わる。
     本家のパターンには無く、`flag-patterns.txt` は UTF-8 として読むので、利用者のパターンにも入らない。
   - 揃わない範囲: 後読みの中のグループを後ろで参照するパターン (`(?<=(a))b\1`) の pos > endpos の `match` は、Python では一致なし、Go では error になる
