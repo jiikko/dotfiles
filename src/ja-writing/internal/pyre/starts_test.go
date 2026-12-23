@@ -19,7 +19,7 @@ func spansOf(t *testing.T, p *Pattern, text string) (out [][]int) {
 	return out
 }
 
-// 開始位置を絞っても、絞らないときと同じ一致になる。1 行が 1 つの規則で、規則が余分な位置を飛ばすと一致が消える。
+// 始まりうる位置を絞っても、絞らないときと同じ一致になる。1 行が 1 つの規則で、規則が余分な位置を飛ばすと一致が消える。
 func TestStartsNeverSkipsAMatch(t *testing.T) {
 	for _, c := range []struct{ name, pattern, text string }{
 		{"文字列の先頭か句点の直後", `^い|(?<=。)い`, "い。い"},
@@ -87,7 +87,7 @@ func TestStartsTriesOnlyPossiblePositions(t *testing.T) {
 	} {
 		p, text := MustCompile(c.pattern, 0), NewText(c.text).runes
 		if p.starts == nil {
-			t.Errorf("%q の開始位置を絞らない", c.pattern)
+			t.Errorf("%q の始まりうる位置を絞らない", c.pattern)
 			continue
 		}
 		r := &regexp2.Runner{Runtext: text, Runtextend: len(text)}
