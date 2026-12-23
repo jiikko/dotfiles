@@ -12,7 +12,7 @@
   仕組みを変えたら `make test-self` も回す (`make test-changed` は、渡したパスを名指す自己テストだけを回し、仕組みのファイルを変えていれば「`make test-self` も回すこと」と出す)
 - ヘルパーは `lib/` か `test_` で始まらない名前に置く。`.bats` も自動発見 (bats 未導入環境は skip を表示して通る)
 - lint は shebang で方言判別する: zsh shebang → `zsh -n`、それ以外 → `shellcheck -S warning`。shebang を忘れると zsh 構文のまま shellcheck に回って落ちる
-- 単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分だけは `make test-changed PATHS="..."` (何が選ばれるかは `scripts/test_scope.py --paths <パス>…` で先に読める。規則は `--help`)
+- 手元で回すのは `make test-unit PATHS="<変えたファイル>"` (下の「何をいつ回すか」)。単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分を広く回すのは `make test-changed PATHS="..."` (何が選ばれるかは `scripts/test_scope.py --paths <パス>…` で先に読める。規則は `--help`)
 - `make test` は作業ツリーの差 (push 先との merge-base から) に関係するものだけを回す (`scripts/test_scoped.sh`。選ぶのは列を抜けた後。差が無い・選んだテストが全部 skip の run は検査の記録に書かない)。
   全部を回すのは `make test-full`。一覧のファイルを渡して回す入口は `make test-listed TEST_LIST=<ファイル>` (tests/selftest と一覧に無いテストは回さない)
 - 🚨 **`bash tests/.../test_x.sh` の直接実行はしない**。zsh のテストを bash で回すと
@@ -77,13 +77,20 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
 
 ## 何をいつ回すか
 
-- **普段回すのは `make test`**。差に関係するテスト・Go の module と、毎回の `test-lint`・`test-syntax` を回し、選んだものと理由を先頭に出す
-  (先に読むだけなら `scripts/test_scope.py`)。緑なら `bin/land` の照合に使う記録が残る (起点と origin との分岐点の差が文書だけのときに限って数える。ほかの commit へ rebase したら回し直す)
+- **手元で回すのは `make test-unit PATHS="<変えたファイル>"`** (ユーザー決定 2026-12-23。`scripts/test_unit.sh --help`)。変えたテスト自身・渡したファイルを直に名指すテスト・Go は変えた package と module の lint・
+  毎回の `test-lint`・`test-syntax` だけを回す。回さなかったもの (dir ごと丸ごと・数え上げるテスト・利用側の module・unused・dupscan gate・`make test-self`) は `ci` の行に出て、push の後に CI が見る。
+  緑なら渡したファイルごとに中身の記録が残り、`bin/land` は文書以外の変えたファイルが全部そろっているかを照合する (変えたファイルは消したもの・rename の旧パスも含めて全部渡す。
+  緑の後に編集したファイルは回し直す。PATHS を空で打つと、差から組んだコマンドが出る)
+  - Claude の Bash から打つ `make test`・`make test-full`・`make test-self` は serial-run の hook が止める (`.serial-run-local-ban`。CI と人の端末は止めない)。
+    差に共通の部品があれば通る。ほかの理由で回すなら `MAKE_TEST_REASON='<理由>' make test` (理由は hook.log に残る)
+- `make test` は、差に関係するテスト・Go の module と、毎回の `test-lint`・`test-syntax` を回し、選んだものと理由を先頭に出す
+  (先に読むだけなら `scripts/test_scope.py`)。緑なら `bin/land` の照合に使う木の記録が残る (起点と origin との分岐点の差が文書だけのときに限って数える。ほかの commit へ rebase したら回し直す)
   - 共通の部品 (Makefile・`make/`・`tests/lib/`・`bin/lib/`・`devtool/lib/` など) を変えた差と、名指すテストが 1 本も無い道具を変えた差では、理由を出して全部に切り替わる
   - **全部を回すのは `make test-full`** (上の所要の表の `make test` は、この全部の run の値)。push の後の CI は全部を回す
   - 選び方は近似で、選び漏れは CI の赤で分かる (名指さずに読むファイル・利用側の module の shell のテストなど。読まないものは `scripts/test_scope.py --help`)。
     赤が選び漏れかは `scripts/ci_scope_miss.py [<commit>]` で引く
-- **Makefile・`scripts/check_*.sh`・CI の workflow・golangci の設定など検査の仕組みを触ったら、`make test-self` も回す** (`make test` には入っていない)
+- **Makefile・`scripts/check_*.sh`・CI の workflow・golangci の設定など検査の仕組みを触ったら、`make test-self` も回す** (`make test` には入っていない。Makefile などの共通の部品を変えた差では hook が通す。
+  `make test-unit` は、渡したファイルを直に名指す自己テストだけを回す)
 - `make test-changed PATHS="<触ったファイル>"` は、差ではなく渡したパスで同じ選び方を使う (共有の作業ツリーで、他のセッションの変更が差に混ざるとき)。
   `bin/land` の記録は残らない。全部に切り替わる条件は `make test` と同じで、選ばれるものと理由は `DRY_RUN=1` で先に読める
 - 🚨 テストが repo 全体・dir の中身を走査するのに、ファイル名を本文に書かない形 (変数で組んだパスの `find`・道具の中での走査) は選び方から見えない。

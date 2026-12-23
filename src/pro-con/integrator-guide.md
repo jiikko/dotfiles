@@ -33,7 +33,7 @@ pro-con (issue 415 の epic) の本物のモードで、取り込みの係 (PG �
      - `make test-changed` の無い repo では、repo の `make test` と `make lint` (pro-con は `src/pro-con` の `make test` / `make lint` も)
    - `--after` の付いたカード (`pro-con card show <カード>` の「順番」) は、先に入ったカードの変更と合わせた結果を、同じ判断に当たる所のテストで確かめる (468)。
      先のカードは origin/master に入っているので上の差分には出ない。先のカードの merge commit のパスも `PATHS` に足す
-     (`git diff --name-only <merge>^1 <merge>`。`<merge>` は `git log --merges -1 --format=%H --grep="'<先のカードのブランチ>'" origin/master`。見つからなければ、dotfiles は `make test-full`、ほかの repo は `make test`)
+     (`git diff --name-only <merge>^1 <merge>`。`<merge>` は `git log --merges -1 --format=%H --grep="'<先のカードのブランチ>'" origin/master`。見つからなければ、dotfiles は `MAKE_TEST_REASON='先のカードの merge が見つからない' make test-full` (理由を付けないと hook が止める)、ほかの repo は `make test`)
 3. **よければ master へ push してから完了にする**
    - push の直前に `pro-con card show <カード>` で、人間の追加オーダーが届いていないものが無いかを見る (届いていないカードは閉じられない。
      dispatcher が PG へ戻して届ける。届いてレビューの列に戻ってから取り込む。issue 438)

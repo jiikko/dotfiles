@@ -1,5 +1,5 @@
 # Claude の Bash から打つのを serial-run の hook が止める make の target (仕組みは src/serialrun/README.md)。1 行 1 件 `<toplevel からの dir> <target>`。
-# 全部か、差に関係するものを広く回す入口だけを書く。手元では make test-unit PATHS="<変えたファイル>" を使う (ユーザー決定 2026-12-23)。
+# 全部か、差に関係するものを広く回す入口だけを書く。手元では make test-unit PATHS="<変えたファイル>" を使う。
 # 通る形: 差に共通の部品がある (scripts/test_scope.py --local-gate が rc=0)・コマンドの前に MAKE_TEST_REASON='<理由>' を付けた。CI と人の端末は止めない。
 . test
 . test-full

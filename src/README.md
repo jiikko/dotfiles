@@ -60,7 +60,7 @@ Claude Code で package を探すときは [PACKAGES.md](PACKAGES.md) を引く�
    go build / go test / golangci-lint では落ちず、ここでだけ落ちる (replace は依存元へ伝わらない。issue 787)。呼び忘れは `test-go-project-lanes` が落とす
 2. **`go.mod` と `go.sum` をプロジェクト直下に置く** (登録作業は無い。依存が無くても `go.sum` は空のファイルを置く)
    root [Makefile](../Makefile) の `GO_PROJECT_DIRS` は `src/*/go.mod` の存在で自動発見する
-   (issue 080)。ローカルの `make test-full` と、そのプロジェクトを変えた差の `make test`（コミット前検証）に自動で組み込まれる。`go.sum` は CI のキャッシュの復元に使うので、
+   (issue 080)。ローカルの `make test-full` と、そのプロジェクトを変えた差の `make test`、そのプロジェクトのファイルを渡した `make test-unit`（コミット前検証。変えた package と lint）に自動で組み込まれる。`go.sum` は CI のキャッシュの復元に使うので、
    無いと CI の Lint (`test-go-project-lanes`) が落ちる (issue 641 で漏らした)
 3. **`.github/workflows/src_<name>.yml` を作成**
    paths filter 付きの専用 workflow で lint / test を回す（プロジェクトに触れた push だけで起動）。

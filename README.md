@@ -49,13 +49,16 @@ cd dotfiles
 
 Run the regression test suite (Neovim, tmux, setup.sh, plus existing zsh tests) with:
 
-`make test` runs lint and the tests related to your changes, and prints what it picked and why.
-`make test-full` runs every test. Both run **all the way through** and report every failure at the end;
+`make test-unit PATHS="<changed files>"` runs lint and only the tests that name the given files (plus the Go package of a changed file), and prints what it left to CI.
+`make test` runs the tests related to your working-tree diff more broadly, and `make test-full` runs every test. All of them run **all the way through** and report every failure at the end;
 a lint failure does not stop the tests from running. Use `make test-lint` when you only want lint.
+
+Inside Claude Code, a hook blocks `make test` / `make test-full` / `make test-self` unless the diff touches shared parts (Makefile, `tests/lib/`, the Go version, ...)
+or the command carries `MAKE_TEST_REASON='<why>'`. CI and a human's terminal are not blocked.
 
 ```
 
-make test
+make test-unit PATHS="bin/ci-log tests/bin/test_ci_log.sh"
 ```
 
 You can run individual checks as well:
@@ -77,7 +80,8 @@ make test-full   # everything, regardless of the diff
 make test-self # self-tests of the lint/test/CI machinery in tests/selftest (not part of make test; CI runs them every push)
 make test-bats   # bats tests (skips if bats is not installed)
 make test-pro-con-slow # pro-con e2e that take a minute or more (not part of make test; CI runs them in src_pro-con.yml)
-make test-changed PATHS="a b"  # only the tests that cover the given paths (PATHS is required; DRY_RUN=1 lists them)
+make test-unit PATHS="a b"     # only the tests that name the given files + the Go package of a changed file (records per-file results for bin/land; DRY_RUN=1 lists them)
+make test-changed PATHS="a b"  # the broader selection (whole test dirs, enumerating tests, dependent modules) for the given paths (DRY_RUN=1 lists them)
 make test-dir DIR=tests/<dir>  # run one tests/ directory
 make test-fresh  # run the tests in a fresh checkout of HEAD (catches files that are not in git; run before push)
 tests/zshrc/test_zshrc.sh  # existing zsh tests (also run via make test)
