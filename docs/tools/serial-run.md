@@ -24,7 +24,7 @@ dotfiles の `_claude/settings.json` の PreToolUse hook が、**どの repo で
 
 `runtimeout 600 make test` のような前置きの後ろも見る。判定の正本は `src/serialrun/hook.go` の `isHeavy`。
 
-repo が `.serial-run-local-ban` で宣言した target (dotfiles の `make test`・`test-full`・`test-self`) は、並べずに止める (差に共通の部品があるか、`MAKE_TEST_REASON='<理由>'` を前に付ければ通る。
+repo が `.serial-run-local-ban` で宣言した target (dotfiles の `make test`・`test-full`・`test-self`) は、並べずに止める (差に共通の部品があるか、`MAKE_TEST_REASON='<理由>'` を前に付ければ通る。`test-self` だけは検査の仕組みを変えた差でも通る。`builtin cd`・`env -C`・`--directory=`・`MAKEFLAGS=` の前置きなど、行き先や実行の有無を読み切れない形は止めない。
 dotfiles の手元の入口は `make test-unit PATHS="<変えたファイル>"`。書き方は [`src/serialrun/README.md`](../../src/serialrun/README.md))。
 
 並ばないのは次の経路:

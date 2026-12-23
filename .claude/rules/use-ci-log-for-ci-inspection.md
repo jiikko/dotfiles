@@ -4,7 +4,7 @@
 
 - **この repo で GitHub Actions の失敗を調べるときは `bin/ci-log` を使う**。`gh run list` → 失敗 run の id 特定 → `gh run view <id> --log-failed` を手で叩き分けない
 - 引数なしの `ci-log` は **HEAD コミットに紐づく全 run のうち失敗したものすべて**の失敗ログを出す。1 回の push で複数 workflow (Lint / Bench / Tests / src_* 等) が同時に落ちても取りこぼさない
-- **赤の原因が自分の変更なら、手元の `make test` が選ばなかった検査かを `scripts/ci_scope_miss.py [<commit>]` で見る** (rc=3 = 漏れ候補、rc=1 = 混在か不明。選ばない commit の差が原因なら選び方に足す。`--help`)
+- **赤の原因が自分の変更なら、`make test` の選び方でも選ばない検査かを `scripts/ci_scope_miss.py [<commit>]` で見る** (rc=3 = 漏れ候補、rc=1 = 混在か不明。選ばない commit の差が原因なら選び方に足す。`--help`)
 - 主なオプション: `ci-log <run-id>` = 指定 run の失敗ログ / `ci-log -a <run-id>` = 全 job ログ (成功含む) / `ci-log -l` = run 一覧
 - **CI の完了を待つときは `ci-log -w <workflow> [<commit>]` で run を名指しして待つ** (その commit の run を headSha で照合して引き、終わるまで待って結論で rc を返す。commit を省くと HEAD)。
   **並行して push する人がいるなら `-f` を付ける** (`ci-log -w -f <workflow> [<commit>]`)。後の push に取り消されたとき (rc=7)、その commit を含む後の run へ移って待つ。
