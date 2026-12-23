@@ -417,6 +417,8 @@ if [ "$gate_rc" -eq 3 ]; then ok "検査の仕組みを変えていない差で�
 : > "$F/.github/workflows/new.yml"
 gate_self test-self
 if [ "$gate_rc" -eq 0 ] && grep -qF '検査の仕組み' <<<"$gate_out"; then ok "検査の仕組みを変えた差では test-self を通す"; else ng "仕組みの差の test-self: rc=$gate_rc $gate_out"; fi
+gate
+if [ "$gate_rc" -eq 3 ]; then ok "target を渡さない問い合わせは、検査の仕組みを変えた差でも rc=3"; else ng "target なし: rc=$gate_rc"; fi
 gate_self test
 if [ "$gate_rc" -eq 3 ]; then ok "検査の仕組みを変えた差でも make test は rc=3"; else ng "仕組みの差の test: rc=$gate_rc"; fi
 gate_self test-self test
