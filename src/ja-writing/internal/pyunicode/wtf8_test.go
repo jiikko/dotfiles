@@ -58,7 +58,7 @@ func TestInvalidBytesAreReadOneByteAtATime(t *testing.T) {
 // 断片を 2 つずつ並べて繰り返した文字列を、1 字ずつ読む DecodeRuneInString・1 字ずつ書く AppendRune と突き合わせる。
 func TestRunesAndFromRunesMatchOneCharacterAtATime(t *testing.T) {
 	pieces := []string{"", "a", "\x7f", "\u0080", "é", "\u07ff", "\u0800", "\u0fff", "\u1000", "日", "\ud7ff", "\ue000", "\uffff", "\U00010000", "😀", "\U0010ffff", "\uFFFD",
-		"\xed\xa0\x80", "\xed\xbf\xbf", "\xed\xa0", "\xed", "\xa0", "\xff", "\xe0\x9f\xbf", "\xe6", "\xe6\x97", "\xe6\x97\xc0", "\xe6\xc0\x97", "\xf0\x9f\x98", "\xf0\x8f\xbf\xbf"}
+		"\xed\xa0\x80", "\xed\xbf\xbf", "\xed\xa0", "\xed", "\xa0", "\xff", "\xe0\x9f\xbf", "\xe6", "\xe6\x97", "\xe6\x97\xc0", "\xe6\xc0\x97", "\xf0\x9f\x98", "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80"}
 	for _, a := range pieces {
 		for _, b := range pieces {
 			for _, repeat := range []int{1, 40, 400} {

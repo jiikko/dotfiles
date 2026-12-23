@@ -34,8 +34,8 @@ func TestRunDefersOnlyTheFirstGC(t *testing.T) {
 		t.Errorf("最初の GC が、ヒープが %d バイトになったときに走る", goal)
 	}
 
-	testwait.Until(t, "GC の後に GOGC が元に戻る", func() bool {
-		runtime.GC()
+	runtime.GC()
+	testwait.Until(t, "1 回目の GC の後に GOGC が元に戻る", func() bool {
 		percent, _ := readGC()
 		return percent == 100
 	})

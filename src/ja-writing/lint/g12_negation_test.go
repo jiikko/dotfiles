@@ -10,7 +10,7 @@ import (
 // 「ではなく」の前後に来うる断片を 5 つまで並べた全部の文字列で、その正規表現と突き合わせる。
 func TestNegativeParallelismMatchesTheUpstreamPattern(t *testing.T) {
 	pattern := pyre.NewLazy(`([^。、]+)ではなく、?([^。、]+)`, 0)
-	pieces := []string{"あ", "。", "、", "ではなく", "では"}
+	pieces := []string{"あ", "。", "、", "，", " ", "ではなく", "では"}
 	texts, hits := 0, 0
 	var walk func(prefix string, left int)
 	walk = func(prefix string, left int) {

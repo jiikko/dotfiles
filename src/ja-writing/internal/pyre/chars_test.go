@@ -175,20 +175,22 @@ func TestIgnoreCaseClassesMatchPython(t *testing.T) {
 
 // 8 字の部分集合どうしの全部の組で、1 字ずつ引いた答えと突き合わせる。
 func TestMinusMatchesOneCharacterAtATime(t *testing.T) {
-	var sets [256]rset
-	for mask := range sets {
-		var points []runeRange
-		for i := range rune(8) {
-			if mask>>i&1 == 1 {
-				points = append(points, runeRange{i, i})
+	for _, first := range []rune{0, maxRune - 7} {
+		var sets [256]rset
+		for mask := range sets {
+			var points []runeRange
+			for i := range rune(8) {
+				if mask>>i&1 == 1 {
+					points = append(points, runeRange{first + i, first + i})
+				}
 			}
+			sets[mask] = normalize(points)
 		}
-		sets[mask] = normalize(points)
-	}
-	for a := range sets {
-		for b := range sets {
-			if got, want := minus(sets[a], sets[b]), sets[a&^b]; !slices.Equal(got, want) {
-				t.Fatalf("minus(%v, %v) = %v、期待 %v", sets[a], sets[b], got, want)
+		for a := range sets {
+			for b := range sets {
+				if got, want := minus(sets[a], sets[b]), sets[a&^b]; !slices.Equal(got, want) {
+					t.Fatalf("minus(%v, %v) = %v、期待 %v", sets[a], sets[b], got, want)
+				}
 			}
 		}
 	}
