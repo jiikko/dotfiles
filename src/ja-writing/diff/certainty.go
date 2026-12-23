@@ -6,7 +6,6 @@ import (
 
 	"ja-writing/internal/pyjson"
 	"ja-writing/internal/pyre"
-	"ja-writing/internal/pystr"
 	"ja-writing/internal/pyunicode"
 )
 
@@ -182,10 +181,27 @@ func hasHedgeKind(kinds []string) bool {
 	return slices.ContainsFunc(kinds, func(kind string) bool { return kind == "推量" || kind == "意見" })
 }
 
+// reviewedSentence は、恐れが指す原文の文 (行が分からなければ line は 0)。
+type reviewedSentence struct {
+	line int
+	text string
+}
+
+// reviewedSentenceOf は risk["old_line"] と risk["old"] (null なら 0 と空)。
+func reviewedSentenceOf(r *pyjson.Object) reviewedSentence {
+	var out reviewedSentence
+	if line, _ := r.Get("old_line"); line != nil {
+		out.line = int(line.(int64))
+	}
+	if old, _ := r.Get("old"); old != nil {
+		out.text = old.(string)
+	}
+	return out
+}
+
 // marksReview は文の種類の印の恐れ (kind sentence_type・subkind marks) のうち、確度が読む欄 (本家の risks から取り出すもの)。
 type marksReview struct {
-	oldLine     int
-	old         string
+	reviewedSentence
 	lost, added []string
 }
 
@@ -193,7 +209,7 @@ type marksReview struct {
 func (s *sides) marksReviewsOf(changes []TypeChange) []marksReview {
 	out := make([]marksReview, len(changes))
 	for i, c := range changes {
-		out[i] = marksReview{oldLine: s.findLine(0, c.Orig), old: c.Orig}
+		out[i] = marksReview{reviewedSentence: reviewedSentence{s.findLine(0, c.Orig), c.Orig}}
 		for _, k := range c.Lost {
 			out[i].lost = append(out[i].lost, k.Kind)
 		}
@@ -204,26 +220,12 @@ func (s *sides) marksReviewsOf(changes []TypeChange) []marksReview {
 	return out
 }
 
-// sameReviewSentence は hedges と確度で共通の、原文の文の照らし方 (本家の _same_review_sentence)。
-func sameReviewSentence(b body, r marksReview) bool { return sameReviewText(b, r.oldLine, r.old) }
-
-// sameReviewRisk は sameReviewSentence を、risk の dict (old_line が null なら行を問わず、old が null なら空) に使う形。
-func sameReviewRisk(b body, r *pyjson.Object) bool {
-	var oldLine int
-	if v, _ := r.Get("old_line"); v != nil {
-		oldLine = int(v.(int64))
-	}
-	old, _ := r.Get("old")
-	text, _ := old.(string)
-	return sameReviewText(b, oldLine, text)
-}
-
-// sameReviewText は oldLine (0 なら行を問わない) と old の文が、b と同じ文か。行が違えば偽で、同じ行なら正規化した文の含み合いで見る。
-func sameReviewText(b body, oldLine int, old string) bool {
-	if oldLine != 0 && oldLine != b.line {
+// sameReviewSentence は hedges と確度で共通の、原文の文の照らし方 (本家の _same_review_sentence)。行が違えば偽で、同じ行なら正規化した文の含み合いで見る。
+func (s *sides) sameReviewSentence(b body, r reviewedSentence) bool {
+	if r.line != 0 && r.line != b.line {
 		return false
 	}
-	text, other := pystr.Strip(Normalize(b.raw)), pystr.Strip(Normalize(old))
+	text, other := s.normalize(b.raw), s.normalize(r.text)
 	return strings.Contains(other, text) || strings.Contains(text, other)
 }
 
@@ -318,7 +320,7 @@ func (s *sides) certaintyRisks(groups []*sentenceGroup, marks []marksReview, mas
 				if change.direction == "strengthened" {
 					kinds = r.lost
 				}
-				return sameReviewSentence(old, r) && hasHedgeKind(kinds)
+				return s.sameReviewSentence(old, r.reviewedSentence) && hasHedgeKind(kinds)
 			}) {
 				continue
 			}

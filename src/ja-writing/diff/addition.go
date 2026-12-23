@@ -464,13 +464,20 @@ type additionDoc struct {
 	causals   map[string][]causalWord
 	oldGrams  map[string]bool
 	counts    [2]map[string]int
-	byKind    map[string][]*pyjson.Object
+	sides     *sides
+	byKind    map[string][]sentenceRisk
 	wordings  *promiseWordings
+}
+
+// sentenceRisk は恐れと、それが指す原文の文 (文ごとに同じ種類の恐れを全部見るので、欄は先に 1 回だけ取り出しておく)。
+type sentenceRisk struct {
+	risk *pyjson.Object
+	at   reviewedSentence
 }
 
 func (s *sides) newAdditionDoc(masks *[2]*masker, risks []*pyjson.Object) *additionDoc {
 	d := &additionDoc{raw: pyunicode.FromRunes(s.texts[0]), states: map[string][]addStateWord{}, kept: map[keptKey]bool{}, heads: map[string]bool{},
-		promises: map[string][]promiseClause{}, causals: map[string][]causalWord{}, byKind: map[string][]*pyjson.Object{}}
+		promises: map[string][]promiseClause{}, causals: map[string][]causalWord{}, sides: s, byKind: map[string][]sentenceRisk{}}
 	for side := range 2 {
 		d.bodies[side] = s.allBodiesWith(side, masks[side])
 	}
@@ -502,7 +509,7 @@ func (s *sides) newAdditionDoc(masks *[2]*masker, risks []*pyjson.Object) *addit
 		}
 	}
 	for _, r := range risks {
-		d.byKind[riskKind(r)] = append(d.byKind[riskKind(r)], r)
+		d.byKind[riskKind(r)] = append(d.byKind[riskKind(r)], sentenceRisk{r, reviewedSentenceOf(r)})
 	}
 	d.wordings = newPromiseWordings(d)
 	return d
@@ -572,8 +579,8 @@ func (d *additionDoc) stateKept(family, word, text string) bool {
 func (d *additionDoc) sameSentence(kind string, b body) []*pyjson.Object {
 	var out []*pyjson.Object
 	for _, r := range d.byKind[kind] {
-		if sameReviewRisk(b, r) {
-			out = append(out, r)
+		if d.sides.sameReviewSentence(b, r.at) {
+			out = append(out, r.risk)
 		}
 	}
 	return out
@@ -799,10 +806,8 @@ func (d *additionDoc) stateRisks(g *additionGroup) []*pyjson.Object {
 			continue
 		}
 		// 否定の候補があれば、その候補に任せる。
-		if slices.ContainsFunc(d.byKind["negation"], func(r *pyjson.Object) bool {
-			old, _ := r.Get("old")
-			text, _ := old.(string)
-			return riskLineIs(r, "old_line", b.line) && Normalize(text) == Normalize(b.raw)
+		if slices.ContainsFunc(d.byKind["negation"], func(r sentenceRisk) bool {
+			return r.at.line == b.line && d.sides.normalize(r.at.text) == d.sides.normalize(b.raw)
 		}) {
 			continue
 		}

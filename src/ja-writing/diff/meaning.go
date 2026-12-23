@@ -199,7 +199,11 @@ func (s *sides) meaningRisks(full *fullDiff, groups []*sentenceGroup, docType st
 	}
 	filtered := 0
 	risks = slices.DeleteFunc(risks, func(r *pyjson.Object) bool {
-		drop := riskKind(r) == "certainty_review" && slices.ContainsFunc(lost, func(b body) bool { return sameReviewRisk(b, r) })
+		if riskKind(r) != "certainty_review" {
+			return false
+		}
+		sentence := reviewedSentenceOf(r)
+		drop := slices.ContainsFunc(lost, func(b body) bool { return s.sameReviewSentence(b, sentence) })
 		if drop {
 			filtered++
 		}

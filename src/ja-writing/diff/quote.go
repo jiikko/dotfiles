@@ -179,9 +179,7 @@ func sentenceSlice(list []sentence, low, high int) []sentence {
 	return list[low:high]
 }
 
-func (s *sides) isDialogueLine(side, line int) bool {
-	return dialogueRe.MustFullMatch(pystr.Strip(s.lines[side][line-1]))
-}
+func (s *sides) isDialogueLine(side, line int) bool { return s.dialogue(sideLine{side, line}) }
 
 // quoteRisks は本家の _quote_risks。masks が nil なら本文の数えない行の種類で作る。
 func (s *sides) quoteRisks(groups []*sentenceGroup, masks *[2]*masker) []*pyjson.Object {

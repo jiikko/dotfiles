@@ -93,8 +93,8 @@ func countedMinus(before, after []string) []string {
 
 // hedgeCovering は慎重表現の候補を出さない文 (本家の _hedges の marks)。risks は意味が変わる恐れ (出力から外した文の種類の印の恐れも含む。本家の
 // risks + sides.quiet_marks) で、推量が減った文の種類の印の恐れと、確度の恐れ (kind certainty と、強まった certainty_review) を見る。
-func hedgeCovering(risks []*pyjson.Object) []marksReview {
-	var cover []marksReview
+func hedgeCovering(risks []*pyjson.Object) []reviewedSentence {
+	var cover []reviewedSentence
 	for _, r := range risks {
 		kind, subkind := riskKind(r), riskString(r, "subkind")
 		lostHedge := kind == "sentence_type" && subkind == "marks" && slices.Contains(riskDetailMarkKinds(r, "lost"), "推量")
@@ -102,14 +102,7 @@ func hedgeCovering(risks []*pyjson.Object) []marksReview {
 		if !lostHedge && !certain {
 			continue
 		}
-		m := marksReview{}
-		if line, ok := r.Get("old_line"); ok && line != nil {
-			m.oldLine = int(line.(int64))
-		}
-		if old, ok := r.Get("old"); ok && old != nil {
-			m.old = old.(string)
-		}
-		cover = append(cover, m)
+		cover = append(cover, reviewedSentenceOf(r))
 	}
 	return cover
 }
@@ -177,7 +170,7 @@ func (s *sides) hedges(groups []*sentenceGroup, risks []*pyjson.Object) *pyjson.
 			if len(before) <= len(after) {
 				continue
 			}
-			if slices.ContainsFunc(cover, func(r marksReview) bool { return sameReviewSentence(old, r) }) {
+			if slices.ContainsFunc(cover, func(r reviewedSentence) bool { return s.sameReviewSentence(old, r) }) {
 				continue
 			}
 			detail := pyjson.NewObject()
