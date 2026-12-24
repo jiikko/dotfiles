@@ -31,6 +31,7 @@
 - 窓を 0 にはできないので、**実行の直前に取り直した値** (サイズ・(dev, ino)・mtime) で
   判定する。呼び出し元から渡された申告値を正当性の根拠にしない
   (`adversarial-review-own-safeguards.md` 0-B)
+  - その名前を作る・消す入口が全部、同じ lock を通るなら、0 にできる (`rules-checklists/adversarial-review-own-safeguards.md` の 0-A)
 
 ## なぜ
 

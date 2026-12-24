@@ -67,6 +67,12 @@ CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_A
   - 成功した run は CI の API で、検査を呼ぶ workflow から引く (GitHub Actions なら `gh run list --workflow <file> --branch <branch> --event push --status success`)
   - 差分だけを回して成功した run も起点にしてよい。各成功は前の成功から変わったファイルを全部見ているので、範囲が隙間なくつながる (木どうしの diff で比べれば、force push で祖先でなくなっても崩れない)
   - 起点を決められない・取れないときは全部を回すか止め、1 つ前の先端へ逃がさない。pull request は checkout の形に合わせて base (merge commit を checkout するなら base の sha、head なら merge-base) と比べる
+- **run を一覧から選ぶなら、絞った一覧の先頭が最新とは限らない** (swift-smbee `issues/0343` では 6 日前、dotfiles issue 634 では 4 週間前の run だった)
+  - commit が決まっている (待つ・結果を読む) なら、一覧の先頭を採らず、commit で引いて headSha を照合する (dotfiles の `ci-log`。待つなら `-w`、run の ID だけなら `-i`)
+  - 差分の検査の起点なら、上の項の絞り方のままでよい。古い成功を選んでも、見る範囲が広がるだけで見落としは増えない
+  - **直前の成功そのものが要る (性能の比較の相手・前回からの通知) なら、branch・event・status で絞らずに読み、①基準の run (自分、または自分を起こした run) が、今の id と attempt で載っている
+    ②新しい順に辿って、選ぶ run まで `run_number` が続いている ③その間の、同じ branch・event の run が全部終わっている、を確かめて選ぶ**。
+    欠けと終わらない run は、読み直しても残ることがある。そのときに job を失敗させるか、別の選び方に替えて warning を出すかも、先に決める (例: swift-smbee の `bin/ci/performance-reference-commit`)
 - **差分に絞ってよいのは、1 ファイルの中だけで判定する検査だけ** (gofmt・import の要不要はよい。型を引く linter・未使用の宣言のように、ほかのファイルを読む検査は毎回全部を回す)。
   - 全部の結果を変えうる共通の入力 (依存・設定・toolchain の指定・検査そのもの・それを呼ぶ workflow) が変わったら全部を回す。検査を呼ぶ workflow を入れるのは、検査の job を外した run が成功に数えられて起点だけが進むのを防ぐため
   - それでも残る差 (runner の image・ファイルをまたぐ re-export) は、全部を回す定期の run で拾う
