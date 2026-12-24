@@ -327,6 +327,23 @@ actor Counter {
 }
 ```
 
+**Waiting with a continuation**:
+Treat the call of `withCheckedContinuation` / `withCheckedThrowingContinuation` as a suspension point: other calls to the actor can run before its closure does. A wake-up that comes in between finds no continuation to resume, and the caller waits forever. Whether the actor is really released there depends on the toolchain and the executors, so a passing test does not rule it out.
+```swift
+// ❌ DANGEROUS: finish() can run between the guard and the closure
+func waitUntilFinished() async {
+    guard !isFinished else { return }
+    await withCheckedContinuation { waiters.append($0) }
+}
+
+// ✅ SAFE: the closure looks again and registers in one step
+func waitUntilFinishedSafe() async {
+    await withCheckedContinuation { continuation in
+        if isFinished { continuation.resume() } else { waiters.append(continuation) }
+    }
+}
+```
+
 **When to Suspect Reentrancy Bugs**:
 | Symptom | Possible Reentrancy Issue |
 |---------|--------------------------|
