@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -371,5 +372,61 @@ func TestSourceFilesDifferOnlyByExtension(t *testing.T) {
 	}
 	if cachePath(dir, srcClaude) == cachePath(dir, srcCodex) {
 		t.Error("出所が違えばキャッシュも別のファイル")
+	}
+}
+
+// writeDesktopLimits はアプリの statusline が書く形のファイルを、age だけ前に受け取った値として置く。
+func writeDesktopLimits(t *testing.T, e env, pct int, age time.Duration) {
+	t.Helper()
+	if err := os.MkdirAll(e.cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"observedAt":%d,"five_hour":{"used_percentage":%d,"resets_at":%d},"seven_day":{"used_percentage":79,"resets_at":%d}}`,
+		e.now.Add(-age).Unix(), pct, e.now.Add(3*time.Hour).Unix(), e.now.Add(7*time.Hour).Unix())
+	if err := os.WriteFile(filepath.Join(e.cacheDir, "claude-rate-limits-desktop.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// アプリのセッションでは、端末のアカウントの枠 (新しいキャッシュ・取得) があっても使わず、アプリのアカウントの枠か「分からない」を答える。
+func TestDesktopSessionAnswersItsOwnAccount(t *testing.T) {
+	const desktop = "claude-desktop"
+	cases := []struct {
+		name       string
+		entrypoint string
+		pct        int
+		age        time.Duration
+		args       []string
+		wantRC     int
+		wantOut    string
+		wantErr    string
+	}{
+		{"表示", desktop, 19, 20 * time.Minute, nil, rcOK, "[20分前に取得・アプリのアカウント]", ""},
+		{"hook (超過なし)", desktop, 19, 0, []string{"-check", "-cached"}, rcOK, "", ""},
+		{"hook (超過)", desktop, 81, 0, []string{"-check", "-cached"}, rcOver, "claude 5h 81% (15:00 にリセット。アプリのアカウント)\n", ""},
+		{"JSON", desktop, 19, 0, []string{"-json"}, rcOK, `"desktop": true`, ""},
+		{"値が古い", desktop, 19, 30 * time.Minute, []string{"-check"}, rcUnknown, "", "アプリのアカウントの枠が分からない"},
+		{"端末のセッションはアプリの値を読まない", "cli", 19, 0, []string{"-check"}, rcOver, "claude 5h 88% (13:00 にリセット)\n", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w, e, out, errb := newWorld(t)
+			w.envs[envEntrypoint] = c.entrypoint
+			seedCache(t, e, srcClaude, baseNow, win("5h", 88, 5*time.Hour, time.Hour))
+			writeDesktopLimits(t, e, c.pct, c.age)
+			rc := run(append([]string{"-source", "claude"}, c.args...), e)
+			if rc != c.wantRC {
+				t.Errorf("rc = %d, want %d", rc, c.wantRC)
+			}
+			if c.wantOut == "" && out.Len() != 0 || !strings.Contains(out.String(), c.wantOut) {
+				t.Errorf("out = %q, want %q", out.String(), c.wantOut)
+			}
+			if c.wantErr == "" && errb.Len() != 0 || !strings.Contains(errb.String(), c.wantErr) {
+				t.Errorf("stderr = %q, want %q", errb.String(), c.wantErr)
+			}
+			if w.fetched[srcClaude]+w.spawned[srcClaude] != 0 {
+				t.Errorf("端末のアカウントの枠を取りに行った: fetch %d / spawn %d", w.fetched[srcClaude], w.spawned[srcClaude])
+			}
+		})
 	}
 }

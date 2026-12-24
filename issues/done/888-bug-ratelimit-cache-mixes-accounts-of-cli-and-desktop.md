@@ -58,6 +58,10 @@ desktop の statusline の mod も、CLI と同じ `_claude/statusline-command.s
 
 ## 進捗
 
+- 2026-12-24 (commit「fix(ratelimit): アプリのセッションでは、そのアカウントの利用枠を出す」。ユーザー指示): desktop のファイルに読み手を足した。desktop のセッションの
+  `ratelimit` と警告が CLI のアカウントの枠 (88%) を出し続け、そのセッションの枠 (19%) と取り違えたため。書き手も、同じ窓の値を書き直すようにした
+  (desktop は rl_fresh にならず、窓の最初の値 1% のまま残っていた)。下の P3「CLI が desktop の環境を継承したまま起動する形」は、`claude -p` では印を引き継ぐと測れたので、
+  `CLAUDECODE` の在るものは desktop のファイルに書かないようにした。対話の `claude` では測っていない
 - 2026-10-23 (commit「fix(ratelimit): desktop の利用枠を CLI と別のファイルへ書く (issue 888)」。ユーザー指示 2026-10-23「書き出し先は分離したい」):
   - [x] desktop の mod は入力に `surface: "desktop"` を渡し、`write_rate_limits` は surface が desktop か `CLAUDE_CODE_ENTRYPOINT=claude-desktop` のとき
     `claude-rate-limits-desktop.json` に書く。読み手 (ratelimit・hook・glogx・pro-con) は `claude-rate-limits.json` だけを読むまま (CLI のアカウントだけ)。

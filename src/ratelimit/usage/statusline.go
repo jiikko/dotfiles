@@ -19,11 +19,13 @@ import (
 // このマシンの対話セッションが送信しない間は新しい値が来ない (pro-con の PG は statusline を走らせない)。observedAt は
 // 「誰かが新しい値を受け取った時刻」(書き手が値で新旧を比べ、新しいときだけ書く) なので、statuslineMaxAge のあいだ
 // 新しい値が来なければ予備 (サーバの値。PG や他のデバイスの消費も見える) へ落ちる。
-// 🚨 desktop (CLI と別のアカウントで動く) の statusline は claude-rate-limits-desktop.json へ書き、このファイルには書かない。
+// 🚨 desktop (CLI と別のアカウントで動く) の statusline は desktopFile へ書き、このファイルには書かない。desktopFile を読むのは、
+// desktop のセッションの中で起きた bin/ratelimit だけ (ReadDesktop)。
 // CLI どうしで別のアカウントのセッション (CLAUDE_CONFIG_DIR を変えた等) は同じファイルに書く。CLI は同じアカウントだけを使う前提
 // (pro-con の dispatcher/usage.go の 431 の注記と同じ)。CLI で別のアカウントを使うようになったら、ファイルを分ける。
 const (
 	statuslineFile = "claude-rate-limits.json"
+	desktopFile    = "claude-rate-limits-desktop.json"
 	// statuslineMaxAge: これより古い観測は使わず予備 (`claude -p /usage`) へ落ちる。予備は共有ゲートで 5 分に 1 回まで
 	// なので、落ちている間のサーバへの問い合わせは pro-con が元々していた頻度 (5 分ごと) に収まる。
 	statuslineMaxAge = 15 * time.Minute
@@ -42,21 +44,32 @@ type statuslineState struct {
 	SevenDay   *statuslineLimit `json:"seven_day"`
 }
 
-// readStatusline は statusline が書き出した利用枠を Snapshot にする。使えない (無い・壊れている・未来の時刻・
-// statuslineMaxAge より古い・使用率のある枠が 1 つも無い・使用率があるのにリセット時刻が無い) ときは nil。
-// 使用率の無い窓 (Claude Code はリセットを過ぎた窓を rate_limits から落とす) は 0% (Unused) として返す。
 func readStatusline(dir string, now time.Time) *Snapshot {
-	data, err := os.ReadFile(filepath.Join(dir, statuslineFile))
+	snap, _ := readLimits(filepath.Join(dir, statuslineFile), now, statuslineMaxAge)
+	return snap
+}
+
+// ReadDesktop は desktop のアカウントの利用枠と、その値を受け取った時刻を返す。maxAge 以内の使える値が無ければ nil。
+// 予備は無い: `claude -p /usage` は、desktop のセッションの中から起こしても CLI のアカウントの枠を答える。
+func ReadDesktop(dir string, now time.Time, maxAge time.Duration) (*Snapshot, time.Time) {
+	return readLimits(filepath.Join(dir, desktopFile), now, maxAge)
+}
+
+// readLimits は statusline が書き出した利用枠を、値を受け取った時刻と一緒に返す。使えない (無い・壊れている・未来の時刻・
+// maxAge より古い・使用率のある枠が 1 つも無い・使用率があるのにリセット時刻が無い) ときは nil。
+// 使用率の無い窓 (Claude Code はリセットを過ぎた窓を rate_limits から落とす) は 0% (Unused) として返す。
+func readLimits(path string, now time.Time, maxAge time.Duration) (*Snapshot, time.Time) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil, time.Time{}
 	}
 	var st statuslineState
 	if err := json.Unmarshal(data, &st); err != nil || st.ObservedAt <= 0 {
-		return nil
+		return nil, time.Time{}
 	}
 	observed := time.Unix(st.ObservedAt, 0)
-	if observed.After(now) || now.Sub(observed) >= statuslineMaxAge {
-		return nil
+	if observed.After(now) || now.Sub(observed) >= maxAge {
+		return nil, time.Time{}
 	}
 	snap := &Snapshot{Version: termsafe.PlainLine(st.Version)}
 	seen := false
@@ -72,7 +85,7 @@ func readStatusline(dir string, now time.Time) *Snapshot {
 			win.Unused = true
 		case w.l.ResetsAt == nil:
 			// 使用率はあるのにリセット時刻が無い: 想定していない形なので、推測で 0% にせず予備へ落とす
-			return nil
+			return nil, time.Time{}
 		case !time.Unix(*w.l.ResetsAt, 0).After(now):
 			// 観測の後にリセットを過ぎた: その後の消費は観測していないが、窓は空から始まっている
 			win.Percent, win.Unused = 0, true
@@ -83,7 +96,7 @@ func readStatusline(dir string, now time.Time) *Snapshot {
 		snap.Windows = append(snap.Windows, win)
 	}
 	if !seen {
-		return nil
+		return nil, time.Time{}
 	}
-	return snap
+	return snap, observed
 }

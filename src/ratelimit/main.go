@@ -14,6 +14,11 @@
 //	-cached   取得で待たない。キャッシュが古ければ裏で更新を起こし、手元の値で答える (hook 用)
 //	-json     枠を JSON で出す
 //
+// アプリ (Claude の desktop) のセッションの中で打つと、Claude の枠はそのセッションのアカウントのものを出し、「アプリのアカウント」と添える。
+// アプリは端末の claude と別のアカウントで動くことがあり、その枠はアプリの statusline が書いた値でしか分からない。30 分以内の値が無ければ
+// 判定不能 (rc 3) にし、端末のアカウントの値で代わりにしない。アプリのセッションの中から起こした claude -p の hook も、環境が同じなので
+// アプリの枠を答える (そのセッション自身は端末のアカウントで動く)。
+//
 // キャッシュは出所ごとに ~/.cache/glog/ratelimit-<source>.json。glogx の claude-usage.json とは
 // 分けている: あちらは「Claude 枠必須・codex 枠も揃っていること」を鮮度の契約にしているため、
 // 片方の出所だけを取るこのコマンドが書き込むと、その契約を壊すか、古い codex 枠を新しい時刻で
@@ -62,6 +67,9 @@ const (
 	// envRefreshing は裏の更新プロセスとその子 (claude -p /usage) に付ける印。`claude -p` の中でも
 	// UserPromptSubmit hook が走りうるので、印があるときは更新を起こさない (再帰の連鎖を止める)。
 	envRefreshing = "RATELIMIT_REFRESHING"
+	// アプリが起こしたセッションの環境に在る印。値は _claude/statusline-command.sh が書き先を分けるときに見るものと同じ
+	envEntrypoint     = "CLAUDE_CODE_ENTRYPOINT"
+	entrypointDesktop = "claude-desktop"
 )
 
 const (
@@ -105,6 +113,15 @@ type sourceResult struct {
 	windows   []usage.Window
 	fetchedAt time.Time
 	err       error // 取得に失敗した (古い値で答えている / 値が無い)
+	desktop   bool  // アプリのアカウントの枠
+}
+
+// accountNote は、どのアカウントの枠かを文に添える語。端末のアカウントには何も添えない。
+func (r sourceResult) accountNote(sep string) string {
+	if !r.desktop {
+		return ""
+	}
+	return sep + "アプリのアカウント"
 }
 
 func main() {
@@ -198,6 +215,9 @@ func parseSources(v string) ([]source, error) {
 
 // resolve はキャッシュを優先して 1 出所ぶんの枠を返す。
 func resolve(e env, s source, cached bool) sourceResult {
+	if s == srcClaude && e.getenv(envEntrypoint) == entrypointDesktop {
+		return resolveDesktop(e)
+	}
 	entry, ok := loadCache(cachePath(e.cacheDir, s))
 	if ok && entry.fresh(e.now) {
 		return sourceResult{src: s, windows: entry.Windows, fetchedAt: entry.FetchedAt}
@@ -219,6 +239,16 @@ func resolve(e env, s source, cached bool) sourceResult {
 		return sourceResult{src: s, windows: entry.Windows, fetchedAt: entry.FetchedAt, err: err}
 	}
 	return sourceResult{src: s, err: err}
+}
+
+// resolveDesktop はアプリのアカウントの Claude の枠を返す。出所ごとのキャッシュには端末のアカウントの枠が入っているので、読みも書きもしない。
+func resolveDesktop(e env) sourceResult {
+	snap, observed := usage.ReadDesktop(e.cacheDir, e.now, maxStale)
+	if snap == nil {
+		return sourceResult{src: srcClaude, desktop: true, err: errors.New(
+			"アプリのアカウントの枠が分からない (アプリのセッションが 30 分以内に書いた値が無い)。アプリの使用量の表示で見る")}
+	}
+	return sourceResult{src: srcClaude, desktop: true, windows: snap.Windows, fetchedAt: observed}
 }
 
 func fetchAndSave(e env, s source) (cacheEntry, error) {
@@ -399,8 +429,8 @@ func printCheck(e env, results []sourceResult, warn5h int) int {
 		}
 		for _, w := range over1 {
 			over = true
-			fmt.Fprintf(e.stdout, "%s %s %d%% (%s にリセット)\n",
-				r.src, w.Label, w.Percent, formatReset(w.ResetAt, e.now))
+			fmt.Fprintf(e.stdout, "%s %s %d%% (%s にリセット%s)\n",
+				r.src, w.Label, w.Percent, formatReset(w.ResetAt, e.now), r.accountNote("。"))
 		}
 	}
 	switch {
@@ -440,7 +470,7 @@ func printLine(e env, results []sourceResult) int {
 				line += " " + strings.Join(extra, " ")
 			}
 		}
-		fmt.Fprintf(e.stdout, "%-6s %s  [%s]\n", r.src, line, formatAge(e.now.Sub(r.fetchedAt)))
+		fmt.Fprintf(e.stdout, "%-6s %s  [%s%s]\n", r.src, line, formatAge(e.now.Sub(r.fetchedAt)), r.accountNote("・"))
 	}
 	return rc
 }
@@ -453,6 +483,7 @@ type jsonWindow struct {
 	WindowMins int64     `json:"windowMins,omitempty"`
 	Unused     bool      `json:"unused,omitempty"`
 	FetchedAt  time.Time `json:"fetchedAt"`
+	Desktop    bool      `json:"desktop,omitempty"` // アプリのアカウントの枠
 }
 
 func printJSON(e env, results []sourceResult) int {
@@ -475,7 +506,7 @@ func printJSON(e env, results []sourceResult) int {
 		for _, w := range r.windows {
 			out.Windows = append(out.Windows, jsonWindow{
 				Source: string(r.src), Label: w.Label, Percent: w.Percent, ResetAt: w.ResetAt,
-				WindowMins: w.WindowMins, Unused: w.Unused, FetchedAt: r.fetchedAt,
+				WindowMins: w.WindowMins, Unused: w.Unused, FetchedAt: r.fetchedAt, Desktop: r.desktop,
 			})
 		}
 	}

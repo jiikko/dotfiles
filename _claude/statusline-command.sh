@@ -235,12 +235,23 @@ rl_newer() {  # rl_newer <新 %> <新リセット> <旧 %> <旧リセット> →
 write_rate_limits() {
   [ -n "$five_pct$seven_pct" ] || return 0
   local dir="${XDG_CACHE_HOME:-$HOME/.cache}/glog" fr sr ver by me w5="null" w7="null"
-  local f old="" o5p="" o5r="" o7p="" o7r="" changed="" rl_fresh=""
-  # desktop (別のアカウントで動くことがある) の値は別のファイルへ書く。CLI の読み手 (src/ratelimit/usage/statusline.go・hook・pro-con) は
-  # claude-rate-limits.json だけを読むので、desktop のアカウントの値を CLI の枠と読まない。
+  local f p old="" o5p="" o5r="" o7p="" o7r="" changed="" rl_fresh=""
+  # desktop (別のアカウントで動くことがある) の値は別のファイルへ書く。CLI の読み手 (glogx・pro-con・CLI のセッションの bin/ratelimit) は
+  # claude-rate-limits.json だけを読むので、desktop のアカウントの値を CLI の枠と読まない。desktop のファイルは desktop のセッションの
+  # bin/ratelimit と mod の ratelimit-warn が読む。
   # 印は desktop の mod が渡す surface と、desktop が起こしたセッションの環境の両方で見る (どちらの経路で呼ばれても分ける)
   f="$dir/claude-rate-limits.json"
-  if [ "$surface" = desktop ] || [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-desktop ]; then f="$dir/claude-rate-limits-desktop.json"; fi
+  if [ "$surface" = desktop ] || [ "${CLAUDE_CODE_ENTRYPOINT:-}" = claude-desktop ]; then
+    # desktop のセッションの Bash から起こした claude は、desktop の印を環境から引き継いだまま CLI のアカウントで動く。その枠を desktop の
+    # ファイルに書かない。CLAUDECODE は Claude Code が Bash の子に付ける印で、desktop が起こしたセッション自身には無い (2.1.355 で実測)
+    [ -z "${CLAUDECODE:-}" ] || return 0
+    f="$dir/claude-rate-limits-desktop.json"
+    # desktop の mod は transcript のパスを渡さないので、セッション ID から探す (無いと rl_fresh にならず、次の窓が来るまで最初の値のまま残る)。
+    # $transcript には入れない: 下の advisor の表示が、描画のたびに長い transcript を読むようになる
+    case "$session_id" in ''|*[!0-9A-Za-z-]*) ;; *)
+      for p in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$session_id".jsonl; do [ "$p" -nt "$f" ] && rl_fresh=1; done ;;
+    esac
+  fi
   if [ -n "$transcript" ] && [ "$transcript" -nt "$f" ]; then rl_fresh=1; fi
   to_int "$five_reset"; fr=$REPLY
   to_int "$seven_reset"; sr=$REPLY

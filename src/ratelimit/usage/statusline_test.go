@@ -29,8 +29,8 @@ func runStatusline(t *testing.T, cache, input string) {
 	runStatuslineEnv(t, cache, input)
 }
 
-// runStatuslineEnv は extra を足した環境で書き手を走らせる。テストを起こした環境の CLAUDE_CODE_ENTRYPOINT は外す
-// (desktop の中で go test を回すと、CLI の書き手を見るテストが desktop のファイルへ書く)
+// runStatuslineEnv は extra を足した環境で書き手を走らせる。テストを起こした環境の CLAUDE_CODE_ENTRYPOINT と CLAUDECODE は外す
+// (Claude の中で go test を回すと、CLI の書き手を見るテストが desktop のファイルへ書いたり、desktop の書き手を見るテストが何も書かなかったりする)
 func runStatuslineEnv(t *testing.T, cache, input string, extra ...string) {
 	t.Helper()
 	script, err := filepath.Abs("../../../_claude/statusline-command.sh")
@@ -41,7 +41,7 @@ func runStatuslineEnv(t *testing.T, cache, input string, extra ...string) {
 	cmd.Stdin = strings.NewReader(input)
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "CLAUDE_CODE_ENTRYPOINT=") {
+		if !strings.HasPrefix(kv, "CLAUDE_CODE_ENTRYPOINT=") && !strings.HasPrefix(kv, "CLAUDECODE=") {
 			env = append(env, kv)
 		}
 	}
@@ -82,6 +82,50 @@ func TestStatuslineDesktopWritesSeparateFile(t *testing.T) {
 				t.Fatalf("desktop の値が desktop のファイルに無い: %v %s", err, b)
 			}
 		})
+	}
+}
+
+// desktop の mod は transcript のパスを渡さない。セッション ID の記録がファイルより新しければ、同じ窓でも今の値へ書き直す。
+// 記録の無いセッション・CLI のアカウントで動く子の claude (CLAUDECODE が在る) の値は採らない
+func TestStatuslineDesktopFollowsSessionTranscript(t *testing.T) {
+	reset := time.Now().Add(3 * time.Hour).Unix()
+	input := func(id string, pct int, reset int64) string {
+		return fmt.Sprintf(`{"cwd":"/tmp","surface":"desktop","session_id":%q,"rate_limits":{"five_hour":{"used_percentage":%d,"resets_at":%d}}}`, id, pct, reset)
+	}
+	config := t.TempDir()
+	project := filepath.Join(config, "projects", "-tmp")
+	if err := os.MkdirAll(project, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(freshTranscript(t), filepath.Join(project, "live-1.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	percent := func() int {
+		t.Helper()
+		snap, _ := ReadDesktop(filepath.Join(cache, "glog"), time.Now().Add(time.Second), time.Minute)
+		w, ok := snap.Find("5h")
+		if !ok {
+			t.Fatal("desktop のファイルに 5h が無い")
+		}
+		return w.Percent
+	}
+	env := "CLAUDE_CONFIG_DIR=" + config
+	for _, c := range []struct {
+		name  string
+		input string
+		extra []string
+		want  int
+	}{
+		{"最初の値", input("live-1", 1, reset), nil, 1},
+		{"やり取りのあったセッションの今の値", input("live-1", 19, reset), nil, 19},
+		{"記録の無いセッション", input("gone-1", 50, reset), nil, 19},
+		{"子の claude (次の窓に見える値でも)", input("live-1", 88, reset+3600), []string{"CLAUDECODE=1"}, 19},
+	} {
+		runStatuslineEnv(t, cache, c.input, append(c.extra, env)...)
+		if got := percent(); got != c.want {
+			t.Errorf("%s: 5h = %d%%, want %d%%", c.name, got, c.want)
+		}
 	}
 }
 

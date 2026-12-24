@@ -2,7 +2,8 @@
 //
 // 枠は 2 つの出所から読み、使える観測の新しい方で判定する (hooks/limit.ts):
 //   live: session.measure が運ぶ rateLimits (直近の応答ヘッダの値) を発火時刻つきで $.state に控える
-//   file: statusline が書く $XDG_CACHE_HOME/glog/claude-rate-limits.json (別 session の観測も見える)
+//   file: statusline が書く $XDG_CACHE_HOME/glog/claude-rate-limits.json (別 session の観測も見える)。desktop のセッションでは
+//         claude-rate-limits-desktop.json (desktop は CLI と別のアカウントで動くことがある)
 // 判定できたプロンプトでは、hook が同じ注入をしないよう印 (ENV_MARK = `<session_id>:<epoch ms>`) を打つ。
 // 印を永続の値にしないのは、mod が後で落ちた・classic.* が素通しになった・子の claude -p に継承された、のどれでも
 // fallback の hook まで黙らせないため (658 の codex 反証 P1)。判定できないときは印を打たず、hook に任せる。
@@ -20,8 +21,10 @@ async function readFile($: EngineInterface, nowMs: number): Promise<Reading | nu
   const home = await $.env.get('HOME')
   const base = xdg !== undefined && xdg !== '' ? xdg : home !== undefined && home !== '' ? `${home}/.cache` : undefined
   if (base === undefined) return null
+  // desktop のセッションの Bash から起こした claude -p は、印 (CLAUDE_CODE_ENTRYPOINT) を引き継いだまま CLI のアカウントで動く。CLAUDECODE が在るのはそちらだけ
+  const isDesktop = (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) === 'claude-desktop' && !(await $.env.get('CLAUDECODE'))
   try {
-    const text = await $.fs.read(`${base}/glog/claude-rate-limits.json`)
+    const text = await $.fs.read(`${base}/glog/claude-rate-limits${isDesktop ? '-desktop' : ''}.json`)
     return typeof text === 'string' ? parseFile(text, nowMs) : null
   } catch {
     return null // 無い・読めない = この出所は使えない
