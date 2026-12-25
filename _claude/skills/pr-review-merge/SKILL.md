@@ -23,16 +23,22 @@ PR のコードやスクリプトは、差分を最後まで読んでから実�
    - open でなければ、そのことを伝えて終わる
    - `baseRefName` を `<base>`、`headRefOid` を `<head>` として控える。以後の確認は全部この commit についてのもの
 2. PR にラベル「レビュー中」を付ける (ユーザー指示 2026-12-22)。ほかの作業より先に付け、レビューを始めたことを PR の一覧から見えるようにする
-   - 既に付いていたら、別のセッションがレビューしているか、前のレビューが外し忘れたもの。付いた日時を添えて、始めてよいかをユーザーに聞く
+   - 「レビュー中」が既に付いていたら (次の「レビュー後の修正待ち」も付いているときも)、別のセッションがレビューしているか、前のレビューが外し忘れたもの。付いた日時を添えて、始めてよいかをユーザーに聞く。よければ「レビュー後の修正待ち」を外して始める
      ```bash
      gh api --paginate repos/<owner>/<repo>/issues/<N>/events --jq '.[] | select(.event=="labeled" and .label.name=="レビュー中") | .created_at' | tail -1
      ```
-   - 付いていなければ付ける。1 行目は、repo にラベルが無いときだけ作る
+   - 「レビュー後の修正待ち」(6 で付ける) が付いていたら、前のレビューの指摘を作者が直すのを待っている PR。前のレビューのコメント (何度もレビューしていれば、いちばん新しいもの) を読み、その後に新しい commit か作者の返事があるかを見る。commit は、コメントに書いてあるものと今の `<head>` を比べる。書いていなければ直ったかが分からないので、あるものとして扱う
+     - どちらも無ければ、まだ直っていない。レビューを始めず、ラベルもそのままにして、そのことを伝えて終わる (複数の PR を頼まれているなら次へ進む)
+     - どちらかがあれば、ラベルを付け替えて始める。初めてのレビューと同じに 1 から進め、前の指摘が 1 つずつ直ったかも確かめる
+       ```bash
+       gh pr edit <N> -R <owner>/<repo> --add-label 'レビュー中' --remove-label 'レビュー後の修正待ち'
+       ```
+   - どちらのラベルも付いていなければ「レビュー中」を付ける。1 行目は、repo にラベルが無いときだけ作る
      ```bash
      gh label list -R <owner>/<repo> --limit 1000 --json name -q '.[].name' | grep -Fx 'レビュー中' || gh label create 'レビュー中' -R <owner>/<repo> --color FBCA04 --description 'Claude がレビューしている'
      gh pr edit <N> -R <owner>/<repo> --add-label 'レビュー中'
      ```
-   - 権限が無くて付けられなければ、そのことを報告に書いて続ける
+   - 権限が無くてラベルを変えられなければ、そのことを報告に書いて続ける (6 の付け替えと 8 も同じ)
 3. 手元の checkout を探す。無ければ clone せずにユーザーに聞く。cwd がその repo でなければ、repo の `CLAUDE.md`・`AGENTS.md`・`.claude/rules/` を先に Read する。下のコマンドの `origin` は PR の repo を指す remote のこと。URL を見て、違えば読み替える
 4. PR 用の worktree を作る。repo の規約が道具 (`bin/wt create --ref <head>` など) を定めていれば、最後の行の代わりにそれを使う。本体の checkout でブランチを切り替えない
    ```bash
@@ -124,7 +130,7 @@ git -C <worktree> switch --detach <head>
 
 PR の先端ではなく、**マージした後と同じ木**で確かめる。
 
-1. worktree で `git merge --no-edit origin/<base>` を打つ (手元だけ。push しない)。取り込んだ `origin/<base>` の sha を `<tested-base>` として控える。衝突したら `git merge --abort` し、内容を PR にコメントして止まる
+1. worktree で `git merge --no-edit origin/<base>` を打つ (手元だけ。push しない)。取り込んだ `origin/<base>` の sha を `<tested-base>` として控える。衝突したら `git merge --abort` し、内容を PR にコメントして止まる (ラベルは 6 のとおり付け替える)
 2. repo が定めるテストと lint を回す。変えた箇所のテストが**実際に走った件数**を出力で確かめる
    - CI の結果があれば読む。PR に check が付いていない repo もあるので、「失敗が無い」を「通った」と読まない。走っている途中なら終わるまで待つ
    - 落ちたら、同じものを `origin/<base>` でも回し、もとから落ちるのかを確かめる
@@ -158,7 +164,18 @@ fork からの PR (`isCrossRepository` が true) は push せず、コメント�
 送ったら `<head>` を新しい commit に替え、直した差分を読み直し、4 をやり直す。動くコードには触れないので 5 は不要。
 
 **コメントするとき**: `gh pr comment <N> -R <owner>/<repo> --body-file <file>`。ユーザーのアカウントで投稿されるので、冒頭に「Claude によるレビューです」と書く。
-中身は、止めた理由・再現の手順か根拠の `file:line`・どうなればマージできるか。PR は close しない。
+中身は、レビューした commit (`<head>`)・止めた理由・再現の手順か根拠の `file:line`・どうなればマージできるか。PR は close しない。
+
+**作者が直すのを待って止まるとき**: コメントを書いたら、続けて PR のラベルを「レビュー中」から「レビュー後の修正待ち」へ付け替える (ユーザー指示 2026-12-25)。1 行目は、repo にラベルが無いときだけ作る。
+
+```bash
+gh label list -R <owner>/<repo> --limit 1000 --json name -q '.[].name' | grep -Fx 'レビュー後の修正待ち' || gh label create 'レビュー後の修正待ち' -R <owner>/<repo> --color D93F0B --description 'レビューの指摘を作者が直すのを待っている'
+gh pr edit <N> -R <owner>/<repo> --add-label 'レビュー後の修正待ち' --remove-label 'レビュー中'
+```
+
+- 付け替えるのは、作者が直せばマージへ進める止まり方。4 の衝突・上の表の「直すのは作者」・fork からの PR で、こちらでは送れない直しをコメントに回したとき
+- 1 で止めた PR (問題が存在しない・直す価値が薄い) には付けない。待っている修正が無い
+- ユーザーの返事を待って止まるときも付けない。「レビュー中」のまま残す (8)
 
 ## 7. マージする
 
@@ -188,14 +205,14 @@ fork からの PR (`isCrossRepository` が true) は push せず、コメント�
 git -C <worktree> switch --detach <head>      # 4 の merge commit を外す
 git -C <checkout> worktree remove <worktree>  # 道具で作ったなら、その道具の remove。--force は付けない
 git -C <checkout> update-ref -d refs/review/<N>
-gh pr edit <N> -R <owner>/<repo> --remove-label 'レビュー中'   # 自分が付けたか、ユーザーに聞いて引き継いだときだけ。マージした PR からも外す
+gh pr edit <N> -R <owner>/<repo> --remove-label 'レビュー中'   # 自分が付けたか、ユーザーに聞いて引き継いだときだけ。マージした PR からも外す。6 で付け替えた PR では要らない
 ```
 
 汚れていて消せなければ、残っているものを見てから決める。消さなかったら、パスを報告に書く。
 
 ## 報告
 
-結論 (マージした / 止めた) を 1 行目に書き、続けて次を短く書く。
+結論 (マージした / 止めた) を 1 行目に書き、続けて次を短く書く。止めた PR は、誰の何を待っているか (作者の修正・ユーザーの返事・どちらでもない) と、付いているラベルも 1 行目に書く。
 
 - **問題**: 何を解決する PR で、存在することをどう確かめたか
 - **確かめたこと**: レビュー・テスト (件数)・動作の確認で見た値
