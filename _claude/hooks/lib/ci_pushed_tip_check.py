@@ -360,7 +360,7 @@ def main():
         out["decision"] = "block"
         out["reason"] = (
             "このセッションが push した先端の commit で CI が赤い (Stop hook ci-pushed-tip-check)。\n" + "\n".join(blocks) + "\n"
-            "完了の報告にこの赤を書く。原因は `ci-log <run の ID>` で読む (runner が割り当てられなかった等の基盤の失敗もある)。"
+            "完了の報告にこの赤を書く。原因は `ci-log <run の ID>` で読む。GitHub の runner が付かずに始まらなかっただけなら、`ci-log -r <run の ID>` で起動し直して待つ。"
             "自分の変更が原因なら直すかをユーザーに聞く。同じ run ではもう止めない。"
         )
     if out:

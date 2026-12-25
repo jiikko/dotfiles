@@ -6,11 +6,16 @@
 - 引数なしの `ci-log` は **HEAD コミットに紐づく全 run のうち失敗したものすべて**の失敗ログを出す。1 回の push で複数 workflow (Lint / Bench / Tests / src_* 等) が同時に落ちても取りこぼさない
 - **赤の原因が自分の変更なら、`make test` の選び方でも選ばない検査かを `scripts/ci_scope_miss.py [<commit>]` で見る** (rc=3 = 漏れ候補、rc=1 = 混在か不明。選ばない commit の差が原因なら選び方に足す。`--help`)
 - 主なオプション: `ci-log <run-id>` = 指定 run の失敗ログ / `ci-log -a <run-id>` = 全 job ログ (成功含む) / `ci-log -l` = run 一覧
+- **GitHub の runner が付かずに始まらなかった job だけの赤は、`ci-log -r [<run-id>…]` で起動し直して待つ** (ID を省くと、HEAD から辿れる commit でまだ緑になっていない workflow を全部見る。走り直している途中の run も待つ。
+  また付かないと分かるまでに 1 回で 15 分〜2 時間かかるので、背景で打つ)。`ci-log <run-id>` がその形かを言う。中身の失敗ではないので、直すものは無い
+  - 🚨 **そのために `gh run rerun` を手で打たない**。同じブランチに後の push の run があるときに起動し直すと、走っているその run が取り消される。`-r` は後の run が無いことを確かめてから起動し直す。
+    手で打つのは、取り消されたまま残った run を `-r` が案内したときだけ (なぜ取り消されたかは機械では分からないので、`-r` は起動し直さない。結論が要るなら、案内に出る `gh run rerun <run-id>` をそのまま打つ)
 - **CI の完了を待つときは `ci-log -w <workflow> [<commit>]` で run を名指しして待つ** (その commit の run を headSha で照合して引き、終わるまで待って結論で rc を返す。commit を省くと HEAD)。
   **並行して push する人がいるなら `-f` を付ける** (`ci-log -w -f <workflow> [<commit>]`)。後の push に取り消されたとき (rc=7)、その commit を含む後の run へ移って待つ。
   手で run を探し直さない。移った先の赤は、間に入った他の commit が原因のこともある (issue 1208)。
-  rc は 0 = success / 3 = それ以外の結論 / 7 = cancelled / 4 = run が現れない (paths filter で起動しない) / 5 = GitHub に無い (push していない) commit / 6 = 期限切れ / 1 = gh の失敗が続いて判定できない。
-  `gh run watch` で待たない: jobs の API を読むので、その API の一時的な 502 で途中で抜ける (retro 1155: 1 本の run の待ちで 4 回)。`-w` は jobs を読まず、gh の失敗を間隔を空けて読み直す。
+  runner が付かずに始まらなかった job だけで赤くなった run は、`-w` が自分で起動し直して待ち続ける (条件は `-r` と同じ)。
+  rc は 0 = success / 3 = それ以外の結論 / 7 = この run からは結論が出ない (取り消された・runner が付かないうちに後の run ができた) / 4 = run が現れない (paths filter で起動しない) / 5 = GitHub に無い (push していない) commit / 6 = 上限まで待っても結論が出ない (時間切れなら打ち直すと続きから待つ・起動し直す回数の上限) / 1 = gh の失敗が続いて判定できない。
+  `gh run watch` で待たない: jobs の API を読むので、その API の一時的な 502 で途中で抜ける (retro 1155: 1 本の run の待ちで 4 回)。`-w` が jobs を読むのは赤くなったときだけで、gh の失敗は間隔を空けて読み直す。
   `gh run list --limit 1` のように「最新」で選ぶと、別の commit の run を拾うことがある (2026-10-02 に 2026-09-04 の run の success を拾いかけた。issue 634)。
   run の ID だけが要るなら `ci-log -i <workflow> [<commit>]` (rc=4 は「run がまだ無い」、rc=5 は GitHub に無い commit)。
   **複数の commit をまとめて push したら、名指すのは push した範囲の先端の commit**。push の run は先端でしか走らないので、途中の commit を渡すと rc=4 が続き、再試行を使い切る (retro 1118)

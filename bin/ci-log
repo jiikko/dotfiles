@@ -2,16 +2,28 @@
 
 # GitHub Actions の失敗 job ログを一発で見るラッパー。
 # 手動だと gh run list で run を探し → 失敗 job の id を拾い → gh run view --log-failed
-# の多段になるのを畳む。引数なしなら現在のブランチの直近 run を対象にする。
+# の多段になるのを畳む。引数なしなら HEAD の commit の run を対象にする。
 #
 # 使い方:
 #   ci-log            HEAD コミットの失敗 run すべての失敗 job ログ (1 push で複数 workflow が
 #                     落ちても取りこぼさない)。HEAD が緑のときは、**HEAD から辿れる commit で
 #                     まだ緑になっていない workflow** も併せて報告する (paths filter 付きの
-#                     workflow は HEAD で起動しないので、1 つ前の赤が緑に隠れる)
-#   ci-log <run-id>   指定 run の失敗 job のログ
+#                     workflow は HEAD で起動しないので、1 つ前の赤が緑に隠れる。赤の後に始まって、まだ走っている run も
+#                     そう分かる形で出す。直近 200 本の run から探す。run が 1 本も返らなければ、赤は無いと言わずに rc=1)
+#   ci-log <run-id>   指定 run の失敗 job のログ。ログが無ければ、その理由 (runner が付かずに始まらなかったなど) を出す
 #   ci-log -a         対象 run の全 job ログ (成功も含む。run-id 指定時のみ意味を持つ)
 #   ci-log -l         直近の run 一覧を出すだけ (対象 id を選ぶ用)
+#   ci-log -r [<run-id>…]
+#                     GitHub の runner が付かずに始まらなかった job だけで赤い run を起動し直し、結末が出るまで待つ (また付かなければ、また起動し直す)。
+#                     ID を渡さなければ、HEAD から辿れる commit でまだ赤い workflow を全部見る (直近 200 本の run から探す。
+#                     赤の後に始まって、まだ走っている run があれば、その run の結末を待つ)。
+#                     また付かないと分かるまでに、1 回で 15 分〜2 時間かかる。
+#                     中身で落ちた run と、同じブランチに後の run がある run は起動し直さない (条件と限界は scripts/ci_rerun_no_runner.py --help)。
+#                     run ごとの結末を stdout に出す。
+#                     rc=0: 赤い run が残っていない / rc=3: runner とは別の理由で赤い run がある (中身の失敗・workflow のファイルの誤りなど)
+#                     rc=7: 後の run がある・取り消された run がある
+#                     rc=6: CI_LOG_RERUN_MAX 回起動しても付かない・CI_LOG_WAIT_TIMEOUT 秒待っても結末が出ない (打ち直せば続きから待つ)
+#                     rc=1: gh の失敗か、run の一覧が空で判定できない / rc=2: 引数・環境変数の誤り
 #   ci-log -i <workflow> [<commit>]
 #                     その commit (省くと HEAD) の、その workflow の run の ID だけを stdout に出す。完了を待つなら -w を使う。
 #                     ID を受けるときは `id=$(ci-log -i Tests); rc=$?` の形で rc を受ける (コマンドの引数の中で展開すると rc が捨てられ、
@@ -23,25 +35,32 @@
 #   ci-log -w <workflow> [<commit>]
 #                     その commit (省くと HEAD) の、その workflow の run が終わるまで待ち、結論を stdout に 1 語で出す。
 #                     CI の完了を待つときはこれを使う (gh run watch は jobs の API の一時的な 502 で途中で抜ける)。
-#                     run の ID は -i と同じ照合で引き、状態は jobs を読まない `gh run view --json status,conclusion` で読む。
+#                     run の ID は -i と同じ照合で引き、状態は jobs を読まない `gh run view --json status,conclusion,attempt` で読む。
+#                     GitHub の runner が付かずに始まらなかった job だけで赤くなったら、起動し直して待ち続ける (条件は -r と同じ。
+#                     CI_LOG_RERUN_MAX=0 なら起動し直さない)。
 #                     gh の失敗 (5xx・ネットワーク・1 回の呼び出しの時間切れ) は間隔を空けて読み直し、続けて上限を超えたら判定不能で抜ける。
 #                     途中の状態の変化は stderr に出す。
-#                     rc=0: success / rc=3: success 以外の結論 (failure・timed_out など。ログは `ci-log <run-id>`)
-#                     rc=7: cancelled (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)
+#                     rc=0: success / rc=3: success 以外の結論 (failure・timed_out など。赤の理由を GitHub に聞けないままのときも。
+#                           ログは `ci-log <run-id>`)
+#                     rc=7: この run からは結論が出ない。cancelled (後の push の run に取り消されたことが多い) か、runner が付かないうちに後の run ができた。
+#                           その後の commit の run を見る。-f を付けると移って待つ
 #                     rc=4: 待っても run が現れない (paths filter で起動しない。issues/ だけの commit では Tests / Lint は起動しない)
-#                     rc=5: その commit が GitHub に無い / rc=6: 期限までに run が終わらない
+#                     rc=5: その commit が GitHub に無い
+#                     rc=6: CI_LOG_WAIT_TIMEOUT 秒待っても run が終わらない (打ち直せば続きから待つ) /
+#                           CI_LOG_RERUN_MAX 回起動しても runner が付かない (このときだけ stdout に failure を出す)
 #                     rc=1: gh の失敗が続いて判定できない (run の ID を引けないまま期限が来て、直前の読み取りが gh の失敗だったときも。
 #                           rc=4 にはしない) / workflow が見つからない (読み直さずに抜ける) / 結論を読む前にスクリプトが落ちた / rc=2: 引数・環境変数の誤り
 #   ci-log -w -f <workflow> [<commit>]
-#                     -w と同じ。ただし run が取り消されたら、その commit を含む後の run へ移って待ち続ける (並行して push する人がいるときに使う)。
+#                     -w と同じ。ただし rc=7 で終わる代わりに、その commit を含む後の run へ移って待ち続ける (並行して push する人がいるときに使う)。
 #                     移る先は、同じブランチ・同じ event の、取り消されていない run のうち、いちばん古いもの (他の人の commit が混ざる量を抑える)。
 #                     rc は移った先の run の結論。移った先の commit は stderr に出す。赤 (rc=3) は、間に入った他の commit が原因のこともある。
 #                     rc=7: 移る先が CI_LOG_WAIT_APPEAR 秒のうちに見つからない (全体の上限も同時に過ぎていたときを含む)
-#                     rc=6: 全体の上限 (CI_LOG_WAIT_TIMEOUT。移っても数え直さない) が来た。移る先を探している間も含む
-#   -w (-f の有無に関わらず) の環境変数
+#                     rc=6: 全体の上限 (CI_LOG_WAIT_TIMEOUT。移っても数え直さず、起動し直したら数え直す) が来た。移る先を探している間も含む
+#   -w (-f の有無に関わらず) と -r の環境変数
 #                     (秒・回数。どれも 9 桁までの整数): CI_LOG_WAIT_INTERVAL (読む間隔。指定しなければ 30) /
-#                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。3600) / CI_LOG_WAIT_APPEAR (run が現れるまで待つ上限。300) /
-#                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60)
+#                     CI_LOG_WAIT_TIMEOUT (run が終わるまで待つ上限。起動し直したら数え直す。ほかの人が起動し直したときも。7200) / CI_LOG_WAIT_APPEAR (-w だけ。run が現れるまで待つ上限。300) /
+#                     CI_LOG_WAIT_GH_RETRIES (gh が続けて失敗してよい回数。5) / CI_LOG_WAIT_GH_TIMEOUT (gh の 1 回の呼び出しの上限。60) /
+#                     CI_LOG_RERUN_MAX (同じ run を起動してよい回数。最初の 1 回も数える。10)
 
 set -euo pipefail
 unset CDPATH
@@ -53,23 +72,35 @@ list_only=false
 run_id=""
 id_mode=false
 wait_mode=false
+rerun_mode=false
 follow=false
 id_args=()
 for arg in "$@"; do
   case "$arg" in -f|--follow) follow=true; continue ;; esac
-  if $id_mode || $wait_mode; then id_args+=("$arg"); continue; fi
+  if $id_mode || $wait_mode || $rerun_mode; then id_args+=("$arg"); continue; fi
   case "$arg" in
     -a|--all) all=true ;;
     -l|--list) list_only=true ;;
     -i|--id) id_mode=true ;;
     -w|--wait) wait_mode=true ;;
+    -r|--rerun) rerun_mode=true ;;
     -h|--help) awk 'NR >= 3 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
     -*) echo "不明なオプション: $arg" >&2; exit 2 ;;
-    *) run_id="$arg" ;;
+    *) [ -z "$run_id" ] || { echo "run の ID は 1 つだけ渡す (いくつも待つなら ci-log -r <run-id>…)" >&2; exit 2; }
+       run_id="$arg" ;;
   esac
 done
+if $rerun_mode; then
+  if $all || $list_only; then echo "-r は -a・-l と一緒に使えない: ci-log -r [<run-id>…]" >&2; exit 2; fi
+  [ -z "$run_id" ] || id_args+=("$run_id")   # ID を先に書いた形 (ci-log <run-id> -r)
+  case " ${id_args[*]-}" in *" -"*) echo "-r に渡せるのは run の ID だけ: ci-log -r [<run-id>…]" >&2; exit 2 ;; esac
+fi
 
 if $follow && ! $wait_mode; then echo "-f は -w と一緒に使う: ci-log -w -f <workflow の名前> [<commit>]" >&2; exit 2; fi
+
+self="$(readlink -f "$0")" && [ -n "$self" ] || { echo "自分の実体を解決できない: $0" >&2; exit 1; }
+root="$(cd "$(dirname "$self")/.." && pwd -P)"
+no_runner="$root/scripts/ci_rerun_no_runner.py"   # 赤の理由の判定と起動し直し
 
 gh_failed_msg() {
   echo "gh run list に失敗しました (認証切れ・ネットワーク断なら \`gh auth status\` で確かめる。-i / -w なら workflow の名前の誤りもある)。CI の状態は分かりません" >&2
@@ -140,7 +171,7 @@ resolve_id() {
   return 0
 }
 
-# resolve_next <workflow> <完全な SHA> <取り消された run の ID>: その commit を含む後の run の ID を RID に、commit を RID_SHA に入れる。
+# resolve_next <workflow> <完全な SHA> <結論の出ない run の ID>: その commit を含む後の run の ID を RID に、commit を RID_SHA に入れる。
 # rc 0 = 見つかった / 4 = まだ無い / 1 = gh の失敗 (理由は stderr に出してある)
 # 含まないと分かった run は next_skip に覚え、読み直すたびに聞き直さない (force push の後は、含まない run ばかりが並ぶ)
 next_skip=" "
@@ -161,7 +192,7 @@ resolve_next() {
     case "$next_skip" in *" $rid "*) continue ;; esac
     # 期限は 1 本聞くごとに見る (含まない run が多いと、全部聞き終えるまでに期限を大きく過ぎる)
     if $asked && { [ $((SECONDS - appear_start)) -ge "$wait_appear" ] || [ $((SECONDS - start)) -ge "$wait_timeout" ]; }; then
-      echo "取り消された run $old の後の run を、期限までに全部は確かめられなかった (run $rid から後ろは見ていない)" >&2
+      echo "run $old の後の run を、期限までに全部は確かめられなかった (run $rid から後ろは見ていない)" >&2
       return 4
     fi
     asked=true
@@ -174,7 +205,7 @@ resolve_next() {
       *) echo "gh api compare の答えを読めない (run ${rid}。status=${rel:-空})" >&2; return 1 ;;
     esac
   done <<< "$(sort -n <<< "$rows")"   # 一覧は新しい順に返る。古い方から見る
-  echo "取り消された run $old の後に、commit $(git rev-parse --short "$sha") を含む「${wf}」の run がまだありません" >&2
+  echo "run $old の後に、commit $(git rev-parse --short "$sha") を含む「${wf}」の run がまだありません" >&2
   return 4
 }
 
@@ -199,8 +230,6 @@ fi
 
 # -w: run が終わるまで待ち、結論で rc を返す
 if $wait_mode; then
-  self="$(readlink -f "$0")" && [ -n "$self" ] || { echo "自分の実体を解決できない: $0" >&2; exit 1; }
-  root="$(cd "$(dirname "$self")/.." && pwd -P)"
   # shellcheck source=bin/lib/uint.sh
   . "$root/bin/lib/uint.sh" || { echo "$root/bin/lib/uint.sh を読めない" >&2; exit 1; }
   wait_num() {  # $1=環境変数の名前 $2=指定しないときの値 → 値を stdout に出す。誤りなら rc=2 で抜ける
@@ -210,9 +239,10 @@ if $wait_mode; then
     printf '%s\n' "$v"
   }
   wait_interval="$(wait_num CI_LOG_WAIT_INTERVAL 30)" || exit 2
-  wait_timeout="$(wait_num CI_LOG_WAIT_TIMEOUT 3600)" || exit 2
+  wait_timeout="$(wait_num CI_LOG_WAIT_TIMEOUT 7200)" || exit 2
   wait_appear="$(wait_num CI_LOG_WAIT_APPEAR 300)" || exit 2
   wait_retries="$(wait_num CI_LOG_WAIT_GH_RETRIES 5)" || exit 2
+  wait_num CI_LOG_RERUN_MAX 0 > /dev/null || exit 2   # 使うのは $no_runner。待った後に誤りが分かる形にしない
   wait_gh_timeout="$(wait_num CI_LOG_WAIT_GH_TIMEOUT 60)" || exit 2
   [ "$wait_gh_timeout" -gt 0 ] || { echo "CI_LOG_WAIT_GH_TIMEOUT は 1 以上で指定する" >&2; exit 2; }
   # shellcheck source=bin/lib/runtimeout.sh
@@ -225,6 +255,7 @@ if $wait_mode; then
   errf="$(mktemp)" || { echo "mktemp に失敗" >&2; exit 1; }
   # 🚨 rc=0 は success と読めたときだけにする。bash 3.2 は set -e と EXIT trap があると、set -u で死んでも rc=0 で終わる (trap の中の $? も 0。理由は errf に残る)
   concluded=false
+  # shellcheck disable=SC2329  # EXIT trap から呼ばれる
   finish_wait() {
     local rc=$?
     if [ "$rc" -eq 0 ] && ! $concluded; then
@@ -238,8 +269,14 @@ if $wait_mode; then
   trap finish_wait EXIT
   start=$SECONDS
   gh_fails=0
+  # new_round <回>: 結論を読んでよい起動の回 (want_attempt) を進める。起動し直した直後は、前の回の結論がまだ返ることがある。
+  # 前の回 (-f で移ったら前の run) の赤 (red。理由をまだ聞けていないもの) と、その理由を続けて聞けなかった回数 (heal_fails) は持ち越さない
+  new_round() { want_attempt="$1"; red=""; heal_fails=0; }
+  new_round 0
   rid=""
-  cancelled_rid=""         # -f で、最後に取り消された run。空でなければ、その後の run を探している
+  left_rid=""              # -f で、結論が出ないので離れた run。空でなければ、その後の run を探している
+  left_concl=""
+  left_why=""
   appear_start=$SECONDS    # run が現れるのを待ち始めた時刻 (-f で移るたびに数え直す)
   last=""
   told_absent=false
@@ -249,6 +286,7 @@ if $wait_mode; then
     gh_fails=$((gh_fails + 1))
     echo "ci-log: ⚠ gh の失敗 ($gh_fails 回続けて。上限 $wait_retries 回): ${1:-理由が出ていない}" >&2
     if [ "$gh_fails" -gt "$wait_retries" ]; then
+      [ -z "$red" ] || red_end "$red"
       echo "ci-log: gh の失敗が続いたので待つのをやめる。run の結論は分からない (緑とは読まない)${rid:+。run $rid}" >&2
       exit 1
     fi
@@ -259,25 +297,43 @@ if $wait_mode; then
       echo "ci-log: $1 秒の期限が来たとき、commit ${short} の「${wf}」の run の ID を引く直前の読み取りが gh の失敗だった。run があるかは分からない (緑とは読まない)" >&2
       exit 1
     fi
-    if [ -n "$cancelled_rid" ]; then
-      echo cancelled
-      echo "ci-log: run $cancelled_rid は取り消された。$1 秒待っても、commit ${short} を含む後の「${wf}」の run を見つけられなかった" >&2
+    if [ -n "$left_rid" ]; then
+      echo "$left_concl"
+      echo "ci-log: run $left_rid: ${left_why}。$1 秒待っても、commit ${short} を含む後の「${wf}」の run を見つけられなかった" >&2
       exit 7
     fi
     echo "ci-log: $1 秒待っても commit ${short} の「${wf}」の run が現れない (paths filter で起動しない workflow かもしれない)" >&2
     exit 4
   }
+  # leave_run <結論> <理由>: run $rid からは結論が出ない。-f なら後の run を探し始め、無ければ rc=7 で抜ける
+  leave_run() {
+    if ! $follow; then
+      echo "$1"
+      echo "ci-log: run $rid: $2。その後の commit の run を見る (-f を付けると移って待つ)" >&2
+      exit 7
+    fi
+    echo "ci-log: run $rid: $2。commit $short を含む後の run を探す" >&2
+    left_rid="$rid"; left_concl="$1"; left_why="$2"
+    rid=""; last=""; told_absent=false; new_round 0
+    appear_start=$SECONDS
+  }
+  # red_end <結論>: 赤い run $rid の結論を返して終わる
+  red_end() {
+    echo "$1"
+    echo "ci-log: run ${rid} の結論は ${1}。失敗ログは ci-log $rid" >&2
+    exit 3
+  }
   while :; do
     if [ -z "$rid" ]; then
       rc=0
-      if [ -n "$cancelled_rid" ]; then
-        resolve_next "$wf" "$sha" "$cancelled_rid" 2>"$errf" || rc=$?
+      if [ -n "$left_rid" ]; then
+        resolve_next "$wf" "$sha" "$left_rid" 2>"$errf" || rc=$?
       else
         resolve_id "$wf" "$sha" 2>"$errf" || rc=$?
       fi
       case "$rc" in
         0) rid="$RID"; gh_fails=0; id_failed=false; cat "$errf" >&2
-           if [ -n "$cancelled_rid" ]; then
+           if [ -n "$left_rid" ]; then
              echo "ci-log: run $rid へ移る ($wf / ${RID_SHA:0:9}。commit $short を含む)" >&2
            else
              echo "ci-log: run $rid を待つ ($wf / $short)" >&2
@@ -300,41 +356,51 @@ if $wait_mode; then
     fi
     if [ -n "$rid" ]; then
       out=""
-      if out="$(gh_call run view "$rid" --json status,conclusion --jq '"\(.status)\t\(.conclusion)"' 2>"$errf")"; then
+      if out="$(gh_call run view "$rid" --json status,conclusion,attempt --jq '"\(.status)\t\(.conclusion)\t\(.attempt)"' 2>"$errf")"; then
         status="${out%%$'\t'*}"
         concl=""
-        case "$out" in *$'\t'*) concl="${out#*$'\t'}" ;; esac
-        if [ "$status" != "$last" ]; then
-          echo "ci-log: run $rid: $status" >&2
-          last="$status"
-        fi
-        if [ -z "$status" ] || { [ "$status" = "completed" ] && [ -z "$concl" ]; }; then
+        attempt=""
+        case "$out" in *$'\t'*$'\t'*) concl="${out#*$'\t'}"; attempt="${concl#*$'\t'}"; concl="${concl%%$'\t'*}" ;; esac
+        if [ -z "$status" ] || ! uint_ok "$attempt" 9 || { [ "$status" = "completed" ] && [ -z "$concl" ]; }; then
           # 読めた回として失敗の回数を 0 に戻さない (戻すと、状態か結論が空のまま返り続ける run を上限まで数えられず、期限まで回り続ける)
-          note_gh_fail "run $rid の状態が読めない (status=${status:-空} conclusion=${concl:-空})"
+          note_gh_fail "run $rid の状態が読めない (status=${status:-空} conclusion=${concl:-空} attempt=${attempt:-空})"
+        elif [ "$attempt" -lt "$want_attempt" ]; then
+          gh_fails=0
         else
           gh_fails=0
+          if [ "$attempt" -gt "$want_attempt" ]; then
+            [ "$want_attempt" -eq 0 ] || start=$SECONDS   # ほかの人が起動し直したときも、上限を数え直す
+            new_round "$attempt"
+          fi
+          if [ "$status" != "$last" ]; then
+            echo "ci-log: run $rid: $status" >&2
+            last="$status"
+          fi
+          # 終わったと読んだ回が、走っている途中に戻って見えるのは、GitHub が古い記録を返したとき。red は消さない
           if [ "$status" = "completed" ]; then
             case "$concl" in
               success) concluded=true; echo success; exit 0 ;;
               cancelled)
-                if $follow; then
-                  echo "ci-log: run $rid は取り消された。commit $short を含む後の run を探す" >&2
-                  cancelled_rid="$rid"
-                  rid=""
-                  last=""
-                  told_absent=false
-                  appear_start=$SECONDS
-                  # すぐに 1 回探す。全体の上限を過ぎていたら、下の期限の判定へ進む
-                  [ $((SECONDS - start)) -ge "$wait_timeout" ] || continue
-                else
-                  echo cancelled
-                  echo "ci-log: run $rid は取り消された (後の push の run に取り消されたことが多い。その後の commit の run を見る。-f を付けると移って待つ)" >&2
-                  exit 7
-                fi ;;
+                leave_run cancelled "取り消された (後の push の run に取り消されたことが多い)"
+                # すぐに 1 回探す。全体の上限を過ぎていたら、下の期限の判定へ進む
+                [ $((SECONDS - start)) -ge "$wait_timeout" ] || continue ;;
               *)
-                echo "$concl"
-                echo "ci-log: run ${rid} の結論は ${concl}。失敗ログは ci-log $rid" >&2
-                exit 3 ;;
+                red="$concl"
+                heal_rc=0
+                next_attempt="$("$no_runner" --once "$rid" "$attempt")" || heal_rc=$?
+                case "$heal_rc" in
+                  0) heal_fails=0
+                     # 上限を数え直さないと、付くまでに何度か起動し直した run の結論を読む前に時間が切れる (1 回に 2 時間近くかかることがある)
+                     [ "$next_attempt" -le "$attempt" ] || { start=$SECONDS; new_round "$next_attempt"; }
+                     last="$next_attempt 回目を待っている" ;;
+                  6) echo "$concl"; exit 6 ;;   # 理由は $no_runner が出した
+                  7) leave_run "$concl" "runner が付かずに始まらず、後の run がある"
+                     [ $((SECONDS - start)) -ge "$wait_timeout" ] || continue ;;
+                  1) # 理由を聞けない間は、赤と決めずに次の回で聞き直す。聞けないまま回数か時間の上限を超えたら、理由の分からない赤として返す
+                     heal_fails=$((heal_fails + 1))
+                     [ "$heal_fails" -le "$wait_retries" ] || red_end "$concl" ;;
+                  *) red_end "$concl" ;;
+                esac ;;
             esac
           fi
         fi
@@ -345,16 +411,107 @@ if $wait_mode; then
     fi
     # 全体の期限は run の ID を引けたかに関わらず毎回見る (ID を引く段の判定に穴があっても、待ちが終わらない形にしない)
     if [ $((SECONDS - start)) -ge "$wait_timeout" ]; then
-      if [ -z "$rid" ] && [ -n "$cancelled_rid" ] && ! $id_failed; then
-        echo "ci-log: 全体の上限 ${wait_timeout} 秒が来た。run $cancelled_rid は取り消され、commit ${short} を含む後の「${wf}」の run を見つける前だった" >&2
+      if [ -z "$rid" ] && [ -n "$left_rid" ] && ! $id_failed; then
+        echo "ci-log: 全体の上限 ${wait_timeout} 秒が来た。run $left_rid: ${left_why}。commit ${short} を含む後の「${wf}」の run を見つける前だった" >&2
         exit 6
       fi
       [ -n "$rid" ] || give_up_without_id "$wait_timeout"
-      echo "ci-log: ${wait_timeout} 秒待っても run ${rid} が終わらない (最後の状態: ${last:-不明})" >&2
+      [ -z "$red" ] || red_end "$red"
+      echo "ci-log: ${wait_timeout} 秒待っても run ${rid} が終わらない (最後の状態: ${last:-不明})。同じコマンドを打ち直すと、続きから待つ" >&2
       exit 6
     fi
     sleep "$wait_interval"
   done
+fi
+
+# show_failed <run の ID>: 失敗した job のログを出す。1 つも取れなければ、その理由を出す
+# 🚨 `gh ... | grep -q .` で有無を見てから本体をもう一度叩く形にしないこと。grep -q が
+# 最初の 1 行で抜けると gh が SIGPIPE で死に、pipefail で rc=141 になるため、失敗ログが
+# 実在しても「無い」と読む。gh を 2 回叩く副作用も付く。1 回だけ取って中身で判定する。
+show_failed() {
+  local log rc=0
+  # gh が失敗するのは、走っている run・無い run のほかに、ログの無い job に当たったとき (それまでに取れたログは出ている) と、
+  # job を作る前に落ちた run のとき。どれも gh が理由を stderr に出す
+  log="$(gh run view "$1" --log-failed)" || rc=$?
+  if [ -z "$log" ]; then
+    "$no_runner" --explain "$1" >&2 || return 1   # ログが在るはずの job のログを取れていないか、理由も聞けない
+    return 0
+  fi
+  printf '%s\n' "$log"
+  return "$rc"
+}
+
+# need_head: head_sha に HEAD の commit を入れる。repo の外なら rc=1 で抜ける
+need_head() {
+  head_sha=$(git rev-parse HEAD 2>/dev/null || echo "")
+  [ -n "$head_sha" ] || { echo "git リポジトリではありません" >&2; exit 1; }
+}
+
+# is_red <結論>: 赤い結論か。取り消された run と飛ばされた run は、何も確かめていないので赤にも緑にも数えない
+is_red() { case "$1" in success|skipped|neutral|cancelled) return 1 ;; esac; }
+
+# first_with <run> <run の並び>: run (「workflow@ID@SHA」) の並びを頭から見て、<run> と同じ workflow で、<run> の commit を含むものを 1 本出す。無ければ rc=1
+first_with() {
+  local later
+  for later in $2; do
+    [ "${later%%@*}" = "${1%%@*}" ] || continue
+    if git merge-base --is-ancestor "${1##*@}" "${later##*@}"; then printf '%s\n' "$later"; return 0; fi
+  done
+  return 1
+}
+
+# red_runs: HEAD から辿れる commit での赤のうち、まだ緑になっていないものを「ID<TAB>SHA<TAB>状態<TAB>名前」で新しい順に出す
+# (名前は workflow の名前。対象ごとに見る run では run の名前)。
+# 赤が直ったかどうかは、同じ workflow の、赤の commit を含む commit での後の run だけで決める (赤を含まない PR の先端が緑でも、取り込んだ後の赤は残っている)。
+# 後の run が緑なら出さない。後の run も赤なら、後のほうだけを出す。後の run がまだ走っていれば、赤の代わりにその run を状態 running で出す
+# (起動し直した run は、結論が出るまで前の回の赤が一覧から消える。出さないと、走り直している間だけ「赤は無い」と答えることになる)。
+# gh の失敗では rc=1
+# 🚨 HEAD が緑でも「直前までが緑」ではない。paths filter 付きの workflow は、その paths に
+# 触らない commit では**起動しない**ので、赤いまま残った 1 つ前の commit が HEAD の緑に隠れる
+# (実測 2026-09-06: src/glogx が 2118a458 で失敗していたのに、HEAD が docs のみの commit
+# だったため「HEAD に失敗した run はありません」を返し、15 commit ぶんの lint 漏れを見逃した)。
+red_window=200
+red_runs() {
+  local recent_tsv settled="" running="" wf sha state attempt dbid name run later
+  # 同じ workflow かは ID で見る (run の名前は、run-name を書いた repo では run ごとに違う)。ただし GitHub が起こす run (event が dynamic。Dependabot など) は、
+  # 1 つの ID を複数の対象が共有するので、名前から末尾の番号を除いた対象も合わせて見る (名前に区切りの字が入りうるので @base64 を通す)。
+  # CodeQL と「CodeQL - Code Quality」の run の名前は、対象でなく起動のきっかけ (Push on master・Scheduled) なので、ID だけで見る。
+  # 終わっていない run の結論は空文字で返る。空の欄は read がタブごと潰すので、running に置き換える。名前も空がありうるので最後に置く
+  recent_tsv=$(gh run list --limit "$red_window" --json databaseId,headSha,conclusion,workflowDatabaseId,workflowName,attempt,event,name \
+    --jq '.[] | .title = (if .event == "dynamic" and (.workflowName | startswith("CodeQL") | not) then .name else "" end)
+      | "\(.workflowDatabaseId):\(.title | sub(" #[0-9]+$"; "") | @base64)\t\(.headSha)\t\(if .conclusion == "" then "running" else .conclusion end)\t\(.attempt)\t\(.databaseId)\t\(if .title == "" then .workflowName else .title end)"') \
+    || gh_failed
+  [ -n "$recent_tsv" ] || { echo "run の一覧が空だった (CI の無い repo か、GitHub の答えが欠けている)。赤い workflow が無いとは言えない" >&2; return 1; }
+  # HEAD から辿れる commit の run だけを残す (手元に無い commit も落ちる)。run ごとに git へ聞くと run の数だけ時間が掛かるので、履歴を 1 度読んで突き合わせる
+  recent_tsv=$(git rev-list HEAD -- | awk -F'\t' 'NR == FNR { here[$1]; next } $2 in here' - <(printf '%s\n' "$recent_tsv")) || return 1
+  while IFS=$'\t' read -r wf sha state attempt dbid name; do
+    run="$wf@$dbid@$sha"
+    case "$state" in
+      "") continue ;;    # 残った run が 1 本も無い
+      success) settled="$run $settled"; continue ;;
+      running) running="$running $run"; [ "$attempt" -gt 1 ] || continue ;;   # 1 回目なら、前の run の結論で決める
+      *) is_red "$state" || continue ;;
+    esac
+    ! first_with "$run" "$settled" > /dev/null || continue
+    if later="$(first_with "$run" "$running")"; then state=running; run="$later"; fi
+    settled="$run $settled"   # この後に読む古い赤は、これが緑になれば直る。頭に足すのは、直前に積んだ run がいちばん当たりやすく、git を呼ぶ回数が減るため
+    dbid="${run#*@}"
+    printf '%s\t%s\t%s\t%s\n' "${dbid%@*}" "${run##*@}" "$state" "$name"
+  done <<< "$recent_tsv"
+}
+
+# -r: runner が付かずに始まらなかった run を起動し直して待つ
+if $rerun_mode; then
+  if [ "${#id_args[@]}" -eq 0 ]; then
+    need_head
+    red_tsv=$(red_runs) || exit 1
+    while IFS=$'\t' read -r id _; do
+      [ -z "$id" ] || id_args+=("$id")
+    done <<< "$red_tsv"
+    [ "${#id_args[@]}" -gt 0 ] \
+      || { echo "直近 $red_window 本の run の中に、HEAD ($(git rev-parse --short HEAD)) から辿れる commit で赤いままの workflow はありません (取り消されたままの run は、結論が無いので数えない)" >&2; exit 0; }
+  fi
+  exec "$no_runner" "${id_args[@]}"
 fi
 
 if $list_only; then
@@ -369,69 +526,47 @@ if [ -n "$run_id" ]; then
   if $all; then
     gh run view "$run_id" --log
   else
-    # 🚨 `gh ... | grep -q .` で有無を見てから本体をもう一度叩く形にしないこと。grep -q が
-    # 最初の 1 行で抜けると gh が SIGPIPE で死に、pipefail で rc=141 になるため、失敗ログが
-    # 実在しても `||` 側の「(失敗した job はありません)」を出してしまう (実測: 191 行 24.8KB の
-    # 失敗ログがある run で嘘を出しつつ、stdout には同じログを吐いていた)。gh を 2 回叩く
-    # 副作用も消える。1 回だけ取って中身で判定する。
-    failed_log="$(gh run view "$run_id" --log-failed 2>/dev/null || true)"
-    if [ -n "$failed_log" ]; then
-      printf '%s\n' "$failed_log"
-    else
-      echo "(失敗した job はありません)" >&2
-    fi
+    show_failed "$run_id"
   fi
   exit 0
 fi
 
 # 引数なし: HEAD コミットに紐づく run 群を集め、失敗したものすべての失敗ログを出す (1 push = 複数 workflow を網羅)。
 # --commit で HEAD の run に絞る (件数の上限で HEAD の run が一覧から漏れない)。headSha の照合も残す
-head_sha=$(git rev-parse HEAD 2>/dev/null || echo "")
-[ -n "$head_sha" ] || { echo "git リポジトリではありません" >&2; exit 1; }
+need_head
 # 🚨 gh の出力は変数へ取って rc を見る。プロセス置換 (`< <(gh ...)`) は gh の失敗を見えなくし、認証切れ・
 # ネットワーク断で「失敗した run はありません」と rc=0 で答えていた。
-failed_tsv=$(gh run list --commit "$head_sha" --limit 40 --json databaseId,headSha,conclusion,name \
-  --jq ".[] | select(.headSha==\"$head_sha\" and .conclusion==\"failure\") | \"\(.databaseId)\t\(.name)\"") || gh_failed
+# 空の欄は read がタブごと潰すので、結論がまだ無い run はここで除き、空がありうる名前は最後に置く。
+# 名前には改行も入りうる (run-name に commit message を入れた repo)。空白に替えないと、2 行目からを別の run と読む
+head_tsv=$(gh run list --commit "$head_sha" --limit 40 --json databaseId,headSha,conclusion,name \
+  --jq ".[] | select(.headSha==\"$head_sha\" and .conclusion != \"\") | \"\(.databaseId)\t\(.conclusion)\t\(.name | gsub(\"\\\\s+\"; \" \"))\"") || gh_failed
 failed=()   # mapfile は bash 3.2 に無いので while read で積む
-while IFS= read -r line; do
-  [ -n "$line" ] && failed+=("$line")
-done <<< "$failed_tsv"
+while IFS=$'\t' read -r id concl name; do
+  [ -n "$id" ] && is_red "$concl" && failed+=("$id"$'\t'"$name")
+done <<< "$head_tsv"
 
 if [ "${#failed[@]}" -eq 0 ]; then
+  red_tsv=$(red_runs) || exit 1   # 一覧が空なら、HEAD に失敗した run が無いとも言えない
   echo "HEAD ($(git rev-parse --short HEAD)) に失敗した run はありません" >&2
-  # 🚨 HEAD が緑でも「直前までが緑」ではない。paths filter 付きの workflow は、その paths に
-  # 触らない commit では**起動しない**ので、赤いまま残った 1 つ前の commit が HEAD の緑に隠れる
-  # (実測 2026-09-06: src/glogx が 2118a458 で失敗していたのに、HEAD が docs のみの commit
-  # だったため「HEAD に失敗した run はありません」を返し、15 commit ぶんの lint 漏れを見逃した)。
-  # そこで **HEAD から辿れる commit 群における「各 workflow の最新 run」** を見る。
-  # そのあと成功していれば黙る (古い赤を蒸し返さない)。
-  stale=0
-  seen_wf=""
-  recent_tsv=$(gh run list --limit 60 --json databaseId,headSha,conclusion,name \
-    --jq '.[] | select(.conclusion != null and .conclusion != "cancelled") | "\(.name)\t\(.headSha)\t\(.conclusion)\t\(.databaseId)"') || gh_failed
-  while IFS=$'\t' read -r wf sha concl dbid; do
-    [ -n "$wf" ] || continue
-    case "$seen_wf" in *"|$wf|"*) continue ;; esac      # その workflow の最新 run だけ見る
-    git cat-file -e "$sha^{commit}" 2>/dev/null || continue
-    git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue  # HEAD の履歴上のものだけ
-    seen_wf="$seen_wf|$wf|"
-    [ "$concl" = "failure" ] || continue
-    if [ "$stale" -eq 0 ]; then
-      echo "" >&2
-      echo "🚨 HEAD より前に、まだ緑になっていない workflow があります (paths filter で HEAD では起動していない):" >&2
-      stale=1
-    fi
-    printf '   %-16s %s  %s  (ci-log %s)\n' "$wf" "$(git rev-parse --short "$sha")" \
-      "$(git log -1 --format=%s "$sha" | cut -c1-52)" "$dbid" >&2
-  done <<< "$recent_tsv"
-  [ "$stale" -eq 0 ] || echo "" >&2
+  if [ -n "$red_tsv" ]; then
+    echo "" >&2
+    echo "🚨 まだ緑になっていない workflow があります (paths filter で HEAD では起動していないか、まだ走っている):" >&2
+    while IFS=$'\t' read -r dbid sha state wf; do
+      how="ci-log $dbid"
+      [ "$state" != running ] || how="走っている途中。待つなら ci-log -r $dbid"
+      printf '   %-16s %s  %s  (%s)\n' "$wf" "$(git rev-parse --short "$sha")" "$(git log -1 --format=%s "$sha" | cut -c1-52)" "$how" >&2
+    done <<< "$red_tsv"
+    echo "" >&2
+  fi
   gh run list --limit 10
   exit 0
 fi
 
+rc=0
 for entry in "${failed[@]}"; do
   id="${entry%%$'\t'*}"
   name="${entry#*$'\t'}"
   echo "========== FAILED: $name (run $id) ==========" >&2
-  gh run view "$id" --log-failed
+  show_failed "$id" || rc=$?   # 1 本を読めなくても、残りの run のログを出す
 done
+exit "$rc"

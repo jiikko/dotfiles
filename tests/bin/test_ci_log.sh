@@ -49,17 +49,17 @@ case "$1 $2" in
                       [ "$n" -le $((${GH_ID_FAIL_N:-0} + ${GH_ID_ABSENT_N:-0})) ] && exit 0
                       [ -n "${GH_ID_ROWS:-}" ] && printf '%b\n' "$GH_ID_ROWS"; exit 0 ;;
       *"--limit 40"*) [ -n "${GH_FAIL_FIRST:-}" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
-                      [ -n "${GH_FAILED_ROWS:-}" ] && printf '%b\n' "$GH_FAILED_ROWS"; exit 0 ;;
-      *"--limit 60"*) [ -n "${GH_FAIL_SECOND:-}" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
-                      [ -n "${GH_RECENT_ROWS:-}" ] && printf '%b\n' "$GH_RECENT_ROWS"; exit 0 ;;
+                      [ -n "${GH_HEAD_ROWS:-}" ] && printf '%b\n' "$GH_HEAD_ROWS"; exit 0 ;;
+      *"--limit 200"*) [ -n "${GH_FAIL_SECOND:-}" ] && { echo "HTTP 401: Bad credentials" >&2; exit 1; }
+                      printf '%b\n' "${GH_RECENT_ROWS:-1\t0\tsuccess\t1\t1\tTests}"; exit 0 ;;
       *) echo "(run 一覧)"; exit 0 ;;
     esac ;;
   "run view")
     case "$*" in
       *"--json headBranch,event"*) printf 'topic\tpush\n'; exit 0 ;;
-      *"--json"*)   # -w が状態を読む。GH_VIEW_<ID> があれば、その run の状態と結論はいつもそれ。無ければ
+      *"--json"*)   # -w が状態・結論・何回目の起動か (いつも 1) を読む。GH_VIEW_<ID> があれば、その run の状態と結論はいつもそれ。無ければ
         eval "fixed=\${GH_VIEW_$3:-}"
-        [ -n "$fixed" ] && { printf '%s\t%s\n' "${fixed%%:*}" "${fixed#*:}"; exit 0; }
+        [ -n "$fixed" ] && { printf '%s\t%s\t1\n' "${fixed%%:*}" "${fixed#*:}"; exit 0; }
         # GH_VIEW_SEQ の n 回目 ('|' 区切り。尽きたら最後を繰り返す) を返す
         # 本物の gh と同じく、ID が違えば別の run なので、そのケースの run (GH_VIEW_ID) 以外は答えない
         [ "$3" = "${GH_VIEW_ID:-555}" ] || { echo "HTTP 404: Not Found (run $3)" >&2; exit 1; }
@@ -69,10 +69,16 @@ case "$1 $2" in
         case "$item" in
           FAIL) echo "failed to get run: HTTP 502: Server Error" >&2; exit 1 ;;
           HANG) exec sleep 30 ;;  # sleep-ok: dummy: 止まった gh の呼び出しを演じる (CI_LOG_WAIT_GH_TIMEOUT で切られるのを見る)
-          *) printf '%s\t%s\n' "${item%%:*}" "${item#*:}"; exit 0 ;;
+          *) printf '%s\t%s\t1\n' "${item%%:*}" "${item#*:}"; exit 0 ;;
         esac ;;
       *) echo "失敗ログ of $3"; exit 0 ;;
     esac ;;
+  # -w が赤い run の理由を聞く。ここの run は、どれも中身で落ちている (runner が付かなかった run は test_ci_log_rerun.sh)
+  "api repos/{owner}/{repo}/actions/runs/"*"/jobs?"*)
+    echo '{"total_count":1,"jobs":[{"id":1,"name":"job","status":"completed","conclusion":"failure","steps":[{"name":"run"}]}]}'; exit 0 ;;
+  "api repos/{owner}/{repo}/actions/runs/"*)
+    echo "{\"id\":${2##*/},\"name\":\"Tests\",\"workflow_id\":1,\"head_branch\":\"topic\",\"head_sha\":\"0\",\"event\":\"push\",\"run_number\":1,\"run_attempt\":1,\"status\":\"completed\",\"conclusion\":\"failure\"}"
+    exit 0 ;;
   "api repos/{owner}/{repo}/compare/"*)   # 右側の commit が GH_CONTAINS (空白区切り) にあれば、左側の commit を含む
     [ -n "${GH_COMPARE_SEC:-}" ] && echo $(($(cat "$CLOCK") + GH_COMPARE_SEC)) > "$CLOCK"
     [ -n "${GH_COMPARE_FAIL:-}" ] && { echo "HTTP 502: Server Error" >&2; exit 1; }
@@ -124,7 +130,7 @@ for sh in bash /bin/bash; do
     fail "[$sh] 2 本目の gh の失敗: rc=$RC $(cat "$ERR")"
   fi
 
-  GH_FAILED_ROWS='111\tLint\n222\tTests' run_case has_failed
+  GH_HEAD_ROWS='111\tfailure\tLint\n222\tfailure\tTests' run_case has_failed
   if [[ $RC -eq 0 ]] && grep -qx '失敗ログ of 111' "$OUT" && grep -qx '失敗ログ of 222' "$OUT"; then
     ok "[$sh] 失敗した run を全部取りに行く"
   else
@@ -133,8 +139,8 @@ for sh in bash /bin/bash; do
 
   # HEAD より前の赤: 空白を含む workflow 名の最新 run が failure → 🚨 で名指しする。同じ workflow の古い success は見ない
   head_sha="$(git -C "$REPO" rev-parse HEAD)"
-  GH_RECENT_ROWS="src glogx lint\t$head_sha\tfailure\t333\nsrc glogx lint\t$head_sha\tsuccess\t300" run_case stale_red
-  if [[ $RC -eq 0 ]] && grep -q '🚨 HEAD より前に' "$ERR" && grep -q 'src glogx lint.*(ci-log 333)' "$ERR"; then
+  GH_RECENT_ROWS="1\t$head_sha\tfailure\t1\t333\tsrc glogx lint\n1\t$head_sha\tsuccess\t1\t300\tsrc glogx lint" run_case stale_red
+  if [[ $RC -eq 0 ]] && grep -q '🚨 まだ緑になっていない' "$ERR" && grep -q 'src glogx lint.*(ci-log 333)' "$ERR"; then
     ok "[$sh] HEAD より前の赤を名指しする"
   else
     fail "[$sh] HEAD より前の赤: rc=$RC $(cat "$ERR")"
@@ -219,7 +225,7 @@ for sh in bash /bin/bash; do
   fi
 
   # -w: 間隔 0 で回す。期限は秒で数えるので、期限 0 なら 1 回読んだところで判定する。
-  # 期限を 20 秒に詰めておく (待ちが終わらない退行を、suite ごと止めずに rc=6 の赤にする。指定しないときの 3600 秒では 1 ケースが 1 時間止まる)
+  # 期限を 20 秒に詰めておく (待ちが終わらない退行を、suite ごと止めずに rc=6 の赤にする。指定しないときの上限では 1 ケースが何時間も止まる)
   export CI_LOG_WAIT_INTERVAL=0 CI_LOG_WAIT_TIMEOUT=20
   w() { local name="$1"; shift; GH_ID_ROWS="${GH_ID_ROWS-555\t$head_sha}" run_case "$name" -w Tests "$@"; }
 
@@ -431,7 +437,7 @@ for sh in bash /bin/bash; do
   fi
   # 一覧の先頭が別の commit の run でも、一致する run (555) を待つ。偽の gh は 555 以外の run view に 404 を返す
   GH_ID_ROWS="999\t$other_sha\n555\t$head_sha" GH_VIEW_SEQ='completed:success' w w_stale_first
-  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q -- 'run view 555 --json status,conclusion' "$LOG"; then
+  if [[ $RC -eq 0 && "$(cat "$OUT")" == success ]] && grep -q -- 'run view 555 --json status,conclusion,attempt' "$LOG"; then
     ok "[$sh] -w は先頭の別の commit の run を飛ばし、一致する run の状態と結論を読む"
   else
     fail "[$sh] -w の照合: rc=$RC out=$(cat "$OUT") log=$(cat "$LOG") err=$(cat "$ERR")"

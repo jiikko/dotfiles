@@ -65,6 +65,7 @@ A と B は、待ちの無い普段の日の所要をほとんど変えない (T
   - 失敗した job だけを 3 回起動し直した (08:17・08:45・09:11)。緑になった job は 3・2・1 と減り、Tests の self と unused は最後まで runner が付かなかった。中身で落ちた job は無い
   - 08:17 の少し後に見た GitHub の状態ページに、Actions の障害は出ていなかった
   - 次の push が来なくても落ちたので、D (取り消さない) を入れてもこの形は減らない
+  - runner が付かなかった job の起動し直しは、[1230](1230-feat-ci-log-rerun-jobs-without-runner.md) で `ci-log` に持たせる (待ちそのものは減らない)
 - [ ] CI の Bench の nvim が、A と C を含む commit で緑になることを見る。zsh と glogx は `5f91e9339`、tmux は `98cf2a584` の run で緑。nvim は 2 回とも runner が付かずに打ち切られた
 - [ ] B と D をどうするか (ユーザー)。B は、Bench を 1 つの job で続けて測ったときの揺れを先に測る。D は、A と C を入れた後の待ちを見てから決める
 
