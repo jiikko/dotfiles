@@ -53,7 +53,7 @@
 ### 3.6. 反証 (codex-review の全部の周をマイルストーンの差分に回す)
 
 `[3]` の build/test が **green になったマイルストーンごとに**回す (**green の前に起動しない** — `[3]` の順序の項)。
-実装した codex とは別の run が、codex-review の敵対的モードで、読み始める入口の違う検出 3 本 (s1〜s3) を並列に回し、その全部の項目を裏取りと実験の 1 周 (e1) で確かめる (codex-review の手順 4)。
+実装した codex とは別の run が、codex-review の敵対的モードで、読み始める入口の違う検出 3 本 (s1〜s3) を並列に回し、その全部の項目を裏取りと実験の 1 周 (e1。変更ファイルが 2 つ以上なら 2 本に分けて並列) で確かめる (codex-review の手順 4)。
 発見型のレビュー・指摘の裏取り・攻め口別の敵対レビューは、この段にまとめてある: s1〜s3 が入口を変えて探し、e1 が重複をまとめて 1 件ずつ確かめ (裏取り)、使い捨ての worktree で再現テストを書いて走らせる (再現手順の構築と実行)。
 
 - 検出の 3 本は codex-review の手順 4 のとおり `codex-run` で別々に起こし、集約は codex-review の集約の run が行う (parallel-launch の manifest と merger で 1 往復に畳む形は使わない。codex-run の中身は codex-fanout の 1 本起動)
@@ -84,10 +84,10 @@
 - **所要**: luna-max の 1 周は 10〜40 分なので、1 回で 1〜4 時間かかる (取りこぼしの run・sol-high の 1 本を足すと、その分延びる)。マイルストーンを薄く切るほど 1 周が短くなる
 - **Claude が読むのは、集約の run が作った台帳 (`merge/merge.out.md`。取りこぼしの run を回したら `merge2/`) と、採るか決める項目の根拠になった周の出力の該当の行だけ** (トークン経済 1)。
   各周の本文は codex 同士が読み合い、集約も codex が行う。Claude は ID の欠けを機械で照合するだけにする (codex-review の手順 4 の「台帳」と手順 5 の 4)
-- codex-review の手順 6 で置き場を消す前に、台帳・各周の `review.out.md`・`e1/exp.patch` を、周ごとの dir のまま `<D>/review.<マイルストーン>.<回>/` へ写す
-  (`mkdir -p <その dir> && for x in <work>/s[1-3]* <work>/e1 <work>/v1 <work>/gap* <work>/sol <work>/merge*; do [ -e "$x" ] && cp -R "$x" <その dir>/; done`)
+- codex-review の手順 6 で置き場を消す前に、台帳・各周の `review.out.md`・`e1/exp.patch` (e1 を 2 本に分けた回は `e1a`・`e1b` のそれぞれ) を、周ごとの dir のまま `<D>/review.<マイルストーン>.<回>/` へ写す
+  (`mkdir -p <その dir> && for x in <work>/s[1-3]* <work>/e1* <work>/v1 <work>/gap* <work>/sol <work>/merge*; do [ -e "$x" ] && cp -R "$x" <その dir>/; done`)
   (再開・次の回の入力・`[3.7]` の的 (台帳の「壊せなかった箇所」) に使う)
-- **採否は Claude が確定する**: 「確定 (実験)」の項目は、codex-review の手順 6 の前に、e1 の再現テストを `<work>/exp` の中で 1 回自分で走らせる
+- **採否は Claude が確定する**: 「確定 (実験)」の項目は、codex-review の手順 6 の前に、e1 の再現テストを `<work>/exp` (e1 を 2 本に分けた回は、その項目を担当した方の `<work>/expa` か `<work>/expb`。以下同じ) の中で 1 回自分で走らせる
   (対象の tree には当てない。`[3.7]` の pre / post の比べ方が崩れる)。走らせる前に `e1/exp.patch` を見て、テストとテストの補助以外のファイルが変わっていれば
   (e1 が変異を戻し忘れた形)、その変更を戻してから走らせる。走らせた後は `ps -Ao pid,ppid,etime,command` で `<work>/exp` を含むプロセスが残っていないかを見て、残っていればその pid だけを止める。
   「確定」(読んだだけ) の項目はコードの経路をなぞってから採る。

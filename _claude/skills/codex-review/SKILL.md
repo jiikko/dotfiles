@@ -1,6 +1,6 @@
 ---
 name: codex-review
-version: 5.0.0
+version: 5.1.0
 description: codex (gpt-6-luna) にコード変更をレビューさせ、指摘を報告する。変更の呼び出し元・テスト・仕様まで辿らせて観点を順に当てさせる深掘りの検出を、読み始める入口の違う 1〜3 本で並列に回し、その全部の項目を使い捨ての worktree での裏取りと実験の 1 周で確かめることで、プロダクトの不具合の指摘を件数を絞らずに、確度を上げて出させる。画面のラベル・文言だけの変更は、1 周だけの簡易で済ませる。通常 / 厳しめ (--strict) / 敵対的 (--adversarial、実装を壊しにいく red team) の 3 モードを持つ。「codexでレビューして」「codex-review」「/codex-review」「敵対的にレビューして」で発火。Codex 単体での単独レビュー用途。複数エージェント並行レビューは cross-review、差分ではなくコードベース全体の監査は audit を使う。
 ---
 
@@ -10,7 +10,7 @@ description: codex (gpt-6-luna) にコード変更をレビューさせ、指摘
 > Stop hook commit-followup-check の段から起こしたときは、枠 (rc=1) か疎通確認が通らなければユーザーに聞かずに起こすのをやめ、その旨を報告に書く (hook の文と同じ。聞くと無人の session が止まる)。
 
 コード変更に対する Codex のレビューを取得する。**1 本ずつを深くし、読み始める入口の違う検出を並列に回し、全部の項目を実験の 1 周で確かめる**: 各 run は読む範囲と当てる観点 (a〜k) を省かず深く読み、検出は入口 (差分から外へ / 外から差分へ / 壊れ方から) だけを変えて同時に起こす。
-検出の全部の項目は、使い捨ての worktree で再現テストを走らせ、実装をわざと壊してテストが落ちるかを見る裏取りと実験の 1 周 (e1) が確かめる (ユーザー指示 2026-12-21。issue 1200)。
+検出の全部の項目は、使い捨ての worktree で再現テストを走らせ、実装をわざと壊してテストが落ちるかを見る裏取りと実験の 1 周 (e1。変更ファイルの組で 2 本に分けて並列に回すことがある) が確かめる (ユーザー指示 2026-12-21・2026-12-26。issue 1200)。
 
 - 2026-12-13 の「検出 1 周の後に反証 5 周を直列に毎回回す」(issue 1184) を置き換えた。issue 1189 の計測では、反証の周 (R2〜R5) で約 54 分かかったのに、新しい項目は R2・R3 で 0 件だった。
   R4・R5 は同じ入力で回し直すたびに別の項目を出し、プロンプトの違いより回し直しの揺れの方が大きかった。足していたのは観点の違いより「もう 1 回独立に読む」効果と読めるので、それを直列でなく並列の検出で得る。
@@ -253,17 +253,17 @@ mkdir "$work" && echo "$work"      # 🚨 Bash は呼び出しごとに別シェ
 
 ### 4. レビューの実行 (並列の検出と、裏取りと実験の 1 周)
 
-検出の周 (s1〜s3。本数は手順 1) を**同時に**起こし、全部が終わったら裏取りと実験の周 **e1** を 1 本、その後に**集約の run** を 1 本回す。
-通常モードの luna の本数は 4 本 (s1・s2・e1・集約)。小さい差分は 3 本、厳しめ・敵対的は 5 本。sol を足すなら、luna とは別に gpt-6.2-sol を 1 本。
+検出の周 (s1〜s3。本数は手順 1) を**同時に**起こし、全部が終わったら裏取りと実験の周 **e1** を 1 本か 2 本 (下の「e1 を 2 本に分ける」)、その後に**集約の run** を 1 本回す。
+通常モードの luna の本数は 4 本 (s1・s2・e1・集約)。小さい差分は 3 本、厳しめ・敵対的は 5 本。e1 を 2 本に分けると、どれも +1 本。sol を足すなら、luna とは別に gpt-6.2-sol を 1 本。
 取りこぼしの run を回すと gap と集約のやり直しで +2 本、時間切れで s を 2 つに分けると +2 本になる。
 
 | 周 | 役割 | 起こし方 | 読むもの |
 |---|---|---|---|
 | s1〜s3 | 検出。入口 (手順 3) だけが違い、観点 a〜k は全部当てる | 同時に背景で。`ro` | 差分と、その外 (呼び出し元・テスト・仕様) |
-| e1 | 裏取りと実験。s の項目の重複をまとめ、1 件ずつコードで確定・却下し、却下でないものを使い捨ての worktree で再現テストと変異にかける | s が全部終わった後。`workspace-write` | s の全部の出力と、コード |
+| e1 | 裏取りと実験。s の項目の重複をまとめ、1 件ずつコードで確定・却下し、却下でないものを使い捨ての worktree で再現テストと変異にかける | s が全部終わった後。2 本に分けるときは同時に背景で。`workspace-write` | s の全部の出力と、コード |
 | v1 | e1 を回せないとき (worktree を切れない・変更を写せない・e1 が失敗した) の代わり。e1 の裏取りの部分だけを読むだけで行う | e1 の代わりに。`ro` | 同上 |
-| sol | 敵対的モードで、失敗の影響が大きい変更にだけ足す独立の反証 (手順 3 の終わり) | e1 (か v1) の後。`ro`・`gpt-6.2-sol` + `high` | 前の周の全部の出力と、コード |
-| 集約 | 全部の周の出力から最終の台帳を作る (手順 5 の 4) | e1 (か v1・sol) の後。`ro` | 周の出力だけ |
+| sol | 敵対的モードで、失敗の影響が大きい変更にだけ足す独立の反証 (手順 3 の終わり) | e1 (か v1。分けたら両方) の後。`ro`・`gpt-6.2-sol` + `high` | 前の周の全部の出力と、コード |
+| 集約 | 全部の周の出力から最終の台帳を作る (手順 5 の 4) | e1 (か v1・sol。分けたら両方) の後。`ro` | 周の出力だけ |
 
 前の周を崩す読み直しは e1 が担う。読むだけの反証を直列に重ねる形 (2026-12-13 の R2〜R5) には戻さない: issue 1189 の計測で、R2〜R5 は約 54 分かかったのに、R2・R3 の新しい項目は 0 件、R4・R5 の項目は回し直すたびに入れ替わった。
 戻すなら、答えの分かっている不具合を仕込んだ差分で、直列の形が拾う数が並列の形より多いことを示してから (issue 1200 の計測の節)。
@@ -306,11 +306,19 @@ codex-run -C <読ませる tree> -o <work>/s<N> -l review -t 2400 ro <work>/prom
 ```
 - v1 は `codex-run -C <読ませる tree> -o <work>/v1 -l review -t 2400 ro <work>/prompt.v1.md` で、sol は同じ形に `-m gpt-6.2-sol -e high` を足し `-o <work>/sol` で起こす
 
+**e1 を 2 本に分ける**: 検出が 2 本以上で、動くコードの変更ファイルが 2 つ以上なら、e1 を `e1a`・`e1b` に分けて同時に回す。それ以外は 1 本 (`e1`) のまま。
+テストが固定のポート・共有の DB・シミュレータのように 2 つの worktree で取り合うものを使う repo でも 1 本のままにし、理由を報告に書く。
+- 変更ファイルを、動くコードの行数がなるべく揃うように 2 組に分ける。テストは、それが試すコードと同じ組に入れる。1 つのファイルを両方の組に入れない
+- e1a の担当は A の組のファイルの項目、e1b の担当は**それ以外の全部** (B の組と、変更していないファイルを指す項目)。片方を「残り全部」にするのは、どちらの担当でもない項目を作らないため
+- 下の `<e1>` は `e1` か `e1a`・`e1b`、`<exp>` は `<work>/exp` か `<work>/expa`・`<work>/expb`、`<tmp>` は run ごとに別の `mktemp -d` の結果に読み替える。準備は 2 本とも済ませ、codex の起動から `exp.patch` までを 1 本 = 1 つの Bash 呼び出しにして、1 つのメッセージで同時に起こす
+- 組をまたぐ重複は「重複」にまとまらず、別の項目として台帳に残る。Claude が報告のときに 1 つにまとめる
+- 所要が縮むかは未計測 (issue 1200)。ビルドが重い repo では 2 本が CPU を取り合う
+
 **裏取りと実験の周 (e1)**: 書き込みが要るので `codex-run` (read-only と review だけを扱う) を使わず、使い捨ての worktree で codex を直接起こす。下の準備 (worktree・変更の写し・`<tmp>`・依存の取得・`exp.base`) をいつ始めるかは、上の「待つ間」の箇条。
 
 ```bash
 # <repo>・<対象の tree>・<対象の最も新しい commit> は手順 2 で控えた値
-git -C <repo> worktree add --detach <work>/exp <対象の最も新しい commit>
+git -C <repo> worktree add --detach <exp> <対象の最も新しい commit>
 ```
 
 未コミット変更が対象のときだけ、次で変更を写す (commit が対象なら飛ばす。対象の tree の編集の途中の状態を exp に入れない)。
@@ -319,9 +327,9 @@ apply が rc≠0 なら e1 の代わりに v1 を回し、報告に「実験の�
 ```bash
 # submodule の参照の差は写さない。差分が未追跡のファイルだけなら patch は空なので apply を飛ばす
 git -C <対象の tree> diff HEAD --binary --ignore-submodules --no-ext-diff --no-textconv > <work>/uncommitted.patch
-if [ -s <work>/uncommitted.patch ]; then git -C <work>/exp apply <work>/uncommitted.patch; echo "apply rc=$?"; fi
+if [ -s <work>/uncommitted.patch ]; then git -C <exp> apply <work>/uncommitted.patch; echo "apply rc=$?"; fi
 # 未追跡のファイル。tmp/ を ignore しない repo でも、レビューや呼び出し側の skill の置き場 (tmp/ の下) を写さないよう外す
-(cd <対象の tree> && git ls-files -z --others --exclude-standard -- ':!:tmp/' | cpio -pdm0 <work>/exp)
+(cd <対象の tree> && git ls-files -z --others --exclude-standard -- ':!:tmp/' | cpio -pdm0 <exp>)
 ```
 
 ```bash
@@ -330,21 +338,31 @@ if [ -s <work>/uncommitted.patch ]; then git -C <work>/exp apply <work>/uncommit
 mktemp -d /tmp/cre1.XXXXXX
 # 依存の取得・プリビルド・lock / resolved のファイルを正本に揃えるのは、ここで済ませる (sandbox の中はネットワークが無い。
 # exp.base より前に済ませ、取得が書いたファイル (go.sum など) を exp.patch に入れない)。Go なら:
-(cd <work>/exp && GOFLAGS=-mod=mod GOCACHE=<tmp>/go GOTMPDIR=<tmp> go mod download)
-# codex が書く前の木を控える (exp.patch を codex が書いたものだけにするため)。git -C <work>/exp が別の repo (本体の checkout) に当たっていないかを先に見る。
+(cd <exp> && GOFLAGS=-mod=mod GOCACHE=<tmp>/go GOTMPDIR=<tmp> go mod download)
+# codex が書く前の木を控える (exp.patch を codex が書いたものだけにするため)。git -C <exp> が別の repo (本体の checkout) に当たっていないかを先に見る。
 # 当たっていたら (echo が出たら) e1 の代わりに v1 を回し、報告に書く
-[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp write-tree > <work>/exp.base || echo "exp の toplevel が合わない"
-mkdir <work>/e1
+[ "$(git -C <exp> rev-parse --show-toplevel)" = "<exp>" ] && git -C <exp> add -A && git -C <exp> write-tree > <exp>.base || echo "exp の toplevel が合わない"
+mkdir <work>/<e1>
 # sandbox は worktree と $TMPDIR の外への書き込みを拒むので、キャッシュの置き場を <tmp> の下へ向ける (exp の中に置くと exp.patch に混ざる。
 # codex-drive の parallel-launch.md の sandbox の節と同じ扱い)
 TMPDIR=<tmp> GOCACHE=<tmp>/go GOTMPDIR=<tmp> GOFLAGS=-mod=mod XDG_CACHE_HOME=<tmp>/cache \
-  runtimeout 2400 codex exec -s workspace-write -c approval_policy="never" -C <work>/exp -m gpt-6-luna -c model_reasoning_effort="max" \
-  --ephemeral -o <work>/e1/review.out.md "$(cat <work>/prompt.e1.md)" </dev/null > <work>/e1/review.log 2>&1; echo $? > <work>/e1/rc
+  runtimeout 2400 codex exec -s workspace-write -c approval_policy="never" -C <exp> -m gpt-6-luna -c model_reasoning_effort="max" \
+  --ephemeral -o <work>/<e1>/review.out.md "$(cat <work>/prompt.<e1>.md)" </dev/null > <work>/<e1>/review.log 2>&1; echo $? > <work>/<e1>/rc
 # 走り終えたら、codex が書いたものだけを証拠として残す (手順 6 で worktree ごと外す)
-[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A && git -C <work>/exp diff --cached "$(cat <work>/exp.base)" > <work>/e1/exp.patch
+[ "$(git -C <exp> rev-parse --show-toplevel)" = "<exp>" ] && git -C <exp> add -A && git -C <exp> diff --cached "$(cat <exp>.base)" > <work>/<e1>/exp.patch
 ```
 
-e1 のプロンプト: `この周の名前: e1` + `part.head.md` + 下の節 + `templates/round-output.md` を連結する (敵対的モードの `part.mode.md` は入れない。そちらの「出力」の節が下の出力とぶつかる)。
+e1 のプロンプト: `この周の名前: <e1>` + `part.head.md` + 下の節 + `templates/round-output.md` を連結する (敵対的モードの `part.mode.md` は入れない。そちらの「出力」の節が下の出力とぶつかる)。
+2 本に分けたときは、下の節の「これまでの周の出力」と「この周の観点」の間に、次の節を足す:
+
+```
+## この周の担当
+同じ時間に、もう 1 本の裏取りの周が残りを担当している。この周は、項目の行の先頭にある file:line のファイルが <e1a: 次のファイルのどれか / e1b: 次のファイルのどれでもない> ものだけを扱う (「新しい項目」の行に file:line が複数あれば、最初のもので決める):
+<A の組のファイルを 1 行に 1 つ。e1a・e1b のどちらにも同じ一覧を書く>
+- 1〜3 と 5 は担当の項目だけに行う。4 の変異は <e1a: 上のファイル / e1b: 上のファイル以外の変更したファイル> の関数だけに当てる
+- 担当でない項目は「判定」に書かない。担当の項目が、担当でない項目と同じ不具合なら、重複にはせず、根拠に「担当外の [ID] と同じ根本原因」と書く
+- 最後の 4 つの節より前に、行頭が `### 担当した項目` の節を置き、担当の項目の ID を、状態が変わらないものも実験できなかったものも全部、1 行に 1 つ `- [ID]` の形で書く
+```
 
 ```
 ## これまでの周の出力
@@ -382,22 +400,31 @@ GUI のアプリ (Electron・ブラウザ・AppKit を使う macOS のアプリ)
   同じ日に、最小の Electron アプリを `codex sandbox -- <Electron の実体> <app の dir>` で起動すると rc 134 で同じ abort、sandbox の外では rc 0 だった。ブラウザ・AppKit のアプリは同じ形になりうるが未確認
   sandbox が WindowServer への接続を許すようになったら、e1 のプロンプトの GUI の行とこの箇条を両方外す
 - Go・Swift などでテストが sandbox で走らない repo では、変異の項は「実行できなかった」で返ってくる。それが分かったら、次からは変異を Claude 側 (`mutate-verify`) で当てる
-- e1 が終わったら、`ps -Ao pid,ppid,etime,command` で `<work>/exp` を含むプロセスが残っていないかを見る (`runtimeout` が子孫を止めるのは時間切れのときだけ)。残っていれば、その pid だけを止める
+- e1 が終わったら、`ps -Ao pid,ppid,etime,command` で、終わった方の `<exp>` を含むプロセスが残っていないかを見る (`runtimeout` が子孫を止めるのは時間切れのときだけ)。残っていれば、その pid だけを止める
 
 ### 5. 結果の読み取りと報告
 
-1. 各周の後に `<work>/<周の名前>/runs.tsv` の rc と cause を見る (e1 は `<work>/e1/rc` と `review.log`)。e1 が本文を返さずに終わったら (枠切れも時間切れも)、先に `<tmp>/e1-progress.md` を `<work>/e1/progress.md` へ写す (無いか空なら写さず、途中の記録は無いものとして進む)。cause が `usage_limit` (e1 は `codex-usage-limit <work>/e1/review.log "$(cat <work>/e1/rc)"` が rc=0。codex-fanout と同じ規則で読み、log の途中の一致では上限にしない) なら枠切れとして、まだ起こしていない周 (時間切れの分割と集約の run を含む) を起こさず、終わった周までの出力 (`<work>/e1/progress.md` があればそれも) を Claude が読んで合わせる (4 の「集約の run が失敗したら」と同じ。集約の run も同じ枠で落ちる)。s のどれかが枠切れなら、ほかの s の終わりを待ってから合わせ、e1 は起こさない
+1. 各周の後に `<work>/<周の名前>/runs.tsv` の rc と cause を見る (e1 は `<work>/<e1>/rc` と `review.log`。`<e1>` は手順 4 の読み替え)。e1 が本文を返さずに終わったら (枠切れも時間切れも)、先にその run の `<tmp>/e1-progress.md` を `<work>/<e1>/progress.md` へ写す (無いか空なら写さず、途中の記録は無いものとして進む)。cause が `usage_limit` (e1 は `codex-usage-limit <work>/<e1>/review.log "$(cat <work>/<e1>/rc)"` が rc=0。codex-fanout と同じ規則で読み、log の途中の一致では上限にしない) なら枠切れとして、まだ起こしていない周 (時間切れの分割と集約の run を含む) を起こさず、終わった周までの出力 (`<work>/<e1>/progress.md` があればそれも) を Claude が読んで合わせる (4 の「集約の run が失敗したら」と同じ。集約の run も同じ枠で落ちる)。s のどれかが枠切れなら、ほかの s の終わりを待ってから合わせ、e1 は起こさない。e1a・e1b の片方が枠切れなら、もう片方の終わりを待ってから合わせる
 2. `<work>/<周の名前>/review.out.md` が空でないかを見る (中身は開かない)。空で、rc が 0 なら、log の最後の最終応答を機械で写す (codex は `-o` に最終メッセージを書かず stdout にだけ出すことがある。`codex exec review` で起きやすい)。rc≠0 なら写さずに 3 へ進む (落ちた run の log の後ろの方は、思考とコマンドの出力で、本文ではない)。
    `templates/round-output.md` は見出しを行頭に書かないので、log の中のプロンプトの写しは行頭の `### 新しい項目` に当たらない。前の周の出力を cat した出力は当たりうるので、最後に現れたものから後を取る:
    `awk '/^### 新しい項目/{buf=""; f=1} f{buf=buf $0 "\n"} END{printf "%s", buf}' <work>/<周の名前>/review.log > <work>/<周の名前>/review.out.md`
    写した「新しい項目」の ID がこの周の名前で始まらない (前の周の出力の写しを拾った) なら、写したものを消して 3 の失敗として扱う。
    round-output を連結しない run (codex-lead の Pass A など、ほかの skill が codex を直接呼ぶもの) で `-o` が空なら、この awk は使わず、log の最後の応答を Claude が読む
-3. 枠切れ以外で、どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、同じ run をそのまま再試行せず (時間切れの s を手順 4 のとおり 2 つに分けて 1 回回し直すのは除く。分けた周も落ちたら、ここで失敗として扱う)、log の末尾を添えて失敗をユーザーに報告する。s なら、その周の `review.out.md` に「(この周は失敗)」と書き、後の周のパスの一覧から外す。s が全部失敗したら終える。e1 なら「(この周は失敗)」と書き、v1 を 1 本回して報告に「実験の周が失敗した」と添える。`<work>/e1/progress.md` があれば、v1 のプロンプトの「これまでの周の出力」にそのパスを足して「途中で打ち切られた実験の記録。書かれている項目は、実験の結果を根拠にして全部「判定」に書く」と添える (集約は v1 の出力だけを読むので、書かせないと台帳に残らない。報告には、実験で確かめた項目の ID と、残りは実験していないことを書く)。v1・sol・gap なら「(この周は失敗)」と書いて 4 へ進む。
-   e1 を v1 に代えるときは (この e1 の失敗のほか、手順 4 の apply の失敗・toplevel の不一致も)、exp を切っていれば v1 を起こす前に手順 6 の形で外す (未コミット変更が対象だと、v1 は対象の tree で走り、tmp/ を ignore しない repo では repo 全体の写しを rg で拾う)
+3. 枠切れ以外で、どちらにも本文がない (非ゼロ終了・時間切れを含む) なら、同じ run をそのまま再試行せず (時間切れの s を手順 4 のとおり 2 つに分けて 1 回回し直すのは除く。分けた周も落ちたら、ここで失敗として扱う)、log の末尾を添えて失敗をユーザーに報告する。s なら、その周の `review.out.md` に「(この周は失敗)」と書き、後の周のパスの一覧から外す。s が全部失敗したら終える。e1 なら「(この周は失敗)」と書き、v1 を 1 本回して報告に「実験の周が失敗した」と添える。`<work>/<e1>/progress.md` があれば、v1 のプロンプトの「これまでの周の出力」にそのパスを足して「途中で打ち切られた実験の記録。書かれている項目は、実験の結果を根拠にして全部「判定」に書く」と添える (集約は v1 の出力だけを読むので、書かせないと台帳に残らない。報告には、実験で確かめた項目の ID と、残りは実験していないことを書く)。v1・sol・gap なら「(この周は失敗)」と書いて 4 へ進む。
+   e1a・e1b の片方だけが失敗したら、もう片方の終わりを待ってから、失敗した方の代わりに v1 を 1 本回す。v1 のプロンプトの「これまでの周の出力」に終わった方の出力も並べ、失敗した方の「この周の担当」の節を、実験と変異の行を除いて足す。両方が失敗したら、担当の節を足さない v1 を 1 本だけ回す。
+   準備の段の失敗 (apply・toplevel の不一致) が片方にでもあれば、どちらの e1 も起こさず、担当の節を足さない v1 を 1 本回す。
+   **e1 を分けた回は、担当の漏れを機械で照合する** (集約の run の前。どちらの e1 も扱わなかった項目は、台帳では検出のときの状態のまま残り、下の 4 の照合では見つからない):
+   ```bash
+   for f in <work>/s*/review.out.md; do awk '/^### 新しい項目/{f=1;next} /^### /{f=0} f' "$f"; done | grep -o '^- \[[^]]*\]' | sort -u > <work>/ids.s
+   for f in <work>/e1[ab]/review.out.md <work>/v1/review.out.md; do [ -f "$f" ] && awk '/^### 担当した項目/{f=1;next} /^### /{f=0} f' "$f"; done | grep -o '^- \[[^]]*\]' | sort -u > <work>/ids.e1
+   wc -l < <work>/ids.s; comm -23 <work>/ids.s <work>/ids.e1
+   ```
+   comm が出した ID は、5 の「要確認 (裏取りの周を通っていない)」に入れる。両方が失敗して v1 を回した回は、担当の節が無いので照合しない。
+   e1 を v1 に代えるときは (この e1 の失敗のほか、手順 4 の apply の失敗・toplevel の不一致も)、exp を切っていれば v1 を起こす前に手順 6 の形で外す。e1a・e1b の片方だけが失敗したときは、失敗した方だけを外す (終わった方は、再現テストを走らせ直すのに使う) (未コミット変更が対象だと、v1 は対象の tree で走り、tmp/ を ignore しない repo では repo 全体の写しを rg で拾う)
 4. **集約の run を回す**: `templates/ledger-merge.md` の末尾 (`## 読むファイル`) に、全部の周の `review.out.md` の絶対パスを並べて `<work>/prompt.merge.md` にし、
    `codex-run -C <repo> -o <work>/merge -l merge -t 1200 ro <work>/prompt.merge.md` で起こす (luna-max。対象のコードは読ませないので、上限は周より短い 1200 秒。`-C` は cwd が消えた worktree のときの起動の失敗を避けるため)。終わったら、どの周の ID も台帳に載っているかを機械で照合する:
    ```bash
-   for f in <work>/s*/review.out.md <work>/e1/review.out.md <work>/v1/review.out.md <work>/gap*/review.out.md <work>/sol/review.out.md; do [ -f "$f" ] && awk '/^### 新しい項目/{f=1;next} /^### /{f=0} f' "$f"; done \
+   for f in <work>/s*/review.out.md <work>/e1*/review.out.md <work>/v1/review.out.md <work>/gap*/review.out.md <work>/sol/review.out.md; do [ -f "$f" ] && awk '/^### 新しい項目/{f=1;next} /^### /{f=0} f' "$f"; done \
      | grep -o '^- \[[^]]*\]' | sed 's/^- //' | sort -u > <work>/ids.rounds
    awk '/^### 台帳/{f=1;next} /^### /{f=0} f' <work>/merge/merge.out.md | grep -o '^- \[[^]]*\]' | sed 's/^- //' | sort -u > <work>/ids.merge
    wc -l < <work>/ids.rounds; comm -23 <work>/ids.rounds <work>/ids.merge
@@ -407,8 +434,8 @@ GUI のアプリ (Electron・ブラウザ・AppKit を使う macOS のアプリ)
    集約の run の台帳があるときだけ (Claude が出力を読んで合わせた回は回さず、報告に「見た範囲を照合していない」と書く)、台帳の「見た範囲」に、手順 3 の `{差分の確認}` で自分が出した変更ファイルのうち、どの周も読んでいないものがあれば、そのファイルだけを対象に s1 の部品で取りこぼしの run を 1 本回す
    (周の名前は `gap`。`## これまでの周の出力` の節も置き、「新しい項目の状態は要確認で書く」を足す。この run は裏取りの周を通らないため。出力は `-o <work>/gap`。起こし方は s と同じ)。
    回したら、集約の run を `-o <work>/merge2` でもう 1 回回し、以降は `merge2/merge.out.md` を台帳にする (見ていない範囲を「指摘なし」と報告しない)。上の照合も `merge2/merge.out.md` で打ち直す
-5. 集約の台帳を最終の結果にする (状態の決め方は `templates/ledger-merge.md` の規則。却下は、到達不能や契約との不一致をコードで示せたときだけ。下の「指摘の採否」の 2)。「割れ」の付いた項目は、Claude が根拠の行を読んで決める。却下した項目は却下の根拠と一緒に別に並べる (消さない)。重複の項目は代表の ID に添えて書き、別の指摘に数えない。台帳の「件数」と、e1 の変異で落ちなかったテストの一覧も添える。
-   e1 と v1 のどちらも本文を返さなかった回 (枠切れで起こさなかった・両方失敗した) の全部の項目 (e1 の途中の記録に実験の結果がある項目は、その記録を添える) と、gap が出した項目は、重要度によらず「要確認 (裏取りの周を通っていない)」に分け、Claude が経路をなぞって確かめるまで「すぐ直すべきもの」に入れない。指摘を次に分けて報告する:
+5. 集約の台帳を最終の結果にする (状態の決め方は `templates/ledger-merge.md` の規則。却下は、到達不能や契約との不一致をコードで示せたときだけ。下の「指摘の採否」の 2)。「割れ」の付いた項目は、Claude が根拠の行を読んで決める。却下した項目は却下の根拠と一緒に別に並べる (消さない)。重複の項目は代表の ID に添えて書き、別の指摘に数えない (e1 を分けた回の「担当外の [ID] と同じ根本原因」の項目も同じ)。台帳の「件数」と、e1 の変異で落ちなかったテストの一覧も添える。
+   e1 と v1 のどちらも本文を返さなかった回 (枠切れで起こさなかった・両方失敗した) の全部の項目 (e1 の途中の記録に実験の結果がある項目は、その記録を添える) と、上の 3 の照合で担当の漏れた項目と、gap が出した項目は、重要度によらず「要確認 (裏取りの周を通っていない)」に分け、Claude が経路をなぞって確かめるまで「すぐ直すべきもの」に入れない。指摘を次に分けて報告する:
    - **すぐ直すべきもの** (P1 と、裏の取れた P2)
    - **後回しでよいもの** (P3)
    - **要確認** (codex が確定できなかったもの。何を確かめれば確定するか)
@@ -424,11 +451,13 @@ GUI のアプリ (Electron・ブラウザ・AppKit を使う macOS のアプリ)
 # 読み取り用の worktree (手順 2 で切ったときだけ。変更していないので外せる)。<repo> は手順 2 で控えた本体の checkout
 git -C <repo> worktree remove <work>/src
 # 実験用の worktree (e1 の準備で切ったときだけ)。中の変更を捨てる commit を作ってから外す (どこからも参照されない commit で、git の gc が消す)
-[ "$(git -C <work>/exp rev-parse --show-toplevel)" = "<work>/exp" ] && git -C <work>/exp add -A \
-  && git -C <work>/exp -c core.hooksPath=/dev/null commit -q --allow-empty -m 'codex-review e1 の実験 (捨てる)' && git -C <repo> worktree remove <work>/exp
+for x in <work>/exp <work>/expa <work>/expb; do
+  [ -d "$x" ] && [ "$(git -C "$x" rev-parse --show-toplevel)" = "$x" ] && git -C "$x" add -A \
+    && git -C "$x" -c core.hooksPath=/dev/null commit -q --allow-empty -m 'codex-review e1 の実験 (捨てる)' && git -C <repo> worktree remove "$x"
+done
 # worktree を外せたときだけ消す (外せないまま消すと、登録だけが残る)。外せなかったら、その旨と git の出力を報告する
-if [ -e <work>/src ] || [ -e <work>/exp ]; then echo "<work> を残した (worktree を外せていない)"; else rm -rf -- <work>; fi
-# e1 の一時 dir (手順 4 で控えた <tmp>。mktemp が作ったパスそのものだけを消す)
+if [ -e <work>/src ] || [ -e <work>/exp ] || [ -e <work>/expa ] || [ -e <work>/expb ]; then echo "<work> を残した (worktree を外せていない)"; else rm -rf -- <work>; fi
+# e1 の一時 dir (手順 4 で控えた <tmp>。e1 を分けたら 2 つとも。mktemp が作ったパスそのものだけを消す)
 rm -rf -- <tmp>
 ```
 
@@ -489,7 +518,7 @@ Codex はリポジトリ内のコンテキストをある程度拾えるが、�
 - **モデルと effort は `-m gpt-6-luna -c model_reasoning_effort="max"` で明示する**。省略すると `~/.codex/config.toml` の値 (対話 TUI 側の都合で変わる) を拾い、実行ごとにモデルが変わる。🚨 **effort も省かない** — モデルだけ指定すると effort は config.toml の値になる (対話の都合で変わるので、組を固定するのはここ)。codex-drive のモデル表の luna-max と同じ組に揃える (ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、effort は 2026-10-03 から high だった)。luna の effort は max より下げない。切り替え先は sol-high (`gpt-6.2-sol` + `high`) だけで、使う条件は codex-drive のモデル表の条件 2・3。luna-max と sol-high の指摘の質の比較は未実測 (issue 1163)。特定ベンチマークの優劣や API の価格を個別レビューの精度・5h 枠に一般化しない
 - レビュー結果はそのままユーザーに見せる（要約しすぎない）
 - `/tmp` は使わず、出力ファイルは必ず `skill-tmpdir codex-review` の dir に置く
-- `codex exec review` と `codex exec -s read-only` はレビュー用途として使い、コードを変更しない。**例外は e1 だけ**: 使い捨ての worktree (`<work>/exp`) の中に限って `-s workspace-write` で書かせる。
+- `codex exec review` と `codex exec -s read-only` はレビュー用途として使い、コードを変更しない。**例外は e1 だけ**: 使い捨ての worktree (`<work>/exp`。分けたら `expa`・`expb`) の中に限って `-s workspace-write` で書かせる。
   e1 は `runtimeout` から codex を起こすので `command` を付けない (`runtimeout` は実体を exec し、zsh の関数を通らない)
 - **worktree など別 tree をレビューさせるときは `cd` する。`codex exec review` は `-C` を受け付けない**
   (`codex exec -s read-only` は取れるので取り違えやすい)。selector を使わない (プロンプト指定の) 実行なら
