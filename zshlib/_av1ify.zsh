@@ -495,6 +495,8 @@ __av1ify_clip_show_resolved() {
 }
 
 # 内部補助: クリップボードから処理対象を読み取り、内容を見せて確認を取る
+# 引数: $1 = エラーで --help を案内するコマンド名 (省略すると av1ify)
+# 呼び出し元: av1ify() と mp3toaac() (_mp3toaac.zsh)
 # 出力: __AV1IFY_CLIP_TARGETS に存在するパスを格納
 # 戻り値: 0=続行, 1=読み取り失敗/有効なパス 0 件, 130=ユーザーが中止
 __av1ify_targets_from_clipboard() {
@@ -503,6 +505,7 @@ __av1ify_targets_from_clipboard() {
   #    (実測 2026-09-04: 3 件の分割行が b, c, 空 になった)。同じ罠を旧
   #    __av1ify_invocation_name でも踏んでいる (2026-08-23)。
   setopt LOCAL_OPTIONS no_ksh_arrays
+  local help_command="${1:-av1ify}"
   __AV1IFY_CLIP_TARGETS=()
   __AV1IFY_CLIP_FILE_COUNT=0
   __AV1IFY_CLIP_DIR_COUNT=0
@@ -532,7 +535,7 @@ __av1ify_targets_from_clipboard() {
   fi
 
   if (( ${#lines[@]} == 0 )); then
-    print -r -- "エラー: クリップボードが空です (使い方は av1ify --help)" >&2
+    print -r -- "エラー: クリップボードが空です (使い方は ${help_command} --help)" >&2
     return 1
   fi
 
@@ -582,7 +585,7 @@ __av1ify_targets_from_clipboard() {
   done
 
   if (( ${#__AV1IFY_CLIP_TARGETS[@]} == 0 )); then
-    print -r -- "エラー: クリップボードから有効なパスを読み取れませんでした (使い方は av1ify --help)" >&2
+    print -r -- "エラー: クリップボードから有効なパスを読み取れませんでした (使い方は ${help_command} --help)" >&2
     return 1
   fi
 

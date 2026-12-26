@@ -162,6 +162,10 @@ assert_contains "$mp3toaac_args" "--sentinel-argument" "mp3toaac forwards its ar
 # 漏らすと av1ify が実体で固定され、lib を編集しても反映されなくなる (無音の劣化)。
 av1ify_body="$(run_zsh 'av1c >/dev/null 2>&1; functions av1ify' </dev/null)"
 assert_contains "$av1ify_body" "_reload_then_call" "av1ify keeps its lazy-reload wrapper after av1c runs"
+for wrapper in mp3toaac av1ify av1c; do
+  wrapper_body="$(run_zsh "mp3toaac --help >/dev/null 2>&1; functions $wrapper" </dev/null)"
+  assert_contains "$wrapper_body" "_reload_then_call" "$wrapper keeps its lazy-reload wrapper after mp3toaac runs"
+done
 
 # 10. ~/dotfiles/bin のコマンドはヒストリに入れない (zshaddhistory が 1 を返す)
 # 入力は zsh が渡す形どおり末尾に改行を付ける。bin/lib はディレクトリなので対象外。

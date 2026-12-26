@@ -299,6 +299,76 @@ check_no_file "$decode_output" "decode failure is not published"
 leftover_count="$(find "$TEST_TMP" -name '.decode-failure.*.mp4' -type f | wc -l | tr -d ' ')"
 check_eq "$leftover_count" "0" "temporary output is removed after decode failure"
 
+printf '\n## Multiple inputs: failures do not stop the rest\n'
+multi_dir="$TEST_TMP/multi dir"
+mkdir -p "$multi_dir/tree"
+multi_dir="${multi_dir:A}"
+cp "$source" "$multi_dir/a b.mp4"
+cp "$source" "$multi_dir/c.mp4"
+rc=0
+multi_log=$("$TOOL" "$multi_dir/a b.mp4" "$multi_dir/missing.mp4" "$multi_dir/c.mp4" 2>&1) || rc=$?
+check_eq "$rc" "1" "a batch with a failure returns 1"
+check_file "$multi_dir/a b-aac96k.mp4" "the input before the failure is converted"
+check_file "$multi_dir/c-aac96k.mp4" "the input after the failure is converted"
+check_contains "$multi_log" "OK=2 / NG=1 / ALL=3" "the summary counts results"
+check_contains "$multi_log" "✗ $multi_dir/missing.mp4" "the summary names the failed input"
+rm -f "$multi_dir"/*-aac96k.mp4
+
+rc=0
+multi_log=$("$TOOL" "$multi_dir/a b.mp4" "$multi_dir/c.mp4" --output "$multi_dir/out.mp4" 2>&1) || rc=$?
+check_eq "$rc" "2" "--output with multiple inputs is a usage error"
+check_no_file "$multi_dir/out.mp4" "--output with multiple inputs writes nothing"
+
+printf '\n## No arguments: files come from the clipboard\n'
+clip_bin="$TEST_TMP/clip-bin"
+mkdir -p "$clip_bin"
+print -r -- '#!/bin/sh
+printf "%s\n" "${MOCK_CLIPBOARD-}"' > "$clip_bin/pbpaste"
+print -r -- '#!/bin/sh
+[ -n "${MOCK_FILE_URLS-}" ] || exit 1
+printf "%s\n" "$MOCK_FILE_URLS"' > "$clip_bin/osascript"
+chmod +x "$clip_bin/pbpaste" "$clip_bin/osascript"
+source "$ROOT_DIR/zshlib/_mp3toaac.zsh"
+
+rc=0
+clip_log=$(PATH="$clip_bin:$PATH" mp3toaac 2>&1 </dev/null) || rc=$?
+check_eq "$rc" "2" "a non-interactive call without arguments is a usage error"
+
+__av1ify_clipboard_mode_available() { return 0 }
+run_clip() {
+  rc=0
+  clip_log=$(PATH="$clip_bin:$PATH" mp3toaac 2>&1 <<< "$1") || rc=$?
+}
+
+export MOCK_FILE_URLS="$multi_dir/a b.mp4"$'\n'"$multi_dir/c.mp4"
+run_clip n
+check_eq "$rc" "130" "declining the confirmation cancels"
+check_no_file "$multi_dir/c-aac96k.mp4" "declining converts nothing"
+run_clip y
+check_eq "$rc" "0" "files copied in Finder are converted"
+check_file "$multi_dir/a b-aac96k.mp4" "a copied file with a space in its name is converted"
+check_file "$multi_dir/c-aac96k.mp4" "the second copied file is converted"
+rm -f "$multi_dir"/*-aac96k.mp4
+unset MOCK_FILE_URLS
+
+export MOCK_CLIPBOARD="'$multi_dir/a b.mp4' ${(q)multi_dir}/c.mp4"
+run_clip y
+check_eq "$rc" "0" "quoted and escaped paths on one line are converted"
+check_file "$multi_dir/a b-aac96k.mp4" "the quoted path is converted"
+check_file "$multi_dir/c-aac96k.mp4" "the escaped path is converted"
+
+cp "$source" "$multi_dir/tree/d.mp4"
+export MOCK_CLIPBOARD="$multi_dir/tree"
+run_clip y
+check_eq "$rc" "0" "a copied directory is accepted"
+check_file "$multi_dir/tree/d-aac96k.mp4" "videos under a copied directory are converted"
+
+export MOCK_CLIPBOARD=""
+run_clip y
+check_eq "$rc" "1" "an empty clipboard is an error"
+check_contains "$clip_log" "mp3toaac --help" "the error points to the help of mp3toaac"
+unset MOCK_CLIPBOARD
+
 if (( FAIL_COUNT > 0 )); then
   printf '✗ mp3toaac-test: %d 件失敗\n' "$FAIL_COUNT" >&2
   exit 1

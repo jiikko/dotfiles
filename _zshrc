@@ -628,9 +628,11 @@ av1c() {
   (( ${+functions[_reload_then_call]} )) || source "$HOME/dotfiles/zshlib/_reload_then_call.zsh"
   _reload_then_call "av1c av1ify" "$HOME/dotfiles/zshlib/_av1ify.zsh" av1c "$@"
 }
-# dotfiles/bin が PATH に無いシェルでも呼べるよう、実体の絶対パスを使う。
+# 引数なしのクリップボード入力は対話シェルの関数でだけ動く (理由は av1c と同じ)。
+# lib が av1ify の lib も読み込むので、av1ify / av1c のラッパーも復元する。
 mp3toaac() {
-  "$HOME/dotfiles/bin/mp3toaac" "$@"
+  (( ${+functions[_reload_then_call]} )) || source "$HOME/dotfiles/zshlib/_reload_then_call.zsh"
+  _reload_then_call "mp3toaac av1ify av1c" "$HOME/dotfiles/zshlib/_mp3toaac.zsh" mp3toaac "$@"
 }
 concat() {
   (( ${+functions[_reload_then_call]} )) || source "$HOME/dotfiles/zshlib/_reload_then_call.zsh"

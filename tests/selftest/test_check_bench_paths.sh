@@ -90,7 +90,7 @@ run nested-missing 1 "scripts/tmux_server_watchdog.sh が参照する bin/lib/ui
   run comment-ref 0 "✓ Bench の paths" add_line _zshrc '# bin/land を呼ばない'
 }
 run new-replace 1 "足す項目: src/slack-bbs/**" add_line src/glogx/go.mod 'replace slack-bbs => ../slack-bbs'
-run stale-exempt 1 "例外の bin/mp3toaac は" swap _zshrc /bin/mp3toaac /bin/none
+run stale-exempt 1 "例外の bin/mp3toaac は" swap zshlib/_mp3toaac.zsh /bin/mp3toaac /bin/none
 run rule-wider 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' '"README.md"'
 run rule-single-quote 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' "'README.md'"
 run rule-no-quote 1 "README.md は $RULE が Bench を待てと言うのに" swap "$RULE" '"_zshrc"' README.md
