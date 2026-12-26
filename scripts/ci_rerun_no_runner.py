@@ -3,7 +3,7 @@
 
 人が打つ入口は bin/ci-log (`-w`・`-r`・run の ID)。3 つとも、判定と起動し直しにこれを使う。
 
-使い方:
+使い方 (環境変数が要る。終わりの「環境変数」を見る):
   scripts/ci_rerun_no_runner.py <run の ID>…           全部の run の結末が出るまで間隔を空けて読み、当てはまる run を起動し直す
   scripts/ci_rerun_no_runner.py --once <run の ID> <回>  その回で赤く終わった run を 1 回だけ判定し、当てはまれば起動し直す
   scripts/ci_rerun_no_runner.py --explain <run の ID>  起動し直さずに、成功していない job の理由を出す
@@ -42,8 +42,8 @@
   1  gh の失敗が続いて判定できない (赤とも緑とも言わない)
   2  引数・環境変数の誤り
   ID が複数で結末が分かれたら、1・3・6・7 の順で先に当たるもの
-環境変数 (9 桁までの整数): CI_LOG_RERUN_MAX (指定しなければ 10。0 なら起動し直さない)。
-  CI_LOG_WAIT_INTERVAL・CI_LOG_WAIT_TIMEOUT・CI_LOG_WAIT_GH_RETRIES・CI_LOG_WAIT_GH_TIMEOUT の意味と、指定しないときの値は `bin/ci-log --help`
+環境変数 (9 桁までの整数。どれも要る。bin/ci-log から打てば、ci-log が渡す): CI_LOG_RERUN_MAX (0 なら起動し直さない)・CI_LOG_WAIT_INTERVAL・
+  CI_LOG_WAIT_TIMEOUT・CI_LOG_WAIT_GH_RETRIES・CI_LOG_WAIT_GH_TIMEOUT。意味と、ci-log で指定しないときの値は `bin/ci-log --help`
 """
 import functools
 import json
@@ -68,10 +68,10 @@ class Usage(Exception):
     pass
 
 
-def setting(name, unset):
-    value = os.environ.get(name, "") or str(unset)
+def setting(name):
+    value = os.environ.get(name, "")
     if not re.fullmatch("[0-9]{1,9}", value):
-        raise Usage("%s は 9 桁までの整数で指定する (指定: %s)" % (name, value))
+        raise Usage("%s は 9 桁までの整数で指定する (指定: %s)" % (name, value or "なし。bin/ci-log から打てば、ci-log が渡す"))
     return int(value)
 
 
@@ -306,9 +306,9 @@ def main(argv):
         exact = {"--once": 2, "--explain": 1}.get(mode)
         if not argv or (exact and len(argv) != exact) or not all(re.fullmatch("[0-9]{1,20}", a) for a in argv):
             raise Usage("run の ID (--once では回も) を数字で渡す (--help で使い方)")
-        limit = setting("CI_LOG_RERUN_MAX", 10)
-        interval, timeout = setting("CI_LOG_WAIT_INTERVAL", 30), setting("CI_LOG_WAIT_TIMEOUT", 7200)
-        retries, gh_timeout = setting("CI_LOG_WAIT_GH_RETRIES", 5), setting("CI_LOG_WAIT_GH_TIMEOUT", 60)
+        limit = setting("CI_LOG_RERUN_MAX")
+        interval, timeout = setting("CI_LOG_WAIT_INTERVAL"), setting("CI_LOG_WAIT_TIMEOUT")
+        retries, gh_timeout = setting("CI_LOG_WAIT_GH_RETRIES"), setting("CI_LOG_WAIT_GH_TIMEOUT")
         if not gh_timeout:
             raise Usage("CI_LOG_WAIT_GH_TIMEOUT は 1 以上で指定する")
     except Usage as e:

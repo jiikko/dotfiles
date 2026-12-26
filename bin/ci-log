@@ -102,6 +102,11 @@ self="$(readlink -f "$0")" && [ -n "$self" ] || { echo "自分の実体を解決
 root="$(cd "$(dirname "$self")/.." && pwd -P)"
 no_runner="$root/scripts/ci_rerun_no_runner.py"   # 赤の理由の判定と起動し直し
 
+# 指定しないときの値。$no_runner にも、環境変数で渡る
+export CI_LOG_WAIT_INTERVAL="${CI_LOG_WAIT_INTERVAL:-30}" CI_LOG_WAIT_TIMEOUT="${CI_LOG_WAIT_TIMEOUT:-7200}"
+export CI_LOG_WAIT_APPEAR="${CI_LOG_WAIT_APPEAR:-300}" CI_LOG_WAIT_GH_RETRIES="${CI_LOG_WAIT_GH_RETRIES:-5}"
+export CI_LOG_WAIT_GH_TIMEOUT="${CI_LOG_WAIT_GH_TIMEOUT:-60}" CI_LOG_RERUN_MAX="${CI_LOG_RERUN_MAX:-10}"
+
 gh_failed_msg() {
   echo "gh run list に失敗しました (認証切れ・ネットワーク断なら \`gh auth status\` で確かめる。-i / -w なら workflow の名前の誤りもある)。CI の状態は分かりません" >&2
 }
@@ -232,18 +237,16 @@ fi
 if $wait_mode; then
   # shellcheck source=bin/lib/uint.sh
   . "$root/bin/lib/uint.sh" || { echo "$root/bin/lib/uint.sh を読めない" >&2; exit 1; }
-  wait_num() {  # $1=環境変数の名前 $2=指定しないときの値 → 値を stdout に出す。誤りなら rc=2 で抜ける
-    local v
-    eval "v=\${$1:-$2}"
-    uint_ok "$v" 9 || { echo "$1 は 9 桁までの整数で指定する (指定: $v)" >&2; exit 2; }
-    printf '%s\n' "$v"
+  wait_num() {  # $1=環境変数の名前 → 値を stdout に出す。誤りなら rc=2 で抜ける
+    uint_ok "${!1}" 9 || { echo "$1 は 9 桁までの整数で指定する (指定: ${!1})" >&2; exit 2; }
+    printf '%s\n' "${!1}"
   }
-  wait_interval="$(wait_num CI_LOG_WAIT_INTERVAL 30)" || exit 2
-  wait_timeout="$(wait_num CI_LOG_WAIT_TIMEOUT 7200)" || exit 2
-  wait_appear="$(wait_num CI_LOG_WAIT_APPEAR 300)" || exit 2
-  wait_retries="$(wait_num CI_LOG_WAIT_GH_RETRIES 5)" || exit 2
-  wait_num CI_LOG_RERUN_MAX 0 > /dev/null || exit 2   # 使うのは $no_runner。待った後に誤りが分かる形にしない
-  wait_gh_timeout="$(wait_num CI_LOG_WAIT_GH_TIMEOUT 60)" || exit 2
+  wait_interval="$(wait_num CI_LOG_WAIT_INTERVAL)" || exit 2
+  wait_timeout="$(wait_num CI_LOG_WAIT_TIMEOUT)" || exit 2
+  wait_appear="$(wait_num CI_LOG_WAIT_APPEAR)" || exit 2
+  wait_retries="$(wait_num CI_LOG_WAIT_GH_RETRIES)" || exit 2
+  wait_num CI_LOG_RERUN_MAX > /dev/null || exit 2   # 使うのは $no_runner。待った後に誤りが分かる形にしない
+  wait_gh_timeout="$(wait_num CI_LOG_WAIT_GH_TIMEOUT)" || exit 2
   [ "$wait_gh_timeout" -gt 0 ] || { echo "CI_LOG_WAIT_GH_TIMEOUT は 1 以上で指定する" >&2; exit 2; }
   # shellcheck source=bin/lib/runtimeout.sh
   if { . "$root/bin/lib/runtimeout.sh" && runtimeout_resolve "$root"; } >/dev/null; then

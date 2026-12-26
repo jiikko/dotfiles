@@ -111,6 +111,8 @@ GitHub の macOS の runner が付かず、1 step も走らないまま打ち切
 - **指定しないときの値と、値の検査**: `CI_LOG_WAIT_INTERVAL` 30・`CI_LOG_WAIT_TIMEOUT` 7200・`CI_LOG_WAIT_GH_RETRIES` 5・`CI_LOG_WAIT_GH_TIMEOUT` 60 が、
   `bin/ci-log` の `wait_num` の呼び出しと、道具の `main` の両方に書いてある。30・5・60 を片方の側だけ 31・6・61 に変えても、テストは 1 つも落ちなかった
   (7200 を片方だけ 7201 に変えると、どちらの側でも落ちる)。寄せるなら、値は `bin/ci-log` にだけ書き、環境変数で道具に渡す (動きは変わらない)
+  - → 2026-12-26 に、値を `bin/ci-log` の 1 か所へ寄せた (`CI_LOG_RERUN_MAX` と、`-w` だけが読む `CI_LOG_WAIT_APPEAR` も)。使い方に書いた値と違えば、
+    `tests/bin/test_ci_log_rerun.sh` が落ちる。値の検査 (9 桁までの整数か) は、`-w` が使う `wait_num` と道具の `setting` の 2 か所のまま
 
 ## レビューの結果
 

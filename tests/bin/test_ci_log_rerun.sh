@@ -288,6 +288,7 @@ if grep -nE 'time\.[a-z]+\(' "$CLOCKED/scripts/ci_rerun_no_runner.py"; then echo
 
 # 待ちの間隔は空けない。上限を詰めておくと、待ちが終わらない退行が rc=6 の赤になる
 export CI_LOG_WAIT_INTERVAL=0 CI_LOG_WAIT_TIMEOUT=60
+export CI_LOG_WAIT_GH_RETRIES=5 CI_LOG_WAIT_GH_TIMEOUT=60 CI_LOG_RERUN_MAX=10   # 道具を直接打つケースのため。ci-log のケースの前に外す
 
 scenes=0
 # scene <run の行>…: 新しい偽の GitHub を用意する。sha を書かない run は HEAD のもの
@@ -465,10 +466,6 @@ scene 'id=5 rounds=lost|success'
 CI_LOG_RERUN_MAX=0 run_it "$RERUN" 5
 check "上限が 0 なら起動し直さない" 6 ""
 
-scene 'id=5 rounds=lost'
-run_it "$RERUN" 5
-check "上限を指定しなければ、10 回まで起動する" 6 "5 5 5 5 5 5 5 5 5" "10 回起動して"
-
 scene 'id=5 rounds=lost|success lag=4'
 run_it "$RERUN" 5
 check "起動し直した直後に返る、前の回の結論を読まない" 0 "5" "success (2 回目)"
@@ -541,9 +538,6 @@ check "起動し直しを断られ続けたら、理由を出してやめる" 1 
 scene 'id=5 rounds=in_progress'
 run_clocked 1000 3000 "$CLOCKED/scripts/ci_rerun_no_runner.py" 5
 check "待ちの上限までに結末が出なければ、続きの待ち方を出す" 6 "" "ci-log -r 5"
-scene 'id=5 rounds=in_progress'
-run_clocked 1000 "" "$CLOCKED/scripts/ci_rerun_no_runner.py" 5
-check "待ちの上限を指定しなければ、7200 秒まで待つ" 6 "" "7200 秒待っても結末が出なかった"
 # 2500 秒ごとに読むと、1 回の起動に 5000 秒かかる
 slow='in_progress,in_progress'
 scene "id=5 rounds=$slow,lost|$slow,lost|$slow,success"
@@ -597,15 +591,49 @@ for bad in CI_LOG_RERUN_MAX=１ CI_LOG_RERUN_MAX=1234567890 CI_LOG_WAIT_GH_TIMEO
   run_it env "$bad" "$RERUN" 5
   check "環境変数の誤りを断る: $bad" 2 "" "${bad%%=*}"
 done
+without=()
+for name in CI_LOG_WAIT_INTERVAL CI_LOG_WAIT_TIMEOUT CI_LOG_WAIT_GH_RETRIES CI_LOG_WAIT_GH_TIMEOUT CI_LOG_RERUN_MAX; do
+  without+=(-u "$name")
+  scene 'id=5 rounds=success'
+  run_it env -u "$name" "$RERUN" 5
+  check "渡されない設定があれば、値を決めて動かずに断る: $name" 2 "" "$name は" "ci-log が渡す"
+done
 scene 'id=5 rounds=lost'
-run_it "$RERUN" --help
-check "--help は使い方と終了コードを出す" 0 "" "使い方:" "終了コード:"
+run_it env "${without[@]}" "$RERUN" --help
+check "--help は、設定を 1 つも渡さなくても、使い方と終了コードを出す" 0 "" "使い方" "終了コード:"
 
 # ---------- bin/ci-log から使う ----------
+unset CI_LOG_WAIT_GH_RETRIES CI_LOG_WAIT_GH_TIMEOUT CI_LOG_RERUN_MAX   # 残すと、ci-log が道具へ渡し忘れても緑になる
+# 道具の代わりに、渡された設定を出すだけの偽物を置いた写し
+SHOWN="$WORK/shown"
+mkdir -p "$SHOWN/bin" "$SHOWN/scripts"
+cp "$CI_LOG" "$SHOWN/bin/ci-log"
+printf '#!/bin/sh\nenv | grep "^CI_LOG_" | LC_ALL=C sort\n' > "$SHOWN/scripts/ci_rerun_no_runner.py"
+chmod +x "$SHOWN/scripts/ci_rerun_no_runner.py"
+# 使い方が「<名前> (<説明>。<値>)」の形で書いている値
+documented="$(PATH="$WORK/fakebin:$PATH" "$CI_LOG" --help | grep -oE 'CI_LOG_[A-Z_]+ \([^()]*[0-9]\)' | sed -E 's/ \(.*[^0-9]([0-9]+)\)$/=\1/' | LC_ALL=C sort)" || documented=""
+[ "$(wc -l <<< "$documented")" -eq 6 ] || { echo "FAIL: ci-log の使い方から、設定の値を 6 つ読めない: $documented" >&2; exit 1; }
+blank=()
+while IFS='=' read -r name _; do blank+=("$name="); done <<< "$documented"
 version() { "$1" -c 'echo "$BASH_VERSION"'; }
 shells=(/bin/bash)
 [ "$(version bash)" = "$(version /bin/bash)" ] || shells+=(bash)   # 同じバージョンなら 2 回回さない
 for sh in "${shells[@]}"; do
+  scene
+  run_it env -u CI_LOG_WAIT_INTERVAL -u CI_LOG_WAIT_TIMEOUT "$sh" "$SHOWN/bin/ci-log" -r 5
+  check "[$sh] 指定しない設定は、使い方に書いた値で道具へ渡す" 0 ""
+  check_out "$documented"
+  scene
+  run_it env "${blank[@]}" "$sh" "$SHOWN/bin/ci-log" -r 5
+  check "[$sh] 空文字の設定は、どれも、指定しないのと同じ値で道具へ渡す" 0 ""
+  check_out "$documented"
+  scene 'id=5 rounds=lost'
+  run_it "$sh" "$CI_LOG" -r 5
+  check "[$sh] -r は、上限を指定しなければ、10 回まで起動する" 6 "5 5 5 5 5 5 5 5 5" "10 回起動して"
+  scene 'id=5 rounds=in_progress'
+  run_clocked 1000 "" "$sh" "$CLOCKED/bin/ci-log" -r 5
+  check "[$sh] -r は、待ちの上限を指定しなければ、7200 秒まで待つ" 6 "" "7200 秒待っても結末が出なかった"
+
   scene 'id=5 rounds=in_progress,lost|queued,success lag=2'
   run_it "$sh" "$CI_LOG" -w Tests
   check "[$sh] -w は起動し直して待ち続け、付いた回の結論を返す" 0 "5" "起動し直した (2 回目)"
