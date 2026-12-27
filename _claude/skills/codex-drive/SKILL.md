@@ -65,7 +65,7 @@ codex 往復より速いので Claude が直接やってよい (`subagent-model-
 - **codex の出力を無検閲で commit しない** (`subagent-model-tiering.md`)。Claude が必ず `build`/`test`/diff を見てから commit。
 - **レビューは「探す」ではなく「壊す」、壊せなかったものは「テストで固定し、テストの検知力まで機械検証する」**:
   実装者が codex なら、レビューも codex に任せた時点で同一モデルの相関盲点が残る。各マイルストーンは
-  反証 `[3.6]` (codex-review の入口の違う検出 3 本 (s1〜s3) と、使い捨ての worktree での裏取りと再現実験 (e1)) →
+  反証 `[3.6]` (codex-review の入口の違う検出 3 本 (s1〜s3)・変異 (m1) と、使い捨ての worktree での裏取りと再現実験 (e1)) →
   テスト強化 `[3.7]` → **ミューテーション検証 `[3.8]`** の 3 段で commit ゲートを組む。
   「指摘なし」は「正しい」ではなく「その攻め手では壊せなかった」、「テスト green」は「検知力がある」の
   証明ではない、として扱う (作法の正本は codex-review スキル)。
@@ -272,7 +272,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 [1]   スコープ確定     … 承認済み設計を基に Claude が「1 マイルストーン」を切り、受け入れ条件 (検証方法) を決める
 [2]   codex 実装       … codex exec -s danger-full-access に指示 (外せない環境は workspace-write)。codex がファイルを書きプロジェクト標準の build/test まで回す
 [3]   検証 (検閲)      … Claude が build/test を自分で実行 + diff 精読。根拠なき断定・spec 取り違え・指示逸脱を弾く
-[3.6] 反証             … マイルストーン green 直後。codex-review の検出 s1〜s3 を並列に回し、e1 (使い捨ての worktree で裏取りと再現実験) と集約を続ける。
+[3.6] 反証             … マイルストーン green 直後。codex-review の検出 s1〜s3 と変異 m1 を並列に回し、e1 (使い捨ての worktree で裏取りと再現実験) と集約を続ける。
                         Claude は台帳を読み、再現テストを走らせ・経路をなぞって採否を確定する。直したら直した差分にもう 1 回 (収束まで。収束しなければユーザーに上げる)
 [3.7] テスト強化       … codex に「実装は触らず、この実装を落とすテスト」だけ書かせる
 [3.8] ミューテーション検証 … 使い捨て worktree で codex が実装に現実的なバグを注入 → テストが検知するか機械確認。
@@ -311,7 +311,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 | **codex-drive** (本 skill) | **codex が設計壁打ち + 実装**、Claude が検閲/観測/反復と承認ゲート運営 | コード量が多い実装・移植・プロトコル実装。codex トークンを積極消費し、Claude トークンは digest 検閲 + ファイル参照で節約 |
 | codex-lead | codex が設計リード、**Claude が実装** | 設計は codex に任せつつ実装の主役は Claude にしたい時 |
 | forge | 専門家エージェント並行 + クロスレビュー | 高品質・多視点が要る実装/レビュー。バグ修正の自前試行が 1-2 回失敗した escalation 先 |
-| codex-review / cross-review | レビューのみ | 対象のコードは変えない (codex-review の e1 だけは、使い捨ての worktree の中で再現テストを書かせる) |
+| codex-review / cross-review | レビューのみ | 対象のコードは変えない (codex-review の e1 と m1 だけは、使い捨ての worktree の中で再現テストと変異を書かせる) |
 
 ## やること / やらないこと
 
@@ -331,7 +331,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 - ✓ spec/プロトコル系は [S] で読解を多重化し、要件ごとに原典を付ける。相違点と重要要件は一致していても原典で確認する
 - ✓ 設計案出し [D1] は独立 2 本 (厚い運用は 4 本) に 1 案ずつ作らせ (他案の存在を伝えない)、[D1.5] のクロス批評を経て Claude が統合する
 - ✓ 設計の反証 [D3] は luna の 3 周 (前の周を崩す。軽量パスは r1 だけ) で回し、Claude 視点を必ず 1 本混ぜる
-- ✓ [3.6] は codex-review の全部の周 (検出 s1〜s3・e1・集約) を回し、Claude は台帳だけを読んで、採る項目の再現テストを自分で走らせてから確定する
+- ✓ [3.6] は codex-review の全部の周 (検出 s1〜s3・変異 m1・e1・集約) を回し、Claude は台帳だけを読んで、採る項目の再現テストを自分で走らせてから確定する
 - ✓ commit 直前に [3.8] で使い捨て worktree にバグを注入し、テストが検知するかを機械確認する (検知漏れは [3.7] の的)
 - ✓ commit 直前に [3.7] で「実装を触らずに落とすテスト」を書かせる。落ちたテストは**まずテスト自体を検閲し**、
   テストが妥当で実装だけが落ちているときに [2] に戻す (テスト側の誤りなら直すか捨てる)
@@ -350,7 +350,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 - ✗ codex-review の台帳の「確定 (実験)」を、再現テストを自分で走らせずに採用する (実験の結果も主張であり証拠ではない)
 - ✗ commit ゲートの build/test/diff 精読・採用指摘の裏取りなぞり・設計承認の Claude 視点を digest で代替する (節約は検閲の入力の形まで。検閲そのものを削らない)
 - ✗ 集約を挟まず 3 本以上の生出力を全文精読する (Claude トークンの浪費。ユーザーが「品質全開で」と明示したときだけ v2 運用に戻す)
-- ✗ [3.6] の e1 を、codex-review が定める理由 (枠切れ・周の失敗・e1 を回せない環境) なしに省く / 前の回で却下した指摘を新しい指摘に数える / [3.6] が収束しない回を、ユーザーに上げずに重ねる
+- ✗ [3.6] の e1 と m1 を、codex-review が定める理由 (枠切れ・周の失敗・回せない環境・手順 4 の「m1 を起こさないとき」) なしに省く / 前の回で却下した指摘を新しい指摘に数える / [3.6] が収束しない回を、ユーザーに上げずに重ねる
 - ✗ [3.7] でテストを緩めて通す / 循環テスト (自作実装を自作テストで追認) を採用する / 実装ファイルの変更をそのまま採用する
 - ✗ 落ちたテストを、テスト自体 (期待値の根拠・環境依存・mock 契約) を検閲せずに「実装のバグ」と確定する
 - ✗ 並列フェーズで `$stamp` 等のシェル変数を後続の Bash 呼び出しに持ち越す (空文字に化ける。リテラルで書く)
@@ -365,7 +365,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 ## 関連
 
 - `~/dotfiles/bin/codex-fanout` — 並列起動 driver の実体 (manifest 形式・exit code・出力レイアウトの正本は冒頭 usage)。テンプレートは本 skill の `templates/` (merger.md / review-lens-header.md)
-- `~/.claude/skills/codex-review/SKILL.md` — `command codex` / `</dev/null` / `--full-auto` 禁止などコマンド作法の正本。**`[3.6]` の手順 (検出 s1〜s3・e1・台帳)、D3 の周が使う出力の形と集約 (`templates/round-output.md`・`ledger-merge.md`)、指摘採否ルールもここが正本**。検証フェーズのレビュー委譲先
+- `~/.claude/skills/codex-review/SKILL.md` — `command codex` / `</dev/null` / `--full-auto` 禁止などコマンド作法の正本。**`[3.6]` の手順 (検出 s1〜s3・変異 m1・e1・台帳)、D3 の周が使う出力の形と集約 (`templates/round-output.md`・`ledger-merge.md`)、指摘採否ルールもここが正本**。検証フェーズのレビュー委譲先
 - `~/.claude/skills/codex-lead/SKILL.md` — 設計は codex・実装は Claude の分担 (本 skill は設計も実装も codex)。D2 の設計コントラクト形式の正本 (1-5)
 - `~/dotfiles/_claude/rules/subagent-model-tiering.md` — 下位主体の出力は main が必ず検閲
 - `~/dotfiles/_claude/rules/instrument-before-second-fix.md` — 観測駆動デバッグ (本 skill の [6] の正本)

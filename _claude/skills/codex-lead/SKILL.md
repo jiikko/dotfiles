@@ -227,7 +227,7 @@ Bash ツールはシェル変数を呼び出し間で保持しないため、`$c
 
 `~/.claude/skills/codex-review/SKILL.md` を Read し、その手順に従って実装差分を line-level でレビューする（バグ・リグレッション・仕様逸脱・テスト不足）。
 
-- codex-review の通常モード（入口の違う深掘りの検出を並列に 1〜3 本 + 裏取りと実験の 1 周 + 集約）をそのまま使う。対象（未コミット / commit / base）に応じたコマンドの選び方も codex-review の手順 1 に従う
+- codex-review の通常モード（入口の違う深掘りの検出を並列に 1〜3 本 + 同時に走る変異の周 + 裏取りと実験の 1 周 + 集約）をそのまま使う。対象（未コミット / commit / base）に応じたコマンドの選び方も codex-review の手順 1 に従う
 - このパスは設計適合（Pass A）とは別観点なので、**コントラクトは渡さない**（2 観点の混線を防ぐ）。別途 line-level で重点的に見たい観点があるときだけ codex-review のプロンプト付き / `--strict` モードを使う
 - 出力の読み取り・空時の stdout / stderr fallback・一時ファイル削除は codex-review スキルの手順に従う
 
@@ -257,7 +257,7 @@ Pass A（設計適合）・Pass B（実装正当性）・Pass C（敵対）の�
 - **Phase 3 は観点の異なる 3 パスに分けて独立に codex を呼ぶ**: Pass A（設計適合・コントラクトを重点観点に注入）、Pass B（実装正当性・codex-review 委譲）、Pass C（敵対的レビュー・codex-review の敵対的モード委譲）。フレッシュ起動の codex では 1 プロンプトに束ねると high-altitude 観点が line-level 指摘に埋もれ精度が落ちるため束ねない。ただし設計コンテキストが薄いタスク（検証可能な設計約束＝不変条件・失敗モード・責務分担・採用アプローチが実質ゼロ）では Pass A を省略し over-engineering を避ける（判定は 1-5 / 3-1）。Pass C も機械的置換・設定値変更だけのタスクでは省略してよいが、省略は知らせずにやらず一言明示する
 - **発見型レビューの「指摘なし」を合格判定にしない**: Pass A / B が無指摘でも、それは「その探し方では見つからなかった」に過ぎない。Pass C で敵対側に立たせ、反証の採否は codex-review「敵対的レビューの作法」の仕分け（発火条件とコード・契約・再現で裏取りできたものだけ修正 / 確定できないものは未確認として記録 / 示せないものは未確認リスク）に従う。**推測に基づく防御コードを足さない**
 - **設計コントラクト（`$contract_out`）は Phase 1 で確定し Phase 3 完了まで生存させる**: Phase 1-6 では削除せず Phase 3-5 で削除する。Bash ツールはシェル変数を呼び出し間で保持しないため、Phase 3 では変数でなく Phase 1-3 で会話に記録したパスで参照する（最新 glob を無確認に拾わない。3-1 参照）。Pass A の渡し方（対象によらず `-s read-only` にプロンプトを渡す）とコマンドの作法は codex-review スキルのモード選択が正本
-- 設計リードも実装レビューも codex はレビュー用途で使い、codex にコードを変更させない (例外は codex-review の e1 の使い捨ての worktree だけで、対象の tree には書かせない)（設計リードは `codex exec -s read-only`、実装レビューは codex-review の手順 1 のコマンド選択に従う（対象によらず `codex exec -s read-only` にプロンプトを渡す））
+- 設計リードも実装レビューも codex はレビュー用途で使い、codex にコードを変更させない (例外は codex-review の e1 と m1 の使い捨ての worktree だけで、対象の tree には書かせない)（設計リードは `codex exec -s read-only`、実装レビューは codex-review の手順 1 のコマンド選択に従う（対象によらず `codex exec -s read-only` にプロンプトを渡す））
 - **`codex exec` 呼び出しの共通制約は codex-review スキルのルールが正本**（各制約の理由・実測根拠・codex issue 番号はそちら参照。ここでは再記述しない）: `command codex` プレフィックス（zsh 関数オーバーライド回避）／全 `codex exec` 呼び出しに `</dev/null` 必須（stdin が EOF 待ちでハングするのを防ぐ）／`--full-auto` を付けず `--ephemeral -o "$lead_out"` を使う（`-s read-only` を上書きさせない）。Phase 1-2 のようにヒアドキュメントで prompt を組む場合の `</dev/null` 位置の注意は 1-2 のコメントに記載済み
 - 設計リードは差分がないため `codex exec -s read-only` を使う（selector は使わない）
 - **設計リードのモデルと effort はスキル側で明示する**: `-m gpt-6-luna -c model_reasoning_effort="max"` (codex-review と同じ組。ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、その前は luna + low だった。low には戻さない)。省略すると `~/.codex/config.toml` の値（対話 TUI 側の都合で変わる）を拾い、実行ごとにモデルが変わる。Phase 3 のレビューが codex-review に委譲される部分は codex-review スキル側のモデル指定に従う
