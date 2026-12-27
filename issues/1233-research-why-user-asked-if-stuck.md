@@ -176,7 +176,7 @@
 ## 残り
 
 - [x] 提案 1 と 2 を入れるかをユーザーに聞く (2026-12-27: 両方を推奨の形で入れる)
-- [ ] 提案 1 を入れる: [1234](1234-feat-stop-hook-continue-announced-next-step.md)
+- [x] 提案 1 を入れる: [1234](pending/1234-feat-stop-hook-continue-announced-next-step.md) (届けた。2027-03-27 に記録を読んで、残すかを決める)
 - [ ] 提案 2 を入れる: [1235](1235-feat-bg-watchdog-wake-claude-once.md)
 
 ## 進捗
