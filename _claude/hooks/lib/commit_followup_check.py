@@ -7,7 +7,7 @@
 同じ block で、rule-harvest の前に skill refresh-on-session (session) も促す (2026-12-01 ユーザー指示: タスクの粒度の作業が終わるたびに差分を見直す。
 md だけの commit も見直す。ただし rule-harvest は促さない: rule を足す commit で rule-harvest を止め直さないため)。
 別の Stop hook に分けない: 同じ commit の判定を 2 本持つことになり、2 本が同じ Stop で止めたときの順も決められない
-(複数の block の reason がどう届くかは未実測)。順は見直しが先 (見直しで直した後の差分から rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
+(複数の block の reason は全部届く)。順は見直しが先 (見直しで直した後の差分から rule を探す)。CLAUDE_REFRESH_ON_SESSION=off で見直しの段だけを外す。
 実装の commit では、見直しと rule-harvest の間に skill domain-review-on-session (判定を持ち主に置いたか・写していないか) も促す (2026-12-11 ユーザー要望。issue 1181)。
 この段は報告だけでコードを書き換えない (続きの turn で書き換えると、見直しの段の未 commit の修正と混ざり、統合済みの worktree・テストを回せない repo・無人の session で
 コードの commit を作る)。rule-harvest より前に置くのは、写しが生まれた経路を rule の候補の材料にするため。
@@ -35,6 +35,8 @@ commit の repo が分からない sha (worktree を消した等) は、中身�
 外で無人の claude -p に渡している起動元を確かめていないため。issue 1128)。stop_hook_active (block からの続き) では印だけを書く:
 この skill の続きで足した lint・テストの commit を、次の turn にもう一度報告しないため (続きで作った実装の commit は報告されない。受け入れた。
 ほかの Stop hook (issue-progress-check) の block の続きで作った commit も同じく報告されない)。
+ただし next-step-check が (この hook と一緒にでも) block した続きは、頼まれた作業の本体なので、ふつうの turn と同じに報告する。一緒に block した続きでは、
+この skill の続きで足した commit も混ざる (どちらの求めで作ったかは見分けられない)。余分に促すのは 2 度まで: next-step-check が同じ利用者の文では 2 度までしか block しない。
 印は判定を終えて出力した後に書く (10 秒の上限で切られたとき、報告していない sha に印が残らない)。
 git は repo ごとにまとめて呼ぶ (sha ごと・dir ごとに呼ぶと、commit が 90 件・dir が 40 の transcript で 10 秒の上限に届いた)。
 🚨 どの失敗も hook を止めない (exit 0)。transcript を読めたのに assistant の行が 1 つも無いときは、形式が変わった疑いとして warn を残す
@@ -60,6 +62,7 @@ REFLOG_SLACK = 2  # 秒。transcript の時刻と reflog の時刻 (秒の単位
 MAX_LISTED = 10
 IMPL, DOC = "impl", "doc"
 ISSUE_DIRS = ("issues", "issue")
+NEXT_STEP_HOOK = "next-step-check.sh"
 
 
 def read_transcript(path):
@@ -204,7 +207,7 @@ def block_reason(lines, docs, refresh, domain, codex):
         steps.append(
             "skill rule-harvest の手順で、今後の改修でデグレさせないための恒久的な決定事項を rule に落とせないかを検討する。"
             "既存の rule と比べ (追記を先に考える。既存の規範・ユーザー決定と衝突する候補は足さずに聞く)、"
-            "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べて終える。"
+            "5 つの観点の反証レビューを通った候補だけを足す。候補が無ければ「rule 候補なし」と理由を 1 行述べる。"
         )
     parts = ["このセッションで commit がある (Stop hook commit-followup-check)。"]
     if len(steps) > 1:
@@ -290,7 +293,7 @@ def main():
     domain = not turned_off("CLAUDE_DOMAIN_REVIEW")
     if not refresh:
         docs = []
-    if (lines or docs) and data.get("stop_hook_active") is not True:
+    if (lines or docs) and (data.get("stop_hook_active") is not True or NEXT_STEP_HOOK in transcript_bash.stop_blockers(transcript)):
         print(json.dumps({"decision": "block", "reason": block_reason(lines, docs, refresh, domain, codex_allowed())}, ensure_ascii=False))
         sys.stdout.flush()
     for m in dict.fromkeys(marks):

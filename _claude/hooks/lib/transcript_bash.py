@@ -1,6 +1,7 @@
-"""Stop hook が transcript の Bash の呼び出しを読み、git でその repo を引くための部品 (commit_followup_check.py・ci_pushed_tip_check.py が使う)。
+"""Stop hook が transcript から Bash の呼び出しと差し戻した hook の名前を読み、git で repo を引くための部品
+(commit_followup_check.py・ci_pushed_tip_check.py・next_step_check.py が使う)。
 
-なぜ 1 か所に置くか: tool_use と tool_result の対応・コマンドの dir の拾い方・worktree をまとめる repo の解決を hook ごとに写すと、
+なぜ 1 か所に置くか: tool_use と tool_result の対応・コマンドの dir の拾い方・差し戻しの行の形・worktree をまとめる repo の解決を hook ごとに写すと、
 transcript の形が変わったときに片方だけが黙って空振りする。
 """
 import collections
@@ -45,6 +46,38 @@ def epoch(ts):
         return datetime.datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
+
+
+def rows(path, *marks, start=0):
+    """start バイト目から後の行のうち、marks (bytes) のどれかを含むものを辞書で返す。読めなければ OSError。
+    transcript は数百 MB になるので、JSON として読む行を先に絞る"""
+    with open(path, "rb") as f:
+        f.seek(start)
+        for line in f:
+            if not any(m in line for m in marks):
+                continue
+            try:
+                d = json.loads(line.decode("utf-8", "replace"))
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(d, dict):
+                yield d
+
+
+def stop_blockers(path, start=0):
+    """start バイト目より後で最後に差し戻された終わりを、差し戻した Stop hook の名前 (basename)。
+    hook は並んで走り、1 つの終わりを 2 本以上が差し戻すことがある。その行は toolUseID が揃う"""
+    stop, names = None, []
+    for d in rows(path, b'"hook_blocking_error"', start=start):
+        a = d.get("attachment")
+        if not isinstance(a, dict) or a.get("type") != "hook_blocking_error" or a.get("hookEvent") != "Stop":
+            continue
+        if a.get("toolUseID") != stop:
+            stop, names = a.get("toolUseID"), []
+        error = a.get("blockingError")
+        command = str(error.get("command") or "").split() if isinstance(error, dict) else []
+        names.append(os.path.basename(command[0]) if command else "")
+    return names
 
 
 def bash_calls(path):

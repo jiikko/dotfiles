@@ -208,7 +208,7 @@ done <<<"$findings"
 [ -n "$new_findings" ] || exit 0   # 新しい行が 1 つも無ければ黙る
 findings="$new_findings"
 
-reason="関わった issue の更新漏れの疑い (Stop hook issue-progress-check)。各行を確認し、必要なら todolist / 進捗 / 結果 / 残タスクを追記して commit する。更新不要ならその理由を 1 行で述べて終える:
+reason="関わった issue の更新漏れの疑い (Stop hook issue-progress-check)。各行を確認し、必要なら todolist / 進捗 / 結果 / 残タスクを追記して commit する。更新不要ならその理由を 1 行で述べる:
 $findings
 
 この hook は構造 ([x] / 見出し / 番号への言及) しか見ず、未 commit で番号も出していない作業は

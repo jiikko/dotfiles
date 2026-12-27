@@ -4,6 +4,7 @@
 # なぜ: この hook は止める条件を誤ると、黙る (見直し・rule に落とす機会が消える) か、見直しや rule を足す commit のたびに止め直す (ループ) かになる。
 # 数える commit (実装を変えた・見直しだけの md) と数えない commit (issue の置き場 (root と入れ子 1 段の issues/・issue/) と root の tmp/ の下の md・submodule の参照だけ・失敗した commit・commit でないコマンド)、
 # 1 セッション 1 回の抑制、止めない条件、repo を特定できない sha の扱いを固定する。
+# test-scope: reads _claude/hooks/lib/transcript_bash.py
 set -euo pipefail
 unset CDPATH
 
@@ -139,6 +140,20 @@ check "別のセッションでは止める (2 の対照)" "$impl" "$(reason s2 
 check "stop_hook_active で黙る" "" "$(reason s3 "$t1" ',"stop_hook_active":true')"
 # 続きの turn では印だけを書く (この skill の続きで作った commit を、次の turn にもう一度報告しない)
 check "stop_hook_active で印を書いた sha は、次の turn でも止めない" "" "$(reason s3 "$t1")"
+# 3b. next-step-check が差し戻した続きは、頼まれた作業の本体なので、ふつうの turn と同じに報告する
+blocked_by() { # $1=終わりの ID $2...=その終わりを差し戻した hook → transcript の行
+  local stop="$1" h; shift
+  for h in "$@"; do jq -cn --arg s "$stop" --arg h "$h" '{type:"attachment",attachment:{type:"hook_blocking_error",hookName:"Stop",hookEvent:"Stop",toolUseID:$s,blockingError:{blockingError:"x",command:"~/dotfiles/_claude/hooks/\($h)"}}}'; done
+}
+continuation() { # $1=session $2=blocked_by の行 → 続きの終わりの文
+  { cat "$t1"; printf '%s\n' "$2"; } >"$WORK/$1.jsonl"; reason "$1" "$WORK/$1.jsonl" ',"stop_hook_active":true'
+}
+check "next-step-check の続きの commit は報告する" "$impl" "$(continuation c1 "$(blocked_by a next-step-check.sh)")"
+check "この hook と next-step-check が同じ終わりを差し戻した続きも報告する" "$impl" "$(continuation c2 "$(blocked_by a commit-followup-check.sh next-step-check.sh)")"
+check "この hook だけの続きでは黙る" "" "$(continuation c3 "$(blocked_by a commit-followup-check.sh)")"
+check "前の終わりの next-step-check は、今の続きに数えない" "" "$(continuation c4 "$(blocked_by a next-step-check.sh; blocked_by b commit-followup-check.sh)")"
+named=$(sed -n 's/^NEXT_STEP_HOOK = "\(.*\)"$/\1/p' "$ROOT_DIR/_claude/hooks/lib/commit_followup_check.py")
+check "名指す hook が settings.json の Stop に在る" "^~/dotfiles/_claude/hooks/$named$" "$(jq -r '.hooks.Stop[].hooks[].command' "$ROOT_DIR/_claude/settings.json" | grep -F "/$named" || true)"
 check "CLAUDE_COMMIT_FOLLOWUP=off で黙る" "" "$(CLAUDE_COMMIT_FOLLOWUP=off reason s4 "$t1")"
 check "前の名前の CLAUDE_RULE_HARVEST=off でも黙る" "" "$(CLAUDE_RULE_HARVEST=off reason s4b "$t1")"
 check "3 の対照: 印の無いセッションは止める" "$impl" "$(reason s5 "$t1")"

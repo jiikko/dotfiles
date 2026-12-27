@@ -3,6 +3,7 @@
 #
 # なぜ: この hook は判定を誤ると、赤を黙って通す (完了の報告が赤を書かない) か、他人の赤・走っている run で止める (知らせが読まれなくなる) かになる。
 # gh を差し替えて、赤 / 走っている / 取り消し / 緑 / gh の失敗 / 時間の上限 の扱いと、拾う push・対象の repo の範囲を固定する。
+# test-scope: reads _claude/hooks/lib/transcript_bash.py
 set -euo pipefail
 unset CDPATH
 
