@@ -92,9 +92,12 @@ TEST_DIR="$TEST_TMP/prefetch_test5"
 mkdir -p "$TEST_DIR"
 echo "v" > "$TEST_DIR/a.avi"
 echo "v" > "$TEST_DIR/b.avi"
+# 1 本目が終わっていると、2 本目を起こすときに一覧から外れる。本物の head -c 1 はすぐ終わるので、kill されるまで走るものに替える
+head() { exec sleep 120 }  # sleep-ok: dummy: kill される前提の常駐プロセス
 __AV1IFY_PREFETCH_PIDS=()
 __av1ify_prefetch "$TEST_DIR/a.avi"
 __av1ify_prefetch "$TEST_DIR/b.avi"
+unfunction head
 before=${#__AV1IFY_PREFETCH_PIDS[@]}
 __av1ify_kill_prefetches
 after=${#__AV1IFY_PREFETCH_PIDS[@]}
