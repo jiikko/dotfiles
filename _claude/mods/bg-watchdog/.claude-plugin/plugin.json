@@ -1,7 +1,7 @@
 {
   "name": "bg-watchdog",
   "version": "0.1.0",
-  "description": "背景タスク (run_in_background の Bash / Agent) の完了を待ったまま一定時間動きがないセッションを、toast・status line・tmux の状態表示と読み上げで知らせる。設定で agent を起こして状態を確かめさせることもできる",
+  "description": "背景タスク (run_in_background の Bash / Agent) の完了を待ったまま一定時間動きがないセッションを、toast・status line・tmux の状態表示と読み上げで知らせ、agent を起こして状態を 1 度だけ確かめさせる",
   "author": { "name": "jiikko" },
   "types": "./types/index.d.ts",
   "userConfig": {
@@ -14,8 +14,8 @@
     "wake": {
       "type": "boolean",
       "title": "agent を起こす",
-      "description": "知らせるときに、背景タスクの状態を確かめさせるプロンプトを agent に送る (1 回ごとに 1 ターン使う)",
-      "default": false
+      "description": "知らせると同時に、背景タスクの状態を確かめさせるプロンプトを agent に送る (1 ターン使う)。同じタスクの組には 1 度だけで、人がプロンプトを打つまでに 3 回まで。CI の結果を待つだけのときと、画面が人の返事を待っている間 (許可・質問・開いたままのダイアログ) は送らない",
+      "default": true
     }
   }
 }

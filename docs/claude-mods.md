@@ -10,7 +10,7 @@ API の正本は plugin-authoring skill が書き出す `claude-code.d.ts` で�
 > **2026-11-13 (claude 2.1.322) の実測**: probe の mod の `classic.Stop` は呼ばれず、transcript に
 > `bgw-probe: its classic.Stop hook was skipped. "cc-plugin-sec-default" runs first and sent the event on past it.` が出た
 > (`ratelimit-warn` の `classic.UserPromptSubmit` にも同じ通知が出ている)。`session.start` / `prompt.submit` / `turn.start` / `turn.complete` / `tool.call` は届いた。
-> 下の 2026-10-07 の「消えた」は今は当てはまらない。新しい mod は `classic.*` に頼らない (bg-watchdog は背景タスクの表を `tool.call` の結果と通知から自分で作る)。
+> 下の 2026-10-07 の「消えた」は今は当てはまらない。新しい mod は `classic.*` に頼らない (bg-watchdog は背景タスクの表を、`tool.call` の結果・通知・`$.agent.list()` から自分で作る)。
 
 
 > **2026-10-07 (claude 2.1.292) の測り直し**: 619 の probe (`prompt.compose` / `prompt.context` を足した 15 イベント) を `--plugin-dir` で載せ `claude -p` (Bash 1 回) で回すと、
@@ -44,6 +44,9 @@ mod の側からは何も起きないように見える (2.1.287 で実測。iss
     desktop が起こしたセッションかは、起動時に決まる環境変数 **`CLAUDE_CODE_ENTRYPOINT=claude-desktop`** (`$.env.get`) で聞く。描くかどうかは描画のたびの `e.surface` で決める (名簿でなく描く先そのもの)。
     🚨 この環境変数は子の `claude -p` にも**継承される** (desktop の Bash から起こした `claude -p` で `claude-desktop` を実測)。desktop 以外の -p も真になりうるので、起動を待たせる処理 (issue-band の数え直し) は裏で走らせ、描画は `e.surface` で決める
     テストの fixture も、この初期状態 (`surface: null` / `isInteractive: false` / 名簿空 / 環境変数あり) から始める
+  - `bg-watchdog` は絞らない (裏の `claude -p` でも見張り、agent を起こす)。上のとおり desktop も開始時は `isInteractive` が false なので、絞ると desktop が見張りから外れる。
+    `claude -p` では engine が背景タスクを 20 分より先に止めることが多く、起こす場面は少ない (issue 1235)。Bash の上限は 10 分 (`--input-format stream-json` なら 30 分) か、渡した `timeout`。
+    ほかは、標準入力が閉じていれば、Claude の最後のターンから 10 分 (公式の headless の「Background tasks at exit」・tools-reference の「Time limit for background commands」)
   - 見張り: 対話の CLI は `CLAUDE_CODE_PLUGIN_DIRS` のフォルダを見張って mod を読み直すが、desktop (長命の headless セッション) は `CLAUDE_CODE_PLUGIN_DIR_WATCH=1` を env に持つときだけ見張る
     (plugin-authoring の reference.md による。未実測)。見張っていない desktop のセッションは、mod を直しても**新しいセッションを開くまで旧バージョンのまま**
 
