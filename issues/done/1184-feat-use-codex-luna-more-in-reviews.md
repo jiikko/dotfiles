@@ -89,6 +89,7 @@ codex の枠が余っている (2026-12-13 の `ratelimit -source codex`: 5h 0% 
   d (tmp/ を ignore しない repo で、レビューの置き場を exp に写す) → pathspec で外した / f (diff の外部ドライバ) → `--no-ext-diff --no-textconv`
 - 記録だけ (未実測): a `run_in_background` の Bash が 15 分で止まるという記述 (codex-drive の parallel-launch.md・codex-fanout の冒頭) と、
   R1〜R6 の 2400 秒の上限の組。R1〜R5 は 12-10 からこの形で回っている。止まる場面が出たら detach の形に直す
+  → 2026-12-28 に測った: claude 2.1.358 (対話のセッション) では、`run_in_background` の 16 分の `sleep` が止められずに終わった。codex-drive と codex-fanout の記述をこの結果に合わせた
   (2026-12-13 から codex-drive の [D3] の周も同じ起こし方になった) /
   e codex が exp の中に入れ子の repo を作ると `worktree remove` が止まる (登録が残る。手順 6 は外せなければ `<work>` を消さずに報告する) /
   g luna が「自作の検査・ゲートの敵対的レビューは上位モデル」に入るか (issue 1163 で未実測)

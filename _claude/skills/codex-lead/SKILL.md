@@ -65,6 +65,7 @@ stamp="$(date +%Y%m%d-%H%M%S).$$"
 task_out="$d/task-context.$stamp.md"        # 入力。合意後に使い捨て
 lead_out="$d/design-lead.$stamp.md"          # codex の自由記述。蒸留後に使い捨て
 contract_out="$d/design-contract.$stamp.md"  # 設計コントラクト。Phase 3 まで生存させる（1-5 で蒸留）
+printf '%s\n' "$task_out" "$lead_out" "$contract_out"   # 3 つの実パスを控える。変数は次の Bash に残らない
 ```
 
 `$task_out` に以下を書く:
@@ -82,7 +83,7 @@ contract_out="$d/design-contract.$stamp.md"  # 設計コントラクト。Phase 
 ```bash
 # `</dev/null` 必須（理由は下記「ルール」参照）。codex 本体の stdin を即 EOF にする。
 # ※ ここの `</dev/null` は codex 用。引数内の `<<'EOF'` は `cat` 用のヒアドキュメントで別物。
-command codex exec -s read-only -m gpt-6-luna -c model_reasoning_effort="max" \
+runtimeout 2400 codex exec -s read-only -m gpt-6-luna -c model_reasoning_effort="max" \
   --ephemeral -o "$lead_out" </dev/null \
   "$(cat <<'EOF'
 このタスクの設計・実装方針をあなたにリードしてほしい。リポジトリの現状コードを読んだ上で、どう設計・実装すべきかの方針を主導して提案して。
@@ -109,13 +110,14 @@ EOF
 $(cat "$task_out")"
 ```
 
-- `command` プレフィックス必須（zsh の関数オーバーライドを回避）
+- **Bash ツールの `run_in_background: true` で起動し、完了の通知を待つ**（前面の Bash は 10 分で切られ、設計の途中で落ちる）。上限は `runtimeout` の 2400 秒で、時間切れは rc=124
+- 1-1 で控えた実パスを、この呼び出しの中で `task_out`・`lead_out` に代入してから打つ（1-1 の変数は残っていない）。再実行するとき（1-4 から戻るとき・1-3 の失敗の後にユーザーが頼んだとき）は、`lead_out` を新しいパスにする（同じパスだと、失敗したときに前の回の方針を読む）
+- `runtimeout` は実体の codex を起こすので、`command` は付けない（zsh の関数を通らない）
 - 常に `--ephemeral -o "$lead_out"` を付与する（`--full-auto` は付けない。理由は「ルール」参照）
-- コマンド実行ツールのタイムアウトは 900000ms（15分）に設定する
 
 ### 1-3. codex の方針を読み、ユーザーに提示する
 
-1. まず `"$lead_out"` を読む。空なら codex コマンドの stdout / stderr を確認する。どちらにも方針が出力されていない（codex が非ゼロ終了・タイムアウトした場合を含む）なら、blind リトライはせず、stderr を添えて失敗をユーザーに報告し Phase 2 に進まない
+1. 先に完了の通知の rc を見る。0 以外（124 は時間切れ）なら、途中の出力を方針として扱わず、下の「出力されていない」と同じに扱う。rc=0 なら `"$lead_out"` を読む。空なら codex コマンドの stdout / stderr を確認する。どちらにも方針が出力されていない（codex が非ゼロ終了・タイムアウトした場合を含む）なら、blind リトライはせず、stderr を添えて失敗をユーザーに報告し Phase 2 に進まない
 2. codex が出した設計方針をそのままユーザーに提示する（要約しすぎない）
 3. codex が確認質問を挙げていれば、ユーザーに確認する
 4. Claude として懸念や補足があれば添える（ただし codex の方針を土台にする。勝手に別案へ差し替えない）
@@ -159,10 +161,10 @@ codex の方針をベースに、**実装に進んでよいか確認する**。
 合意が取れた直後に、入力・自由記述の使い捨て 2 ファイル（`$task_out` / `$lead_out`）を削除する。**`$contract_out` は Phase 3 の適合レビューで使うため、ここでは削除しない（削除は Phase 3-5）。**
 
 ```bash
-rm -f "$task_out" "$lead_out"   # contract_out は消さない
+rm -f <控えた $task_out の絶対パス> <控えた $lead_out の絶対パス>   # 再実行した分の lead_out も並べる。contract_out は消さない
 ```
 
-- 削除対象は使い捨ての 2 ファイルのみ。`$contract_out` と `"$d"/*.md` の一括削除はしない
+- 削除対象は使い捨ての `$task_out` と `$lead_out`（再実行した分も）だけ。`$contract_out` と `"$d"/*.md` の一括削除はしない
 - `$contract_out` を作らなかった薄いタスクでは、削除する使い捨てファイルのみ消す
 - ユーザーが「残しといて」と明示した場合のみスキップ
 
@@ -258,13 +260,13 @@ Pass A（設計適合）・Pass B（実装正当性）・Pass C（敵対）の�
 - **発見型レビューの「指摘なし」を合格判定にしない**: Pass A / B が無指摘でも、それは「その探し方では見つからなかった」に過ぎない。Pass C で敵対側に立たせ、反証の採否は codex-review「敵対的レビューの作法」の仕分け（発火条件とコード・契約・再現で裏取りできたものだけ修正 / 確定できないものは未確認として記録 / 示せないものは未確認リスク）に従う。**推測に基づく防御コードを足さない**
 - **設計コントラクト（`$contract_out`）は Phase 1 で確定し Phase 3 完了まで生存させる**: Phase 1-6 では削除せず Phase 3-5 で削除する。Bash ツールはシェル変数を呼び出し間で保持しないため、Phase 3 では変数でなく Phase 1-3 で会話に記録したパスで参照する（最新 glob を無確認に拾わない。3-1 参照）。Pass A の渡し方（対象によらず `-s read-only` にプロンプトを渡す）とコマンドの作法は codex-review スキルのモード選択が正本
 - 設計リードも実装レビューも codex はレビュー用途で使い、codex にコードを変更させない (例外は codex-review の e1 と m1 の使い捨ての worktree だけで、対象の tree には書かせない)（設計リードは `codex exec -s read-only`、実装レビューは codex-review の手順 1 のコマンド選択に従う（対象によらず `codex exec -s read-only` にプロンプトを渡す））
-- **`codex exec` 呼び出しの共通制約は codex-review スキルのルールが正本**（各制約の理由・実測根拠・codex issue 番号はそちら参照。ここでは再記述しない）: `command codex` プレフィックス（zsh 関数オーバーライド回避）／全 `codex exec` 呼び出しに `</dev/null` 必須（stdin が EOF 待ちでハングするのを防ぐ）／`--full-auto` を付けず `--ephemeral -o "$lead_out"` を使う（`-s read-only` を上書きさせない）。Phase 1-2 のようにヒアドキュメントで prompt を組む場合の `</dev/null` 位置の注意は 1-2 のコメントに記載済み
+- **`codex exec` 呼び出しの共通制約は codex-review スキルのルールが正本**（各制約の理由・実測根拠・codex issue 番号はそちら参照。ここでは再記述しない）: `command codex` プレフィックス（zsh 関数オーバーライド回避。`runtimeout` から起こす 1-2 では付けない）／全 `codex exec` 呼び出しに `</dev/null` 必須（stdin が EOF 待ちでハングするのを防ぐ）／`--full-auto` を付けず `--ephemeral -o "$lead_out"` を使う（`-s read-only` を上書きさせない）。Phase 1-2 のようにヒアドキュメントで prompt を組む場合の `</dev/null` 位置の注意は 1-2 のコメントに記載済み
 - 設計リードは差分がないため `codex exec -s read-only` を使う（selector は使わない）
 - **設計リードのモデルと effort はスキル側で明示する**: `-m gpt-6-luna -c model_reasoning_effort="max"` (codex-review と同じ組。ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、その前は luna + low だった。low には戻さない)。省略すると `~/.codex/config.toml` の値（対話 TUI 側の都合で変わる）を拾い、実行ごとにモデルが変わる。Phase 3 のレビューが codex-review に委譲される部分は codex-review スキル側のモデル指定に従う
 - まず `-o` の出力ファイルを読み、空なら stdout / stderr を fallback として使う
 - レビュー・方針はそのままユーザーに見せる（要約しすぎない）
 - `/tmp` は使わず、出力ファイルは必ず `skill-tmpdir codex-lead` の dir に置く。報告後、各フェーズで書き出したファイルだけを `rm -f` で削除する（`$task_out` / `$lead_out` は Phase 1-6、`$contract_out` は Phase 3-5）
-- コマンド実行ツールのタイムアウトは 900000ms（15分）に設定する
+- 設計リードは `run_in_background: true` と `runtimeout 2400` で起動する（1-2）。Phase 3 の各パスの起こし方と上限は codex-review の手順に従う
 - **構造的修正優先**: 設計リード・実装レビューいずれでも、中長期的に改修を続けることを前提とした構造的な方針を優先する。場当たり的な条件分岐やワークアラウンドを提示しない
 - 実装レビュー（Pass B）の詳細手順と、Pass A で使う `-s read-only` のコマンドの組み立ては `codex-review` スキルに委ねる（このスキルでは設計リード・設計コントラクト・3 パスの全体フロー管理に集中する）
 - **codex を節約しない**: 余剰トークンの消費を狙うスキルなので、codex の呼び出し回数を減らす最適化はしない。迷ったら codex に通す（ただし結論の出ない往復は避ける）。例外は Pass B の 2 回目以降だけ (3-5)

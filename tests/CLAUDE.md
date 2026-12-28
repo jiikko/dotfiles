@@ -90,7 +90,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けてい�
   - 選び方は近似で、選び漏れは CI の赤で分かる (名指さずに読むファイル・利用側の module の shell のテストなど。読まないものは `scripts/test_scope.py --help`)。
     赤が選び漏れかは `scripts/ci_scope_miss.py [<commit>]` で引く
 - **Makefile・`make/`・CI の workflow (`.github/`)・`tests/selftest/`・runner と照合の道具を触ったら、`make test-self` も回す** (`make test` には入っていない。この差では hook が `make test-self` を通す)。
-  `scripts/check_*.sh`・golangci の設定・`.serial-run-self-serialized` などは、渡した `make test-unit` が、そのファイルを直に名指す自己テストを回す (`make test-self` は hook が止める)
+  `scripts/check_*.sh`・`.serial-run-self-serialized` などは、渡した `make test-unit` が、そのファイルを直に名指す自己テストを回す (`make test-self` は hook が止める)。`src/.golangci.yml` は共通の部品なので `make test` を回す
   - CI が skip するテスト (runner に道具が無い等) は、`# test-scope: reads <dir>` を書いて `make test-unit` に必ず選ばせる (例: `tests/claude/test_claude_mods.sh`。書かないと、手元でも CI でも走らない)
 - `make test-changed PATHS="<触ったファイル>"` は、差ではなく渡したパスで同じ選び方を使う (共有の作業ツリーで、他のセッションの変更が差に混ざるとき)。
   `bin/land` の記録は残らない。全部に切り替わる条件は `make test` と同じで、選ばれるものと理由は `DRY_RUN=1` で先に読める

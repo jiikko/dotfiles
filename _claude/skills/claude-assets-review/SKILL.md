@@ -36,13 +36,13 @@ Claude Code の資産を公式ドキュメントと手元の claude のバージ
 ~/.claude/skills/claude-assets-review/inventory.sh <claude dir の絶対パス> >"$W/inventory.txt" 2>"$W/inventory.err"; echo rc=$?
 ```
 
-rc=2 は dir の取り違えか jq が無い (stderr を読む)。対象が dotfiles の `_claude` なら、常時読み込みの字数は
+rc=2 は dir の取り違え・jq か python3 が無い・claude の実行ファイルを読めない、のどれか (stderr を読む)。対象が dotfiles の `_claude` なら、常時読み込みの字数は
 `scripts/check_instruction_budget.sh` で測る (150k 字の上限との差を出す道具が既にある。数え方を写さない)。
 
 ## Step 2: 観点ごとに評価する
 
 `inventory.txt` を読み、下の表の観点ごとに「今」を書く。**提案に使う機能は、inventory の末尾の機能名の件数が 0 でないことを確かめる**
-(表に無い機能なら `strings "$(readlink -f "$(command -v claude)")" | grep -c <名前>` で確かめる)。
+(表に無い機能なら `LC_ALL=C grep -a -o -F -- <名前> "$(readlink -f "$(command -v claude)")" | wc -l` で確かめる。`strings` は使わない: macOS の strings は claude 2.1.358 の実行ファイルを読めない。先に `PreToolUse` を同じ式で引き、0 でないことを見る)。
 
 | 観点 | 見るもの | 提案の形と、変えると失うもの |
 |---|---|---|

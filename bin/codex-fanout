@@ -19,8 +19,8 @@
 #   環境変数:
 #     CODEX_FANOUT_TIMEOUT        1 本あたりの秒数上限 (指定しなければ 1200。merger にも適用)。超えたら kill して失敗扱い。
 #                                 manifest の timeout_s 列があればその行はそちらが優先
-#                                 900 を超える値で使うときは呼び出し側を detach する (Claude Code の Bash は 15 分で
-#                                 background ごと kill される。codex-drive skill の parallel-launch.md 参照)
+#                                 900 を超える値も Claude Code の run_in_background で使える (途中で kill されたときの
+#                                 見分け方と detach の形は codex-drive skill の parallel-launch.md)
 #     CODEX_FANOUT_MERGER_MODEL   merger のモデル (指定しなければ gpt-6-luna)
 #     CODEX_FANOUT_MERGER_EFFORT  merger の effort (指定しなければ max。codex-drive のモデル表の luna-max に合わせる)
 #

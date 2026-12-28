@@ -194,8 +194,9 @@ diff -u "<...>.pre.status" "<...>.post.status"             # ← 新規ファイ
 
 ```bash
 # 起動前スナップショット (上の pre.patch / pre.status) をこの呼び出しの冒頭で採る
+ROOT="$(git rev-parse --show-toplevel)"
 out="<D>/<literal-stamp>.harden.md"; log="$out.log"
-command codex exec -s danger-full-access -m gpt-6-luna -c model_reasoning_effort="max" \
+runtimeout 2400 codex exec -s danger-full-access -C "$ROOT" -m gpt-6-luna -c model_reasoning_effort="max" \
   --ephemeral -o "$out" </dev/null "$(cat <<'EOF'
 このマイルストーンの実装を「落とす」テストを書く。git 操作 (commit / pull / checkout / stash 等) はしない。
 
@@ -213,8 +214,10 @@ command codex exec -s danger-full-access -m gpt-6-luna -c model_reasoning_effort
 - 追加したテストと、それぞれが「何を破ろうとしているか」
 - 実装のバグを示せた (= 落ちた) テストがあれば、それを最初に列挙する
 EOF
-)" > "$log" 2>&1; tail -40 "$log"
+)" > "$log" 2>&1; rc=$?; echo "rc=$rc" | tee "$log.rc"; tail -40 "$log"
 ```
+
+- 起こし方と完了の見方は `phases-1-2.md` の [2] の実装の run と同じ (`run_in_background: true`・上限 2400 秒・`$log.rc` で見る)。
 
 - **Claude が全テストを自分で実行する**。落ちたテストが出たら、**まずそのテストが正しいかを検閲する**
   (期待値の根拠は spec / 外部 vector か codex の解釈か / 時刻・順序・環境に依存していないか / mock は本物の

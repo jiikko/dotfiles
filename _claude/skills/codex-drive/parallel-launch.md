@@ -32,14 +32,13 @@ codex / codex-fanout を起動し、prompt にも同じ env を書く** (GOTMPDI
 read-only は依然走らないので、その lens の「未実行」は Claude が自分で実行して埋める)。
 codex の「テストは sandbox で実行不可」は**未検証の印**であって、静的確認を実行結果と読まない。
 
-**Bash ツールの上限 (15 分) を超えうる起動は detach する**: `run_in_background` の Bash は 15 分で
-プロセスごと kill される (`CODEX_FANOUT_TIMEOUT=2400` や長い workspace-write 実装と矛盾。2026-08-27 に
-敵対 fanout と mutation 単発が同時に全滅した = obaket issues/620)。その場合は
+**長い起動も `run_in_background` でよい**: 2026-08-27 には 15 分でプロセスごと kill された (敵対 fanout と mutation 単発が同時に全滅した = obaket issues/620) が、
+2026-12-28 の claude 2.1.358 (対話のセッション) では 16 分の run が最後まで動いた (それより長い時間は測っていない)。
+完了の通知が来たのに `runs.tsv` (単発の run なら `$log.rc`) が無ければ、途中で kill されたと読む。kill されたときだけ detach に切り替え、
 `(nohup codex-fanout … > log 2>&1; echo "rc=$?" > <outdir>.rc) > /dev/null 2>&1 &` で起動し、
 Monitor ツールで完了を待つ。**待つのは driver が必ず書く `runs.tsv` (全 run の rc が揃うこと) であって、外側の `<outdir>.rc`
 ではない** (run 単位の成果物は全部揃ったのに外側 rc だけ書かれず永遠に待った例: obaket 696 項目 10)。
 待機ループには deadline を置き、超えたら「判定不能」として報告する。プロセス不在かつ成果物無し = 死亡として扱う。
-15 分以内に収まる起動は従来どおり `run_in_background` でよい。
 **自分の run を止めるときは PID か `-o` の出力パスで特定する** (`kill <pid>` / `pkill -f '<自分の -o パス>'`)。
 `pkill -f 'codex exec -s danger-full-access'` のような pattern kill は**同じマシンの別セッションの codex を巻き込む**
 (2026-09-05 obaket: 別セッションの pattern kill で実装 run が途中で死んだ。編集は残っていたので突き合わせで復旧したが、

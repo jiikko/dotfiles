@@ -5,7 +5,7 @@
 # 使い方: inventory.sh <claude dir の絶対パス>
 #   claude dir = settings.json・rules/・skills/・agents/ を持つ dir (dotfiles は _claude、repo は .claude、global は ~/.claude)
 #
-# 何も書かない (一時ファイルは mktemp で作り、終わりに消す)。jq が要る。
+# 何も書かない (一時ファイルは mktemp で作り、終わりに消す)。jq と python3 が要る。
 #
 # 公式の欄の一覧 (KNOWN_*) と機能名 (FEATURES) は 2026-11-13 に公式ドキュメント (code.claude.com/docs/en/ の
 #   skills / sub-agents / hooks) と claude 2.1.322 で採った値。claude のバージョンが上がったら SKILL.md の Step 0 で
@@ -23,6 +23,7 @@ SKILL_MD_LINES=500      # SKILL.md の推奨上限 (同)
 
 die() { printf 'inventory.sh: %s\n' "$*" >&2; exit 2; }
 command -v jq >/dev/null 2>&1 || die "jq が見つからない"
+command -v python3 >/dev/null 2>&1 || die "python3 が見つからない"
 dir=${1:-}
 [ -n "$dir" ] || die "使い方: inventory.sh <claude dir の絶対パス>"
 case $dir in /*) ;; *) die "絶対パスで渡す: $dir" ;; esac
@@ -76,7 +77,7 @@ else echo "無い"; fi
 
 echo; echo "## skills ($dir/skills)"
 if [ -d "$dir/skills" ]; then
-  n=0; long_desc=""; long_md=""; tmpk=$(mktemp); tmpu=$(mktemp); trap 'rm -f "$tmpk" "$tmpu" "${tmps:-}"' EXIT
+  n=0; long_desc=""; long_md=""; tmpk=$(mktemp); tmpu=$(mktemp); trap 'rm -f "$tmpk" "$tmpu"' EXIT
   for f in "$dir"/skills/*/SKILL.md; do
     [ -f "$f" ] || continue
     n=$((n + 1)); name=$(basename "$(dirname "$f")")
@@ -99,13 +100,19 @@ if [ -d "$dir/skills" ]; then
   echo "SKILL.md が $SKILL_MD_LINES 行を超える:${long_md:- なし}"
 else echo "無い"; fi
 
-echo; echo "## 手元の claude のバイナリに機能名が在るか (strings で数えた件数。0 はこのバージョンに無い見込み)"
+echo; echo "## 手元の claude のバイナリに機能名が在るか (出現の数。0 はこのバージョンに無い見込み)"
 bin=$(command -v claude 2>/dev/null) && bin=$(readlink -f "$bin")
 if [ -n "${bin:-}" ] && [ -f "$bin" ]; then
-  tmps=$(mktemp); strings "$bin" >"$tmps" 2>/dev/null
-  # 較正: 必ず在る語で strings が空振りしていないかを先に見る
-  grep -q 'PreToolUse' "$tmps" || die "strings の出力に PreToolUse が無い (読み方が空振りしている): $bin"
-  for s in $FEATURES; do printf '  %-40s %s\n' "$s" "$(grep -c -- "$s" "$tmps")"; done
+  # strings を通さずに直接読む: macOS の strings は claude 2.1.358 の実行ファイルを malformed object として読めない
+  # 1 回だけ読んで全部の名前を数える (macOS の grep -a -o は 340MB に 24 秒かかった)
+  # shellcheck disable=SC2086 # FEATURES は空白区切りの一覧
+  counts=$(python3 -I -c 'import sys
+b = open(sys.argv[1], "rb").read()
+for w in sys.argv[2:]: print(w, b.count(w.encode()))' "$bin" PreToolUse $FEATURES) || die "claude の実行ファイルを読めない: $bin"
+  count_in_bin() { awk -v s="$1" '$1 == s { n = $2 } END { print n + 0 }' <<<"$counts"; }
+  # 較正: 必ず在る語で読み方が空振りしていないかを先に見る
+  [ "$(count_in_bin PreToolUse)" -gt 0 ] || die "claude の実行ファイルに PreToolUse が無い (読み方が空振りしている): $bin"
+  for s in $FEATURES; do printf '  %-40s %s\n' "$s" "$(count_in_bin "$s")"; done
 else echo "  claude のバイナリが見つからない (判定不能)"; fi
 
 [ "$seen" -gt 0 ] || die "rules・settings・agents・skills のどれも見つからない (dir の取り違え?): $dir"
