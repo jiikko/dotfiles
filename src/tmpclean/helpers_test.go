@@ -172,6 +172,8 @@ type fixture struct {
 	t                           *testing.T
 	session, tmpdir, trash, out string
 	derivedData, prefs          string
+	cache, caches, state        string // gone-source の根 (~/.cache・~/Library/Caches・~/.local/state)
+	src                         string // 元のファイルを置く dir
 	sys                         *fakeSys
 	d                           deps
 }
@@ -190,8 +192,12 @@ func newFixture(t *testing.T) *fixture {
 		out:         filepath.Join(root, "out"),
 		derivedData: filepath.Join(root, "DerivedData"),
 		prefs:       filepath.Join(root, "Preferences"),
+		cache:       filepath.Join(root, ".cache"),
+		caches:      filepath.Join(root, "Library/Caches"),
+		state:       filepath.Join(root, ".local/state"),
+		src:         filepath.Join(root, "src"),
 	}
-	for _, dir := range []string{f.session, f.tmpdir, f.trash, f.out, f.derivedData, f.prefs} {
+	for _, dir := range []string{f.session, f.tmpdir, f.trash, f.out, f.derivedData, f.prefs, f.cache, f.caches, f.state, f.src} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -212,6 +218,7 @@ func newFixture(t *testing.T) *fixture {
 		trashRoot:       f.trash,
 		derivedDataRoot: f.derivedData,
 		prefsRoot:       f.prefs,
+		goneRoots:       []goneRoot{{path: f.cache, cache: true}, {path: f.caches, cache: true}, {path: f.state}},
 		selfSID:         selfSID,
 		selfPID:         selfPID,
 		now:             func() time.Time { return testNow },
@@ -231,6 +238,19 @@ func (f *fixture) mkdir(dir string) string {
 		f.t.Fatal(err)
 	}
 	return dir
+}
+
+// put は p を (親の dir ごと) body で書き、days 日前の mtime にする。
+func (f *fixture) put(p string, body []byte, days int) string {
+	f.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, body, 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+	f.age(p, days)
+	return p
 }
 
 // age は path 以下の全部の更新時刻を testNow の days 日前にする (作った後に呼ぶ。子を作ると親の mtime が動くので)。

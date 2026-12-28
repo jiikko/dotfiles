@@ -41,15 +41,7 @@ func mustHex(s string) []byte {
 // pref は Preferences の根に name を body で書き、days 日前の mtime にする。
 func (f *fixture) pref(name string, body []byte, days int) string {
 	f.t.Helper()
-	p := filepath.Join(f.prefs, name)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.WriteFile(p, body, 0o600); err != nil {
-		f.t.Fatal(err)
-	}
-	f.age(p, days)
-	return p
+	return f.put(filepath.Join(f.prefs, name), body, days)
 }
 
 func TestPrefsShapeName(t *testing.T) {
@@ -175,7 +167,8 @@ func TestPrefsKeptWhenUpdatedAfterApplyRebuiltCandidates(t *testing.T) {
 func TestPrefsGuardOnlyRootDirectChildren(t *testing.T) {
 	f := newFixture(t)
 	base := filepath.Join(f.trash, "tmpclean-x")
-	g := trashGuard(roots{session: f.session}, "", newPrefsScope(f.prefs, []string{"test.x.<UUID>"}), base, func(string, string) error { return nil })
+	g := trashGuard(trashScope{roots: roots{session: f.session}, prefs: newPrefsScope(f.prefs, []string{"test.x.<UUID>"})}, base,
+		func(string, string) error { return nil })
 	ok := f.pref("test.x."+prefsU1+".plist", bplistEmptyDict, 30)
 	if err := g("trash", ok); err != nil {
 		t.Errorf("根の直下の選んだ形を拒否した: %v", err)
@@ -246,7 +239,7 @@ func TestPlistContent(t *testing.T) {
 		if err := os.WriteFile(p, c.body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := plistContentOf(p, int64(len(c.body))); got != c.want {
+		if got := plistContentOf(p); got != c.want {
 			t.Errorf("%s: got %d, want %d", name, got, c.want)
 		}
 	}

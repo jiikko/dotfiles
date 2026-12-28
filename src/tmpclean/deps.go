@@ -24,6 +24,7 @@ type deps struct {
 	// derivedDataRoot は Xcode の DerivedData の根 (~/Library/Developer/Xcode/DerivedData)
 	derivedDataRoot string
 	prefsRoot       string // ~/Library/Preferences (prefs の根)
+	goneRoots       []goneRoot
 	// worktreeRoots は worktrees を -root で指定しないときの根 (~/src・~/dotfiles)
 	worktreeRoots []string
 	// beforeRecheck は apply が 1 件ずつ判定し直す直前に呼ぶ (テストだけが、候補を作り直した後の変化を作るために入れる。production は nil)
@@ -48,8 +49,10 @@ func prodDeps() deps {
 		prefs = filepath.Join(home, "Library/Preferences")
 	}
 	var wtRoots []string
+	var gone []goneRoot
 	if home != "" {
 		wtRoots = []string{filepath.Join(home, "src"), filepath.Join(home, "dotfiles")}
+		gone = prodGoneRoots(home)
 	}
 	return deps{
 		run:             runner.Exec,
@@ -58,6 +61,7 @@ func prodDeps() deps {
 		trashRoot:       trash,
 		derivedDataRoot: derivedData,
 		prefsRoot:       prefs,
+		goneRoots:       gone,
 		worktreeRoots:   wtRoots,
 		selfSID:         os.Getenv("CLAUDE_CODE_SESSION_ID"),
 		selfPID:         os.Getpid(),

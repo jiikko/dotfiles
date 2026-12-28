@@ -17,7 +17,7 @@
 | [`lockman`](lockman/README.md) | ディレクトリ単位の排他を取る CLI (SMB 越しも) |
 | [`runtimeout`](runtimeout/README.md) | 時間の上限付きで実行し、子孫ごと止める CLI (`timeout` の代わり) |
 | [`serialrun`](serialrun/README.md) | 重いコマンド (make test / xcodebuild 等) をマシン全体で順番待ちにする CLI `bin/serial-run` と、Claude Code の hook の本体 |
-| [`tmpclean`](tmpclean/README.md) | 一時領域 (Claude Code の scratchpad・`$TMPDIR`) を数え、承認された古いものだけをゴミ箱へ移す CLI `bin/tmpclean` (skill `cleanup-tmp-dir` の本体) |
+| [`tmpclean`](tmpclean/README.md) | 一時領域 (Claude Code の scratchpad・`$TMPDIR`)・持ち主の消えた DerivedData・テストの plist・元のファイルが消えたキャッシュと履歴を数え、承認された古いものだけをゴミ箱へ移す CLI `bin/tmpclean` (skill `cleanup-tmp-dir` の本体) |
 | [`ja-writing`](ja-writing/README.md) | 日本語の文章の読みやすさを点検する CLI `bin/ja-writing` (lint / diff / check / hook)。本家 yomiyasu (Python) の Go の写しで、skill `ja-writing` の本体。本家の出力を正解にする記録と突き合わせる (epic 1072) |
 | [`codexevents`](codexevents/README.md) | codex exec --json の run が最後まで終わったかを判定して記録する CLI (`bin/codex-fanout` の `-J` / `-S`) |
 | [`dupscan`](dupscan/README.md) | repo の中で本体が同じ形のメソッドを構文木で見つけて組にする CLI `bin/dupscan` (Swift と Go。epic 890) |

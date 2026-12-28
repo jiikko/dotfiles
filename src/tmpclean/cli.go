@@ -26,15 +26,23 @@ const usage = `使い方:
   tmpclean prefs-shapes [-days 7] [-json]
       ~/Library/Preferences の直下の、名前に UUID を含む plist (com.apple. を除く) を、名前の形 (UUID を <UUID> に置き換えた名前) ごとに数える。
       形ごとに件数・N 日より古い件数・空 / 中身あり / 判定できない の件数を出す。何も動かさない
-  tmpclean plan -kinds session,tmpdir,derived-data,prefs -out <dir> [-session-days 7] [-tmpdir-days 3]
-                [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty] [-kept-detail] [-json]
+  tmpclean gone-sources [-days 7] [-json]
+      ~/.cache・~/Library/Caches・~/.local/state の下で、元のファイルのパスを名前に持つもの (nvim の luac・undo・swap、Python の pyc など) を
+      置き場ごとに数える。元のファイルが無い件数 (gone)・そのうち N 日より古い件数 (old)・在るか分からない件数 (unknown) と、old の大きさ・
+      元の場所 (今も在る一番近い dir) を出す。kind が history の置き場は、消すと作り直せないもの (編集の履歴・復旧用のファイル) を含む。
+      読めなかった dir は最後に挙げる (中は数に入っていない)。何も動かさない
+  tmpclean plan -kinds session,tmpdir,derived-data,prefs,gone-source -out <dir> [-session-days 7] [-tmpdir-days 3]
+                [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty]
+                [-gone-dir <置き場> ...] [-gone-days 7] [-gone-history] [-kept-detail] [-json]
       移す候補を選び、<dir>/plan-<ID>.json に書く。何も動かさない。
       derived-data は Xcode の DerivedData のうち、持ち主 (info.plist の WorkspacePath) が消えたもの (古さでは選ばない)。
       prefs は prefs-shapes の形を -prefs-shape で 1 つ以上選び、その形の N 日より古い空の plist を選ぶ (-prefs-nonempty で中身のあるものも)。
+      gone-source は gone-sources の置き場 (place) を -gone-dir で 1 つ以上選び、元のファイルが無く N 日より古いキャッシュを選ぶ
+      (-gone-history で、作り直せない履歴も)。
       -kept-detail は残した理由ごとの件数・容量と大きい順のパスを kept_detail の行に出す (理由ごとに上位 10 件。-json は全部)。
       残したものを全部歩いて測るので、DerivedData が大きいと数分かかる。測っている間も plan の 1 時間の期限は進む
       (内訳を見るための plan と、apply する plan を分けてよい)。
-      種類の根 (scratchpad・TMPDIR・DerivedData・Preferences) を読めなければ、0 件にせず止める (2)。
+      種類の根 (scratchpad・TMPDIR・DerivedData・Preferences) と -gone-dir の置き場を読めなければ、0 件にせず止める (2)。
       session を選ばなければ scratchpad の根は見ない
   tmpclean apply -plan <dir>/plan-<ID>.json -approve <ID> [-json]
       plan に載っていて今も候補であるものだけを、1 件ずつ判定し直してからゴミ箱 (~/.Trash/tmpclean-…) へ移す。
@@ -71,6 +79,8 @@ func run(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) i
 		return runPlan(ctx, d, args[1:], stdout, stderr)
 	case "prefs-shapes":
 		return runPrefsShapes(d, args[1:], stdout, stderr)
+	case "gone-sources":
+		return runGoneSources(ctx, d, args[1:], stdout, stderr)
 	case "apply":
 		return runApply(ctx, d, args[1:], stdout, stderr)
 	case "sweep":
@@ -209,7 +219,7 @@ func keptDetail(ctx context.Context, ks []kept) []keptReason {
 
 func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) int {
 	fs := newFlags("plan", stderr)
-	kinds := fs.String("kinds", "", "session,tmpdir,derived-data,prefs のどれか (カンマ区切り)")
+	kinds := fs.String("kinds", "", "session,tmpdir,derived-data,prefs,gone-source のどれか (カンマ区切り)")
 	out := fs.String("out", "", "plan を書く dir")
 	sessionDays := fs.Int("session-days", 7, "")
 	tmpdirDays := fs.Int("tmpdir-days", 3, "")
@@ -220,6 +230,13 @@ func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Write
 	})
 	prefsDays := fs.Int("prefs-days", 7, "")
 	prefsNonEmpty := fs.Bool("prefs-nonempty", false, "")
+	var goneDirs []string
+	fs.Func("gone-dir", "gone-source の置き場 (繰り返せる)", func(v string) error {
+		goneDirs = append(goneDirs, v)
+		return nil
+	})
+	goneDays := fs.Int("gone-days", 7, "")
+	goneHistory := fs.Bool("gone-history", false, "")
 	withKeptDetail := fs.Bool("kept-detail", false, "")
 	asJSON := fs.Bool("json", false, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
@@ -230,15 +247,20 @@ func runPlan(ctx context.Context, d deps, args []string, stdout, stderr io.Write
 		return exitStopped
 	}
 	sel := selection{Kinds: splitKinds(*kinds), SessionDays: *sessionDays, TmpdirDays: *tmpdirDays}
-	prefsDaysSet := false
-	fs.Visit(func(f *flag.Flag) { prefsDaysSet = prefsDaysSet || f.Name == "prefs-days" })
-	if prefsDaysSet && !sel.has(kindPrefs) {
-		fmt.Fprintln(stderr, "-prefs-days は -kinds に prefs があるときだけ使える")
-		return exitStopped
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	for name, kind := range map[string]string{"prefs-days": kindPrefs, "gone-days": kindGone} {
+		if given[name] && !sel.has(kind) {
+			fmt.Fprintf(stderr, "-%s は -kinds に %s があるときだけ使える\n", name, kind)
+			return exitStopped
+		}
 	}
 	if sel.has(kindPrefs) || len(prefsShapesArg) > 0 || *prefsNonEmpty {
 		// prefs を選ばない plan の selection (と ID) には、prefs の条件を何も書かない
 		sel.PrefsShapes, sel.PrefsDays, sel.PrefsNonEmpty = prefsShapesArg, *prefsDays, *prefsNonEmpty
+	}
+	if sel.has(kindGone) || len(goneDirs) > 0 || *goneHistory {
+		sel.GoneDirs, sel.GoneDays, sel.GoneHistory = goneDirs, *goneDays, *goneHistory
 	}
 	if err := sel.validate(); err != nil {
 		return stopped(stderr, err, false)
@@ -396,6 +418,39 @@ func runPrefsShapes(d deps, args []string, stdout, stderr io.Writer) int {
 	for _, s := range rep.Shapes {
 		fmt.Fprintf(stdout, "  %7d %7d %7d %9d %7d %10d  %-10s  %s\n", s.Count, s.Old, s.Empty, s.NonEmpty, s.Unknown, s.Bytes,
 			s.Newest.Format("2006-01-02"), s.Shape)
+	}
+	return exitOK
+}
+
+func runGoneSources(ctx context.Context, d deps, args []string, stdout, stderr io.Writer) int {
+	fs := newFlags("gone-sources", stderr)
+	days := fs.Int("days", 7, "")
+	asJSON := fs.Bool("json", false, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		return exitStopped
+	}
+	rep, err := goneSources(ctx, d, *days)
+	if err != nil {
+		return stopped(stderr, err, false)
+	}
+	if *asJSON {
+		return writeJSON(stdout, stderr, rep)
+	}
+	fmt.Fprintf(stdout, "gone-sources: %s\n  places: %d / unreadable: %d / old は元のファイルが無く %d 日より古い件数\n",
+		strings.Join(rep.Roots, " "), len(rep.Places), len(rep.Unreadable), rep.Days)
+	fmt.Fprintf(stdout, "  %7s %7s %7s %7s %12s  %-7s  %s\n", "count", "gone", "old", "unknown", "bytes", "kind", "place")
+	for _, g := range rep.Places {
+		kind := "cache"
+		if g.History {
+			kind = "history"
+		}
+		fmt.Fprintf(stdout, "  %7d %7d %7d %7d %12d  %-7s  %s\n", g.Count, g.Gone, g.Old, g.Unknown, g.Bytes, kind, g.Place)
+		for _, o := range g.Origins {
+			fmt.Fprintf(stdout, "  %31d 件の元の場所: %s\n", o.Count, o.Name)
+		}
+	}
+	for _, p := range rep.Unreadable {
+		fmt.Fprintf(stdout, "  読めない: %s\n", p)
 	}
 	return exitOK
 }

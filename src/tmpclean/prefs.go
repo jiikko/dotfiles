@@ -25,8 +25,8 @@ import (
 // 中身が入っているもの・空かを判定できないものは、selection.PrefsNonEmpty を立てた plan (別の承認) でだけ候補にする。
 const kindPrefs = "prefs"
 
-// prefsMaxDays は prefs の日数の上限 (time.Duration に直すと 106,752 日で溢れ、閾値が未来になって全部が古く見える)
-const prefsMaxDays = 3650
+// maxDays は prefs と gone-source の日数の上限 (time.Duration に直すと 106,752 日で溢れ、閾値が未来になって全部が古く見える)
+const maxDays = 3650
 
 // prefsUUID は名前の中の UUID (大小を問わない)。
 var prefsUUID = regexp.MustCompile(`[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}`)
@@ -120,38 +120,17 @@ func prefsCandidates(w world, sel selection, keep func(p, why string)) []entry {
 		if !scope.allows(p) {
 			continue
 		}
-		fi, err := os.Lstat(p)
+		e, why := w.fileCandidate(kindPrefs, p, cut)
 		switch {
-		case err != nil:
-			keep(p, "読めない")
-		case !fi.Mode().IsRegular():
-			keep(p, "通常のファイルでない")
-		case !fi.ModTime().Before(cut):
-			keep(p, "新しい")
-		case unmovable(fi):
-			keep(p, "移せない属性 (immutable / SIP)")
-		case w.open.has(p):
-			keep(p, "開かれている")
-		case !sel.PrefsNonEmpty && plistContentOf(p, fi.Size()) != plistEmpty:
+		case why != "":
+			keep(p, why)
+		case !sel.PrefsNonEmpty && plistContentOf(p) != plistEmpty:
 			keep(p, "中身がある・空かを判定できない")
 		default:
-			e, ok := newEntry(kindPrefs, p)
-			if !ok {
-				keep(p, "同一性を取れない")
-				continue
-			}
-			e.MtimeNs = fi.ModTime().UnixNano()
 			out = append(out, e)
 		}
 	}
 	return out
-}
-
-// prefsUnchanged は移す直前に e を Lstat し直し、通常のファイルで、mtime が plan の時点と同じかを確かめる
-// (同じ inode のまま書かれたものは dev/ino の照合では見分けられない)。この確かめから rename までの窓は残る。
-func prefsUnchanged(e entry) bool {
-	fi, err := os.Lstat(e.Path)
-	return err == nil && fi.Mode().IsRegular() && fi.ModTime().UnixNano() == e.MtimeNs
 }
 
 // PrefsShape は 1 つの形の集計。
@@ -178,8 +157,8 @@ type PrefsReport struct {
 
 // prefsShapes は Preferences の直下の、候補にしうる名前の通常のファイルを形ごとに数える。何も動かさない。
 func prefsShapes(d deps, days int) (PrefsReport, error) {
-	if days < 1 || days > prefsMaxDays {
-		return PrefsReport{}, stopf("日数は 1〜%d (days=%d)", prefsMaxDays, days)
+	if days < 1 || days > maxDays {
+		return PrefsReport{}, stopf("日数は 1〜%d (days=%d)", maxDays, days)
 	}
 	root, err := resolvePrefsRoot(d)
 	if err != nil {
@@ -222,7 +201,7 @@ func prefsShapes(d deps, days int) (PrefsReport, error) {
 		if fi.ModTime().After(s.Newest) {
 			s.Newest = fi.ModTime()
 		}
-		switch plistContentOf(p, fi.Size()) {
+		switch plistContentOf(p) {
 		case plistEmpty:
 			s.Empty++
 		case plistNonEmpty:
@@ -257,8 +236,8 @@ const plistMaxRead = 1 << 20
 
 // plistContentOf は p の top の値が空の dict か、値を持つかを返す。binary (bplist00) と XML だけを読み、それ以外・壊れたもの・
 // 大きいもの・読めないものは plistUnknown (空にも中身ありにも数えない)。plutil を 1 万回起こさないために自分で読む。
-func plistContentOf(p string, size int64) plistContent {
-	if size > plistMaxRead {
+func plistContentOf(p string) plistContent {
+	if fi, err := os.Lstat(p); err != nil || fi.Size() > plistMaxRead {
 		return plistUnknown
 	}
 	b, err := os.ReadFile(p)

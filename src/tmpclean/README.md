@@ -1,15 +1,22 @@
 # tmpclean
 
-一時領域 (Claude Code の scratchpad = `/private/tmp/claude-<uid>/<project>/<session-id>/`、`$TMPDIR` の直下) と、Xcode の DerivedData のうち持ち主の消えたもの、
-`~/Library/Preferences` の UUID 入りの plist のうち選んだ形のものを数え、
-**ユーザーが承認した plan の範囲だけ**、**生きているもの・使用中のものを避けて**、**ゴミ箱へ移す** CLI `bin/tmpclean`。
+溜まった一時ファイルなどを数え、**ユーザーが承認した plan の範囲だけ**、**生きているもの・使用中のものを避けて**、**ゴミ箱へ移す** CLI `bin/tmpclean`。種類は 5 つ:
+
+- `session`: Claude Code の scratchpad (`/private/tmp/claude-<uid>/<project>/<session-id>/`)
+- `tmpdir`: `$TMPDIR` の直下
+- `derived-data`: Xcode の DerivedData のうち、持ち主の消えたもの
+- `prefs`: `~/Library/Preferences` の UUID 入りの plist のうち、選んだ形のもの
+- `gone-source`: 元のファイルが消えたキャッシュと履歴 (nvim の luac・undo・swap、Python の pyc など)
+
 手順 (数える → 候補を見せる → 承認 → 移す) は skill `cleanup-tmp-dir`。dotfiles の `tmp/` は消さない (`make clean-tmp`。数えるだけなら下の `CountDir`)。
 
 ```
 tmpclean count [-json]
 tmpclean prefs-shapes [-days 7] [-json]
-tmpclean plan  -kinds session,tmpdir,derived-data,prefs -out <dir> [-session-days 7] [-tmpdir-days 3]
-               [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty] [-json]
+tmpclean gone-sources [-days 7] [-json]
+tmpclean plan  -kinds session,tmpdir,derived-data,prefs,gone-source -out <dir> [-session-days 7] [-tmpdir-days 3]
+               [-prefs-shape <形> ...] [-prefs-days 7] [-prefs-nonempty]
+               [-gone-dir <置き場> ...] [-gone-days 7] [-gone-history] [-json]
 tmpclean apply -plan <dir>/plan-<ID>.json -approve <ID> [-json]
 tmpclean sweep [-days 3] [-json]
 tmpclean worktrees [-root <dir>]... [-days 7] [-json]
@@ -17,7 +24,7 @@ tmpclean worktrees [-root <dir>]... [-days 7] [-json]
 
 - `plan` は何も動かさず、候補を `<dir>/plan-<ID>.json` に書く。ID は中身 (作成時刻・選ぶ条件・候補) の hash
 - `apply` は plan の ID を計算し直して `-approve` と照合し (1 時間を超えた plan は断る)、**plan に載っていて今も候補であるもの**だけを、
-  1 件ずつ判定し直してから `~/.Trash/tmpclean-<日時>-<ID>/<kind>/[<project>/]<名前>` へ移す。何をどこへ移したかは `<dir>/moved-<ID>.jsonl` (1 件ごとに fsync)
+  1 件ずつ判定し直してから `~/.Trash/tmpclean-<日時>-<ID>/<kind>/[<project>/]<名前>` へ移す (gone-source だけは、置き場の並びを保つ)。何をどこへ移したかは `<dir>/moved-<ID>.jsonl` (1 件ごとに fsync)
 - 終了コード (doctor の exitcode とは別の語彙): 0 = 走り切った / 1 = 移せなかったものがある / 2 = 前提の検査で止めた (1 件も移していない) /
   3 = 実行環境の失敗 / 4 = 途中で止めた (一部は移した)。`worktrees` では 1 = 列挙か判定に失敗した枝がある (出力は書く) / 2 = 根を 1 つも読めない
 
@@ -93,6 +100,35 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
   書けば cfprefsd が plist を作り直す / 最後の `Lstat` から rename までの窓 (1 件ぶん) / container の中の Preferences と `ByHost/` の下 /
   根は `os.UserHomeDir()` (`$HOME`) から決める (DerivedData と同じ) / prefs だけを選んでも全体の lsof を前提にする (他の種類と同じ)
 
+## gone-source
+
+`~/.cache`・`~/Library/Caches`・`~/.local/state` の下の、元のファイルのパスを名前に持つもののうち、元のファイルが消えたもの。
+nvim の luac (`vim.loader` のキャッシュ)・undo・swap・backup や、`PYTHONPYCACHEPREFIX` で 1 か所に集めた Python の pyc が当たる。
+作る道具は元のファイル 1 つにつき 1 つ書き、元のファイルが消えても片付けない。消した worktree やテストの一時ファイルの分が溜まり続ける
+(2026-12-28 にこの機械の `~/.cache/nvim/luac` は、27,459 個のうち 26,467 個の元のファイルが無かった)。
+道具の一覧は持たず、名前の付け方で探す (知らない道具のものも見つかる)。`gone-sources` が置き場ごとに数え、`plan` は `-gone-dir` で選んだ置き場だけを見る。
+
+- 読める名前 (`gone.go` の `sourceOf`): パスを URL の形で書いたもの (`%2fUsers%2fme%2fa.luac`) / `/` を `%` に置き換えたもの (`%Users%me%a.txt`) /
+  元のパスの並びを写した置き場 (`<置き場>/Users/me/a.cpython-39.pyc`)。どれも、最初の要素が `/` の直下の dir のときだけパスと読む
+- 「消えた」と言い切る条件 (`sourceState`) は derived-data の持ち主の判定に、名前の読み方の分を足したもの。1 つでも外れたら残す
+  - 元のパスが `Lstat` で無く、在る一番近い祖先が 2 階層以上の深さにあって symlink でなく、`/Volumes/` の下でない
+  - 名前を末尾から 1 字ずつ短くしたパスも、全部無い (道具が末尾に足す `.swp`・`~`・`.vim` などの一覧を持たないため)
+  - `/` を `%` に置き換えた名前では、`%` を元の名前の字と読んだパスも、全部無い
+- 履歴 (消すと作り直せない undo・swap・backup) は `-gone-history` を付けたときだけ候補。`/` を `%` に置き換えた名前のものと、`~/.local/state` の下のものを履歴とする
+  (undo を `~/.cache` に置く vim の設定があるので、場所だけでは決めない)
+- 候補: 通常のファイル・`-gone-days` (1〜3650) より古い・全体の lsof の写しに出ない (編集中のファイルの swap は写しに出る)。キャッシュと undo は読み書きの間しか
+  開かれないので、1 件ずつの lsof は取らない。apply は移す直前に、mtime が plan と同じか・元のファイルが今も無いかを取り直す
+- 検査点が通すのは、選んだ置き場にあって、名前から元の場所を読み取れる、通常のファイルだけ
+- 移し先は `~/.Trash/tmpclean-<日時>-<ID>/gone-source/<根の名前>/<根から下の並び>/<名前>`。根の名前は先頭の点を落とした `cache`・`Caches`・`state`
+  (点が付いたままだと、Finder でゴミ箱を開いても見えない)
+- 選んだ置き場を読めない・元の場所を読み取れるものが 1 つも無いときは止める (2)。`gone-sources` は、読めなかった dir を `unreadable` に挙げて続ける
+  (macOS が保護しているアプリのキャッシュがある)
+- symlink の先へは降りない。根の中を指すものは実体のほうで数える。根の外を指すもの (`~/.cache/nvim` を別の場所へ向けたものなど) は件数に入らず、`unreadable` にも出ない
+- 検出しないもの: git のブランチの切り替えで今だけ無いファイル (消えたと読む。履歴を移しても、ゴミ箱から戻せる) / `/Volumes` 以外に置いた mount point が外れて
+  空の dir として残っているときの、その下のファイル (derived-data と同じ) / 元のファイルは消えたが、名前の始めが同じ別のファイルが在るもの (在ると読んで残す) /
+  道具が `usr` や `opt` という名前の dir の下に、`__pycache__` を作らずに置いた `a.cpython-39.pyc` (`/usr` や `/opt` のものと読む) /
+  名前が hash のキャッシュ (元のパスを読み取れない) / 移した後に残る空の dir (移すのはファイルだけ) / 最後に確かめてから rename するまでの間 (1 件ぶん)
+
 ## sweep (承認なしで消す唯一の経路。issue 851)
 
 `$TMPDIR` の直下に Swift のツールチェーン (swift-driver の `ArgsResolver`。sourcekit-lsp・SwiftPM・`swiftc -c`・`swift -e`) が残す
@@ -119,8 +155,8 @@ suite の plist が溜まる (2026-11-20 にこの機械で 30 形・11,469 件)
 | 使用中 | lsof の全体の写し (100 件未満なら失敗とみなす) と、移す直前の 1 件の取り直し (stdout・stderr・rc の 3 つで判定。判定不能は残す) |
 | 古さ | 自身と中の全部 (ファイルも dir も) が N 日より前。走査に失敗したら残す。`$TMPDIR` では socket / FIFO を含むもの・`com.apple.*`・rename を拒む属性 (immutable・append・SIP の restricted / nounlink) が付いたもの・symlink も残す |
 | plan を信用しない | apply は候補を作り直して plan との交わりだけを移す。dev/ino が変わったものは残す |
-| 根を読めなければ止める | 種類の根 (scratchpad・`$TMPDIR`・DerivedData・Preferences) の一覧を読めなければ、0 件にせず止める (2)。根の中の 1 つの project の dir を読めないときは、その dir を「読めない」で残して続ける。session・tmpdir を選ばなければ、その根は見ない・検査点に入れない (r.session・r.tmpdir が空なので、検査点はその深さを通さない)。count は `/private/tmp` (他の dir の数) を読めなくても止める |
-| 検査点 | `safefs.TrashMove` に渡す Guard が、根の配下の決まった深さ (session = 根/project/セッション、tmpdir・derived-data = 根の直下、prefs = 根の直下の選んだ形の通常のファイル) 以外と今回の移し先の外を拒否する。ゴミ箱の経路の symlink は何も作る前に断る |
+| 根を読めなければ止める | 種類の根 (scratchpad・`$TMPDIR`・DerivedData・Preferences) と、gone-source で選んだ置き場の一覧を読めなければ、0 件にせず止める (2)。根の中の 1 つの project の dir を読めないときは、その dir を「読めない」で残して続ける。session・tmpdir を選ばなければ、その根は見ない・検査点に入れない (r.session・r.tmpdir が空なので、検査点はその深さを通さない)。count は `/private/tmp` (他の dir の数) を読めなくても止める |
+| 検査点 | `safefs.TrashMove` に渡す Guard が、根の配下の決まった深さ (session = 根/project/セッション、tmpdir・derived-data = 根の直下、prefs = 根の直下の選んだ形の通常のファイル、gone-source = 選んだ置き場の、元の場所を読み取れる名前の通常のファイル) 以外と今回の移し先の外を拒否する。ゴミ箱の経路の symlink は何も作る前に断る |
 
 ## 検出しないもの
 

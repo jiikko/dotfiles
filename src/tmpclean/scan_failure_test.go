@@ -181,7 +181,7 @@ func TestPlanWithoutSessionSkipsScratchpadRoot(t *testing.T) {
 
 // session を選ばなかった apply の検査点は、scratchpad の根の下を通さない (根が空のとき)
 func TestTrashGuardWithoutSessionRoot(t *testing.T) {
-	g := trashGuard(roots{tmpdir: "/r/T"}, "", prefsScope{}, "/h/.Trash/tmpclean-x", func(string, string) error { return nil })
+	g := trashGuard(trashScope{roots: roots{tmpdir: "/r/T"}}, "/h/.Trash/tmpclean-x", func(string, string) error { return nil })
 	if err := g("trash", "/r/claude-501/-p/"+deadSID); err == nil {
 		t.Fatal("session の根が空なのに、その深さのパスを通した")
 	}

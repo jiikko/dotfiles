@@ -24,7 +24,7 @@ type entry struct {
 	Path string `json:"path"`
 	Dev  uint64 `json:"dev"`
 	Ino  uint64 `json:"ino"`
-	// MtimeNs は選んだ時点の mtime (prefs だけが持つ。apply が作り直した候補と移す直前に照合する)
+	// MtimeNs は選んだ時点の mtime (prefs と gone-source だけが持つ。apply が作り直した候補と移す直前に照合する)
 	MtimeNs int64 `json:"mtime_ns,omitempty"`
 }
 
@@ -42,6 +42,10 @@ type selection struct {
 	PrefsShapes   []string `json:"prefs_shapes,omitempty"`
 	PrefsDays     int      `json:"prefs_days,omitempty"`
 	PrefsNonEmpty bool     `json:"prefs_nonempty,omitempty"`
+	// gone-source の条件。置き場 (goneSources の Place)・日数・作り直せない履歴 (nvim の undo・swap など) も候補にするか
+	GoneDirs    []string `json:"gone_dirs,omitempty"`
+	GoneDays    int      `json:"gone_days,omitempty"`
+	GoneHistory bool     `json:"gone_history,omitempty"`
 }
 
 func (s selection) has(kind string) bool {
@@ -59,7 +63,7 @@ func (s selection) validate() error {
 	}
 	seen := map[string]bool{}
 	for _, k := range s.Kinds {
-		if k != kindSession && k != kindTmpdir && k != kindDerivedData && k != kindPrefs {
+		if k != kindSession && k != kindTmpdir && k != kindDerivedData && k != kindPrefs && k != kindGone {
 			return stopf("知らない種類: %q", k)
 		}
 		if seen[k] {
@@ -70,7 +74,10 @@ func (s selection) validate() error {
 	if s.has(kindSession) && s.SessionDays < 1 || s.has(kindTmpdir) && s.TmpdirDays < 1 {
 		return stopf("日数は 1 以上 (session=%d, tmpdir=%d)", s.SessionDays, s.TmpdirDays)
 	}
-	return s.validatePrefs()
+	if err := s.validatePrefs(); err != nil {
+		return err
+	}
+	return s.validateGone()
 }
 
 func (s selection) validatePrefs() error {
@@ -83,8 +90,8 @@ func (s selection) validatePrefs() error {
 	if len(s.PrefsShapes) == 0 {
 		return stopf("prefs は形 (-prefs-shape) を 1 つ以上選ぶ")
 	}
-	if s.PrefsDays < 1 || s.PrefsDays > prefsMaxDays {
-		return stopf("prefs の日数は 1〜%d (prefs=%d)", prefsMaxDays, s.PrefsDays)
+	if s.PrefsDays < 1 || s.PrefsDays > maxDays {
+		return stopf("prefs の日数は 1〜%d (prefs=%d)", maxDays, s.PrefsDays)
 	}
 	seen := map[string]bool{}
 	for _, x := range s.PrefsShapes {
@@ -95,6 +102,32 @@ func (s selection) validatePrefs() error {
 			return stopf("形が重複している: %q", x)
 		}
 		seen[x] = true
+	}
+	return nil
+}
+
+func (s selection) validateGone() error {
+	if !s.has(kindGone) {
+		if len(s.GoneDirs) > 0 || s.GoneDays != 0 || s.GoneHistory { // CLI の -gone-days だけの誤りは runPlan が止める
+			return stopf("gone-source の条件は -kinds に gone-source があるときだけ使える")
+		}
+		return nil
+	}
+	if len(s.GoneDirs) == 0 {
+		return stopf("gone-source は置き場 (-gone-dir) を 1 つ以上選ぶ")
+	}
+	if s.GoneDays < 1 || s.GoneDays > maxDays {
+		return stopf("gone-source の日数は 1〜%d (gone=%d)", maxDays, s.GoneDays)
+	}
+	seen := map[string]bool{}
+	for _, p := range s.GoneDirs {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+			return stopf("置き場は正規化した絶対パスで書く: %q", p)
+		}
+		if seen[p] {
+			return stopf("置き場が重複している: %q", p)
+		}
+		seen[p] = true
 	}
 	return nil
 }
@@ -118,7 +151,11 @@ type world struct {
 	// prefsRoot は Preferences の根 (prefs を選んだときだけ。空なら根が無い = 0 件)、prefsNames はその直下の名前
 	prefsRoot  string
 	prefsNames []string
-	now        time.Time
+	// gone は gone-source の置き場、goneFiles はその中の元の場所を読み取れたもの、goneUnreadable は読めなかったもの
+	gone           goneScope
+	goneFiles      []goneFile
+	goneUnreadable []string
+	now            time.Time
 }
 
 func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
@@ -173,6 +210,14 @@ func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
 			if w.prefsNames, err = readRootNames("Preferences", w.prefsRoot); err != nil {
 				return world{}, err
 			}
+		}
+	}
+	if sel.has(kindGone) {
+		if w.gone, err = resolveGoneScope(d, sel.GoneDirs); err != nil {
+			return world{}, err
+		}
+		if w.goneFiles, w.goneUnreadable, err = collectGone(ctx, w.gone); err != nil {
+			return world{}, err
 		}
 	}
 	return w, nil
@@ -259,7 +304,41 @@ func candidates(w world, sel selection) ([]entry, []kept) {
 	if sel.has(kindPrefs) {
 		out = append(out, prefsCandidates(w, sel, keep)...)
 	}
+	if sel.has(kindGone) {
+		out = append(out, goneCandidates(w, sel, keep)...)
+	}
 	return out, ks
+}
+
+// fileCandidate は通常のファイル 1 つを候補にする (prefs と gone-source)。候補にできなければ、残す理由を返す。
+// どちらも移す直前の 1 件ずつの lsof を取らないので、選んだ時点の mtime を持たせて fileUnchanged で照合する。
+func (w world) fileCandidate(kind, p string, cut time.Time) (entry, string) {
+	fi, err := os.Lstat(p)
+	switch {
+	case err != nil:
+		return entry{}, "読めない"
+	case !fi.Mode().IsRegular():
+		return entry{}, "通常のファイルでない"
+	case !fi.ModTime().Before(cut):
+		return entry{}, "新しい"
+	case unmovable(fi):
+		return entry{}, "移せない属性 (immutable / SIP)"
+	case w.open.has(p):
+		return entry{}, "開かれている"
+	}
+	e, ok := newEntry(kind, p)
+	if !ok {
+		return entry{}, "同一性を取れない"
+	}
+	e.MtimeNs = fi.ModTime().UnixNano()
+	return e, ""
+}
+
+// fileUnchanged は移す直前に e を Lstat し直し、通常のファイルで、mtime が plan の時点と同じかを確かめる
+// (同じ inode のまま書かれたものは dev/ino の照合では見分けられない)。この確かめから rename までの窓は残る。
+func fileUnchanged(e entry) bool {
+	fi, err := os.Lstat(e.Path)
+	return err == nil && fi.Mode().IsRegular() && fi.ModTime().UnixNano() == e.MtimeNs
 }
 
 // staleReason は p (自身と中の全部。ファイルも dir も) が cut より前に最後に更新されたなら "" を返し、そうでなければ残す理由を返す。

@@ -57,11 +57,11 @@ func apply(ctx context.Context, d deps, p planFile, outDir string) applyResult {
 	for _, e := range cur {
 		now[e.Path] = e
 	}
-	var prefs prefsScope
+	scope := trashScope{roots: w.roots, derivedDataRoot: w.derivedDataRoot, gone: w.gone}
 	if p.Selection.has(kindPrefs) {
-		prefs = newPrefsScope(w.prefsRoot, p.Selection.PrefsShapes)
+		scope.prefs = newPrefsScope(w.prefsRoot, p.Selection.PrefsShapes)
 	}
-	guard := trashGuard(w.roots, w.derivedDataRoot, prefs, base, d.inner)
+	guard := trashGuard(scope, base, d.inner)
 	keep := func(path, why string) { res.kept = append(res.kept, kept{path: path, reason: why}) }
 	movedGone := map[string]bool{}
 
@@ -100,6 +100,9 @@ func apply(ctx context.Context, d deps, p planFile, outDir string) applyResult {
 			}
 			dest = filepath.Join(dest, proj)
 		}
+		if e.Kind == kindGone {
+			dest = filepath.Join(dest, w.gone.trashSubdir(e.Path))
+		}
 		// derived-data は古さで選ばない (持ち主が消えたかで選ぶ。候補を作り直した今の判定が candidates にある)
 		if e.Kind != kindDerivedData {
 			days := p.Selection.TmpdirDays
@@ -108,15 +111,17 @@ func apply(ctx context.Context, d deps, p planFile, outDir string) applyResult {
 				days = p.Selection.SessionDays
 			case kindPrefs:
 				days = p.Selection.PrefsDays
+			case kindGone:
+				days = p.Selection.GoneDays
 			}
 			if why := staleReason(e.Path, d.now().Add(-time.Duration(days)*24*time.Hour), e.Kind == kindTmpdir); why != "" {
 				keep(e.Path, "移す直前に"+why)
 				continue
 			}
 		}
-		if e.Kind == kindPrefs {
-			// 1 件ずつの lsof は取らない (prefs.go の kindPrefs)。代わりに plan の時点の mtime と照合する
-			if !prefsUnchanged(e) {
+		if e.Kind == kindPrefs || e.Kind == kindGone {
+			// 1 件ずつの lsof は取らない (prefs.go の kindPrefs・gone.go の kindGone)。代わりに plan の時点の mtime と照合する
+			if !fileUnchanged(e) {
 				keep(e.Path, "移す直前に更新された・差し替わった")
 				continue
 			}
@@ -131,6 +136,10 @@ func apply(ctx context.Context, d deps, p planFile, outDir string) applyResult {
 				continue
 			case notOpen:
 			}
+		}
+		if e.Kind == kindGone && !w.gone.stillGone(e.Path) {
+			keep(e.Path, "移す直前に元のファイルが戻った・分からなくなった")
+			continue
 		}
 		plistHash := ""
 		if e.Kind == kindDerivedData {
@@ -197,17 +206,25 @@ func prepareTrash(d deps, now time.Time, id string) (string, error) {
 	return base, nil
 }
 
+// trashScope は移してよい元の範囲。選んでいない種類の分は空のまま渡す (空の範囲は何も通さない)。
+type trashScope struct {
+	roots           roots
+	derivedDataRoot string
+	prefs           prefsScope
+	gone            goneScope
+}
+
 // trashGuard は tmpclean 自身の検査点。移す元は根の配下の決まった深さ (session = 根/project/セッション、tmpdir・derived-data = 根の直下、
-// prefs = 根の直下の、選んだ形の名前の通常のファイル) だけ、移す先は今回の移し先の配下だけを通し、その上で inner
-// (production は safefs.ProductionGuard、テストは sandbox) を呼ぶ。候補の選定が壊れても、根の外・根そのもの・浅い dir・
-// 本物の設定 (選んでいない形) を移せないようにする 2 段目。prefs の根は prefs を選んだときだけ渡る (それ以外は空の prefsScope)。
-func trashGuard(r roots, derivedDataRoot string, prefs prefsScope, base string, inner safefs.Guard) safefs.Guard {
+// prefs = 根の直下の、選んだ形の名前の通常のファイル、gone-source = 選んだ置き場の、元の場所を読み取れる名前の通常のファイル) だけ、
+// 移す先は今回の移し先の配下だけを通し、その上で inner (production は safefs.ProductionGuard、テストは sandbox) を呼ぶ。
+// 候補の選定が壊れても、根の外・根そのもの・浅い dir・本物の設定 (選んでいない形) を移せないようにする 2 段目。
+func trashGuard(s trashScope, base string, inner safefs.Guard) safefs.Guard {
 	return func(op, path string) error {
 		path = filepath.Clean(path)
 		switch op {
 		case "trash":
-			if !underAtDepth(r.session, path, 2) && (r.tmpdir == "" || !underAtDepth(r.tmpdir, path, 1)) &&
-				(derivedDataRoot == "" || !underAtDepth(derivedDataRoot, path, 1)) && !prefs.allowsRegularFile(path) {
+			if !underAtDepth(s.roots.session, path, 2) && !underAtDepth(s.roots.tmpdir, path, 1) &&
+				!underAtDepth(s.derivedDataRoot, path, 1) && !s.prefs.allowsRegularFile(path) && !s.gone.allowsRegularFile(path) {
 				return fmt.Errorf("tmpclean: 根の配下の決まった深さでないので移さない: %s", path)
 			}
 		case "trash-dest":

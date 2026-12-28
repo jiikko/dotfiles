@@ -1,10 +1,10 @@
 ---
 name: cleanup-tmp-dir
-version: 2.6.0
-description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDIR・dotfiles の tmp/・ユーザーが名指しした repo の tmp/) と、Xcode の DerivedData・~/Library/Preferences の UUID 入りの plist (テストの残骸)・Apple container・使っていない git worktree に溜まったものを数え、どれを対象にするかを聞いてから、消す候補を種類ごとに見せる。ユーザーが承認した plan の古くて使用中でないもの (DerivedData は持ち主の消えたもの、Preferences は選んだ名前の形のもの) だけを bin/tmpclean でゴミ箱へ移す (dotfiles の tmp/ は make clean-tmp、Apple container は container prune、worktree は bin/wt remove か git worktree remove で、それぞれ別の承認を取って消す)。ゴミ箱・開発のキャッシュ (Go・SwiftPM・npm など。bin/diskdoctor が数える)・使えない simulator・SPM の .build・Claude Code と codex のセッションの記録は数えて片付け方を見せるだけで、頼まれても消さない。「/tmp を掃除して」「一時ファイルを片付けて」「TMPDIR が溜まっていないか見て」「DerivedData を片付けて」「Preferences に溜まったテストの plist を片付けて」「container を掃除して」「使っていない worktree を片付けて」「開発のキャッシュが溜まっていないか見て」「ゴミ箱が大きい」「cleanup-tmp-dir」で発火。消す前に必ず承認を取る。
+version: 2.7.0
+description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDIR・dotfiles の tmp/・ユーザーが名指しした repo の tmp/) と、Xcode の DerivedData・~/Library/Preferences の UUID 入りの plist (テストの残骸)・Apple container・使っていない git worktree・元のファイルが消えたキャッシュと編集の履歴 (nvim の luac・undo・swap、Python の pyc など) を数え、どれを対象にするかを聞いてから、消す候補を種類ごとに見せる。ユーザーが承認した plan の古くて使用中でないもの (DerivedData は持ち主の消えたもの、Preferences は選んだ名前の形のもの、キャッシュと履歴は元のファイルが消えたもの) だけを bin/tmpclean でゴミ箱へ移す (dotfiles の tmp/ は make clean-tmp、Apple container は container prune、worktree は bin/wt remove か git worktree remove で、それぞれ別の承認を取って消す)。ゴミ箱・開発のキャッシュ (Go・SwiftPM・npm など。bin/diskdoctor が数える)・使えない simulator・SPM の .build・Claude Code と codex のセッションの記録は数えて片付け方を見せるだけで、頼まれても消さない。「/tmp を掃除して」「一時ファイルを片付けて」「TMPDIR が溜まっていないか見て」「DerivedData を片付けて」「Preferences に溜まったテストの plist を片付けて」「container を掃除して」「使っていない worktree を片付けて」「nvim のキャッシュや undo が溜まっていないか見て」「開発のキャッシュが溜まっていないか見て」「ゴミ箱が大きい」「cleanup-tmp-dir」で発火。消す前に必ず承認を取る。
 ---
 
-# cleanup-tmp-dir — 一時領域・DerivedData・Preferences の残骸・Apple container・worktree の掃除
+# cleanup-tmp-dir — 一時領域・DerivedData・Preferences の残骸・元のファイルが消えたキャッシュと履歴・Apple container・worktree の掃除
 
 一時領域に件数が溜まると、起動時の削除が長引いて再起動が遅くなるとされる (`_claude/rules-rationale/global-claude-md.md` の「本文から移した実例」)。
 判定と移動は **`bin/tmpclean` だけが行う** (本体と守りの一覧・検出しないものは `src/tmpclean/README.md`)。
@@ -21,6 +21,7 @@ description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDI
 | `named-repo-tmp` | ユーザーが名指しした repo の `tmp/` (「〜の tmp も見て」) | 直下のエントリを 1 つずつ役目が終わったかで分け、承認されたものをゴミ箱へ移す (下の「名指しされた repo の tmp/ の分け方」) |
 | `derived-data` | Xcode の DerivedData (`~/Library/Developer/Xcode/DerivedData/<名前>-<hash>/`) | tmpclean。持ち主 (info.plist の WorkspacePath) が消えたものだけ。古さでは選ばない (判定は `src/tmpclean/README.md`) |
 | `prefs` | `~/Library/Preferences` の直下の、名前に UUID を含む plist (`com.apple.` を除く) | tmpclean。名前の形 (UUID を `<UUID>` に置き換えた名前) ごとに数え、テストの残骸と確かめた形の 7 日より古いものだけ。空のものと中身のあるものは別の plan と承認 (手順 4・5、下の「Preferences の形の分け方」) |
+| `gone-source` | `~/.cache`・`~/Library/Caches`・`~/.local/state` の下の、元のファイルのパスを名前に持つもの (nvim の luac・undo・swap、Python の pyc など) | tmpclean。元のファイルが消えた 7 日より古いものだけ。作り直せるキャッシュと、作り直せない履歴 (undo・swap・backup) は別の plan と承認 (下の「元のファイルが消えたものの分け方」) |
 | `container` | Apple container (`container` CLI) の停止中の container と使われていない image | `container prune` / `container image prune`。**volume は消さない** (手順 5) |
 | `worktree` | `~/src` と `~/dotfiles` の下の repo (言われればその dir) の使っていない git worktree。worktree 自体は根の外にもある | repo の道具で消す (`bin/wt remove` / `git worktree remove`)。数え方と分け方は下の「worktree の数え方と分け方」 |
 
@@ -30,6 +31,9 @@ description: 一時領域 (/private/tmp の Claude Code の作業場所・$TMPDI
 
 🚨 **Preferences の plist を手で消さない・`defaults delete` を打たない**。同じ dir に本物の設定が並び、名前に UUID を含む本物の設定もある
 (アプリの profile の suite など)。形を選ぶのはユーザーで、移すのは tmpclean (検査点が選んだ形の外を移さない)。
+
+🚨 **undo・swap・キャッシュの dir を手で消さない**。同じ dir に、今も在るファイルの履歴と、編集中のファイルの swap が並ぶ。一度も保存していない新しいファイルの中身は、
+swap にしか無いことがある。元のファイルが消えたかの見分けは tmpclean が持つ。
 
 🚨 **worktree のディレクトリを `rm -rf` で消さない・`--force` を付けない**。登録が残るうえ、未コミットの変更と、どの branch / remote にも無い
 commit を確かめずに消す。消すのは repo の道具に任せ、判定は下の「worktree の数え方と分け方」で行う。
@@ -53,14 +57,21 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `container image ls`・`container image ls -v` (容量)・`container volume ls` を `<D>/container-before.txt` に取る (どれも読み取りのみ)。running でなければ
    「container の service が止まっている」と書いて数えない (数えるために `container system start` を打たない)。
    worktree は下の「worktree の数え方と分け方」で数え、`<D>/worktrees-before.json` に残す。
+   元のファイルが消えたキャッシュと履歴は、下の「元のファイルが消えたものの分け方」の 1 で数え、`<D>/gone-sources-before.json` に残す。
    tmpclean の種類の外に溜まるもの (開発のキャッシュ・ゴミ箱など) は、下の「数えて見せるだけの置き場」の 2 本のコマンドで `<D>/diskdoctor.json` と `<D>/others-before.txt` に測る
-3. **何を対象にするかを聞く**: AskUserQuestion (`multiSelect: true`) で、手順 2 の数と容量を添えて対象を選ばせる。選択肢は
-   「一時領域 (scratchpad・`$TMPDIR`)」「Xcode の DerivedData (持ち主の消えたもの)」「Apple container (停止中の container・使われていない image)」
-   「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」と、dotfiles なら「dotfiles の `tmp/`」、名指しされた repo があれば「<repo> の `tmp/` (件数と容量)」(2 つ以上でも 1 つの選択肢にまとめ、説明に repo ごとの件数と容量を並べる)。無いもの (DerivedData の dir が無い・container が無い・
-   service が止まっている・worktree が 0 件・Preferences の `total` が 0) は選択肢に出さない。AskUserQuestion の選択肢は 4 つまでなので、5 つ以上になるときは worktree と Preferences と名指しされた repo の `tmp/` を、同じ呼び出しの 2 問目
-   (`questions` の 2 つ目。「次も対象にするか」、`multiSelect: true`、選択肢は「使っていない git worktree (件数と容量)」「Preferences の UUID 入りの plist (件数と形の数)」「名指しされた repo の `tmp/`」(1 つにまとめた選択肢) の
-   うち手順 2 で在ったものと「ここからは対象にしない」) に分ける (選択肢は 1 問に 2 つ以上要るので、片方だけでも成り立つ)。1 問目と 2 問目は 1 回の呼び出しで一緒に聞く。
-   在る対象が全部で 1 つだけなら、その対象と「何も対象にしない」の 2 つで聞く。
+3. **何を対象にするかを聞く**: AskUserQuestion (`multiSelect: true`) で、手順 2 の数と容量を添えて対象を選ばせる。在る対象を次の順に 3 つずつの問いに分け、
+   どの問いにも「この中からは対象にしない」を足して、1 回の呼び出しで一緒に聞く (選択肢は 1 問に 2〜4 つ、問いは 1 回の呼び出しで 4 つまで):
+   - 一時領域 (scratchpad・`$TMPDIR`)
+   - Xcode の DerivedData (持ち主の消えたもの)
+   - Apple container (停止中の container・使われていない image)
+   - 使っていない git worktree (件数と容量)
+   - Preferences の UUID 入りの plist (件数と形の数)
+   - 元のファイルが消えたキャッシュと履歴 (件数と大きさ)
+   - dotfiles の `tmp/` (dotfiles のときだけ)
+   - 名指しされた repo の `tmp/` (件数と容量。2 つ以上でも 1 つの選択肢にまとめ、説明に repo ごとの件数と容量を並べる)
+
+   次のものは「無い」として選択肢に出さない: DerivedData の dir が無い・container が無いか service が止まっている・worktree が 0 件・Preferences の `total` が 0・
+   元のファイルが消えたものの `old` が全部 0。
    ここで選ばれたものだけを以降で扱う。何も選ばれない・回答が無いなら、何も消さずに、数えた結果と「数えて見せるだけの置き場」の表を報告して終える。
    「数えて見せるだけの置き場」は選択肢に入れず、表で見せるだけにする
 4. **候補を作る**: plan は作ってから 1 時間で使えなくなるので、時間のかかる分類 (Preferences の形・worktree) を先に済ませ、plan は手順 5 の質問の直前に作る。
@@ -91,9 +102,10 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    `tmpclean plan -kinds prefs -prefs-shape '<形>' … -out <D> > <D>/plan-prefs-out.txt 2>&1; echo rc=$?` を打つ (形の中の `<UUID>` は置き換えずそのまま渡す。shell が `<` `>` をリダイレクトと読むので引用符で囲む。空のものだけが候補になる)。
    その出力の `kept (中身がある・空かを判定できない)` が 0 件でなければ (`prefs-shapes` の `non_empty`・`unknown` は、移さない新しいものも数えるので使わない)、`-prefs-nonempty` を足した plan を別に作る (`<D>/plan-prefs-nonempty-out.txt`。空のものも含む)。
    根拠ありの形が 1 つも無ければ plan を作らない (手順 5 では、空のものも中身ありも 0 件として扱う)。
-   prefs は他の種類と同じ plan に混ぜない (承認の単位を分けるため)。全体の `lsof` を取るので 30〜60 秒かかる
+   prefs は他の種類と同じ plan に混ぜない (承認の単位を分けるため)。全体の `lsof` を取るので 30〜60 秒かかる。
+   元のファイルが消えたものが選ばれていたら、下の「元のファイルが消えたものの分け方」の 2 で plan を作る (これも他の種類と混ぜない)
 5. **見せて承認を取る**: AskUserQuestion で「この plan (ID と種類ごとの件数) を移してよいか」を聞く。選択肢は「移す」と「移さない」。
-   AskUserQuestion は 1 回に 4 問までなので、下の別の質問と合わせて 4 問を超えるなら、後ろの問い (worktree・Preferences の中身ありの plan・名指しされた repo の `tmp/`) を次の呼び出しに分ける。
+   AskUserQuestion は 1 回に 4 問までなので、下の別の質問と合わせて 4 問を超えるなら、後ろの問い (worktree・Preferences の中身ありの plan・元のファイルが消えた履歴・名指しされた repo の `tmp/`) を次の呼び出しに分ける。
    一時領域・DerivedData の plan を作っていない (手順 3 でどちらも選ばれていない) か、作った plan の候補が全部 0 件なら、この最初の質問は飛ばし、下の別の質問だけを聞く。
    承認された plan が 1 つも無ければ手順 6 の apply も飛ばす。
    「移す」の説明に **ID・種類ごとの件数・失うもの・移し先** を書く:
@@ -113,6 +125,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
      この plan の件数は空のものを含む。空かを判定できないもの (`unknown`。壊れている・大きすぎる・読めない) も一緒に候補になるので、`prefs-shapes` の `unknown` が 0 件でなければ、その件数を「最大 N 件 (新しくて移さないものも含む)」と質問に書く。
      失うもの: テストが残した suite の値 (中身ありの plan だけ)。移し先は同じ `~/.Trash/tmpclean-<日時>-<ID>/prefs/`。
      所要: 1 件ずつの `lsof` を取らない (1 件ごとに移した記録を fsync する。1 万件での所要は未実測なので、数百件を超えるなら手順 6 のとおり背景で走らせる)
+   - 手順 3 で元のファイルが消えたものが選ばれていたら**別の質問**にする。形は下の「元のファイルが消えたものの分け方」の 3
    - 手順 3 で dotfiles の `tmp/` (`repo-tmp`) が選ばれていたら**別の質問**にする。🚨 こちらはゴミ箱を経由せず**消す** (戻せない) と説明に書く。`<D>/clean-tmp-before.txt` の `消す:` の件数・大きいもの (`du -sh` で測る)・全件のパスの在り処と、
      `grep -rn 'tmp/' <本体>/issues <本体>/_claude` で issue や doc が指しているパスを見せる。
      どこからも指されていないレポートは、結論と却下の理由が issue かコードへ移っているかを中身で確かめ、移っていないもの・確かめていないものを質問に書く。plan の ID に結び付かないので、承認の直後に打つ
@@ -150,6 +163,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    1 件 0.3 秒ほど。通知そのものは rc を保証しない)。plan は作ってから 1 時間で使えなくなる: rc=2 で「plan が古い」と出たら手順 4 から作り直し、
    新しい ID で承認を取り直す (古い ID の承認を流用しない)。
    Preferences の plan は、承認されたもの (空の plan・中身ありの plan) ごとに上と同じ apply のコマンドで打つ (中身ありの plan は空のものも含むので、両方が承認されたら中身ありの plan だけを打つ。空の plan が「移さない」なら、中身ありの plan も打たない)。
+   元のファイルが消えたものの plan も、承認されたものだけを同じ apply のコマンドで打つ。
    `repo-tmp` は別の質問で承認されたときだけ、打つ直前に `make -C <本体> clean-tmp DRY_RUN=1` を `<D>/clean-tmp-recheck.txt` に取り直し、`消す:` の行が `clean-tmp-before.txt` から増えていないかを diff で確かめ、
    `make -C <本体> clean-tmp DAYS=30` を打つ (増えていたら、増えた分を見せて承認を取り直す)。
    名指しされた repo の `tmp/` は、下の「名指しされた repo の tmp/ の分け方」の 5 で移す。
@@ -178,6 +192,7 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
    その suite を開いたままの process が居れば、メモリに残った値を書いて plist を元の場所に作り直すことがある (UserDefaults は先にメモリを書き、ディスクへは後で書く)。
    戻すときは `moved-<ID>.jsonl` で元の場所を見て、同じ名前が作り直されていたら上書きせずに比べる (tmpclean は Finder の「戻す」の情報を付けない)。
    溜めている元 (テストの helper) が分かっていれば、その repo と helper を 1 行で添える。
+   元のファイルが消えたものを選んだなら、下の「元のファイルが消えたものの分け方」の 4 のとおり、前後と、溜めている元を書く。
    Apple container を消したなら `container system df` を取り直して前後を並べる。
    worktree を消したなら、`tmpclean worktrees -json > <D>/worktrees-after.json` を取り直して消した path が無いことと、作った `attic/` の branch を確かめ、消した件数と
    容量の合計、残した branch を出す (`attic/` の branch は push していない。要らなくなったら消すと添える)。消したかによらず、worktree を選んだら残したもの (`keep` の理由ごとの件数と `orphans` の path・容量) を出す。
@@ -207,6 +222,36 @@ commit を確かめずに消す。消すのは repo の道具に任せ、判定�
   表の出典に両方を書く。接頭辞が一致するだけ (生成規則の記録が無い) の形は根拠なしのまま。履歴を引いて production が組み立てていた commit を見つけたら、上の根拠なしの定義を優先する
 - 形が数十を超えるなら、形ごとの検索を 1 本のスクリプトにまとめ、形・区分・出典を `<D>/prefs-evidence.tsv` に残す (質問の表と、後から区分を確かめ直すときの出典になる)
 - 1 つの形を両方の repo が作っていてもよい (根拠はどちらか 1 つで足りる。ただし、どれかの repo の production が組み立てている・組み立てていたなら根拠なし)。根拠なしの形は候補にしない (ユーザーが Other で指定したときの扱いは手順 5)
+
+## 元のファイルが消えたものの分け方
+
+nvim や Python は開いた・読んだファイル 1 つにつき 1 つずつ、キャッシュや履歴を別の場所に書く。その名前には元のファイルのパスが入っている。
+元のファイルが消えても片付けないので、消した worktree やテストの一時ファイルの分が残る。どの名前を読めるか・「消えた」と言い切る条件・検出しないものの正本は `src/tmpclean/README.md` の「gone-source」で、ここに写さない。
+
+1. **数える**: `tmpclean gone-sources -json > <D>/gone-sources-before.json 2> <D>/gone-sources-before.err; echo rc=$?` (読み取りのみ。77 万ファイルで 6 秒。2026-12-28 実測)。`places` の行が置き場で、
+   `history` が false ならキャッシュ (道具が作り直す)、true なら履歴 (undo・swap・backup。作り直せない)。
+   `old` が移せる件数 (元のファイルが消えていて 7 日より古い)、`gone` との差が 7 日以内のもの、`unknown` は元のファイルが在るか分からないもの (外付けの volume が外れているなど。移さない)。
+   `origins` は `old` の元の場所の内訳 (今も在る一番近い dir ごと)。`bytes` は `old` のファイルの大きさの合計で、空く容量ではない。
+   `unreadable` は読めなかった場所の一覧で、中は数に入っていない。`~/Library/Caches` の `com.apple.…`・`CloudKit`・`FamilyCircle`・`familycircled` は macOS が保護していて、いつも入る。ほかのものがあれば、そのパスを報告に添える。
+   頼まれた道具の置き場が `places` に無ければ、「溜まっていない」と報告する前に `ls -ld` で symlink かを見る (symlink の先は数えず、`unreadable` にも出ない)。
+   rc=2 なら `.err` の `止めた:` の理由を伝え、この対象は扱わない
+2. **plan を作る**: キャッシュと履歴を別の plan にする (承認の単位を分けるため)。`old` が 0 でない置き場を `-gone-dir '<place>'` で全部並べる
+   (「nvim の分だけ」のように道具や場所を名指しされていれば、その置き場だけ)。全体の `lsof` を取るので、1 本 30〜60 秒かかる
+   - キャッシュ (`history` が false の置き場): `tmpclean plan -kinds gone-source -gone-dir '<place>' … -out <D> > <D>/plan-gone-cache-out.txt 2>&1; echo rc=$?`
+   - 履歴 (`history` が true の置き場): 同じ形に `-gone-history` を足し、`<D>/plan-gone-history-out.txt` に取る
+
+   片方の置き場が 1 つも無ければ、その plan は作らない。候補が 0 件の plan の問いは出さない
+3. **質問する**: キャッシュと履歴を**別の問い**にし、どちらも「移す (plan の ID・件数)」と「移さない」から選ばせる。質問文に、置き場ごとの `old`・`bytes` と、`origins` の上位 3 つを書く。
+   plan の件数が `old` の合計より少なければ、その差 (編集中の swap など) は残すもの。理由ごとの件数は plan の出力の `kept` の行にある
+   - キャッシュの失うもの: 元のファイルが無いので、もう読まれない。同じパスにファイルを作り直せば、道具がキャッシュも作り直す
+   - 履歴の失うもの (3 つとも質問に書く):
+     - undo は同じパスにファイルを戻したときに、前の編集まで戻る手段
+     - swap はエディタが落ちたときに編集を取り戻す手段。**一度も保存していない新しいファイルの中身は、swap にしか無いことがある**
+     - git のブランチを切り替えたために今だけ無いファイルの分も入る。ブランチを戻しても、移した undo は使えない (ゴミ箱から戻せば使える)
+   - 移し先: `~/.Trash/tmpclean-<日時>-<ID>/gone-source/<cache か Caches か state>/<元の並び>`。戻すときは `<D>/moved-<ID>.jsonl` の元の場所へ戻す
+   - 所要: 1,500 個で 40 秒 (1 件ずつの `lsof` を取らないので、ほとんどが始めの全体の `lsof`。2026-12-28 実測)
+4. **移した後**: `tmpclean gone-sources -json > <D>/gone-sources-after.json 2> <D>/gone-sources-after.err` を取り直し、置き場ごとに前後を並べる。
+   溜めている元を `origins` から 1 行で添える (元の場所が一時領域や消した worktree に偏っていれば、本物の `~/.cache`・`~/.local/state` に書いているテストや道具がある。直すのは別の作業)
 
 ## 名指しされた repo の tmp/ の分け方
 

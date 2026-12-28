@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -102,7 +103,7 @@ const (
 	ownerIsUnknown
 )
 
-// ownerOf は WorkspacePath の持ち主の状態。
+// ownerOf は WorkspacePath の持ち主 (gone-source では、キャッシュと履歴の元のファイル) の状態。
 // 検出しない形: /Volumes 以外に置いた mount point の dir (~/mnt/nas など) が、外れて空の dir として残っているとき
 // 祖先が symlink のときは、その先が在って持ち主を消しただけでも分からないとして残す (取りこぼしになるが、外れた volume と見分けられない)
 func ownerOf(workspace string) ownerState { return ownerOfOutside(workspace, externalVolumeRoots) }
@@ -115,31 +116,36 @@ func ownerOfOutside(workspace string, externalRoots []string) ownerState {
 	if !filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace {
 		return ownerIsUnknown
 	}
-	for _, r := range externalRoots {
-		if strings.HasPrefix(workspace, r) {
-			return ownerIsUnknown
-		}
+	if onExternalVolume(workspace, externalRoots) {
+		return ownerIsUnknown
 	}
 	if _, err := os.Lstat(workspace); err == nil {
 		return ownerIsPresent
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return ownerIsUnknown
 	}
-	ancestor := filepath.Dir(workspace)
-	for ancestor != "/" {
-		fi, err := os.Lstat(ancestor)
-		if err == nil {
-			if fi.Mode()&fs.ModeSymlink != 0 {
-				return ownerIsUnknown
-			}
-			break
-		}
-		ancestor = filepath.Dir(ancestor)
-	}
-	if strings.Count(ancestor, "/") < 2 {
+	ancestor, symlink := nearestExisting(workspace)
+	if symlink || strings.Count(ancestor, "/") < 2 {
 		return ownerIsUnknown
 	}
 	return ownerIsGone
+}
+
+// onExternalVolume は p が外付けの volume の上のパスか。返らない volume に触らないよう、p を Lstat する前に見る。
+//
+// dupscan:allow intentional ja-writing の hasAnyPrefix (文の語の始まり) と、標準の関数を 1 回呼ぶ形が同じなだけ。volume の見分け方が変わっても、語の規則は変わらない
+func onExternalVolume(p string, externalRoots []string) bool {
+	return slices.ContainsFunc(externalRoots, func(r string) bool { return strings.HasPrefix(p, r) })
+}
+
+// nearestExisting は p の祖先のうち、在る一番近いものと、それが symlink か。どれも無ければ "/"。
+func nearestExisting(p string) (ancestor string, symlink bool) {
+	for ancestor = filepath.Dir(p); ancestor != "/"; ancestor = filepath.Dir(ancestor) {
+		if fi, err := os.Lstat(ancestor); err == nil {
+			return ancestor, fi.Mode()&fs.ModeSymlink != 0
+		}
+	}
+	return ancestor, false
 }
 
 // derivedDataStillCandidate は移す直前に e と同じ hash の entry だけを読み直し、e が今も候補か (持ち主が戻っていないか) を確かめる。
