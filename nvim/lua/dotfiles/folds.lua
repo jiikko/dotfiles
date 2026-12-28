@@ -9,7 +9,8 @@
 --
 -- 再計算するタイミング (= fold が stale になりうる編集後だけ):
 --   - BufWinEnter: バッファ初表示、または前回計算後に編集があった場合
---   - InsertLeave / TextChanged: debounce (400ms) して再計算
+--   - InsertLeave / TextChanged: debounce (400ms) して再計算。期限がノーマルモード以外の間に来たら、
+--     ノーマルモードに戻ってから 400ms を数え直す
 -- 再計算の判定は changedtick 比較で行い、無編集の再表示では走らない。
 --
 -- 表示設定 (foldtext / foldlevel / 開閉 keymap) も setup() が担う (fold 関連の touch 先を
@@ -22,6 +23,8 @@ local DEBOUNCE_MS = 400
 -- バッファごとの「fold 計算済み changedtick」。nil = 未計算
 local computed_tick = {}
 local timers = {}
+-- 期限がノーマルモード以外の間に来て、再計算を待たせているバッファ
+local waiting = {}
 
 -- fold を計算する行数の上限。refresh_win は同期パース + 全行の foldexpr 評価で、コストは行数に比例する
 -- (実測: 20,000 行で BufWinEnter 1 回 ~200ms、200,000 行で ~1.8s)。超えたバッファは fold なしで開く
@@ -32,7 +35,7 @@ local MAX_LINES = 20000
 M.max_lines = MAX_LINES -- テストが境界を読む (tests/nvim/folds_size_limit_check.lua)
 
 local function eligible(buf)
-  return vim.bo[buf].buftype == "" and vim.api.nvim_buf_is_loaded(buf)
+  return vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == ""
     and vim.api.nvim_buf_line_count(buf) <= MAX_LINES
 end
 
@@ -90,9 +93,15 @@ local function schedule_refresh(buf)
   timer = vim.defer_fn(function()
     if timers[buf] ~= timer then return end -- 撃ち直された古い世代
     timers[buf] = nil
-    if vim.api.nvim_buf_is_loaded(buf)
-      and computed_tick[buf] ~= vim.api.nvim_buf_get_changedtick(buf) then
+    if not vim.api.nvim_buf_is_loaded(buf)
+      or computed_tick[buf] == vim.api.nvim_buf_get_changedtick(buf) then return end
+    -- refresh_win の `normal!` を挿入・置換・Select の途中に走らせると、打っている字が壊れる: 行末の右にあるカーソルが
+    -- 1 字戻り、Select では選んだ字が zx に置き換わる。待たせるモードを並べる形にはしない: 挿入の途中で入力欄
+    -- (input() など) を開いている間はモードがコマンド行になり、挿入の途中だとは分からない。
+    if vim.api.nvim_get_mode().mode == "n" then
       refresh_buf(buf)
+    else
+      waiting[buf] = true
     end
   end, DEBOUNCE_MS)
   timers[buf] = timer
@@ -126,7 +135,8 @@ function M.setup()
     group = group,
     callback = function(args)
       if not eligible(args.buf) then return end
-      -- 未計算 or 表示していない間に編集された場合のみ計算 (無編集の再表示はゼロコスト)
+      -- 未計算 or 表示していない間に編集された場合のみ計算 (無編集の再表示はゼロコスト)。
+      -- モードは見ない: 挿入モードのまま開かれても、この時点のカーソルは先頭にあり、打つ位置は動かない
       if computed_tick[args.buf] ~= vim.api.nvim_buf_get_changedtick(args.buf) then
         refresh_win(vim.api.nvim_get_current_win())
       end
@@ -137,6 +147,18 @@ function M.setup()
     group = group,
     callback = function(args)
       schedule_refresh(args.buf)
+    end,
+  })
+
+  -- InsertLeave では代えられない: <C-c> で挿入を抜けたときや、Select・Visual・コマンド行から戻ったときには来ない
+  vim.api.nvim_create_autocmd("ModeChanged", {
+    group = group,
+    pattern = "*:n",
+    callback = function()
+      for buf in pairs(waiting) do
+        waiting[buf] = nil
+        schedule_refresh(buf)
+      end
     end,
   })
 
