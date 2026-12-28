@@ -34,6 +34,8 @@ fi
 tmp_root=$(mktemp -d)
 cleanup() { rm -rf "$tmp_root"; }
 trap cleanup EXIT
+source "$SCRIPT_DIR/lib/sandbox.sh"
+tt_nvim_enter_sandbox "$tmp_root"
 
 # ベンチ対象: 5000 行の lua ファイル (treesitter / LSP / インデントガイドが全部反応する)
 bench_file="$tmp_root/bench_target.lua"

@@ -8,16 +8,15 @@
 --      render-markdown は UI 接続前にロードされる。1 を「UI が無ければ捨てる」で実装すると
 --      これが永久に 0 になる。
 --
--- 🚨 記録先は test_plugin_load_tracker.sh が XDG_STATE_HOME で隔離している。隔離が外れると
---    本物の ~/.local/state/nvim/plugin-loads.json を書き換えるので、最初に検査して止める。
+-- 🚨 記録先は lib/sandbox.sh が分けている。外れると本物の ~/.local/state/nvim/plugin-loads.json を書き換えるので、最初に検査して止める。
 local function fail(msg)
   io.stderr:write("FAIL: " .. msg .. "\n")
   os.exit(1)
 end
 
-local sandbox = vim.env.TT_TRACKER_SANDBOX
+local sandbox = vim.env.TT_NVIM_SANDBOX
 if not sandbox or sandbox == "" then
-  fail("TT_TRACKER_SANDBOX が未設定 (test_plugin_load_tracker.sh から走らせる)")
+  fail("TT_NVIM_SANDBOX が未設定 (test_plugin_load_tracker.sh から走らせる)")
 end
 local state_file = vim.fn.stdpath("state") .. "/plugin-loads.json"
 if state_file:sub(1, #sandbox + 1) ~= sandbox .. "/" then

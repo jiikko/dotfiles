@@ -17,9 +17,5 @@ fi
 
 source "$SCRIPT_DIR/lib/check_log.sh"
 
-# 🚨 rtp は cwd 依存 (check.lua のヘッダ参照)。repo root で走らせて、この checkout の
-# nvim/lua が読まれるようにする
-cd "$ROOT_DIR" || exit 1
-
 print "[test-basic-checktime] verifying CursorHold checktime is guarded in cmdwin"
 tt_nvim_run_check "test-basic-checktime" "basic_checktime_check.lua"

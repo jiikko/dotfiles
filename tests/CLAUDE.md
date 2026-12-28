@@ -209,6 +209,13 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 - scripts/ の unit テストは stub 方式 (PATH 先頭に偽 tmux / gum / fzf を置いて呼び出しを記録。共有アサートは tests/tmux/lib/stub_assert_helper.sh、date (`STUB_NOW`) と fzf の stub は tests/tmux/lib/stub_bins.sh の `tt_stub_date` / `tt_stub_fzf`。テストへ写さない)。実サーバが要るテストだけ Darwin skip
 - shim を PATH 先頭に置くときは実体を絶対パスで解決してから exec する (相対名は自分自身に解決して無音で無限再帰。`~/.claude/rules/path-shim-must-resolve-real-binary.md`)
 
+## nvim を起こすテスト
+
+- `*_check.lua` を 1 本走らせるなら `tests/nvim/lib/check_log.sh` の `tt_nvim_run_check` で起こす。自分で起こすなら、その前に `tests/nvim/lib/sandbox.sh` の
+  `tt_nvim_enter_sandbox <一時 dir>` を 1 回呼ぶ。どちらも、手元の undo・shada・キャッシュ・`_lazy-lock.json` に書かせず、この checkout の設定を読ませる
+  (通っているかは `test_sandbox.sh` が見る。見ない起こし方はその冒頭)
+- 本物のキーを送って外から見るなら、check.lua から `tests/nvim/lib/child_nvim.lua` を使う
+
 ## 並列実行と CI の分割
 
 - `run_tests_parallel` に入れられるのは tempdir 独立で共有資源に触らないテストだけ。`test-discovered` は tests/ 全体をこれで回し、共有資源 (tmux サーバ / nvim) に触る `SERIAL_TEST_DIRS` (tests/tmux / tests/nvim / tests/zshrc/tmux-session) だけを直列の `run_tests` に回す。新ディレクトリは並列側に入るので、共有資源に触るテストを書いたら `SERIAL_TEST_DIRS` へ足す

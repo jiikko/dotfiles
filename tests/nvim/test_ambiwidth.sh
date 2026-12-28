@@ -20,6 +20,7 @@ cleanup() {
   rm -rf "$tmp_root"
 }
 trap cleanup EXIT
+tt_nvim_enter_sandbox "$tmp_root"
 
 check="$tmp_root/check_ambiwidth.lua"
 # vendored ambiwidth.nvim (旧 vim-ambiwidth の Lua 移植) の回帰テスト。setup() の設定分岐と pcall ガードを固定する。

@@ -22,6 +22,7 @@ trap cleanup EXIT
 # false-pass 防御 (pcall+cquit guard / log backstop) は lib に集約 (rationale は lib 側コメント参照)。
 source "$SCRIPT_DIR/lib/check_log.sh"
 GUARD_LIB="$SCRIPT_DIR/lib/guard.lua"
+tt_nvim_enter_sandbox "$tmp_root"
 
 # 共通: headless で lua を実行し、lua が cquit で落ちたら log を出して非0終了する。
 # 終了は +qall! (強制): behavior 検査で buffer を modified にしても E37 (No write since last

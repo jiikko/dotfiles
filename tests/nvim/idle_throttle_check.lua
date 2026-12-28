@@ -2,7 +2,7 @@
 --
 -- 本物の設定の nvim を端末の中で起こし、キーを送って外から見る。headless のままでは UIEnter が来ず、
 -- noice と which-key が読み込まれないので、間隔を延ばす相手がいない。
-local sandbox = assert(vim.env.TT_IDLE_SANDBOX, "TT_IDLE_SANDBOX が未設定")
+local sandbox = assert(vim.env.TT_NVIM_SANDBOX, "TT_NVIM_SANDBOX が未設定")
 local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
 local config = vim.fn.fnamemodify(here .. "/../../_nviminit.lua", ":p")
 local load_trace = "luafile " .. here .. "/lib/timer_trace.lua"

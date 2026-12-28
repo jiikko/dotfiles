@@ -17,14 +17,6 @@ fi
 
 source "$SCRIPT_DIR/lib/check_log.sh"
 
-# 🚨 rtp は cwd 依存 (basic_checktime_check.lua のヘッダ参照)
-cd "$ROOT_DIR" || exit 1
-
-sandbox=$(mktemp -d)
-trap 'rm -rf "$sandbox"' EXIT
-export TT_IDLE_SANDBOX="$sandbox"
-source "$SCRIPT_DIR/lib/isolate_state.sh"
-tt_nvim_isolate_state "$sandbox"
 export DOTFILES_IDLE_THROTTLE_MS=0 # 確かめる相手は子の nvim だけなので、親は休ませない
 
 print "[test-idle-throttle] verifying plugin polling slows down while idle and recovers on a key"

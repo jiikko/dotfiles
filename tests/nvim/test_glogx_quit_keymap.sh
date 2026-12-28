@@ -25,11 +25,10 @@ fi
 source "$ROOT_DIR/bin/lib/runtimeout.sh"
 runtimeout_resolve "$ROOT_DIR"
 
-# 🚨 rtp は cwd 依存 (basic_checktime_check.lua のヘッダ参照)。repo root で走らせて、この checkout の nvim/lua を読ませる
-cd "$ROOT_DIR" || exit 1
-
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+source "$SCRIPT_DIR/lib/sandbox.sh"
+tt_nvim_enter_sandbox "$work"
 
 fail() { print -u2 "FAIL: $1"; exit 1; }
 

@@ -17,8 +17,5 @@ fi
 
 source "$SCRIPT_DIR/lib/check_log.sh"
 
-# 🚨 rtp は cwd 依存 (check.lua のヘッダ参照)
-cd "$ROOT_DIR" || exit 1
-
 print "[test-telescope-prompt-keymap] verifying <C-u> is left to insert-mode default"
 tt_nvim_run_check "test-telescope-prompt-keymap" "telescope_prompt_keymap_check.lua"

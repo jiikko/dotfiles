@@ -17,12 +17,6 @@ fi
 
 source "$SCRIPT_DIR/lib/check_log.sh"
 
-# 🚨 rtp は cwd 依存 (basic_checktime_check.lua のヘッダ参照)
-cd "$ROOT_DIR" || exit 1
-
-sandbox=$(mktemp -d)
-trap 'rm -rf "$sandbox"' EXIT
-export XDG_STATE_HOME="$sandbox" TT_TRACKER_SANDBOX="$sandbox"
 unset DOTFILES_PLUGIN_LOAD_TRACKER
 
 print "[test-plugin-load-tracker] verifying headless sessions are not counted"

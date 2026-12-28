@@ -24,6 +24,8 @@ tt_nvim_log_backstop() {
   fi
 }
 
+source "$SCRIPT_DIR/lib/sandbox.sh"
+
 # tt_nvim_run_check <label> <check.lua のファイル名>
 #   headless nvim で check スクリプトを 1 本走らせ、3 つの検査を **1 か所で**行う:
 #     ① nvim 自体が異常終了していないか
@@ -39,17 +41,21 @@ tt_nvim_log_backstop() {
 #
 #   要求する変数 (呼び出し側が設定済みであること): NVIM_BIN / SCRIPT_DIR / CONFIG_FILE
 tt_nvim_run_check() {
-  local label="$1" check_lua="$2" out
+  local label="$1" check_lua="$2" out sandbox rc=0
   : "${NVIM_BIN:?tt_nvim_run_check: NVIM_BIN が未設定}"
   : "${SCRIPT_DIR:?tt_nvim_run_check: SCRIPT_DIR が未設定}"
   : "${CONFIG_FILE:?tt_nvim_run_check: CONFIG_FILE が未設定}"
-  out=$("$NVIM_BIN" --headless -u "$CONFIG_FILE" \
+  # パスを組んで渡す: 引数の無い mktemp は、テストの runner が配って片付ける TMPDIR を見ない
+  sandbox=$(mktemp -d "${TMPDIR:-/tmp}/nvim-check.XXXXXX") || exit 1
+  out=$(tt_nvim_enter_sandbox "$sandbox" && "$NVIM_BIN" --headless -u "$CONFIG_FILE" \
     "+lua vim.wait(300)" \
     "+lua dofile('$SCRIPT_DIR/$check_lua')" \
-    "+lua vim.cmd('qa!')" 2>&1) || {
+    "+lua vim.cmd('qa!')" 2>&1) || rc=$?
+  rm -rf "$sandbox"
+  if [ "$rc" -ne 0 ]; then
     printf '%s\n' "$out" >&2
     exit 1
-  }
+  fi
   if grep -qE "FAIL:|Error executing|stack traceback" <<< "$out"; then
     printf '%s\n' "$out" >&2
     exit 1

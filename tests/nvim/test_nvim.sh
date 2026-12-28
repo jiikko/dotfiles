@@ -21,6 +21,7 @@ cleanup() {
   rm -rf "$tmp_root"
 }
 trap cleanup EXIT
+tt_nvim_enter_sandbox "$tmp_root"
 
 test_log="$tmp_root/nvim-test.log"
 print "[test-nvim:zsh] verifying config loads headlessly"

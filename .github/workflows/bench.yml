@@ -24,6 +24,7 @@ on:
       - tests/check_bench_budgets.sh
       - 'tests/*/bench_*'
       - 'tests/lib/**'
+      - tests/nvim/lib/sandbox.sh
       - 'tests/tmux/lib/**'
       # nvim
       - _nviminit.lua
@@ -77,6 +78,7 @@ on:
       - tests/check_bench_budgets.sh
       - 'tests/*/bench_*'
       - 'tests/lib/**'
+      - tests/nvim/lib/sandbox.sh
       - 'tests/tmux/lib/**'
       # nvim
       - _nviminit.lua

@@ -22,6 +22,7 @@ local function same_list(got, want, message)
   end
 end
 
+vim.opt.rtp:prepend(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h") .. "/nvim")
 local lsp = require("dotfiles.lsp")
 local root = "/fixture/dotfiles-wt"
 local module_a = root .. "/src/a"
