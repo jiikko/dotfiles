@@ -77,5 +77,5 @@ find $d -maxdepth 1 -mindepth 1 -mtime +7
       同じ条件の回帰テスト (10) を置いた (前の版で red)・P2: symlink の HEAD の bare を見逃す → 足した。4 周目の直しは判定を足さず実測と変異で確かめたので周回を打ち切った
   - 壊せなかったもの (各周): find の -mtime の境界 (+N と ! +N は同じ丸めの補集合)・未来の mtime・先頭が - や改行の名前・tmp の symlink / repo の外 / 読めない tmp・
     子孫の symlink を辿らない・reftable・本物の tmp で残す側に化けない (`~/dotfiles/tmp` 1000 エントリで印 0 件、他の repo の tmp 8 つも 0 件)
-  - 検出しない (記録): 印がまったく無い作業ツリー (外の GIT_DIR・.git が消えた worktree)・名前に改行を含む git dir・tmp の下のマウントポイントへの rm -rf
+  - 検出しない (記録): 印がまったく無い作業ツリー (外の GIT_DIR・.git が消えた worktree)・名前に改行を含む git dir・tmp の下のマウントポイントへの rm -rf (→ 最後の 1 つは 1240 に起こした)
     (旧実装から同じ。未実測)・mtime で見るので、書かずに読み続けている参照データは消える (設計の範囲)。packed-refs だけで refs/ が無い dir は git も repo と認めない

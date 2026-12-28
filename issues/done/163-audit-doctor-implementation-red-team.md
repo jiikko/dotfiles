@@ -271,6 +271,7 @@ cancel 後の有界な残り I/O / restart 直前の子 / 空白入りラベル�
 - **却下: `canonicalPath` / `EvalSymlinks` で削除対象と比較対象がずれる** — `_zshrc` の規則 (anyenv 優先 → `~/.tool`、
   `<UPPER>_ROOT` を起動時 export) と一致。実機 `GOENV_ROOT=~/.anyenv/envs/goenv` で `~/.goenv` (244MB) が孤児 = 設計どおり。
   root 自体が symlink でも両側 `EvalSymlinks` で揃う
+  - → 1239 で覆した (2026-12-29)。`~/.anyenv/envs/goenv` の `versions` などが `~/.goenv` を指す symlink で、`~/.goenv` は使用中だった。ここでは root の path だけを比べ、root の中の symlink を見ていなかった
 - **却下: svc の `keepAliveRestartsOnFailure` / `PathState` / 非数値 PID** — dict `{SuccessfulExit:false, Crashed:true}` は
   true を返す (正しい)。`PathState` は偽陰性側。実機 `launchctl list` に非数値 PID / 空白ラベル行は 0 件。
   svcdoctor の実行結果は 12 件走査 / Findings 0 / Undiagnosed 0 / StatusErr・BrewErr 空
