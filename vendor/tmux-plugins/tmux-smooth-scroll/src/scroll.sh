@@ -66,8 +66,7 @@ BASE_DELAY=$((1000 + ${OPT_SPEED:-100} * 90))
 # ---- [dotfiles patch] 押しっぱなし/連打の素通し + 進行中アニメの世代打ち切り ----
 # upstream は run-shell -b が押下ごとに animator を並行起動するため、キーリピート
 # (30-80ms 間隔) でアニメが重畳する (nvim 側で neoscroll を廃した原因と同型の構造問題)。
-# per-pane の状態ファイル (内容: "gen last_press_ms anim_until_ms" の 1 行) で
-# nvim の dotfiles/smooth_scroll.lua と同じ核を再現する:
+# per-pane の状態ファイル (内容: "gen last_press_ms anim_until_ms" の 1 行) で防ぐ:
 #   - 前回押下から repeat_ms 未満、またはアニメ進行中の再押下 → アニメせず即時ジャンプ
 #   - どの経路でも gen を進める → 進行中の animator は次フレーム前に検知して自殺
 # 判定と状態更新は arbiter.pl が flock 下で原子的に行う (bash での read→判定→write は

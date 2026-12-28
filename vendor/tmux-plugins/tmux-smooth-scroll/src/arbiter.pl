@@ -32,8 +32,7 @@ $last  = 0 unless defined $last  && $last  =~ /^\d+$/;
 $until = 0 unless defined $until && $until =~ /^\d+$/;
 
 # held = 前回押下から repeat_ms 未満 (キーリピート/連打)、またはアニメ進行中の再押下。
-# どちらも「アニメせず素通し」+「gen を進めて進行中アニメを打ち切る」に倒す
-# (nvim の dotfiles/smooth_scroll.lua の handler と同じ判定)。
+# どちらも「アニメせず素通し」+「gen を進めて進行中アニメを打ち切る」に倒す。
 my $held = (($now - $last) < $repeat_ms || $now < $until) ? 1 : 0;
 $gen++;
 

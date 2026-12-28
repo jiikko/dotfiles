@@ -16,8 +16,7 @@ $max_steps = 0 unless defined $max_steps && $max_steps =~ /^\d+$/;
 open(STDERR, '>', '/dev/null');
 
 # [dotfiles patch] 世代打ち切り: scroll.sh が押下ごとに state_file の gen を進める。
-# 自分の gen と一致しなくなったら「新しい押下に追い越された」ので即座に止まる
-# (nvim の dotfiles/smooth_scroll.lua の generation と同じ仕組み)。
+# 自分の gen と一致しなくなったら「新しい押下に追い越された」ので即座に止まる。
 sub interrupted {
     return 0 unless defined $state_file && length $state_file
                  && defined $my_gen && length $my_gen;

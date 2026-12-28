@@ -4,108 +4,115 @@
 --
 -- 挙動:
 --   単発押下   → ease-out のアニメで半ページスクロール (現在位置を見失わない)
---   押しっぱなし → アニメを諦めて素の <C-u>/<C-d> に素通し (乱れゼロ)
---   判定: 前回押下からの間隔 < REPEAT_MS、またはアニメ進行中の再押下
+--   アニメの途中で次のキーが来た → 残りを一度に動かしてから、そのキーを受け付ける
+--   押しっぱなし → アニメを諦めて素の <C-u>/<C-d> に素通し (乱れゼロ)。前回押下からの間隔 < REPEAT_MS で見分ける
+--   次のキーがもう来ている (マクロなど) → 素通し。端で動けないときに、素と同じようにマクロが止まる
+--
+-- 行き先は、どの経路でも素の <C-u>/<C-d> と同じにする。違うと、続けて打ったキー (<C-d>dd など) の結果が、打つ速さで変わる。
 --
 -- 制約 (意図的な非対応):
 --   count (5<C-u> 等) はアニメせず素通し扱いにする。本モジュールは n/x のみ触る。
+--   CursorMoved と WinScrolled は、途中のフレームでは出ず、動き終わってから出る。これらで追従する表示 (上部の見出し・スクロールバー)
+--   は、動いている間は前の位置のまま。
 local M = {}
 
 local REPEAT_MS = 150 -- これ未満の押下間隔はキーリピートとみなす
 local FRAME_MS = 15
--- ease-out の各フレームの移動割合 (合計 1.0、残りは最終フレームで清算)
-local FRAMES = { 0.30, 0.24, 0.18, 0.13, 0.09, 0.06 }
+-- ease-out で、各フレームまでに動く割合 (半ページを 1 とする。最後の 1 は、フレームを描き終えてから動かす)
+local FRAMES = { 0.30, 0.54, 0.72, 0.85, 0.94 }
 
-local CTRL_D = "\4"  -- <C-d>
-local CTRL_U = "\21" -- <C-u>
+local KEYS = { down = "\4", up = "\21" } -- <C-d> / <C-u>
 
 local last_press = 0
-local generation = 0 -- 押下ごとに進める世代。古いアニメフレームは自分の世代と比べて自殺する
-local animating = false
+local interrupted = false -- 受け止めた <C-c> を、まだ渡し直していない
 
--- n 行だけ view とカーソルを一緒にスクロールする。'scroll' を一時的に n へ倒して
--- 素の <C-u>/<C-d> を使う (境界処理・fold・カーソル位置の規律を native に任せるため)。
-local function scroll_step(key, n)
-  if n < 1 then return end
-  local saved = vim.wo.scroll
-  vim.wo.scroll = n
-  pcall(vim.cmd, "normal! " .. key)
-  vim.wo.scroll = saved
+-- f を呼んで戻り値を返す。<C-c> は、届いた時点で走っていた呼び出しを例外 (Keyboard interrupt) にするので、受け止めて nil を返す
+local function shield(f, ...)
+  local ok, result = pcall(f, ...)
+  if ok then return result end
+  if not tostring(result):find("Keyboard interrupt", 1, true) then error(result, 0) end
+  interrupted = true
 end
 
-local function animate(key, win)
-  generation = generation + 1
-  local gen = generation
-  -- 押下直後 (schedule 実行前) にウィンドウが閉じられることがある。vim.wo[win] は
-  -- invalid id で例外になるため、frame 内のガードとは別にここでも先に検証する
-  if not vim.api.nvim_win_is_valid(win) then return end
-  animating = true
-  local total = vim.wo[win].scroll -- 半ページ (native <C-u>/<C-d> と同じ量)
-  local moved = 0
-  local i = 1
-  local function frame()
-    if gen ~= generation then return end -- 新しい押下に追い越された
-    -- フレームは押下時のウィンドウ (win) へ nvim_win_call で適用する。defer_fn の実行時点
-    -- ではフォーカスが別ウィンドウへ移っていることがあり、暗黙のカレントウィンドウ参照だと
-    -- 押下と無関係なウィンドウがスクロールされる (headless 再現済み)。閉じられていたら打ち切る。
-    if not vim.api.nvim_win_is_valid(win) then
-      animating = false
-      return
+-- 次に読まれるキーを、読まずに返す。まだ無ければ 0、<C-c> を受け止めたら nil
+local function next_key()
+  return shield(vim.fn.getchar, 1)
+end
+
+-- 受け止めた <C-c> を渡し直す。<C-c> と同時に届いたキーは、素の nvim と同じように捨てる (残すと、x などが本文を書き換える)
+local function give_back_interrupt()
+  if not interrupted then return end
+  while shield(vim.fn.getchar, 0) ~= 0 do end
+  interrupted = false
+  vim.api.nvim_feedkeys("\3", "n", false)
+end
+
+-- 半ページをアニメで動かし、動き終わってから返す
+function M.animate(direction)
+  local win = vim.api.nvim_get_current_win()
+  local from = vim.fn.winsaveview()
+  local cursor = vim.api.nvim_win_get_cursor(win)
+
+  -- 押した位置から、半ページの ratio だけ動いた所へ移る。前のフレームからの差を積み重ねない: 折り返した行や閉じた fold で、
+  -- 行き先が素の動きからずれる。フレームの間に別の処理 (LSP の返事など) が窓を閉じるかカーソルを動かしていたら (上に行が足されて
+  -- 番号がずれたときも)、動かさずに false を返す
+  local function move(ratio)
+    if not vim.api.nvim_win_is_valid(win) or not vim.deep_equal(vim.api.nvim_win_get_cursor(win), cursor) then
+      return false
     end
-    local step
-    if i <= #FRAMES then
-      step = math.min(math.max(1, math.floor(total * FRAMES[i] + 0.5)), total - moved)
-    else
-      step = total - moved -- 丸め誤差の清算
-    end
-    -- バッファ端の検出は view とカーソルの両方を見る (先頭付近では view (w0=1) が
-    -- 動かなくてもカーソルは 1 行目まで動き続けるのが native <C-u> の挙動のため、
-    -- view だけで判定すると途中で止まってしまう)
-    local stalled
-    vim.api.nvim_win_call(win, function()
-      local view_before = vim.fn.line("w0")
-      local cursor_before = vim.api.nvim_win_get_cursor(0)[1]
-      scroll_step(key, step)
-      stalled = vim.fn.line("w0") == view_before
-        and vim.api.nvim_win_get_cursor(0)[1] == cursor_before
+    local half_page = vim.wo[win].scroll
+    local rows = math.max(1, math.floor(half_page * ratio + 0.5))
+    local ok, err = pcall(vim.api.nvim_win_call, win, function()
+      vim.fn.winrestview(from)
+      vim.cmd("normal! " .. rows .. KEYS[direction])
     end)
-    if stalled then
-      animating = false -- 完全に動かなくなった = バッファ端: 残りフレームは空撃ちなので打ち切る
-      return
-    end
-    moved = moved + step
-    i = i + 1
-    if moved >= total then
-      animating = false
-      return
-    end
-    vim.defer_fn(frame, FRAME_MS)
+    vim.wo[win].scroll = half_page -- 回数を付けた <C-d> は 'scroll' を書き換える
+    cursor = vim.api.nvim_win_get_cursor(win)
+    if not ok then error(err, 0) end
+    return true
   end
-  frame()
+
+  local function draw_frames()
+    for _, ratio in ipairs(FRAMES) do
+      if next_key() ~= 0 or not move(ratio) then return end
+      vim.cmd("redraw")
+      local _, reason = vim.wait(FRAME_MS)
+      if reason == -2 then error("Keyboard interrupt", 0) end -- vim.wait だけは <C-c> を例外にせず -2 で返す。ほかと揃える
+    end
+  end
+
+  local function finish()
+    while shield(move, 1) == nil do end -- <C-c> で止まったら、押した位置から動かし直す
+  end
+
+  -- エラーが出ても残りの段は行い、最後に渡す。やめると、途中の位置で止まるか、受け止めた <C-c> が次に押したときに渡る
+  local first_error
+  for _, step in ipairs({ draw_frames, finish, give_back_interrupt }) do
+    local ok, err = pcall(shield, step)
+    if not ok then first_error = first_error or err end
+  end
+  if first_error then error(first_error, 0) end
 end
 
-local function handler(key)
+local function handler(direction)
   return function()
     local now = vim.uv.hrtime() / 1e6
-    local held = (now - last_press) < REPEAT_MS or animating
+    local held = (now - last_press) < REPEAT_MS
     last_press = now
-    if held or vim.v.count > 0 then
-      -- リピート中 (またはアニメ追い越し・count 付き): 素通し。進行中のアニメは
-      -- 世代を進めて打ち切る (残フレームが native スクロールに重ならないように)
-      generation = generation + 1
-      animating = false
-      return key
+    if held or vim.v.count > 0 or next_key() ~= 0 then
+      give_back_interrupt()
+      return KEYS[direction]
     end
-    local win = vim.api.nvim_get_current_win() -- 押下時のウィンドウを捕捉 (animate 冒頭コメント参照)
-    vim.schedule(function() animate(key, win) end) -- expr 評価中は textlock のため遅延実行
-    return ""
+    -- expr の評価中は画面を動かせない (textlock) ので、<Cmd> にして返す。vim.schedule で後から動かす形にはしない:
+    -- 次に打ったキーが、動き終わる前のカーソルに掛かる (<C-d>dd が別の行を消す)
+    return ("<Cmd>lua require('dotfiles.smooth_scroll').animate('%s')<CR>"):format(direction)
   end
 end
 
 function M.setup()
   local opts = { expr = true, silent = true, desc = "Smooth scroll (hold = instant)" }
-  vim.keymap.set({ "n", "x" }, "<C-u>", handler(CTRL_U), opts)
-  vim.keymap.set({ "n", "x" }, "<C-d>", handler(CTRL_D), opts)
+  vim.keymap.set({ "n", "x" }, "<C-u>", handler("up"), opts)
+  vim.keymap.set({ "n", "x" }, "<C-d>", handler("down"), opts)
 end
 
 return M

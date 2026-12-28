@@ -25,8 +25,8 @@ tmux-smooth-scroll	2d686bc5b696c0e66173997e5141b14c8bedd973	https://github.com/a
 #   8 コミット遅れ) のため自前実装。検証は tests/tmux/test_smooth_scroll.sh):
 #   - src/arbiter.pl (新規): per-pane 状態ファイル (gen/last_press_ms/anim_until_ms) の
 #     read-modify-write を flock で原子化。150ms 未満の再押下 or アニメ進行中の押下は
-#     held=素通し、どの押下でも gen を進めて進行中アニメを打ち切る (nvim の
-#     dotfiles/smooth_scroll.lua と同じ核)。bash での read→判定→write は連打時に並行
+#     held=素通し、どの押下でも gen を進めて進行中アニメを打ち切る。
+#     bash での read→判定→write は連打時に並行
 #     インスタンスが同じ旧状態を読み全員アニメ・同値 gen になるレースを実測したため perl
 #     に閉じた (macOS に flock(1) は無いが perl の flock() は使える)
 #   - src/init.sh: keyboard バインドにも TMUX_PANE=#{pane_id} を明示 (fire 時展開で押下時

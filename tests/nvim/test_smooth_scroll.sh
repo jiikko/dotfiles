@@ -1,6 +1,6 @@
 #!/usr/bin/env zsh
 # dotfiles.smooth_scroll (<C-u>/<C-d> スムーズスクロール) の headless テスト。
-# 検証内容は smooth_scroll_check.lua 参照 (単発=アニメで &scroll 行 / 連打=素通しで重複なし)。
+# 検証内容は smooth_scroll_check.lua 参照。
 
 set -euo pipefail
 unset CDPATH
@@ -15,7 +15,7 @@ if ! command -v "$NVIM_BIN" >/dev/null 2>&1; then
   exit 1
 fi
 
-print "[test-smooth-scroll] verifying single-press animation and key-repeat passthrough"
+print "[test-smooth-scroll] verifying keys typed during the animation land where the native scroll ends"
 
 # headless nvim の実行と 3 つの検査 (異常終了 / FAIL・lua 例外 / 行頭の OK) は
 # tests/nvim/lib/check_log.sh に一元化してある。個別に grep を手書きしないこと —
