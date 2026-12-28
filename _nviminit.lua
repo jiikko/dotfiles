@@ -1177,3 +1177,7 @@ require("dotfiles.folds").setup()
 -- 中身は desc 付き buffer-local keymap から動的生成。モジュール冒頭コメント参照)
 -- telescope (<leader>f の束と <leader>a の診断一覧) は global なので、prefix を渡して常に出す
 require("dotfiles.cheatsheet").setup({ global_prefixes = { "<leader>f", "<leader>a" } })
+
+-- 使っていない間、lualine・noice・which-key の確認の間隔を延ばして CPU を使わないようにする
+-- (off は DOTFILES_IDLE_THROTTLE_MS=0。モジュール冒頭コメント参照)
+require("dotfiles.idle_throttle").setup()

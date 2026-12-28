@@ -33,6 +33,11 @@
 | ✅ folke/noice.nvim | UI リッチ化 | 2025-11-03 | 同プラグイン | × | × | いいえ | コマンドライン・検索・LSPメッセージをリッチ化。nvim-notify連携。 |
 | ~~mvllow/modes.nvim~~ | モード別カーソル色 | — | — | — | — | — | **✅ 削除済み**(2026-07-10)。この config では truecolor 端末のカーソル色のみに価値が限定される（cursorline/number/signcolumn は 256色運用で off）ため廃止。詳細: issue 010。 |
 
+lualine・noice・which-key は、することが無くてもタイマーで確認を続ける。使っていない間 (最後のキー入力から 10 秒) は
+`nvim/lua/dotfiles/idle_throttle.lua` がその間隔を約 1 秒に延ばして、開いたままの nvim が CPU を使い続けないようにする。
+**この 3 つを更新・置き換えたら `make test-dir DIR=tests/nvim` を回す**。noice は公開されていない作り (`_updater` など) に頼って間隔を延ばしているので、
+作りが変わると延ばせなくなる (`test_idle_throttle.sh` が落ちる)。新しく入れたプラグインが速い確認を続ける場合も、同じテストが、タイマーを張った場所を出して落ちる。
+
 ## ナビゲーション / 検索
 
 | 現行                             | 主な役割           | 最終更新                | デファクト候補                                      | 乗り換え可否 | 今すぐ捨てる? | Vimscript依存? | メモ                                      |
