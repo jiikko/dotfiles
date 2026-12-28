@@ -4,11 +4,11 @@ set -euo pipefail
 unset CDPATH
 
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
-tmp_log=""
+nvim_tmpdir=""
 tmux_tmpdir=""
 
 cleanup() {
-  [[ -n "$tmp_log" && -f "$tmp_log" ]] && rm -f "$tmp_log"
+  [[ -n "$nvim_tmpdir" && -d "$nvim_tmpdir" ]] && rm -rf "$nvim_tmpdir"
   [[ -n "$tmux_tmpdir" && -d "$tmux_tmpdir" ]] && rm -rf "$tmux_tmpdir"
 }
 # 🚨 zsh は SIGTERM で EXIT trap を走らせない (実測 2026-09-06、zsh 5.9 / macOS):
@@ -36,9 +36,15 @@ print "[syntax] checking _nviminit.lua via Neovim"
 if ! command -v nvim >/dev/null 2>&1; then
   print -u2 "Neovim not found; skipping _nviminit.lua syntax check"
 else
-  tmp_log=$(mktemp)
-  if ! nvim --headless -u "$ROOT_DIR/_nviminit.lua" "+lua vim.cmd('qa')" >"$tmp_log" 2>&1; then
-    cat "$tmp_log" >&2
+  nvim_tmpdir=$(mktemp -d)
+  # 設定の Lua のエラーは、ここでは見つからない (nvim は rc=0 で終わる)。見るのは tests/nvim/test_nvim.sh。
+  # 分けた置き場は、この後の tmux には渡さない
+  if ! (
+    SCRIPT_DIR="$ROOT_DIR/tests/nvim"
+    source "$SCRIPT_DIR/lib/sandbox.sh" && tt_nvim_enter_sandbox "$nvim_tmpdir" &&
+      nvim --headless -u "$ROOT_DIR/_nviminit.lua" "+lua vim.cmd('qa')"
+  ) >"$nvim_tmpdir/log" 2>&1; then
+    cat "$nvim_tmpdir/log" >&2
     exit 1
   fi
 fi

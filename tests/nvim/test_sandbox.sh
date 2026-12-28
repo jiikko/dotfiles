@@ -1,5 +1,5 @@
 #!/usr/bin/env zsh
-# tests/nvim のテストと計測が起こす nvim が、手元の undo・shada・キャッシュ・lazy-lock.json に書かず、この checkout の設定を読むことのテスト。
+# tests/nvim のテストと計測、scripts/check_syntax.zsh が起こす nvim が、手元の undo・shada・キャッシュ・lazy-lock.json に書かず、この checkout の設定を読むことのテスト。
 # test-scope: reads tests/nvim
 #
 # nvim の代わりに、渡された環境と cwd を確かめて終わるだけのものを起こさせる。見ないもの:
@@ -16,6 +16,7 @@ trap 'rm -rf "$work"' EXIT
 fail() { print -u2 "FAIL: $1"; exit 1; }
 
 export TT_OUT="$work" TT_ROOT=${SCRIPT_DIR:h:h} NVIM="$work/nvim"
+export PATH="$work:$PATH" # check_syntax.zsh は NVIM を見ない
 # 手元の置き場の身代わり。ここを指したまま起こされた nvim は、普段なら手元に書く
 export XDG_STATE_HOME="$work/mine/state" XDG_CACHE_HOME="$work/mine/cache" XDG_CONFIG_HOME="$work/mine/config" NVIM_LOG_FILE="$work/mine/log"
 cat >"$NVIM" <<'NVIM'
@@ -36,7 +37,7 @@ chmod +x "$NVIM"
 print "[test-sandbox] verifying every test starts nvim away from the user's own state"
 cd "$work" || exit 1
 count=0
-for script in "$SCRIPT_DIR"/{test,bench}_*.sh; do
+for script in "$SCRIPT_DIR"/{test,bench}_*.sh "$TT_ROOT/scripts/check_syntax.zsh"; do
   name=${script:t}
   [[ $name == ${0:t} ]] && continue
   : >started >faults
