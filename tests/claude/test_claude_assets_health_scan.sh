@@ -82,7 +82,7 @@ EOF
 }
 
 # HOME を差し替え、実際の ~/.claude に在るものを repo の _claude/ に在ると読まないことを見る
-run() { HOME="$WORK/home" python3 -I -B "$SCAN" --root "$1" >"$WORK/out" 2>"$WORK/err"; rc=$?; }
+run() { HOME="$WORK/home" python3 -I -B "$SCAN" --root "$@" >"$WORK/out" 2>"$WORK/err"; rc=$?; }
 
 echo "[test-claude-assets-health-scan]"
 new_repo base
@@ -138,6 +138,65 @@ sed -i '' 's/`b.md`/`gone-b.md`/' "$R/_claude/rules/a.md"
 printf -- '---\nname: alpha\ndescription: x\n---\n\n`scripts/present.sh`\n' > "$R/_claude/skills/alpha/SKILL.md"
 run "$R"
 [ "$rc" -eq 2 ] && grep -q '種類 rule のファイル名 を 1 件も解決できなかった' "$WORK/err" && ok "解決 0 件の種類があれば rc=2" || bad "rule 名の解決 0 件なのに rc=$rc"
+
+# _claude/ の無い repo (dotfiles 以外)。HOME の ~/.claude は、同じセッションに一緒に載る個人用の層
+plain_repo() {
+  R="$WORK/$1"
+  mkdir -p "$R/.claude/rules/sub" "$R/.claude/skills/own" "$R/backend/app" "$WORK/home/.claude/skills/personal" \
+    "$WORK/home/.claude/skills/personal2" "$WORK/home/dotfiles/bin"
+  git -c init.defaultBranch=main init -q "$R"
+  : > "$R/backend/app/present.go"
+  : > "$WORK/home/dotfiles/bin/home_tool"
+  printf '# p\n\n`app/present.go` と `app/gone.go` と `pp/present.go` と `~/.claude/rules/only_home.md` と `~/.claude/rules/home_gone.md` と `~/dotfiles/bin/home_tool`\n' > "$R/CLAUDE.md"
+  printf '# local\n\n`scripts/local_gone.sh`\n' > "$R/CLAUDE.local.md"
+  printf '# r\n\n`scripts/rule_gone.sh`\n' > "$R/.claude/rules/sub/r.md"
+  printf -- '---\nname: own\ndescription: 「差分を見て」で発火\n---\n\n本文\n' > "$R/.claude/skills/own/SKILL.md"
+  printf -- '---\nname: personal\ndescription: 「差分を見て」で発火\n---\n' > "$WORK/home/.claude/skills/personal/SKILL.md"
+  printf -- '---\nname: personal2\ndescription: 「差分を見て」で発火\n---\n' > "$WORK/home/.claude/skills/personal2/SKILL.md"
+}
+plain_repo plain
+# 消したがまだ index に残るファイル
+: > "$R/backend/app/deleted.go"; git -C "$R" add backend/app/deleted.go; rm "$R/backend/app/deleted.go"
+printf '\n`app/deleted.go`\n' >> "$R/CLAUDE.md"
+run "$R"
+[ "$rc" -eq 0 ] && ok "_claude/ の無い repo も rc=0 で走り終える" || bad "_claude/ の無い repo で rc=$rc (stderr: $(cat "$WORK/err"))"
+sec1=$(awk '/^## 1\./{f=1;next} /^## /{f=0} f' "$WORK/out")
+for t in app/gone.go pp/present.go app/deleted.go '~/.claude/rules/home_gone.md' scripts/local_gone.sh scripts/rule_gone.sh; do
+  grep -qF "	$t" <<<"$sec1" && ok "_claude/ の無い repo で候補に出す: $t" || bad "_claude/ の無い repo で候補に無い: $t"
+done
+for t in app/present.go '~/.claude/rules/only_home.md' '~/dotfiles/bin/home_tool'; do
+  grep -qF "	$t" <<<"$sec1" && bad "_claude/ の無い repo で、在るのに候補に出した: $t" || ok "_claude/ の無い repo で、在るものは出さない: $t"
+done
+grep -q '^⚠ 群 rules: 照合した 1 件' <<<"$sec1" && ok "_claude/ の無い repo の解決 0 件は ⚠ で出す" || bad "解決 0 件の ⚠ が無い"
+sec3=$(awk '/^## 3\./{f=1;next} /^## /{f=0} f' "$WORK/out")
+grep -q '同じ語.*own, personal$' <<<"$sec3" && ok "個人用の skill との発火語の重なりを出す" || bad "個人用の skill との重なりが無い"
+grep -q 'personal, personal2' <<<"$sec3" && bad "個人用の skill どうしの重なりを出した" || ok "個人用の skill どうしの重なりは出さない"
+
+grep -q "^# 配置: _claude/ の無い repo。.*/${WORK##*/}/home/.claude (skill 2 本)" "$WORK/out" && ok "見た配置と個人用の層の場所を出す" || bad "配置の行が無い"
+
+# 個人用の層を、直した後の木から読む
+T="$WORK/personal_tree"
+mkdir -p "$T/_claude/rules" "$T/_claude/skills/personal" "$T/bin"
+: > "$T/_claude/rules/home_gone.md"
+printf -- '---\nname: personal\ndescription: 「別の語」で発火\n---\n' > "$T/_claude/skills/personal/SKILL.md"
+run "$R" --personal "$T"
+sec1=$(awk '/^## 1\./{f=1;next} /^## /{f=0} f' "$WORK/out")
+[ "$rc" -eq 0 ] && ok "--personal を受ける" || bad "--personal で rc=$rc (stderr: $(cat "$WORK/err"))"
+for t in '~/.claude/rules/only_home.md' '~/dotfiles/bin/home_tool'; do
+  grep -qF "	$t" <<<"$sec1" && ok "--personal の木で消えたものは候補に出す: $t" || bad "--personal の木で消えたものが候補に無い: $t"
+done
+grep -qF '	~/.claude/rules/home_gone.md' <<<"$sec1" && bad "--personal の木に在るものを候補に出した" || ok "--personal の木に在るものは出さない"
+grep -q '同じ語.*own, personal$' "$WORK/out" && bad "--personal なのに HOME の skill と比べた" || ok "--personal の木の skill と比べる"
+run "$R" --personal "$WORK/home"
+[ "$rc" -eq 2 ] && ok "_claude/ の無い木を --personal に渡すと rc=2" || bad "_claude/ の無い --personal で rc=$rc"
+
+rm -rf "$R/.git"
+GIT_CEILING_DIRECTORIES="$WORK" run "$R"
+[ "$rc" -eq 0 ] && grep -q '^⚠ git の repo でない' "$WORK/out" && ok "git の repo でない dir は ⚠ を出して続ける" || bad "git の repo でない dir で rc=$rc か ⚠ が無い"
+
+mkdir -p "$WORK/no_assets"
+run "$WORK/no_assets"
+[ "$rc" -eq 2 ] && grep -q 'どれも無い' "$WORK/err" && ok "指示の文が 1 つも無い dir は rc=2" || bad "指示の文が無いのに rc=$rc"
 
 run "relative/path"
 [ "$rc" -eq 2 ] && ok "相対パスの --root は rc=2" || bad "相対パスで rc=$rc"

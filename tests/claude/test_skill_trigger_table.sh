@@ -22,7 +22,8 @@ CLAUDE_MD="$ROOT_DIR/_claude/CLAUDE.md"
 SKILLS_DIR="$ROOT_DIR/_claude/skills"
 
 # テーブルに載せない意図的な例外 (スキル名を空白区切りで列挙)
-EXEMPT_SKILLS=""
+#   claude-md-cleanup: 名前を打ったときだけ動く入り口。表に載せると、呼び先の claude-md-compact などとキーワードを取り合う
+EXEMPT_SKILLS="claude-md-cleanup"
 
 fail=0
 

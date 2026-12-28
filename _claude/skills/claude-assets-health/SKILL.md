@@ -18,6 +18,7 @@ rule・skill・CLAUDE.md は書き足しが重なると、互いに食い違っ�
 | ディレクトリの CLAUDE.md・README と実体 (コード) のずれ | `claude-md-refresh` |
 
 対象は指示の文として読まれるもの: `CLAUDE.md`・`_claude/CLAUDE.md`・`_claude/rules/`・`_claude/rules-checklists/` (rule が Read を義務づける規範)・`.claude/rules/`・`_claude/skills/*/SKILL.md`。
+`_claude/` の無い repo (dotfiles 以外) では、`CLAUDE.md`・`CLAUDE.local.md`・`.claude/CLAUDE.md`・`.claude/rules/`・`.claude/skills/*/SKILL.md`。
 hook が注入する文 (`_claude/issue-rules*`) と agent の定義は対象外 (2026-12-02 ユーザー決定)。
 
 ## 引数
@@ -27,8 +28,19 @@ hook が注入する文 (`_claude/issue-rules*`) と agent の定義は対象外
 /claude-assets-health 矛盾 古い記述    # 観点を絞る (古い記述 / 矛盾 / モデル / 発火)
 ```
 
-作業の dir は `skill-tmpdir claude-assets-health` が返す dir (以下 `$W`)。対象の repo は dotfiles の配置を前提にする (`_claude/` を持つ repo)。
+作業の dir は `skill-tmpdir claude-assets-health` が返す dir (以下 `$W`)。対象の repo は、指定が無ければ cwd の repo。
 直すときは repo の作業の規約 (dotfiles なら worktree を切り、commit して `bin/land` で届ける) に従う。
+
+### dotfiles 以外の repo では
+
+個人用の層 (`~/.claude/CLAUDE.md` と `~/.claude/rules/`) は、どの repo のセッションにも一緒に載る。そのため「矛盾」と「発火」では、個人用の層も突き合わせの相手として読む。
+
+- **候補に挙げるのは、片方が必ず今の repo の文である組だけ**。個人用の文どうしの矛盾は、dotfiles で回したときに見る
+- repo の文が「この repo では〜」のように個人用の決まりを名指して上書きしているなら、矛盾ではない
+- 層をまたぐ矛盾は、Step 3 で「聞く」に分ける。選択肢は「repo の文を直す」「個人用の文を直す」「repo の文に、上書きだと書き足す」。
+  片方が消えた道具を指しているなど、事実で決着するものだけ「直す」に分ける
+- dotfiles の worktree に直した後の個人用の文があるなら、本体ではなくそこから読む (`scan.py` には `--personal <worktree の絶対パス>` で渡す)
+- 個人用の文を直すときは、実体のある dotfiles で、dotfiles の作業の規約に従って行う
 
 ## Step 1: 機械で候補を出す
 
@@ -37,6 +49,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 <repo>/scripts/check_instruction_budget.sh >"$W/budget.txt" 2>&1; echo rc=$?   # dotfiles にだけ在る
 ```
 
+2 本目は dotfiles 以外では打たない (`budget.txt` を使う Step 6 の項も飛ばす。Step 4 の字数の検査は、個人用の文を直したときに dotfiles の worktree で回す)。
 `scan.py` は 4 つの節を出す (中身と検出しないものは冒頭の docstring)。rc=2 は対象の取り違え・抽出か解決の較正の失敗・参照を 1 件も解決できなかった群か種類 (パス / rule のファイル名 / issue の番号) なので、stderr を読んで止まる。
 出力は**候補**で、skill が書き出すファイル名・例のパス・名前の一覧に無い別の repo の参照も混ざる (直前に別の repo の名前がある参照と、その名前で始まるパスは出さない。`~/dotfiles/`・`~/.claude/`・`_claude/` で始まるパスは出す。名前の一覧は `scan.py` の `EXTERNAL_REPO_NAMES`)。
 
@@ -59,7 +72,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 
 ### 矛盾
 
-- 同じ場面に逆の指示 (する / しない、先に A / 先に B、数値・上限の違い) を出している組を探す。rule どうし、rule と skill、skill どうし、CLAUDE.md と rule
+- 同じ場面に逆の指示 (する / しない、先に A / 先に B、数値・上限の違い) を出している組を探す。rule どうし、rule と skill、skill どうし、CLAUDE.md と rule。dotfiles 以外の repo では、repo の文と個人用の層の文も
 - **発動点が違えば矛盾ではない**。両方の発動点を引用させ、同じ場面で両方が発動することを示させる
 - 例外の条項 (「〜のときは除く」) で既に解けているものは挙げさせない
 
@@ -74,8 +87,8 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 
 ### 発火
 
-- `scan.txt` の 3 節 (発火語の重なり。`disable-model-invocation: true` の skill は description からは起動しないので数えない。キーワード表 (`~/.claude/CLAUDE.md`「スキルファイル参照」) から SKILL.md を Read させる経路は残るので、その skill どうしの重なりはキーワード表の照合で見る) と 4 節 (eval の無い skill)
-- skill の description が、似た skill との使い分け (「〜は X が担当」) を書いているか。`_claude/CLAUDE.md` のキーワード表の語と description の語が食い違っていないか
+- `scan.txt` の 3 節 (発火語の重なり。`disable-model-invocation: true` の skill は description からは起動しないので数えない。キーワード表 (`~/.claude/CLAUDE.md`「スキルファイル参照」) から SKILL.md を Read させる経路は残るので、その skill どうしの重なりはキーワード表の照合で見る) と 4 節 (eval の無い skill。dotfiles 以外では数えない)
+- skill の description が、似た skill との使い分け (「〜は X が担当」) を書いているか。`_claude/CLAUDE.md` のキーワード表 (dotfiles 以外では、在れば repo の CLAUDE.md の skill の案内) の語と description の語が食い違っていないか
 - 同じ依頼で 2 つの skill が発火しそうな組を、依頼の例文で示させる
 
 ## Step 3: 裏を取り、決定と照らす
@@ -96,7 +109,7 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 ## Step 4: 直す
 
 - 「直す」に分けたものを直す。「聞く」は、選択肢ごとに「何が起きるか」と「今の文から失われるもの」を添えてユーザーに聞き、答えに従う
-- 規範の文を消す・短くするときは、`claude-md-compact` の関門 (`python3 -I ~/.claude/skills/claude-md-compact/fidelity.py --base <直す前の rev> -- <直したファイル>`) を回し、消えた部品を 1 件ずつ説明できるか確かめる
+- 規範の文を消す・短くするときは、`claude-md-compact` の関門 (`python3 -I ~/.claude/skills/claude-md-compact/fidelity.py --base <直す前の rev> -- <直したファイル>`。commit 済みの内容としか比べられないので、git 管理外のファイルは直す前の中身を一時の repo に commit して比べる) を回し、消えた部品を 1 件ずつ説明できるか確かめる
 - 常時読み込みの rule と `_claude/CLAUDE.md` を変えたら `scripts/check_instruction_budget.sh` (dotfiles) を回す。上限を超えるなら、足した文を縮めるか Step 6 で compact に渡す
 - 新しい規範を足さない (この skill は今ある文の精度を上げる。新しい規範は `rule-harvest` か issue で足す)
 
@@ -104,6 +117,8 @@ python3 -I -B ~/.claude/skills/claude-assets-health/scan.py --root <repo の絶�
 
 直した差分を、読み取りのみのサブエージェント (opus) 1 体に渡す。「この差分で、元の文が守っていた規範の一部 (対象・条件・例外) が落ちたものを挙げよ。
 直した矛盾の片方が、別の場面で必要だったものを挙げよ。壊せなければ壊せなかったと書け」と頼み、差分の範囲 (`<直す前の rev>..HEAD`) を渡す。
+commit しない repo ではこの範囲が空になり、何も見ていないレビューが「壊せなかった」と返る。直す前の中身を commit した一時の repo に直した後を写し、その diff を渡す。
+渡す前に、差分が空でないことを確かめる。
 指摘は実物で裏を取ってから採る。
 
 ## Step 6: 他の skill へ渡す
