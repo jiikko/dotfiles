@@ -23,10 +23,8 @@ cd "$ROOT_DIR" || exit 1
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 export TT_IDLE_SANDBOX="$sandbox"
-# 手元の状態・キャッシュ・ログに書かない。lazy には、更新の確認が済んだ時刻を渡して走らせない
-export XDG_STATE_HOME="$sandbox/state" XDG_CACHE_HOME="$sandbox/cache" NVIM_LOG_FILE="$sandbox/nvim.log"
-mkdir -p "$XDG_STATE_HOME/nvim/lazy"
-print -r -- "{\"checker\":{\"last_check\":$(date +%s)}}" > "$XDG_STATE_HOME/nvim/lazy/state.json"
+source "$SCRIPT_DIR/lib/isolate_state.sh"
+tt_nvim_isolate_state "$sandbox"
 export DOTFILES_IDLE_THROTTLE_MS=0 # 確かめる相手は子の nvim だけなので、親は休ませない
 
 print "[test-idle-throttle] verifying plugin polling slows down while idle and recovers on a key"

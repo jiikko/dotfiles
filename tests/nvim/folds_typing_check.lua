@@ -2,29 +2,9 @@
 --
 -- 子の nvim に本物のキーを送り、再計算の期限はテストが来させる (子の vim.defer_fn を差し替える)。
 -- 実時間で待つと、期限がどのキーの間に来るかがマシンの空き具合で変わる。
-local repo = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
-local HANG_MS = 30000 -- 待ちの上限。合否の基準ではなく、止まったときにテストを終わらせるためのもの
-
-local channel, label
-
-local function fail(msg)
-  if channel then vim.fn.jobstop(channel) end
-  io.stderr:write(("FAIL: %s: %s\n"):format(label, msg))
-  os.exit(1)
-end
-
--- 入力待ちで止まっている nvim は nvim_exec_lua に返事をしない (nvim_get_mode だけは返す) ので、先に確かめる
-local function child(code, ...)
-  local ready = vim.wait(HANG_MS, function()
-    return not vim.rpcrequest(channel, "nvim_get_mode").blocking
-  end, 5)
-  if not ready then fail("子の nvim が入力待ちで止まったまま") end
-  return vim.rpcrequest(channel, "nvim_exec_lua", code, { ... })
-end
-
-local function press(keys)
-  vim.rpcrequest(channel, "nvim_input", keys)
-end
+local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
+local nvim = dofile(here .. "/lib/child_nvim.lua")
+local child, press, fail = nvim.lua, nvim.press, nvim.fail
 
 -- 予約されている再計算の期限が来たことにする
 local function expire(when)
@@ -71,11 +51,8 @@ end
 
 -- 関数 f を持つバッファを開き、その後ろに関数 g とコメントを打ってノーマルモードに戻った nvim を用意する
 local function edited(name)
-  label = name
-  channel = vim.fn.jobstart({
-    vim.v.progpath, "--embed", "--headless", "-n", "-i", "NONE", "-u", "NONE",
-    "--cmd", "set runtimepath^=" .. repo .. "/nvim",
-  }, { rpc = true })
+  nvim.label = name
+  nvim.start({ "-u", "NONE", "--cmd", "set runtimepath^=" .. vim.fs.normalize(here .. "/../../nvim") })
   child([[
     Due = {}
     vim.defer_fn = function(callback)
@@ -99,8 +76,7 @@ end
 local function done()
   local err = child("return vim.v.errmsg")
   if err ~= "" then fail("子の nvim でエラーが出た: " .. err) end
-  vim.fn.jobstop(channel)
-  channel = nil
+  nvim.stop()
 end
 
 edited("ノーマルモード")
