@@ -2,9 +2,12 @@ package tmpclean
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -313,7 +316,7 @@ func collectProcNames(ctx context.Context, d deps) (map[string]bool, error) {
 	return names, nil
 }
 
-// openSet は lsof で開かれているパスの写し。
+// openSet は lsof で開かれているパスの写し。字の書き方は C locale の lsof のもの (lsofForm)。
 type openSet struct{ sorted []string }
 
 // normalizeLsofPath は lsof が返す形 (/var/...・/private/var/...・/System/Volumes/Data/private/...) を /private 付きに揃える。
@@ -330,31 +333,62 @@ func normalizeLsofPath(p string) string {
 // lsofEscapes は lsof -F が path の中で書き換えて返す文字 (ASCII 以外は \xNN、制御文字は \t など、\ は \\)。
 func lsofEscapes(r rune) bool { return r > 0x7e || r < 0x20 || r == '\\' }
 
+// lsofInC は lsof を C locale で起こす。path の字の書き方は locale と字で変わる (UTF-8 ではゼロ幅の字だけが \xNN になり、SJIS では \ が 1 つのまま
+// 返ることがある) ので、1 つに決めて lsofForm と比べる。
+func lsofInC(ctx context.Context, d deps, args ...string) (string, error) {
+	out, _, err := runOK(ctx, d, []int{0, 1}, "env", append([]string{"LC_ALL=C", "lsof", "-w", "-Fn"}, args...)...)
+	if err != nil {
+		return "", stopf("lsof: %v", err)
+	}
+	return out, nil
+}
+
+// lsofForm は path を、C locale の lsof が書く形にする。
+func lsofForm(p string) string {
+	var b strings.Builder
+	for _, c := range []byte(p) {
+		i := strings.IndexByte("\\\b\f\n\r\t", c)
+		switch {
+		case i >= 0:
+			b.WriteString(`\` + `\bfnrt`[i:i+1])
+		case c < ' ':
+			b.WriteString("^" + string(rune(c+'@')))
+		case c < 0x7f:
+			b.WriteByte(c)
+		default:
+			fmt.Fprintf(&b, `\x%02x`, c)
+		}
+	}
+	return b.String()
+}
+
 func collectOpen(ctx context.Context, d deps) (openSet, error) {
-	out, _, err := runOK(ctx, d, []int{0, 1}, "lsof", "+c", "0", "-b", "-w", "-Fn")
+	out, err := lsofInC(ctx, d, "+c", "0", "-b")
 	if err != nil {
 		return openSet{}, err
 	}
+	s := newOpenSet(out)
+	// 本物の macOS で開かれているパスが 100 に満たないことは無い。少なければ lsof が途中で失敗した
+	if len(s.sorted) < 100 {
+		return openSet{}, stopf("lsof が開かれているパスを %d 件しか返さない (失敗とみなす)", len(s.sorted))
+	}
+	return s, nil
+}
+
+// newOpenSet は lsofInC の出力から写しを作る。
+func newOpenSet(out string) openSet {
 	seen := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "n/") {
 			seen[normalizeLsofPath(line[1:])] = true
 		}
 	}
-	// 本物の macOS で開かれているパスが 100 に満たないことは無い。少なければ lsof が途中で失敗した
-	if len(seen) < 100 {
-		return openSet{}, stopf("lsof が開かれているパスを %d 件しか返さない (失敗とみなす)", len(seen))
-	}
-	s := openSet{sorted: make([]string, 0, len(seen))}
-	for p := range seen {
-		s.sorted = append(s.sorted, p)
-	}
-	sort.Strings(s.sorted)
-	return s, nil
+	return openSet{sorted: slices.Sorted(maps.Keys(seen))}
 }
 
 // has は p 自体か、その中のどれかが開かれているか。
 func (s openSet) has(p string) bool {
+	p = lsofForm(p)
 	i := sort.SearchStrings(s.sorted, p)
 	if i < len(s.sorted) && s.sorted[i] == p {
 		return true

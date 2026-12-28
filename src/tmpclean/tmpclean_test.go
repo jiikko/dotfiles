@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -400,10 +401,11 @@ func TestPreconditionsStop(t *testing.T) {
 	})
 	t.Run("全体の lsof が失敗", func(t *testing.T) {
 		f := newFixture(t)
-		f.sys.lsofAll = func() (string, int) { return "p1\nn/x\n", 1 }
-		rc, _, _ := f.runCLI("plan", "-kinds", "tmpdir", "-out", f.out)
-		if rc != exitStopped {
-			t.Fatalf("rc=%d", rc)
+		for _, rc := range []int{1, 127} { // 1 = 途中で終わった (件数が少ない)、127 = 起こせない
+			f.sys.lsofAll = func() (string, int) { return "p1\nn/x\n", rc }
+			if rc, _, errOut := f.runCLI("plan", "-kinds", "tmpdir", "-out", f.out); rc != exitStopped || !strings.Contains(errOut, "止めた: lsof") {
+				t.Fatalf("rc=%d\n%s", rc, errOut)
+			}
 		}
 	})
 	t.Run("ゴミ箱の経路に symlink", func(t *testing.T) {
@@ -573,6 +575,44 @@ func TestOpenNowRealLsof(t *testing.T) {
 	}
 	if got := openNow(context.Background(), d, file, false); got != notOpen {
 		t.Errorf("閉じたファイル: %v, want notOpen", got)
+	}
+}
+
+// 本物の lsof は、path の字を書き換えて返す (日本語・印字できない字・\・制御文字。どう書くかは locale で変わる)。それでも、開かれているものを見落とさない。
+func TestOpenSetRealLsofNames(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opened []string
+	if err := os.Mkdir(filepath.Join(dir, "書類"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"memo.swp", "メモ.swp", "ゼロ幅\u200b.swp", `a\b.swp`, `a\x41.swp`, `ッ\x.swp`, "tab\t改行\n.swp", "esc\x1b.swp", "書類/a.swp"} {
+		fh, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = fh.Close() })
+		opened = append(opened, fh.Name())
+	}
+	for _, locale := range []string{"C", "ja_JP.UTF-8", "ja_JP.SJIS"} {
+		t.Setenv("LC_ALL", locale)
+		out, err := lsofInC(context.Background(), deps{run: runner.Exec}, "-p", strconv.Itoa(os.Getpid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := newOpenSet(out)
+		for _, p := range append(opened, filepath.Join(dir, "書類")) { // dir は、中のものが開かれていれば開かれていると読む
+			if !s.has(p) {
+				t.Errorf("LC_ALL=%s: 開いている %q を、開かれていないと読んだ", locale, p)
+			}
+		}
+		for _, name := range []string{"メ.swp", "書"} {
+			if s.has(filepath.Join(dir, name)) {
+				t.Errorf("LC_ALL=%s: 開いていない %s を、開かれていると読んだ", locale, name)
+			}
+		}
 	}
 }
 

@@ -134,13 +134,13 @@ func (f *fakeSys) run(_ context.Context, name string, args ...string) (string, s
 			}
 		}
 		return "", "", 1, nil
-	case call == "lsof +c 0 -b -w -Fn":
+	case call == "env LC_ALL=C lsof -w -Fn +c 0 -b":
 		if f.lsofAll != nil {
 			out, rc := f.lsofAll()
 			return out, "", rc, nil
 		}
 		for _, p := range f.open {
-			fmt.Fprintf(&b, "p1\nn%s\n", p)
+			fmt.Fprintf(&b, "p1\nn%s\n", lsofForm(p))
 		}
 		for i := range 120 {
 			fmt.Fprintf(&b, "p1\nn/usr/lib/dummy%d.dylib\n", i)
