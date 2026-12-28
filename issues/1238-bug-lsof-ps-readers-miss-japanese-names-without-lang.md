@@ -56,4 +56,4 @@ lsof と ps を読む所は、2 通りの数え方で全部挙げた。残りは
 
 ## 関連
 
-- [1237](1237-retro-nvim-input-gone-sources-2026-12-28.md) の 1 (見つけた経緯)
+- [1237](done/1237-retro-nvim-input-gone-sources-2026-12-28.md) の 1 (見つけた経緯)

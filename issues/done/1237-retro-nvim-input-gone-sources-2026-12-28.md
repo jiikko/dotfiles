@@ -17,7 +17,7 @@ nvim のテストを手元の環境から分けた。踏んだ所だけを書く
 - 反証レビューの 1 周目が、日本語名の swap を開いたまま移せることを見つけた (push の前)。lsof の出力を読み替えて合わせたら、2 周目が、文字コードが SJIS のときの別の形を見つけた。
   読み替えを増やすのをやめ、開かれているファイルの写しを取る lsof は言語の設定を固定して、返る形を 1 つにした
 - 同じ書き方の照合は `src/doctor` の 2 か所と `src/pro-con` の 1 か所にもある (LANG の無い環境でだけ見落とす。pro-con は未確認)。直しておらず、issue にするかはユーザーに聞く
-  - → [1238](1238-bug-lsof-ps-readers-miss-japanese-names-without-lang.md) に起こした (2026-12-29。ユーザーが承認した)。3 か所とも本物の lsof と ps で見落とすことを確かめ、同じ読み方がもう 2 つ (`scripts/tmux_reap_orphan_servers.sh` と、`src/tmpclean/live.go` の `collectProcNames`) 見つかった
+  - → [1238](../1238-bug-lsof-ps-readers-miss-japanese-names-without-lang.md) に起こした (2026-12-29。ユーザーが承認した)。3 か所とも本物の lsof と ps で見落とすことを確かめ、同じ読み方がもう 2 つ (`scripts/tmux_reap_orphan_servers.sh` と、`src/tmpclean/live.go` の `collectProcNames`) 見つかった
 
 ### 2. テストが、手元の undo とキャッシュに書き続けていた
 
@@ -30,7 +30,7 @@ nvim のテストを手元の環境から分けた。踏んだ所だけを書く
 
 ### 3. 局所 (直したか / 直さないかだけ)
 
-- CI の runner がなかなか付かなかった。折り畳みの修正は、push から結果が出るまで 50 分のうち 44 分が、最後の job が始まるまでの待ち。[1225](1225-chore-ci-macos-runner-wait.md) の範囲なので、ここでは直さない
+- CI の runner がなかなか付かなかった。折り畳みの修正は、push から結果が出るまで 50 分のうち 44 分が、最後の job が始まるまでの待ち。[1225](../1225-chore-ci-macos-runner-wait.md) の範囲なので、ここでは直さない
 - 自分の測定が、本体の `_lazy-lock.json` を書き換えた (1236 の 2 と同じ形)。テストからは、今回の変更で書かなくなった
 - nvim の速さは変わっていない。`tests/nvim/bench_nvim.sh` の 13 項目を、直す前 (`15b954173`) と後 (`efe7926c7`) で交互に 12 回ずつ手元で測ると、差は 3% 以内 (同じコードどうしの差は最大 7%)。
   CI の Bench の差は -9%〜+9% で、設定を読まない `startup_clean` も +6% だったので、runner の揺れと読んだ
@@ -46,4 +46,4 @@ nvim のテストを手元の環境から分けた。踏んだ所だけを書く
   (`_claude/rules/verify-execution-not-just-exit-code.md`) では見えない。機械で止められるか: 道具
   - 手元ではほかのアプリの書き込みと混ざるので、CI で数えるか、身代わりのホームで走らせて数える
   - runner 自身の記録 (`~/.cache/dotfiles-test-fails/`) と Go のキャッシュは、書いてよいものとして除く
-  - → [1241](1241-test-report-files-tests-leave-outside-git.md) に起こした (2026-12-29。ユーザーが承認した)
+  - → [1241](../1241-test-report-files-tests-leave-outside-git.md) に起こした (2026-12-29。ユーザーが承認した)

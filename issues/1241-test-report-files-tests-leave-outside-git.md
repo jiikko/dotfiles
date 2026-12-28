@@ -11,7 +11,7 @@
 ## 起きたこと
 
 - `tests/nvim` の 21 本のうち 19 本が、手元の nvim の undo と Lua のキャッシュに書き続けていた。元のファイルの無いキャッシュが 26,467 個になっていて、別の作業の中で見つかった
-  ([1237](1237-retro-nvim-input-gone-sources-2026-12-28.md) の 2)
+  ([1237](done/1237-retro-nvim-input-gone-sources-2026-12-28.md) の 2)
 - 19 本を直し、分かれているかを見るテスト (`tests/nvim/test_sandbox.sh`) を置いた後も、`make test-syntax` (`scripts/check_syntax.zsh`) が書いていた。
   直す対象を検査の一覧から数えたので、一覧の外の入口が漏れた。同じスクリプトは、前にも手元の `~/.cache/tt-restore-trigger.log` に書いていた ([011](done/011-research-tmux-config-audit-2026-07-10.md) の 5)
 - `$TMPDIR` に、`tmp.*` が 2,935 件と、Go のテストの dir が約 1,450 件溜まっていた。その翌日に増えた `tmp.*` 229 件を中身で分けると、198 件が `bin/ja-textlint`、26 件がテストだった
