@@ -770,10 +770,14 @@ require("lazy").setup({
   {
     "nvim-tree/nvim-tree.lua",
     cmd = { "NvimTreeToggle", "NvimTreeFocus", "NvimTreeFindFile", "NvimTreeFindFileToggle" },
+    -- 挿入モードの <C-e> は keys に置かない: blink の <C-e> は、挿入モードに入った時点の割り当てを覚えて呼ぶ。lazy が読み込みのために
+    -- 置く仮の割り当てを覚えると、lazy が打ち直した <C-e> でまた同じものを呼び、nvim が固まる。読み込みは上の cmd に任せる
+    init = function()
+      vim.keymap.set("i", "<C-e>", "<Esc>:NvimTreeToggle<CR>", { desc = "Toggle file tree" })
+    end,
     keys = {
       { "<C-e>", "<cmd>NvimTreeToggle<CR>", desc = "Toggle file tree", mode = { "n" } },
       { "<C-e>", "<Esc>:NvimTreeToggle<CR>", desc = "Toggle file tree", mode = "v" },
-      { "<C-e>", "<Esc>:NvimTreeToggle<CR>", desc = "Toggle file tree", mode = "i" },
       { "<C-e>", ":NvimTreeToggle<CR>", desc = "Toggle file tree", mode = "o" },
       { "<C-e>", "<C-u>:NvimTreeToggle<CR>", desc = "Toggle file tree", mode = "c" },
       { "<leader>nt", "<cmd>NvimTreeToggle<CR>", desc = "Toggle file tree" },
