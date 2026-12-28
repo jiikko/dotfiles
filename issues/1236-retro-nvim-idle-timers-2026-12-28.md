@@ -55,3 +55,6 @@
   (テストの起こし方で隔離すれば、写しに足りないものがあっても本体は書き換わらない。まだ試していない)
   - 却下: 作業者への指示の決まりを足す案。副作用を名指しで止める決まり (`_claude/rules/subagent-model-tiering.md`) と、前後の `git status` を比べる決まり
     (`_claude/rules/verify-execution-not-just-exit-code.md`) が既にある。`git status` では、git の外 (`~/.local/state`・`~/.cache`) への書き込みも見えない
+  - → 済み (2026-12-28)。新規 issue にはせず、ユーザーが承認した「nvim のテストを手元のキャッシュに書かせない」作業の中で直した
+    (`test(nvim): テストと計測が起こす nvim を、手元の undo・キャッシュ・lazy-lock.json から分ける`)。lock は写しを渡すので、入れ直しが起きても書き直されるのは写しだけ。
+    プラグインの置き場 (`~/.local/share/nvim/lazy`) は手元と同じものを使うので、足りないプラグインがあれば、そこには入れ直される
