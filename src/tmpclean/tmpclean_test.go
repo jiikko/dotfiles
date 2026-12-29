@@ -126,11 +126,11 @@ func TestLongCwdProtectsTruncatedProject(t *testing.T) {
 	}
 }
 
-// claude を拾う 3 つの口 (pgrep・UCOMM の版番号・command の語) は、それぞれ単独で効く。
+// claude を拾う 3 つの口 (pgrep・UCOMM のバージョン番号・command の語) は、それぞれ単独で拾う。
 func TestClaudeDetectionPaths(t *testing.T) {
 	cases := map[string]fproc{
 		"pgrep (argv[0] が claude)":         {pid: 400, ppid: 1, command: "/odd/path with space/x --flag", ucomm: "x", cwd: "/other/proj", pgrep: true},
-		"UCOMM が版番号 (版の実体を直接起動)":           {pid: 400, ppid: 1, command: "/opt/x/run", ucomm: "2.1.306", cwd: "/other/proj"},
+		"UCOMM がバージョン番号 (実体を直接起動)":         {pid: 400, ppid: 1, command: "/opt/x/run", ucomm: "2.1.306", cwd: "/other/proj"},
 		"command が npm の形 (node …/claude)": {pid: 400, ppid: 1, command: "node /opt/homebrew/bin/claude", ucomm: "node", cwd: "/other/proj"},
 	}
 	for name, p := range cases {
@@ -141,6 +141,45 @@ func TestClaudeDetectionPaths(t *testing.T) {
 			_, out := mustPlan(t, f, "session")
 			if countCandidates(out) != 0 {
 				t.Fatalf("この口で拾えず、生きているプロジェクトのセッションが候補になった\n%s", out)
+			}
+		})
+	}
+}
+
+// claude が内蔵の検索 (Bash の find・grep) を動かすプロセスは、claude の実体を argv[0] を変えて動かしたもの。
+// 古いセッションを探すときに、その cwd に当たる project が無くても止まらない。
+func TestBuiltinSearchDoesNotStopSessions(t *testing.T) {
+	search := func(ppid int) fproc {
+		return fproc{pid: 402, ppid: ppid, command: "bfs -S dfs /nowhere", ucomm: "2.1.306", cwd: "/nowhere"}
+	}
+	cases := map[string]struct {
+		procs, late []fproc // late は、最初の ps の後に動き出したもの
+		candidates  int
+	}{
+		"claude の下": {procs: []fproc{search(200)}, candidates: 2},
+		"argv[0] を変えて起動した claude の下": {procs: []fproc{
+			{pid: 400, ppid: 1, command: "/opt/x/run", ucomm: "2.1.306", cwd: "/other/proj"},
+			{pid: 401, ppid: 400, command: "/bin/bash -c find", ucomm: "bash"},
+			search(401),
+		}, candidates: 1},
+		"調べている間に動き出した": {late: []fproc{search(200)}, candidates: 2},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.deadSession("-dead-proj", deadSID, 30)
+			f.deadSession("-other-proj", deadSID2, 30)
+			f.sys.procs = append(f.sys.procs, c.procs...)
+			f.d.run = func(ctx context.Context, name string, args ...string) (string, string, int, error) {
+				out, errOut, rc, err := f.sys.run(ctx, name, args...)
+				if slices.Contains(args, "pid=,ppid=,command=") {
+					f.sys.procs = append(f.sys.procs, c.late...)
+				}
+				return out, errOut, rc, err
+			}
+			_, out := mustPlan(t, f, "session")
+			if got := countCandidates(out); got != c.candidates {
+				t.Errorf("候補 = %d 件, want %d 件\n%s", got, c.candidates, out)
 			}
 		})
 	}

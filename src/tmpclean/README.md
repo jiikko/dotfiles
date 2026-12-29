@@ -150,9 +150,9 @@ nvim の luac (`vim.loader` のキャッシュ)・undo・swap・backup や、`PY
 
 | 層 | 中身 |
 |---|---|
-| プロジェクト単位 | 生きている claude (`pgrep -a -x claude` ∪ UCOMM がバージョン番号 ∪ command に `claude-code` / `/claude/versions/` / `/claude`) の cwd から本体と同じ規則で project 名を導き、その project のセッションは移さない。200 字を超える名前は先頭 200 字の前方一致 |
+| プロジェクト単位 | 生きている claude (`pgrep -a -x claude` ∪ command に `claude-code` / `/claude/versions/` / `/claude` ∪ claude の子孫でなく UCOMM がバージョン番号) の cwd から本体と同じ規則で project 名を導き、その project のセッションは移さない。200 字を超える名前は先頭 200 字の前方一致 |
 | ID | 子孫のシェルの環境変数の `CLAUDE_CODE_SESSION_ID`・argv の `--resume` / `-r` / `--session-id`・自分の ID |
-| 判定不能で止める | cwd を読めない・ASCII 以外や `\` (lsof のエスケープ) を含む・導いた project が無い・起動時の `PWD` と違う・自分の claude の導出が自分の scratchpad と合わない → `session` を止める (2) |
+| 判定不能で止める | cwd を読めない・ASCII 以外や `\` (lsof のエスケープ) を含む・導いた project が無い・起動時の `PWD` と違う・自分の claude の導出が自分の scratchpad と合わない → `session` を止める (2)。親が先に終わった claude の内蔵の検索 (`( find … & )` など) も claude に数えるので、その cwd に当たる project が無いと、検索が終わるまで止まる |
 | 使用中 | lsof の全体の写し (100 件未満なら失敗とみなす) と、移す直前の 1 件の取り直し (stdout・stderr・rc の 3 つで判定。判定不能は残す) |
 | 古さ | 自身と中の全部 (ファイルも dir も) が N 日より前。走査に失敗したら残す。`$TMPDIR` では socket / FIFO を含むもの・`com.apple.*`・rename を拒む属性 (immutable・append・SIP の restricted / nounlink) が付いたもの・symlink も残す |
 | plan を信用しない | apply は候補を作り直して plan との交わりだけを移す。dev/ino が変わったものは残す |
@@ -163,6 +163,8 @@ nvim の luac (`vim.loader` のキャッシュ)・undo・swap・backup や、`PY
 
 - session: `/private/tmp/claude-<uid>/s/<12 桁>/scratchpad` の形の scratchpad (project の名前が `-` で始まらない dir は見ない。`count` の session には `s` として数えるが、
   候補にも残した理由にも出ない。2026-12-23 にこの機械で 38 個・168 KB)
+- session: claude の子孫で、argv[0] を claude 以外に変えて起動した claude (claude の中の Bash から起動したもの・引数に claude の path を渡した
+  tmux のサーバの下のものも)。claude が内蔵の検索を動かすプロセスと見分けられない
 - tmpdir: 動いているプロセスと同じ名前の dir を残す判定で、ps から名前を取れないプロセス。
   名前に改行を含むもの・argv[0] を書き換えて動くもの (comm に名前が出ない)・見えない字を含むもの (ps が comm の中で書き換える) の 3 つ。
   後の 2 つは ucomm から取れるので、見落とすのは、名前が 16 バイトを超えて ucomm が切れるときと、名前の端が空白のとき (ps が埋めた空白と見分けられない)

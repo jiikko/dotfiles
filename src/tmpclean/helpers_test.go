@@ -104,11 +104,6 @@ func (f *fakeSys) run(_ context.Context, name string, args ...string) (string, s
 			fmt.Fprintf(&b, "%5d %-16s\n", p.pid, p.ucomm)
 		}
 		return b.String(), "", 0, nil
-	case call == "ps -Ao pid=,ucomm=":
-		for _, p := range f.procs {
-			fmt.Fprintf(&b, "%5d %s\n", p.pid, p.ucomm)
-		}
-		return b.String(), "", 0, nil
 	case call == "pgrep -a -x claude":
 		for _, p := range f.procs {
 			if p.pgrep {

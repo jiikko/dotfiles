@@ -146,23 +146,26 @@ func collectLive(ctx context.Context, d deps, r roots) (liveInfo, error) {
 	if len(procs) == 0 {
 		return info, stopf("ps の出力からプロセスを 1 つも読めない")
 	}
-	// UCOMM が版番号の形 = 版の実体を直接起動した claude (argv[0] が claude でない)
-	out, _, err = runOK(ctx, d, []int{0}, "ps", "-Ao", "pid=,ucomm=")
-	if err != nil {
-		return info, err
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if pid, comm, ok := pidRest(line); ok && versionComm.MatchString(comm) {
-			claude[pid] = true
-		}
-	}
-	// pgrep は既定で自分と祖先を外すので -a。-x は argv[0] の名前で照合する。rc=1 は「該当なし」
+	// -a が無いと、pgrep は自分と祖先を外す。-x は argv[0] の名前で照合する。rc=1 は「該当なし」
 	out, _, err = runOK(ctx, d, []int{0, 1}, "pgrep", "-a", "-x", "claude")
 	if err != nil {
 		return info, err
 	}
 	for _, f := range strings.Fields(out) {
 		if pid, err := strconv.Atoi(f); err == nil {
+			claude[pid] = true
+		}
+	}
+	// 名前 (ucomm) がバージョン番号のものは claude の実体で、argv[0] を変えて起動した claude もここで拾う。
+	// 🚨 claude の子孫は数えない。claude は内蔵の検索 (Bash の find・grep) も、自分の実体を argv[0] を変えて動かす。数えると、
+	// その cwd に当たる project が無いだけで session の種類が止まる
+	names, err := psNames(ctx, d, "ucomm")
+	if err != nil {
+		return info, err
+	}
+	isClaude := func(pid int) bool { return claude[pid] || versionComm.MatchString(names[pid]) }
+	for pid := range names {
+		if p, known := procs[pid]; known && isClaude(pid) && nearestProc(procs, p.ppid, isClaude) == 0 {
 			claude[pid] = true
 		}
 	}
@@ -280,14 +283,7 @@ func checkSelf(d deps, r roots, procs map[int]proc, claude map[int]bool, info li
 			d.selfSID, r.session, len(matches), found)
 	}
 	own := filepath.Base(filepath.Dir(matches[0]))
-	mine := 0
-	for p, n := d.selfPID, 0; p > 1 && n < 64; n++ {
-		if claude[p] {
-			mine = p
-			break
-		}
-		p = procs[p].ppid
-	}
+	mine := nearestProc(procs, d.selfPID, func(pid int) bool { return claude[pid] })
 	if mine == 0 {
 		return stopf("祖先に claude が見つからない (claude の拾い方の失敗)")
 	}
@@ -300,6 +296,17 @@ func checkSelf(d deps, r roots, procs map[int]proc, claude map[int]bool, info li
 		}
 	}
 	return stopf("自分の claude (%d) の project を導けていない", mine)
+}
+
+// nearestProc は pid から親をたどって、is に当たる最初の pid (pid 自身も見る)。無ければ 0。
+func nearestProc(procs map[int]proc, pid int, is func(pid int) bool) int {
+	for n := 0; pid > 1 && n < 64; n++ {
+		if is(pid) {
+			return pid
+		}
+		pid = procs[pid].ppid
+	}
+	return 0
 }
 
 // psNames は動いているプロセスの名前の列 (comm か ucomm) を pid ごとに読む。
