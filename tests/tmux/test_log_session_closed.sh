@@ -24,6 +24,7 @@ mkdir -p "$TMP_DIR/bin" "$TMP_DIR/home"
 cat > "$TMP_DIR/bin/tmux" <<'EOS'
 #!/bin/sh
 echo "tmux $*" >> "$CALLS"
+[ -z "${STUB_EXITING:-}" ] || exit 1   # 終わりかけのサーバは、つないだクライアントをすぐ切る
 case "$1" in
   display-message)
     case "$*" in
@@ -60,6 +61,15 @@ HOME="$TMP_DIR/home" STUB_SOCKET_PATH="/nowhere/tmux-501/lab" \
 [[ "$RC" -eq 0 ]] || { printf '✗ 非 default socket で exit %s (0 のはず)\n' "$RC"; exit 1; }
 [[ ! -s "$LOG" ]] || { printf '✗ 非 default socket なのにログが書かれた:\n'; cat "$LOG"; exit 1; }
 printf '✓ 非 default socket (テストサーバ) ではログを書かない\n'
+
+HOME="$TMP_DIR/home" STUB_EXITING=1 TMUX="/nowhere/tmux-501/lab,1,0" run "$STUB_PATH" "$SCRIPT"
+[[ "$RC" -eq 0 && ! -s "$LOG" ]] || { printf '✗ kill されて答えないテストサーバの close を書いた (RC=%s):\n' "$RC"; cat "$LOG"; exit 1; }
+printf '✓ kill されて問い合わせに答えないテストサーバでも、ログを書かない\n'
+
+HOME="$TMP_DIR/home" STUB_EXITING=1 TMUX="$TT_DEFAULT_SOCK,1,0" run "$STUB_PATH" "$SCRIPT"
+grep -qE 'session-closed pid= remaining=0 epoch=[0-9]+$' "$LOG" \
+  || { printf '✗ kill された本番のサーバの close が残らない:\n'; cat "$LOG" 2>/dev/null; exit 1; }
+printf '✓ kill されて答えない本番のサーバの close は残す\n'
 
 mkdir -p "$TMP_DIR/ro"; chmod 555 "$TMP_DIR/ro"
 HOME="$TMP_DIR/ro/home" STUB_SOCKET_PATH="$TT_DEFAULT_SOCK" STUB_SESSIONS='a: 1 windows\n' run "$STUB_PATH" "$SCRIPT"

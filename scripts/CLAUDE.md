@@ -50,8 +50,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - tmux_server_watchdog.sh は `trap '' TERM` が生命線 (サーバは終了時に run-shell 子プロセスへ
   SIGTERM を送る。3.7b 実測 2026-07-30)。外すと肝心の死亡瞬間に watchdog ごと死ぬ
 - 共有の観測ログ (~/.cache/tt-restore-trigger.log) に書くスクリプトは default socket ゲート
-  (lib/tmux_resurrect_guards.sh の tt_on_default_server) を、本番の lock を待つ・観測ログに書くより前に通す。ゲートはサーバに届かないと
-  通すので、サーバが消えた後にも走る書き手 (popup の end) は、呼ぶ前に $TMUX の socket の字面を比べる (tmux_scratch_popup_log.sh)。
+  (lib/tmux_resurrect_guards.sh の tt_on_default_server) を、本番の lock を待つ・観測ログに書くより前に通す。
   -L テストサーバも conf を source して同じ hook を
   持つため、ゲート無しだとテストのイベントが本番の死因分類 (watchdog の verdict) を汚す。
   **書き手は lib/tmux_resurrect_guards.sh の `tt_trigger_log` だけ**にする (行書式の正本を 1 箇所に保つため)。

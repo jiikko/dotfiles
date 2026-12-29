@@ -265,8 +265,12 @@ grep -q 'watchdog が居ない' "$RUN_OUT" || { printf '✗ watchdog の不在�
 printf '✓ watchdog が居ないと NG\n'
 
 # --- (6) 非 default socket → 判定対象外 ------------------------------------------------
-SOCK_OVERRIDE="/nowhere/tmux-501/lab" health
+SOCK_OVERRIDE="/nowhere/tmux-501/lab" health --quiet
 [[ "$RC" -eq 0 && ! -s "$RUN_OUT" ]] || { printf '✗ 非 default socket で判定した (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
 printf '✓ 非 default socket (テストサーバ) は判定対象外で exit 0\n'
+SOCK_OVERRIDE="/nowhere/tmux-501/lab" health
+[[ "$RC" -eq 0 && "$(cat "$RUN_OUT")" = "default socket のサーバではないので、判定しない" ]] \
+  || { printf '✗ 手で打ったときに、対象外だと言わない (RC=%s):\n' "$RC"; cat "$RUN_OUT"; exit 1; }
+printf '✓ 手で打つと、判定対象外だと言う\n'
 
 printf '\nAll snapshot-health tests passed successfully!\n'

@@ -17,7 +17,7 @@
 #
 # mtime のずらしは固定の日付 (touch -t) で行う (date の演算を避ける)。
 set -euo pipefail
-unset CDPATH
+unset CDPATH TMUX TMUX_PANE # スタブの tmux が socket を答えない場面では、本番かの判定 (tt_on_default_server) が TMUX を読む
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 SCRIPT="$ROOT_DIR/scripts/tmux_resurrect_save.sh"

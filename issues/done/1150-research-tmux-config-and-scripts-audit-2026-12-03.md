@@ -124,7 +124,7 @@ P1 0・P2 2・P3 4 (中の項目 11)。default socket ゲートを先頭へ動�
 rule-harvest の反証レビュー (観点 3) が、文で足した 2 項 (scripts/CLAUDE.md の mkdir の lock・default socket ゲート) を機械に移せる見込みを示した。どれも新しい安全機構で範囲が広がるので、このセッションでは作っていない。
 
 - [ ] `-p` の無い `mkdir` の字句の検査 (`scripts/check_trigger_log_writers.sh` と同じ形。guards.sh をファイルごと外し、`tmux_resurrect_save.sh` の自前の 1 行に allow の印)。今の木で誤検出 0 (観点 3 が全行を列挙)。範囲を bin・zshlib まで広げると、`bin/lib/go_autobuild.zsh` の `_go_autobuild_take_lock` の奪取 (時間切れで `rm -rf` → `mkdir`。103 と同じ形の窓。再現はしていない) も拾う。見ない形: 変数に入れた mkdir・`ln -s`・`set -C`・`mv` での奪取・`tt_lock_acquire` の前に自前で消す形
-- [ ] `$TMUX` の socket の字面の比較を `tt_on_default_server` の中へ移し、サーバに届かないと通す穴を構造で閉じる (run-shell の子に `$TMUX` が入るかは未検証)。移したら `tmux_scratch_popup_log.sh` の比較と scripts/CLAUDE.md の同じ句を消す
+- [x] `$TMUX` の socket の字面の比較を `tt_on_default_server` の中へ移し、サーバに届かないと通す穴を構造で閉じる。移したら `tmux_scratch_popup_log.sh` の比較と scripts/CLAUDE.md の同じ句を消す → 1241 で解消 (run-shell・hook・popup の子には、サーバ自身の socket を指す `$TMUX` が入る。tmux 3.7c で実測、2026-12-29)
 - [ ] ゲートを試すテストが無い観測ログの書き手 3 本 (`tmux_restore_runner.sh`・`tmux_verify_restore.sh`・`tmux_log_conf_source.sh`) と、書き手全体を非 default の stub から起こして本番のログが増えないことを見るテスト
 
 ## 決定

@@ -16,14 +16,7 @@ unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=scripts/lib/tmux_resurrect_guards.sh
 . "$SCRIPT_DIR/lib/tmux_resurrect_guards.sh" || exit 0
-# -L の隔離サーバも同じ conf の bind を持つ。そこで開いた popup を本番のログに書かない。
-# tt_on_default_server はサーバに届かないと本番と見なすので (隔離サーバを popup ごと kill した後の end が通る)、
-# 先に TMUX の socket の字面を比べる
-case "${TMUX:-}" in
-  "") ;;
-  "$(tt_default_socket_path),"*) ;;
-  *) exit 0 ;;
-esac
+# -L の隔離サーバも同じ conf の bind を持つ。そこで開いた popup を本番のログに書かない
 tt_on_default_server || exit 0
 
 event="${1:-?}"

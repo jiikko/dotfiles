@@ -172,16 +172,17 @@ tt_resurrect_dir() {
 # (_tmux.conf / scripts/tmux_scratch_popup.sh) なので整合する。
 # macOS の /tmp は /private/tmp への symlink で、tmux の #{socket_path} は解決済みパスを
 # 返す（実測: /private/tmp/tmux-501/default）ため、期待値側も realpath で解決して比較する。
-# socket_path が取れない環境（古い tmux / テストスタブ）は fail-open で保存を殺さない。
+# socket_path も TMUX も取れない環境（古い tmux / テストスタブ）は fail-open で保存を殺さない。
 tt_default_socket_path() {
   printf '%s/tmux-%s/default\n' "$(realpath /tmp 2>/dev/null || echo /tmp)" "$(id -u)"
 }
-# サーバに届かない (socket_path が空) ときも本番と見なして通す。-L のサーバを kill した後にも走る書き手 (popup の end の行) は、
-#   呼ぶ前に $TMUX の socket の字面を比べる (tmux_scratch_popup_log.sh)。この比較をここへ移したら、呼び出し側の比較と
-#   scripts/CLAUDE.md のゲートの項の同じ句を消す
+# サーバが答えないときは、$TMUX の socket の字面で決める。終わりかけのサーバは hook の子の問い合わせに答えず、popup の中の shell は
+#   サーバを kill した後にも走る。どちらにも tmux が渡した TMUX が残っている。ここを「答えなければ本番」に戻すと、
+#   -L のテストサーバを kill するたびに、その session-closed が本番の観測ログに 1 行混ざる
 tt_on_default_server() {
-  local actual
+  local actual tmux_env="${TMUX:-}"
   actual="$(tmux display-message -p '#{socket_path}' 2>/dev/null)"
+  [ -n "$actual" ] || actual="${tmux_env%%,*}"
   [ -n "$actual" ] || return 0
   [ "$actual" = "$(tt_default_socket_path)" ]
 }

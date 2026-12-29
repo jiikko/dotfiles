@@ -43,7 +43,10 @@ TT_HEALTH_ARCHIVE_WRITING_SECONDS="${TT_HEALTH_ARCHIVE_WRITING_SECONDS:-30}"
 quiet=0
 [ "${1:-}" = "--quiet" ] && quiet=1
 
-tt_on_default_server || exit 0
+if ! tt_on_default_server; then
+  [ "$quiet" -eq 1 ] || printf 'default socket のサーバではないので、判定しない\n'
+  exit 0
+fi
 
 problems=()
 lines=()

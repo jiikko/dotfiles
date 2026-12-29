@@ -142,6 +142,7 @@
     （`script` の pty で attach がすぐ返る形を回して、修正前 end の欠けが 1/100・1/300、fork の前に親で無視を入れる形で 0/100・0/300）
   - 本番のサーバでないと書かない（-L の隔離サーバも同じ bind を持つ）。`$TMUX` の socket の字面を先に比べる（`tt_on_default_server` はサーバに届かないと本番と見なすので、
     隔離サーバを popup ごと kill した後の end が通っていた）。期待するパスは `scripts/lib/tmux_resurrect_guards.sh` の `tt_default_socket_path` に寄せた
+    → 1241 で、この比較を `tt_on_default_server` の中へ移した (サーバが答えないときは `$TMUX` の socket で決める)。書き手の側の比較は消した
   - テスト（`tests/tmux/test_scratch_popup.sh`）: 変異で red を確認したもの — 書き手の無視を外す / TERM の trap を外す / HUP の trap を外す / 書き手の既定のパスの書き損じ /
     セッション名を argv に戻す / 外側の TMUX を渡さない / キー・自分のパスを渡さない / close-key を書かない / 本番の判定を外す / socket の字面の判定を外す / client-gone を書かない /
     close-key で list-clients を引く / tty の `/dev/` を落とす / 書き手を待つ（開く側・閉じる側）

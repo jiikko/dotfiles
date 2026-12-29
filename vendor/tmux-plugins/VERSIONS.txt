@@ -18,7 +18,7 @@ tmux-smooth-scroll	2d686bc5b696c0e66173997e5141b14c8bedd973	https://github.com/a
 #   判定に置換。-L/TMUX_TMPDIR 隔離のテスト・検証サーバの残骸が居るだけで default サーバの
 #   autosave interpolation 導入と auto-restore が恒久 skip される誤爆の根治 (実害: 2026-06-11
 #   〜28 の 17 日間復元不発、2026-07-30 再発 + 周期保存も一度も動いていなかったと判明)。
-#   判定式は scripts/lib/tmux_resurrect_guards.sh の tt_on_default_server と同一に保つこと。
+#   判定は scripts/lib/tmux_resurrect_guards.sh の tt_on_default_server と同じ (tests/tmux/test_default_server_gate.sh が同じ表を両方に通す)。
 # - tmux-smooth-scroll (2026-07-12, 押しっぱなし/連打対策 + pane 固定。upstream は未対策で
 #   run-shell -b が押下ごとに animator を並行起動しアニメが重畳する。upstream の
 #   prevent-race-condition ブランチは未完成 (グローバル lock を touch するだけで判定なし・
