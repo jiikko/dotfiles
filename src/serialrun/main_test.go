@@ -21,6 +21,9 @@ import (
 
 var bin string // テスト用にビルドした serial-run の絶対パス
 
+// この参照を消さない。消すと、main からしか呼ばれないコードがテストのバイナリに入らず、そこを壊しても go test が前回の緑 (cached) を返す
+var _ = fmt.Sprintf("%T", main)
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "serialrun-test")
 	if err != nil {

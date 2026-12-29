@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,9 @@ import (
 
 	"github.com/jiikko/dotfiles/src/testwait"
 )
+
+// この参照を消さない。消すと、main からしか呼ばれないコードがテストのバイナリに入らず、そこを壊しても go test が前回の緑 (cached) を返す
+var _ = fmt.Sprintf("%T", main)
 
 // 本物の pro-con のバイナリで、動いている dispatcher が新版へ自分で切り替わる。shim は偽物 (呼ばれたら新版を置く)、
 // claude と tmux も偽物 (本物の session・tmux に触らない)。状態の置き場は一時の HOME / XDG_STATE_HOME の下。

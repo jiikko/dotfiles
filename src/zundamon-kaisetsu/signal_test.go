@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,9 @@ import (
 
 	"github.com/jiikko/dotfiles/src/testwait"
 )
+
+// この参照を消さない。消すと、main からしか呼ばれないコードがテストのバイナリに入らず、そこを壊しても go test が前回の緑 (cached) を返す
+var _ = fmt.Sprintf("%T", main)
 
 func buildBinary(t *testing.T) string {
 	t.Helper()

@@ -2,12 +2,16 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// この参照を消さない。消すと、main からしか呼ばれないコードがテストのバイナリに入らず、そこを壊しても go test が前回の緑 (cached) を返す
+var _ = fmt.Sprintf("%T", main)
 
 // codex-run / codex-fanout の -J / -S を、偽の codex で通す (モデルもネットワークも使わない。tests/test_codex_events.py の DriverTests を移した)。
 // 偽の codex は引数を calls.txt に 1 行ずつ追記し (run ごとに "--" の行で区切る)、プロンプトの CASE_* に応じて JSONL を出す。
