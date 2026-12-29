@@ -22,6 +22,8 @@ import (
 //   - **半端なコピーを作らない**。別ボリューム (EXDEV) や RENAME_EXCL の効かない FS では移さずに失敗する。
 //     再帰コピーは途中で失敗すると復元をかえって難しくする (ゴミ箱へ移す目的は復元の手段を残すこと)
 //
+// 中に何かがマウントされているフォルダは ErrMountInside で断る (RefuseMountInside)。
+//
 // 「戻す」(Finder の Put Back) の情報は付かない。src の親は最後の要素だけを O_NOFOLLOW で見る (親までの経路の symlink は
 // 呼び出し側が解決してから渡す)。
 func TrashMove(src, trashDir string, id ID, guard Guard) (string, error) {
@@ -73,6 +75,9 @@ func TrashMove(src, trashDir string, id ID, guard Guard) (string, error) {
 		return "", ErrSwapped
 	}
 	if err := check(guard, "trash", src); err != nil {
+		return "", err
+	}
+	if err := refuseMountInsideAt(srcDir, base); err != nil {
 		return "", err
 	}
 	for i := 1; i <= 64; i++ {

@@ -13,6 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"safefs"
+	"safefs/sandbox"
 )
 
 // deleteRunner は stdout / stderr / rc / err を**別々に**返す fake。scan_test.go の fakeRunner は
@@ -688,6 +691,28 @@ func TestRemoveItemRefusesLateIdentitySwap(t *testing.T) {
 	}
 	if o.Outcome != OutcomeSkipped {
 		t.Errorf("outcome = %s", o.Outcome)
+	}
+}
+
+// 中に何かがマウントされている木は、一時名へ改名する前に断る (途中まで消えた木も、一時名の残骸も作らない)。
+func TestRemoveItemRefusesMountInside(t *testing.T) {
+	root := t.TempDir()
+	sandboxAllow(t, root)
+	target := filepath.Join(root, "tree")
+	mkfile(t, filepath.Join(target, "x"), 1)
+	point := filepath.Join(target, "mnt")
+	sandbox.MountImage(t, point)
+	dev, ino := identityOf(t, target)
+
+	o := &ItemOutcome{Path: target, dev: dev, ino: ino}
+	if err := removeItem(o); !errors.Is(err, safefs.ErrMountInside) {
+		t.Fatalf("err = %v, want ErrMountInside", err)
+	}
+	if o.Outcome != OutcomeFailed || !strings.Contains(o.Reason, "tree/mnt") {
+		t.Errorf("outcome = %s (%s)", o.Outcome, o.Reason)
+	}
+	if o.Staged != "" || !exists(filepath.Join(target, "x")) || !exists(filepath.Join(point, sandbox.MountedFile)) {
+		t.Errorf("触った: staged=%q", o.Staged)
 	}
 }
 

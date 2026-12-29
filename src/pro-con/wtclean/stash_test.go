@@ -2,12 +2,16 @@ package wtclean
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"safefs"
+	safefssandbox "safefs/sandbox"
 )
 
 // disposable_tmp の repo では、worktree の直下の tmp/ の無視されたファイルだけなら消してよい側にする。
@@ -72,6 +76,45 @@ func TestCleanStashesTmp(t *testing.T) {
 	}
 	if exists(wt) || f.hasBranch(BranchName("pc-c-001")) {
 		t.Error("worktree かブランチが残っている")
+	}
+}
+
+// 中に何かがマウントされている worktree は、lock も tmp/ もそのままにして残し、理由にマウント先を出す。
+func TestCleanKeepsWorktreeWithMountInside(t *testing.T) {
+	f := newFixture(t, sandbox)
+	f.in.DisposableTmp = map[string]bool{"r": true}
+	wt := f.add("C-001")
+	point := filepath.Join(wt, "tmp", "mnt")
+	safefssandbox.MountImage(t, point)
+	reason := "claude session pc-c-001 (pid 999999 start Fri Sep 25 14:15:38 2026)"
+	git(t, f.repo, "worktree", "lock", "--reason", reason, wt)
+	inside := filepath.Join(point, safefssandbox.MountedFile)
+
+	stashing := f.scan()["pc-c-001"]
+	plain := stashing
+	plain.Tmp = nil
+	for name, v := range map[string]Verdict{"退避あり": stashing, "退避なし": plain} {
+		t.Run(name, func(t *testing.T) {
+			if (len(v.Tmp) > 0) != (name == "退避あり") {
+				t.Fatalf("前提が崩れている: Tmp = %v", v.Tmp)
+			}
+			_, err := removeTree(context.Background(), v, filepath.Join(filepath.Dir(f.repo), "state-"+filepath.Base(f.repo)))
+			if !errors.Is(err, safefs.ErrMountInside) || !strings.Contains(err.Error(), "pc-c-001/tmp/mnt") {
+				t.Errorf("err = %v, want ErrMountInside", err)
+			}
+			if !exists(inside) {
+				t.Fatal("マウント先の中身が消えた")
+			}
+			wts, err := listWorktrees(context.Background(), f.repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range wts {
+				if w.Path == wt && w.LockReason != reason {
+					t.Errorf("lock が変わった: %+v", w)
+				}
+			}
+		})
 	}
 }
 

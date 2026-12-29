@@ -9,7 +9,9 @@ LAND="$ROOT_DIR/bin/land"
 [ -x "$LAND" ] || { printf '✗ bin/land が無い / 実行できない\n' >&2; exit 1; }
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# shellcheck source=tests/lib/mount_image.sh
+. "$ROOT_DIR/tests/lib/mount_image.sh"
+trap 'if tt_unmount_images; then rm -rf "$work"; fi' EXIT # 外せなければ、中身を消しに行かない
 work="$(cd "$work" && pwd -P)"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export GIT_CONFIG_GLOBAL=/dev/null
@@ -888,6 +890,32 @@ advance vt_incoming b.txt other
 land vt_incoming
 expect_rc "取り込みがあり --check が無くても届ける" vt_incoming 0
 grep -q '誰も検査していない' "$work/vt_incoming.log" || fail "取り込み: 合わせた木が未検査だと出していない"
+
+# 22. worktree の無視された dir の中に何かがマウントされていたら、届けた後に worktree を消さずに止まる
+setup mounted
+printf 'tmp/\n' >"$work/mounted/wt/.gitignore"
+git -C "$work/mounted/wt" add .gitignore && git -C "$work/mounted/wt" commit -qm ignore
+tip="$(git -C "$work/mounted/wt" rev-parse HEAD)"
+if tt_mount_image "$work" "$work/mounted/wt/tmp/mnt"; then
+  land mounted
+  expect_rc "worktree の中のマウントで止まる" mounted 4
+  on_origin mounted "$tip" || fail "マウント: origin に届いていない"
+  wt_alive mounted || fail "マウント: worktree が消えた"
+  [ -e "$work/mounted/wt/tmp/mnt/inside.txt" ] || fail "マウント: マウント先の中身が消えた"
+  grep -q "中にマウントがある.*$work/mounted/wt/tmp/mnt " "$work/mounted.log" || fail "マウント: マウント先を出していない"
+  # マウントの一覧を取れないときも消さない
+  mkdir -p "$work/mounted.bin"
+  printf '#!/bin/sh\nexit 1\n' >"$work/mounted.bin/mount" && chmod +x "$work/mounted.bin/mount"
+  PATH="$work/mounted.bin:$PATH" land_raw mounted
+  expect_rc "マウントの一覧を取れなければ止まる" mounted 4
+  grep -q 'マウントがあるかを確かめられない' "$work/mounted.log" || fail "マウント: 確かめられない理由を出していない"
+  tt_unmount_images || fail "マウント: テストのイメージを外せない"
+  land_raw mounted
+  expect_rc "外してから打ち直すと、worktree を消す" mounted 0
+  wt_alive mounted && fail "マウント: 外した後も worktree が残っている"
+else
+  fail "テストのイメージをマウントできない"
+fi
 
 if [ "$FAILS" -ne 0 ]; then printf '✗ %d 件失敗\n' "$FAILS"; exit 1; fi
 printf '✓ すべて通過\n'

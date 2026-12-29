@@ -751,6 +751,11 @@ func removeItem(o *ItemOutcome) error {
 		o.Outcome, o.Reason = OutcomeFailed, err.Error()
 		return err
 	}
+	// 中にマウントがあると RemoveAll はそこで止まり、ほかの中身が途中まで消えた木が一時名で残る
+	if err := safefs.RefuseMountInside(o.Path); err != nil {
+		o.Outcome, o.Reason = OutcomeFailed, err.Error()
+		return err
+	}
 	// 🚨 消す前に**予測できない名前へ改名する**。Lstat と RemoveAll は base を 2 回名前解決するので、
 	// そのあいだに同じ親ディレクトリ内で rename を当てられると、検査していない木が消える
 	// (実測 2026-09-03: 4464 試行中 121 回 = 2.7% で成立した)。改名してしまえば、

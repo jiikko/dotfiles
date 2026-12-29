@@ -6,6 +6,7 @@ package wtclean
 //   - worktree は `git worktree remove` を --force なしで呼ぶ (未 commit の変更・追跡していないファイルがあれば git が断る)。
 //     使い捨てと決めた tmp/ のファイル (Verdict.Tmp) は、その前に状態の置き場へ退避する (stash.go)
 //     Claude Code が残した lock は、判定し直して外してよいと見た直後に外し、消せなければ同じ理由で掛け直す
+//     中に何かがマウントされていれば、呼ぶ前に断る (git は、無視された dir の下のマウント先の中身を消してから止まる)
 //   - ブランチは `git update-ref -d <ref> <確かめた先端>` で消す (取り直してから先端が動いていれば git が断る)
 // 消すと worktree の HEAD とブランチの reflog も消える。reflog にしか無い commit (PG が rebase・amend・reset で外した前の版) は、
 // 取り込む先から辿れなければ refs/pro-con/removed/<名前>/<sha> に残してから消す (2026-09-26 の実物では 50 個中 29 個にあった。
@@ -22,6 +23,7 @@ import (
 	"testing"
 
 	"pro-con/gitx"
+	"safefs"
 )
 
 // Outcome は 1 個を消しに行った結果。
@@ -163,6 +165,9 @@ func reflogCommits(ctx context.Context, dir, ref string) ([]string, error) {
 
 // removeWorktree は --force なしで worktree を外し、置き場が消えたかを確かめる。
 func removeWorktree(ctx context.Context, v Verdict) error {
+	if err := safefs.RefuseMountInside(v.Path); err != nil {
+		return err
+	}
 	if v.Lock != "" {
 		if err := run0(ctx, v.RepoPath, "worktree", "unlock", v.Path); err != nil {
 			return fmt.Errorf("claude の lock を外せない: %w", err)

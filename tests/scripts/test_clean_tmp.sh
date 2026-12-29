@@ -9,7 +9,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SCRIPT="$ROOT_DIR/scripts/clean_tmp.sh"
 REAL_GIT="$(command -v git)" || { echo "✗ git が無い"; exit 1; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/test-clean-tmp.XXXXXX")" || { echo "✗ 一時ディレクトリを作れない"; exit 1; }
+# shellcheck source=tests/lib/mount_image.sh
+. "$ROOT_DIR/tests/lib/mount_image.sh"
 cleanup() {
+	tt_unmount_images || return 0 # 外せなければ、中身を消しに行かない
 	chmod -R u+rwx "$WORK" 2>/dev/null || true
 	rm -rf "$WORK"
 }
@@ -308,7 +311,7 @@ else fail "11l: rc=$rc 残り $left 件 ($(cat "$WORK/out"))"; fi
 code=$(grep -v '^[[:space:]]*#' "$SCRIPT")
 total=$(printf '%s\n' "$code" | grep -o 'pwd' | wc -l | tr -d ' ')
 bin=$(printf '%s\n' "$code" | grep -o '/bin/pwd -P' | wc -l | tr -d ' ')
-cmp_form=$(printf '%s\n' "$code" | grep -cF '[ "$(/bin/pwd -P)" = "$dirp" ] || exit 3; rm -rf -- "./${c##*/}"')
+cmp_form=$(printf '%s\n' "$code" | grep -cF '[ "$(/bin/pwd -P)" = "$dirp" ] || exit 3; rm -rfx -- "./${c##*/}"')
 if [ "$total" -eq "$bin" ] && [ "$cmp_form" -eq 1 ]; then ok "12: pwd は全部 /bin/pwd -P ($bin 箇所) で、削除の直前の比較の形がある"
 else fail "12: pwd の出現 $total / /bin/pwd -P $bin / 削除の直前の比較の形 $cmp_form 件"; fi
 
@@ -422,6 +425,38 @@ if [ -d "$T/k23" ] && [ -d "$T/fx7" ] && grep -q "使い捨ての git repo も�
 	ok "14c: 読めない config の repo を残し、決められない理由を出して使い捨ての repo も残した"
 else
 	fail "14c: rc=$rc ($(cat "$WORK/out"))"
+fi
+
+# 15. 中に何かがマウントされているエントリは、マウント先の中身も、エントリのほかの中身も消さずに残し、マウント先を理由に出す。
+# 名前の先頭が同じだけの隣のエントリは消す
+newrepo r15
+T="$REPO/tmp"
+mkdir -p "$T/im g/deep/mnt" "$T/im"
+echo x > "$T/im g/other"
+echo x > "$T/im/f"
+if tt_mount_image "$WORK" "$T/im g/deep/mnt"; then
+	find "$T" -mindepth 1 -exec touch -h -t $OLD {} + 2>/dev/null
+	run; rc=$?
+	if [ "$rc" = 0 ] && [ -e "$T/im g/deep/mnt/inside.txt" ] && [ -e "$T/im g/other" ] && grep -q "残す (中にマウントがある.*/im g/deep/mnt .*): tmp/im g$" "$WORK/out"; then
+		ok "15: 中にマウントのあるエントリを残し、マウント先を出した"
+	else
+		fail "15: rc=$rc ($(cat "$WORK/out"))"
+	fi
+	[ ! -e "$T/im" ] || fail "15: 名前の先頭が同じだけの隣のエントリを残した ($(cat "$WORK/out"))"
+
+	# 15b. マウントの一覧を取れなければ、判定不能として残す
+	mkdir -p "$WORK/nomount" "$T/plain"
+	printf '#!/bin/sh\nexit 1\n' > "$WORK/nomount/mount" && chmod +x "$WORK/nomount/mount"
+	touch -t $OLD "$T/plain"
+	PATH="$WORK/nomount:$PATH" run; rc=$?
+	if [ -d "$T/plain" ] && grep -q '残す (判定不能: 中にマウントがあるかを確かめられない): tmp/plain$' "$WORK/out"; then ok "15b: 一覧を取れなければ残す"; else fail "15b: rc=$rc ($(cat "$WORK/out"))"; fi
+
+	# 15c. 見た後にマウントされたものは、rm が中へ入らない (mount の一覧から消して、見落としを作る)
+	printf '#!/bin/sh\n/sbin/mount | grep -v "/im g/"\n' > "$WORK/nomount/mount"
+	PATH="$WORK/nomount:$PATH" run; rc=$?
+	if [ "$rc" = 1 ] && [ -e "$T/im g/deep/mnt/inside.txt" ] && grep -q '消せなかった: tmp/im g$' "$WORK/out"; then ok "15c: 見落としても、マウント先の中身は消さない"; else fail "15c: rc=$rc ($(cat "$WORK/out"))"; fi
+else
+	fail "15: テストのイメージをマウントできない"
 fi
 
 if [ "$fails" -ne 0 ]; then

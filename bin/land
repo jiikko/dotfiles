@@ -40,7 +40,7 @@
 #      止めずに残すのは、amend・fixup・足してから消す途中の commit のような普通の操作でも、中身の違う commit が reflog に残るため
 #      (雑音を減らす判定を足すと、子孫が祖先の変更を消した形で取りこぼす。残しすぎる向きに倒している)。
 #      worktree と一緒に消える ignored のファイル (ビルドの生成物・tmp/) を一覧で出し、`git -C <本体> worktree remove <worktree>`
-#      (--force は付けない。汚れていれば git が拒否する)
+#      (--force は付けない。汚れていれば git が拒否する)。worktree の中に何かがマウントされていれば、消さずに止める
 #   8. CI を待つコマンド (bin/ci-log -w -f) を案内する
 #   自分の commit が 1 つも無い (rebase で全部 origin と同じになった) ときは 4・5 を飛ばして 6 へ進む
 #
@@ -68,6 +68,8 @@ root="$(dirname "$(dirname "$_self")")" # dotfiles (bin/ の親)
 # shellcheck source=bin/lib/git_location_env.sh
 . "$root/bin/lib/git_location_env.sh" || { echo "land: bin/lib/git_location_env.sh を読めない" >&2; exit 2; }
 git_location_env_unset || { echo "land: 継承した git の場所の環境変数を外せない" >&2; exit 2; }
+# shellcheck source=bin/lib/mount_inside.sh
+. "$root/bin/lib/mount_inside.sh" || { echo "land: bin/lib/mount_inside.sh を読めない" >&2; exit 2; }
 # shellcheck source=bin/lib/origin_push.sh
 . "$root/bin/lib/origin_push.sh" || { echo "land: bin/lib/origin_push.sh を読めない" >&2; exit 2; }
 
@@ -342,6 +344,12 @@ if [ -n "$ignored" ]; then
   printf 'land: worktree と一緒に消える ignored のファイル (%d 件):\n' "$(printf '%s\n' "$ignored" | wc -l | tr -d ' ')"
   printf '%s\n' "$ignored" | head -20 | sed 's/^/  /'
 fi
+mount_inside "$wt"
+case $? in
+  0) die "origin に入り本体も pull したが、worktree の中にマウントがある (git worktree remove はマウント先の中身を消す): ${MOUNT_INSIDE}。umount で外してから git -C $main worktree remove $wt を打つ" 4 ;;
+  1) ;;
+  *) die "origin に入り本体も pull したが、worktree の中にマウントがあるかを確かめられない。worktree は残した ($wt)" 4 ;;
+esac
 check_signal
 git -C "$main" worktree remove "$wt" >"$work/rm.out" 2>&1 || {
   cat "$work/rm.out" >&2

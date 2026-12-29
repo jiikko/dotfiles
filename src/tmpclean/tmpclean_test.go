@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"safefs/sandbox"
 	"tmpclean/internal/runner"
 )
 
@@ -36,6 +37,25 @@ func TestProjectKey(t *testing.T) {
 		if key != c.key || prefix != c.prefix || ok != c.ok {
 			t.Errorf("projectKey(%q) = (%q, %v, %v), want (%q, %v, %v)", c.cwd, key, prefix, ok, c.key, c.prefix, c.ok)
 		}
+	}
+}
+
+// 中に何かがマウントされているものは移さず、移せなかったものとしてマウント先を出す。
+func TestApplyKeepsDirWithMountInside(t *testing.T) {
+	f := newFixture(t)
+	tmp := f.mkdir(filepath.Join(f.tmpdir, "com.docker.install"))
+	point := filepath.Join(tmp, "mnt")
+	sandbox.MountImage(t, point)
+	f.age(filepath.Join(point, sandbox.MountedFile), 30)
+	f.age(point, 30)
+	f.age(tmp, 30)
+	id, path := f.plan("tmpdir")
+	rc, out, errOut := f.apply(id, path)
+	if rc == exitOK || !strings.Contains(out+errOut, "com.docker.install/mnt") || !strings.Contains(out+errOut, "failed: 1") {
+		t.Errorf("rc=%d\n%s\n%s", rc, out, errOut)
+	}
+	if !exists(filepath.Join(point, sandbox.MountedFile)) || f.trashed("tmpdir", "com.docker.install") {
+		t.Error("移した")
 	}
 }
 

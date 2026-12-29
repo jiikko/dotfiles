@@ -15,7 +15,8 @@
 #     ただし、エントリの中に作業ツリーごと閉じた使い捨ての repo (remote の無い `git init` の fixture) は印に数えない (disposable_gitdir)。
 #     数えると、レビュー・計測で fixture を 1 つ作った作業 dir が古くなっても永久に残る
 #   - 残したものは理由を出す (黙って外さない)。symlink は辿らず、link 自身を消す
-#   - 未確認 (直していない): tmp の下にマウントポイントがあると rm -rf がその先へ入りうる (これまでと同じ)
+#   - 中に何かがマウントされているエントリは残す (rm -rf は、書き込めるマウント先の中身を全部消してから止まる)。見た後にマウントされたものは
+#     rm の -x が中へ入らない (エントリのほかの中身は途中まで消え、消せなかったと出して止まる)
 #   - skill の dir (`bin/skill-tmpdir` が tmp/<skill名>/ に印 .skill-tmpdir を置く) は丸ごと判定しない。使われ続けて中に
 #     新しい session の dir がある限り、上の規則では古い session ごと残り続けるので、中の session ごとの dir を 1 件ずつ同じ規則で判定する。
 #     skill の dir と印は残す。印や skill の dir が symlink なら降りない (普通のエントリとして扱う)。🚨 skill の dir の直下に git の印
@@ -36,6 +37,9 @@ unset CDPATH
 # shellcheck source=bin/lib/git_location_env.sh
 . "$(dirname "$(readlink -f "$0")")/../bin/lib/git_location_env.sh" ||
   { echo "clean-tmp: bin/lib/git_location_env.sh を読めない" >&2; exit 2; }
+# shellcheck source=bin/lib/mount_inside.sh
+. "$(dirname "$(readlink -f "$0")")/../bin/lib/mount_inside.sh" ||
+  { echo "clean-tmp: bin/lib/mount_inside.sh を読めない" >&2; exit 2; }
 git_location_env_unset || { echo "clean-tmp: 継承した git の場所の環境変数 (GIT_DIR など) を外せない" >&2; exit 2; }
 days=${DAYS:-30}
 case $days in '' | *[!0-9]*) echo "clean-tmp: DAYS は 0 以上の整数 ($days)" >&2; exit 2 ;; esac
@@ -271,6 +275,21 @@ judge() {
 		return 0
 	fi
 	if [ -d "$c" ] && [ ! -L "$c" ]; then
+		# 🚨 中を調べる find より先に見る: マウント先の新しいファイル・読めない dir が先に当たると、外せば消せることが理由に出ない
+		mount_inside "$c"
+		case $? in
+		0)
+			echo "  残す (中にマウントがある。umount で外すと消せる: $MOUNT_INSIDE): $rel"
+			kept=$((kept + 1))
+			return 0
+			;;
+		1) ;;
+		*)
+			echo "  残す (判定不能: 中にマウントがあるかを確かめられない): $rel"
+			kept=$((kept + 1))
+			return 0
+			;;
+		esac
 		if ! repo=$(find_git "$c" 2>"$work/err"); then
 			echo "  残す (判定不能: 中を読めない。$(head -1 "$work/err")): $rel"
 			kept=$((kept + 1))
@@ -307,7 +326,7 @@ judge() {
 	fi
 	# 親へ cd して実体を確かめてから相対名で消す (rc 3 = 親が実体でなくなった)
 	local dirp=${c%/*} rc=0
-	(cd "$dirp" 2>/dev/null && [ "$(/bin/pwd -P)" = "$dirp" ] || exit 3; rm -rf -- "./${c##*/}") || rc=$?
+	(cd "$dirp" 2>/dev/null && [ "$(/bin/pwd -P)" = "$dirp" ] || exit 3; rm -rfx -- "./${c##*/}") || rc=$?
 	if [ "$rc" -eq 3 ]; then
 		echo "  残す (親の ${dirp#"$root"/} へ入れない・実体の dir でなくなった): $rel"
 		kept=$((kept + 1))

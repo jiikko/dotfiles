@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"safefs"
 )
 
 // TmpStashDir は状態の置き場の下の退避の置き場 (<状態の置き場>/wtclean-tmp/<repo>/<worktree の名前>/tmp/...)。
@@ -44,6 +46,10 @@ func stashedNote(n int, dest string) string {
 func removeTree(ctx context.Context, v Verdict, stateDir string) (string, error) {
 	if len(v.Tmp) == 0 {
 		return "", removeWorktree(ctx, v)
+	}
+	// removeWorktree も見るが、tmp/ の中のマウントは、先に退避がボリュームをまたぐ移動で失敗し、理由が読めない
+	if err := safefs.RefuseMountInside(v.Path); err != nil {
+		return "", err
 	}
 	dest, undo, err := stashTmp(v, stateDir)
 	if err != nil {
