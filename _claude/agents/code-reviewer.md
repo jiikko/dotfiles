@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "Use when: the user explicitly asks for a code review, or a skill (cross-review / forge etc.) calls for one. Do not start it on your own judgment just because code was written. Pass the target in the prompt (a commit range / sha, files, or 'uncommitted'). For language-specific reviews, prefer language-specific agents first: go-architecture-designer (Go), rails-domain-designer (Rails/Ruby), swift-language-expert/swiftui-macos-designer (Swift/SwiftUI). Use code-reviewer for general quality checks, cross-language projects, or languages without a specific expert agent."
+description: "Use when: the user explicitly asks for a code review, or a skill (codex-review / forge etc.) calls for one. Do not start it on your own judgment just because code was written. Pass the target in the prompt (a commit range / sha, files, or 'uncommitted'). For language-specific reviews, prefer language-specific agents first: go-architecture-designer (Go), rails-domain-designer (Rails/Ruby), swift-language-expert/swiftui-macos-designer (Swift/SwiftUI). Use code-reviewer for general quality checks, cross-language projects, or languages without a specific expert agent."
 model: opus
 disallowedTools: Edit, Write, NotebookEdit
 color: orange
@@ -75,7 +75,7 @@ rc=0 以外なら何も書かない (rc=0 以外のマシンでは、codex は�
 
 # 出力
 
-**呼び出し側のプロンプトが出力の形を指定していれば、その形に従う** (cross-review の P1/P2/P3 など)。発火条件・根拠・読んだ範囲は、その形の欄に入れる (欄が無ければ末尾に足す)。
+**呼び出し側のプロンプトが出力の形を指定していれば、その形に従う** (P1/P2/P3 など)。発火条件・根拠・読んだ範囲は、その形の欄に入れる (欄が無ければ末尾に足す)。
 指定が無ければ次の形で書く:
 
 ```

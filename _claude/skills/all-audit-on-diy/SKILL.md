@@ -1,7 +1,7 @@
 ---
 name: all-audit-on-diy
 version: 0.1.0
-description: 指定した対象 (機能・ディレクトリ・module。例「glogx の issue viewer」) を、audit skill の全監査タイプで直接実行 (forge を使わない) で順に監査し、見つけたものをこのセッションの中で直す (直せないものは issue に起こす)。「all-audit-on-diy」「/all-audit-on-diy <対象>」「<対象> を全部の観点で監査して直して」で発火。タイプを選んで issue に書き出すだけなら audit、差分のレビューなら codex-review / cross-review を使う。
+description: 指定した対象 (機能・ディレクトリ・module。例「glogx の issue viewer」) を、audit skill の全監査タイプで直接実行 (forge を使わない) で順に監査し、見つけたものをこのセッションの中で直す (直せないものは issue に起こす)。「all-audit-on-diy」「/all-audit-on-diy <対象>」「<対象> を全部の観点で監査して直して」で発火。タイプを選んで issue に書き出すだけなら audit、差分のレビューなら codex-review を使う。
 disable-model-invocation: true
 ---
 

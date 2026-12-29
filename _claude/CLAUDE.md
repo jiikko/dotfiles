@@ -65,7 +65,7 @@
   - 例外は「コード変更時の自律改善」が義務付ける範囲だけ (境界は `verify-design-intent-before-refactor.md` の「自律改善との境界」表)。範囲外の気づきは「ぼやきポイント」へ
 - **訂正のナレーションは重要なものだけ**。ユーザーの判断が変わる誤りは端的に訂正する。何も変わらない言い間違いは知らせずに直す (過去の誤りの列挙・自己批判はしない)
 - **自分の判断で自己再チェックの手順を足さない** (読み返しパス・確認用サブエージェント)。自発的な検証は外部事実の確認 (実コマンド・テスト・実出力・git state) に寄せる
-  - **rule・CLAUDE.md や明示起動した skill が定める検証・レビュー工程は省略しない** (「レビュー方針」の codex / 敵対的レビュー、`verify-design-intent-before-refactor.md` の refactor 提案の外部レビュー、forge エスカレーション、forge / cross-review の各 Phase)。これらはユーザーが選んだ工程であり、自己再チェックではない
+  - **rule・CLAUDE.md や明示起動した skill が定める検証・レビュー工程は省略しない** (「レビュー方針」の codex / 敵対的レビュー、`verify-design-intent-before-refactor.md` の refactor 提案の外部レビュー、forge エスカレーション、forge の各 Phase)。これらはユーザーが選んだ工程であり、自己再チェックではない
 
 ## 一時ファイルの配置
 
@@ -144,7 +144,7 @@
 
 ## レビュー方針
 
-- **重要なコード変更・バグ修正は、設計と実装の両方を外部レビューに通す** (設計 → レビュー → 実装 → テスト → レビュー)。codex が許可されている環境では codex (`codex-review` / `cross-review` / `codex-lead` / `codex-drive`)、それ以外では観点を分けた read-only サブエージェント (1 体に全部見せず、①壊す ②素通り (false green) ③回帰 のように観点を分けて**反証**させる。「レビューして」と頼むと追認が返る)。typo・数行の chore は対象外。codex を使わない環境では観点を分けたサブエージェントを直接起動する (`cross-review` skill は codex を含むため丸ごとは使えない)
+- **重要なコード変更・バグ修正は、設計と実装の両方を外部レビューに通す** (設計 → レビュー → 実装 → テスト → レビュー)。codex が許可されている環境では codex (`codex-review` / `codex-lead` / `codex-drive`)、それ以外では観点を分けた read-only サブエージェント (1 体に全部見せず、①壊す ②素通り (false green) ③回帰 のように観点を分けて**反証**させる。「レビューして」と頼むと追認が返る)。typo・数行の chore は対象外
 - 指摘は無視せず、根拠の弱い断定・false positive を訂正してから commit する
 - **壊しにいくパス (敵対的レビュー / red team) を 1 本混ぜる**。判断ロジック・境界・状態遷移・外部 I/O が動いた変更では commit 前の最終ゲートにする (機械的置換・設定値変更だけなら省略してよいが、省略したと明示する)
 - **codex が許可されている環境 = `codex-allowed` (dotfiles の `bin/`) が rc=0 を返すマシン** (`CLAUDE_CODEX` が空か `on` で、codex が入っている)。そのマシンでは、レビュー・反証・整合チェックを luna (`codex-run`) に回す (2026-12-13 ユーザー要望。issue 1184)。ほかの値 (`on-request` など。`~/.claude/settings.local.json` の env に置く) のマシンは、ユーザーの指示があるときだけ codex を使う
@@ -192,7 +192,7 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | issue-writeback, issue更新漏れ, 書き戻し漏れ, issue更新した? | `issue-writeback` (本文の追記漏れ。done 移動は issue-sync) |
 | improve-debug-api, debug API と人の操作の経路の差, debug API 専用の処理を減らす | `improve-debug-api` (repo の値は各 repo の debug API の docs の節) |
 | verify-branch, ブランチの動作確認, 差分が動くか確かめて, 修正の動作確認 | `verify-branch` (種類ごとの動かし方は同じ dir の rails.md / go-server.md / swift-app.md、repo の値は各 repo の `.claude/verify-branch.md` など) |
-| pr-review-merge, PR をレビューして OK ならマージ, PR のマージまで進めて, PR の URL か番号だけ渡して「これをやって」 | `pr-review-merge` (問題が本当に存在するかから見る。マージを頼まれていないレビューは codex-review / cross-review) |
+| pr-review-merge, PR をレビューして OK ならマージ, PR のマージまで進めて, PR の URL か番号だけ渡して「これをやって」 | `pr-review-merge` (問題が本当に存在するかから見る。マージを頼まれていないレビューは codex-review) |
 | dupscan, 重複したメソッド, 既にあるヘルパー, 書く前に探す, セルフレビューで写し, 呼び出し元 (Swift / Go) | `dupscan` (Swift と Go。def / refs は Swift だけ) |
 | start-issues-ops, issue運用を始める, issuesディレクトリを作る | `start-issues-ops` |
 | mac-healthcheck, Mac の健康診断, 暴走プロセス, メモリリーク, 買い替えの判断 | `mac-healthcheck` |
@@ -210,7 +210,6 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | codex-review, Codexレビュー, コードレビュー依頼 | `codex-review` |
 | codexにリード, codex主導で着手, 設計から codex に任せて（実装は Claude）, codex-lead | `codex-lead` |
 | codexに書かせて, codexメインで実装, codexに作らせて, 設計から実装まで codex に丸投げ, codex-drive | `codex-drive` |
-| cross-review, クロスレビュー, 複数視点レビュー | `cross-review` |
 | pro-con, カード, PM, PG, レーン, dispatcher, dogfooding (pro-con を外から動かす・調べる) | `pro-con` (正本は `pro-con help <話題>`) |
 | 視認性, 色被り, UXレビュー | `ux-visibility-review` |
 | slack-bbs, Slack を話題ごとに読む, Slack に追いつきたい, チャンネルを掲示板風に | `slack-bbs` (分類はこのセッションのサブエージェント。購読を選ぶのは端末の `slack-bbs sub`) |

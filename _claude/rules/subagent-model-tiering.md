@@ -22,7 +22,7 @@
     `-check` と hook が見るのは 5h 枠と使い切った codex の weekly で、表示 (`ratelimit` 素の実行) には weekly も出るが、それを理由に作業を止めない
   - **UserPromptSubmit (mod `ratelimit-warn`、または その fallback の hook `ratelimit-warn.sh`) が「Claude の 5h 枠が閾値を超えている」と注入したら、大きな作業に
     入る前にユーザーへ提案して判断を仰ぐ**: 控える / 縮小する (体数・周回・モデルを下げる) / リセット後に回す。
-    大きな作業 = 複数のサブエージェント・workflow・forge / cross-review・本物の session を起こす計測・長い実装。
+    大きな作業 = 複数のサブエージェント・workflow・forge・本物の session を起こす計測・長い実装。
     小さな作業と、ユーザーが既に続行を指示した作業は止めない
     - 🚨 **「リセット後に回す」を選んで止めるときは、止める前に再開を予約する** (予約せずに「リセット後に再開を勧めます」とだけ書いて止めない)。
       予約の手順は `~/dotfiles/_claude/rules-checklists/subagent-model-tiering.md` の「再開の予約」を Read する

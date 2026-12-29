@@ -1,7 +1,7 @@
 # codexreview
 
 codex にコード変更をレビューさせる流れを 1 本にした CLI `bin/codex-review`。
-skill [`codex-review`](../../_claude/skills/codex-review/SKILL.md) の本体で、cross-review・codex-lead・codex-drive からも使う。
+skill [`codex-review`](../../_claude/skills/codex-review/SKILL.md) の本体で、codex-lead・codex-drive からも使う。
 
 - 使い方・指定・終了コードは `codex-review help` (本文は `review/usage.go`)
 - いつ使うか・対象と指定の選び方・台帳の採否と報告の形は skill に書く。ここには道具の中身だけを書く

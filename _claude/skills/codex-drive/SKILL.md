@@ -122,7 +122,7 @@ codex 往復より速いので Claude が直接やってよい (`subagent-model-
   - **切り替える条件** (当たる run・マイルストーンだけを切り替え、checkpoint に「M<n> の <run> は <組> へ。理由: …」を 1 行残す):
     1. **書く run の質が足りない**: luna-max の出力を `[3]` の検閲で差し戻し、同じ種類の差し戻し (設計と食い違う / 「動くが筋が通っていない」/ 捏造 API /
        同じ型エラー・同じ指摘・同じ失敗) が 2 往復しても直らないなら、3 回目を luna-max で投げず、そのマイルストーンの書く run を astra-mid にする
-       (`phases-1-2.md` の [2] の「上振れ」)。astra-mid で 1 回投げても同じ失敗が残るなら、そこで forge / cross-review へ escalate する
+       (`phases-1-2.md` の [2] の「上振れ」)。astra-mid で 1 回投げても同じ失敗が残るなら、そこで forge へ escalate する
        ([`escalate-to-forge-after-failed-tries.md`](../../rules/escalate-to-forge-after-failed-tries.md))
     2. **失敗の影響が大きく、テストだけでは保証できない不変条件を持つ変更** (認証・credential の境界 / データの消失・別の対象への副作用 / 暗号化 /
        複雑な並行処理・状態遷移): luna-max の指摘の有無にかかわらず、`[D3]` と `[3.6]` に sol-high の独立した反証を 1 本足すかを決め、
@@ -130,7 +130,7 @@ codex 往復より速いので Claude が直接やってよい (`subagent-model-
     3. **読む run の出力が判断に使えない**: 指摘の発火条件が曖昧なまま裏取りできない / lens どうしの結論が矛盾する / merger が生出力にある
        重要な指摘を落とした。生出力を読んで確かめ、その run (裁定・裏取り・集約) だけを sol-high で 1 回回し直す。
        `[3.6]` では、台帳の判定が周の間で割れたまま残った項目だけを、sol-high の read-only 1 本に裁定させる。
-       それでも判断に使えないなら forge / cross-review へ escalate する
+       それでも判断に使えないなら forge へ escalate する
     - **枠切れ (usage limit) や時間切れ (rc=124) で落ちた run は「質が足りない」に数えない**。枠切れは範囲を分けるかリセットを待ち、時間切れは timeout 列を伸ばす
     - 回数の配分 (luna 8 割・sol 1.5 割・astra 0.5 割のような数) を目標にしない。切り替えるかは上の条件だけで決める
   - 切り替え先は luna より 1 本の消費が重い。**sol / astra の run を起こす前に codex の 5h 枠を見る** (`ratelimit -source codex -check`。
@@ -158,7 +158,7 @@ codex 往復より速いので Claude が直接やってよい (`subagent-model-
     - 反証 `[3.6]` が収束したが枯れたと思えないときは、**別の的を重点観点にしてもう 1 回回す** (その回で直すと決めた P1・P2 が出たら、以降は収束の規則どおりに回す)
       (`[3.6]` の的の一覧から選ぶ。同じ的の言い換えを増やさない)。
     - **同じ指摘・同じ失敗で 2 往復したら 3 往復目を同じ組で投げ直さない**。書く run は上の条件 1 で astra-mid に切り替えて 1 回だけ試し、
-      それでも続くなら forge / cross-review へ escalate する。読む run は、条件 3 に当たるなら 2 往復を待たずに切り替える (条件 3 の手順)。
+      それでも続くなら forge へ escalate する。読む run は、条件 3 に当たるなら 2 往復を待たずに切り替える (条件 3 の手順)。
       条件 3 に当たらないまま同じ指摘で 2 往復した読む run は、切り替えずに escalate する
       ([`escalate-to-forge-after-failed-tries.md`](../../rules/escalate-to-forge-after-failed-tries.md))。
   - **実測根拠 (obaket issue 541、2026-08-24)**: 全フェーズ low で 1 機能を完走したところ、
@@ -311,7 +311,7 @@ codex-drive を回す前に、**そのタスクが codex 実装に向いてい�
 | **codex-drive** (本 skill) | **codex が設計壁打ち + 実装**、Claude が検閲/観測/反復と承認ゲート運営 | コード量が多い実装・移植・プロトコル実装。codex トークンを積極消費し、Claude トークンは digest 検閲 + ファイル参照で節約 |
 | codex-lead | codex が設計リード、**Claude が実装** | 設計は codex に任せつつ実装の主役は Claude にしたい時 |
 | forge | 専門家エージェント並行 + クロスレビュー | 高品質・多視点が要る実装/レビュー。バグ修正の自前試行が 1-2 回失敗した escalation 先 |
-| codex-review / cross-review | レビューのみ | 対象のコードは変えない (codex-review の e1 と m1 だけは、使い捨ての worktree の中で再現テストと変異を書かせる) |
+| codex-review | レビューのみ | 対象のコードは変えない (codex-review の e1 と m1 だけは、使い捨ての worktree の中で再現テストと変異を書かせる) |
 
 ## やること / やらないこと
 

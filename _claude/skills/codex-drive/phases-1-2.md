@@ -159,7 +159,7 @@ EOF
     (ユーザー決定 2026-12-04、dotfiles issue 1163。上振れ先は 2026-09-13 に `gpt-6-astra` + max (issue 369 1-3)、2026-09-30 に sol、書く run が astra-mid だった 2026-10-26 からは sol-high だった。
     2026-11-19 の probe 実測: codex-cli 0.169.0 で `gpt-6.2-sol`・`gpt-6.2-astra` とも rc 0)。
     切り替えは**マイルストーン単位**で、checkpoint に「M<n> は astra-mid へ。理由: …」を 1 行残す (前後比較の材料)。
-    astra-mid で 1 回投げても同じ失敗が残るなら forge / cross-review へ escalate する。枠切れ・時間切れで落ちた run は質の判定に数えない (モデル表)。
+    astra-mid で 1 回投げても同じ失敗が残るなら forge へ escalate する。枠切れ・時間切れで落ちた run は質の判定に数えない (モデル表)。
     下げる方向 (541 の low) は依然禁止。capacity 死はモデルを変えても起きうる (openai/codex #43398) ので回避策にはならない。
     駄目だった質の判定材料は「`[3]` で差し戻した回数と種類」であって印象ではない
   - 上振れ先は luna-max より 1 run の消費が重い。長い実装の run を上振れで起こす前に codex の 5h 枠の残量を見る
