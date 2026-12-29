@@ -61,6 +61,8 @@ CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_A
   その commit は、それを含む後の commit の run で確かめ、待ちもそちらに張り直す (dotfiles の `ci-log -w -f <workflow> <commit>` が、後の run を探して移る。`gh run list --commit` は完全な sha で渡す。retro 647)
 - **runner が付かずに始まらなかった job の赤 (step が 0 で、GitHub の記録が「not acquired by Runner」) も、その commit を検証していない**。中身の失敗と読まずに起動し直す。
   手で `gh run rerun` を打つ前に、同じ workflow・同じブランチの後の run が無いことを確かめる (古い run を起動し直すと、走っている後の run が取り消される。dotfiles の `ci-log -r` は確かめてから起動し直す)
+- **知らせるだけの検査を赤にする (blocking にする) ときは、その検査が走る job の一覧と、根拠にした run の job の一覧を比べ、1 度も観測していない job を先に回す**。
+  runner が付かずに走っていない job は、根拠の run に入っていない (dotfiles retro 1246: 入っていなかった job のテストだけが、緑でも毎回残骸を出していた)
 - **CI の起動経路を増やしたら (手動起動の入力など)、同じ SHA の複数 run を読み手 (verifier・集計) が区別できるか確かめ、必要な修正を同じ変更で行う** (event・ref・入力・run ID)。
   起動の前に concurrency group と取消の条件も読み、必要な検証の run を取り消さない経路を選ぶ (swift-smbee retro 110)
 - **GITHUB_TOKEN が起こした event (workflow の中の `gh pr merge`・`git push`。dependabot の自動の merge など) は、`workflow_dispatch`・`repository_dispatch` を除いて workflow を起動しない**。
