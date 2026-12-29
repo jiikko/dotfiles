@@ -24,6 +24,7 @@ const MountedFile = "inside.txt"
 
 // MountImage は書き込める小さなディスクイメージを作って point (無ければ作る) にマウントし、終わりに外す。os.TempDir() の外は Fatal。
 // 終わりの時点で親が改名・移動されていても、装置の名前で今の場所を引いて外す。
+// go test を途中で止める (signal・-timeout) と外されずに残る。mount の出力から os.TempDir() の下の行を探し、umount <場所> と hdiutil detach <装置> で外す。
 // 🚨 point を含む一時 dir は、これより先に t.TempDir() で作る: 後始末は逆順なので、後に作ると、外す前に中身ごと消しに行く。
 func MountImage(t MountTB, point string) {
 	t.Helper()

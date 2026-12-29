@@ -21,13 +21,13 @@ tt_mount_image() {
   printf 'inside\n' >"$2/inside.txt"
 }
 tt_unmount_images() {
-  local dev rc=0
+  local dev rc=0 stuck=()
   [ "${#TT_MOUNT_DEVS[@]}" -gt 0 ] || return 0
   for dev in "${TT_MOUNT_DEVS[@]}"; do
     # umount は装置の名前でも受ける
-    if mount | grep -q "^$dev on "; then umount -f "$dev" || { echo "✗ テストのイメージ $dev を外せない (umount -f $dev を手で打つ)" >&2; rc=1; continue; }; fi
+    if mount | grep -q "^$dev on "; then umount -f "$dev" || { echo "✗ テストのイメージ $dev を外せない (umount -f $dev を手で打つ)" >&2; rc=1; stuck+=("$dev"); continue; }; fi
     hdiutil detach "$dev" >/dev/null 2>&1 || { echo "✗ hdiutil detach $dev に失敗した" >&2; rc=1; }
   done
-  TT_MOUNT_DEVS=()
+  TT_MOUNT_DEVS=(${stuck[@]+"${stuck[@]}"}) # 外せなかったものは残す: 空にすると、次の呼び出しが 0 を返し、呼ぶ側が中身を消しに行く
   return "$rc"
 }

@@ -78,6 +78,30 @@ func TestTrashMoveRefusesMountInside(t *testing.T) {
 	})
 }
 
+// 読む権限が無くても、書き込み権限だけで動かせる。中のマウントも、読めないまま見つける。
+func TestTrashMoveOfUnreadableDir(t *testing.T) {
+	d := tempDir(t)
+	lock := func(dir string) {
+		if err := os.Chmod(dir, 0o300); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	}
+	mounted := mkdir(t, d, "mounted")
+	sandbox.MountImage(t, filepath.Join(mounted, "mnt"))
+	lock(mounted)
+	if _, err := safefs.TrashMove(mounted, filepath.Join(d, "Trash"), ident(t, mounted), sb.Guard); !errors.Is(err, safefs.ErrMountInside) {
+		t.Errorf("err = %v, want ErrMountInside", err)
+	}
+	free := mkdir(t, d, "free")
+	lock(free)
+	dst, err := safefs.TrashMove(free, filepath.Join(d, "Trash"), ident(t, free), sb.Guard)
+	if err != nil {
+		t.Fatalf("移せない: %v", err)
+	}
+	_ = os.Chmod(dst, 0o755)
+}
+
 func TestTrashMoveRefusesWhenMountsUnknown(t *testing.T) {
 	d := tempDir(t)
 	src := mkdir(t, d, "a")

@@ -23,14 +23,14 @@ chmod +x "$WORK/nomount/mount" "$WORK/empty/mount"
 shells=(/bin/bash)
 [ "$(command -v bash)" = /bin/bash ] || shells+=("$(command -v bash)")
 seen=0
-# expect <期待の rc> <説明> <dir> [PATH の先頭に足す dir]
+# expect <期待の rc> <説明> <dir> [PATH の先頭に足す dir] [any = MOUNT_INSIDE が 1 行の形でなくてよい]
 expect() {
   local sh lc rc
   for sh in "${shells[@]}"; do
     for lc in C ja_JP.UTF-8; do
       rc=0
       # shellcheck disable=SC2016
-      LC_ALL=$lc PATH="${4:+$4:}$PATH" "$sh" -c '. "$1"; mount_inside "$2"; r=$?; case $r:$MOUNT_INSIDE in 0:*"/deep/mnt ("* | [12]:) exit $r ;; esac; exit 9' _ "$LIB" "$3" || rc=$?
+      LC_ALL=$lc PATH="${4:+$4:}$PATH" "$sh" -c '. "$1"; mount_inside "$2"; r=$?; case $r:$3$MOUNT_INSIDE in 0:*"/deep/mnt ("* | [12]: | 0:any?*) exit $r ;; esac; exit 9' _ "$LIB" "$3" "${5:-}" || rc=$?
       seen=$((seen + 1))
       [ "$rc" -eq "$1" ] || fail "$2: rc=$rc (期待 $1。$sh / $lc)"
     done
@@ -46,6 +46,17 @@ expect 2 "mount が失敗する" "$WORK/a" "$WORK/nomount"
 expect 2 "mount が何も出さない" "$WORK/a" "$WORK/empty"
 mv "$WORK/a (1) 日本ガ" "$WORK/renamed"
 expect 0 "マウントの後に親を改名" "$WORK/renamed"
+mkdir -p "$WORK/nl"$'\n'"b/deep"
+mv "$WORK/renamed" "$WORK/nl"$'\n'"b/renamed"
+expect 0 "名前に改行" "$WORK/nl"$'\n'"b" "" any
+mv "$WORK/nl"$'\n'"b/renamed" "$WORK/end"$'\n'
+expect 0 "名前の終わりが改行" "$WORK/end"$'\n' "" any
+
+# 外せなかったものを忘れると、2 回目の tt_unmount_images が 0 を返し、EXIT の rm -rf がマウント先の中身を消す
+umount() { return 1; }
+tt_unmount_images 2>/dev/null && fail "外せないのに 0 を返した"
+tt_unmount_images 2>/dev/null && fail "外せないまま、2 回目に 0 を返した"
+unset -f umount
 [ "$seen" -ge 16 ] || fail "試した組が少ない ($seen)"
 
 [ "$fails" -eq 0 ] || exit 1
