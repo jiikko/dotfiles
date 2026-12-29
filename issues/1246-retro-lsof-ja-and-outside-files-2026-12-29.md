@@ -88,3 +88,19 @@ commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 
 
 - `scripts/pull_main_checkout.sh` は、rebase の前に早送りを試す。lock の中で fetch した後の `git merge --ff-only @{upstream}` にし、だめなら今の rebase へ進む (370 の再検討)
 - `make test-unit` は、land が受け付けない差なら、列に並ぶ前にそう言う。隣の問題が [1191](1191-bug-land-suggests-substitute-checks-that-cannot-pass.md) にある
+
+## 決着 (2026-12-30)
+
+ユーザーの承認 (2026-12-30) を受けて、全部を規範への追記か issue にした。issue の実装はしていない。
+
+| 提案 | 行き先 |
+|---|---|
+| P-1 | `_claude/rules/verify-execution-not-just-exit-code.md` に追記 |
+| P-2 | 同名の checklist に追記 |
+| P-3・P-4 | `_claude/rules-checklists/adversarial-review-own-safeguards.md` の 0-A と 0-B に追記 |
+| P-5 | [1247](1247-feat-shellcheck-hook-on-edit.md) |
+| P-6 | `_claude/rules/instrument-before-second-fix.md` の「観測後の判断」に追記 |
+| 本体の pull の早送り | [1248](1248-feat-pull-main-checkout-tries-fast-forward-first.md) |
+| `make test-unit` の知らせ | [1249](1249-ux-test-unit-tells-land-will-not-accept.md) |
+
+追記の文は、反証レビュー (opus 1 体) の後に案から 3 か所直した。P-1 は「数えて除く」だと検査から丸ごと外すと読めたので、「0 件」の失敗だけを外すと書いた。P-4 の例は、比べた入力も違ったことを足した。P-6 は置く節を替えた。
