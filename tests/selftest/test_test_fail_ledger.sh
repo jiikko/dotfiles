@@ -9,6 +9,8 @@ unset CDPATH
 
 ROOT_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 LEDGER_SH="$ROOT_DIR/scripts/test_fail_ledger.sh"
+# shellcheck source=tests/lib/wait_until.sh
+. "$ROOT_DIR/tests/lib/wait_until.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/fail-ledger.XXXXXX") || { echo "✗ mktemp -d 失敗"; exit 1; }
 trap 'rm -rf "$work"' EXIT
 # runner は名前の // を潰して記録するので、比べる側も潰した実パスにする (TMPDIR は末尾に / を持つことがある)
@@ -127,12 +129,60 @@ fi
 
 # 結果を報告しなかったテスト (runner の故障) は記録しない。テストが自分を起こした sh を殺すと、xargs が残りを捨てて打ち切る
 mkdir -p "$work/suite_abort"
-printf '#!/bin/sh\nkill -KILL "$PPID"\n' > "$work/suite_abort/test_k_kills_runner.sh"
+cat > "$work/suite_abort/test_k_kills_runner.sh" <<SH
+#!/bin/sh
+/usr/sbin/lsof -a -p \$\$ -d 1 -Fn | sed -n 's/^n//p' > "$work/abort-stdout" # runner が渡した出力の受け皿の path
+kill -KILL "\$PPID"
+SH
 chmod +x "$work/suite_abort/test_k_kills_runner.sh"
 TEST_FAIL_LEDGER="$work/abort.tsv" run_make test-discovered-heavy CI_HEAVY_TEST_DIRS="$work/suite_abort" > "$work/abort.out" 2>&1
 grep -qF "結果を報告しなかったテスト" "$work/abort.out" || { bad "前提が崩れた: 並列 runner が「結果を報告しなかった」を出していない"; cat "$work/abort.out"; }
 [ ! -e "$work/abort.tsv" ] && ok "並列 runner: 結果を報告しなかったテストは記録しない" \
   || bad "並列 runner: 結果を報告しなかったテストを記録した: [$(cat "$work/abort.tsv")]"
+abort_stdout=$(cat "$work/abort-stdout" 2>/dev/null)
+case "$abort_stdout" in
+  /*) [ ! -e "$abort_stdout" ] && ok "並列 runner: テストを起こした sh が殺されても、出力の受け皿を残さない" \
+        || bad "並列 runner: 出力の受け皿が残った: $abort_stdout" ;;
+  *) bad "前提が崩れた: 出力の受け皿の path を取れない: [$abort_stdout]" ;;
+esac
+
+# Ctrl-C では xargs がテストより先に死ぬことがある。runner は受け皿と一覧を消して先に終わり、失敗・skip したテストはその後に終わる
+for late_rc in 1 77; do
+  late="$work/late$late_rc"
+  mkdir -p "$late"
+  cat > "$late/test_l_ends_late.sh" <<SH
+#!/usr/bin/env bash
+. "$ROOT_DIR/tests/lib/wait_until.sh"
+echo "\$PPID" > "$late-sh"
+/usr/sbin/lsof -a -p "\$PPID" -d 4-7 -Fn | sed -n 's/^n//p' > "$late-lists" # このテストを起こした sh が追記する一覧
+for fd in 3 4 5 6 7; do { : >&"\$fd"; } 2>/dev/null && echo "番号 \$fd が開いている"; done
+out=\$(/usr/sbin/lsof -a -p \$\$ -d 1 -Fn | sed -n 's/^n//p')
+gone() { [ -n "\$out" ] && [ ! -e "\$out" ]; }
+kill -TERM "\$(ps -o ppid= -p "\$PPID" | tr -d ' ')" # その sh を起こした xargs
+tt_wait_until gone && echo "受け皿が消えた後に終わった理由"
+exit $late_rc
+SH
+  chmod +x "$late/test_l_ends_late.sh"
+  TEST_FAIL_LEDGER="$late.tsv" run_make test-discovered-heavy CI_HEAVY_TEST_DIRS="$late" > "$late.out" 2>&1
+  late_ended() { ! kill -0 "$(cat "$late-sh")" 2>/dev/null; }
+  TT_WAIT_TICKS=300 tt_wait_until late_ended || bad "前提が崩れた: runner の後に残った sh が終わらない (rc=$late_rc)"
+  if grep -qF "受け皿が消えた後に終わった理由" "$late.out"; then
+    ok "並列 runner: runner が先に終わっても、rc=$late_rc で終わったテストの出力を出す"
+  else
+    bad "並列 runner: runner が先に終わると、rc=$late_rc で終わったテストの出力が出ない"; cat "$late.out"
+  fi
+  if grep "が開いている" "$late.out"; then
+    bad "並列 runner: テストに、runner の一覧の番号を渡している (rc=$late_rc)"
+  else
+    ok "並列 runner: テストに、runner の一覧の番号を渡さない (rc=$late_rc)"
+  fi
+  remade=$(while IFS= read -r f; do [ ! -e "$f" ] || echo "$f"; done < "$late-lists")
+  if [ "$(wc -l < "$late-lists" | tr -d ' ')" = 4 ] && [ -z "$remade" ]; then
+    ok "並列 runner: runner が消した一覧を、後から終わったテストの sh が作り直さない (rc=$late_rc)"
+  else
+    bad "並列 runner: 一覧が 4 つでないか、作り直された (rc=$late_rc): [$(cat "$late-lists")] [$remade]"
+  fi
+done
 
 # 中断した run は記録しない。テストの中から runner のシェルへ TERM を送り、そのテストは落ちて終わる (INT は使わない:
 # 非対話のシェルの下では INT を無視した状態で起動していることがあり、無視で始まったシグナルは trap できない)。

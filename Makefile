@@ -298,7 +298,7 @@ test-runtime:
 #
 # 🚨 **スイート全体で 1 つの親 dir を作り、EXIT/INT/TERM/HUP の trap で丸ごと消す**。
 # テストごとの `rm -rf` だけだと **Ctrl-C / CI のキャンセル / xargs がシグナルで殺されたとき**に
-# 各テストのツリーが残り、**変更前 (漏れるのは `out=$(mktemp)` のファイル 1 個) より悪化する**。
+# 各テストのツリーが丸ごと残る。
 # 🚨 **各テストの stdin は /dev/null にする**。while の stdin はテストの一覧のパイプなので、そのまま起動すると
 # stdin を読むテストが**残りの一覧を食べ、後ろのテストが黙って走らない** (実測 2026-10-07: make test-dir DIR=tests で
 # test_claude_links_sync.sh の後の 129 本が走らず、名前の途中で切れた `_sequence.sh` の失敗だけが出た)。
@@ -333,6 +333,10 @@ endef
 # `[ok]`** と集計されていた。skip 自体は失敗ではないので緑のままにするが、
 # **件数と一覧を出して「増えた」に気づける**ようにする (直列版と同じ形で最後に出す)。
 # テストごとにファイルへ隔離し、失敗時にまとめて吐く (並列で行が混ざるのを防ぐ)。
+# 🚨 その受け皿 (out) を suite_td の外に作らない。テストが自分を起こした sh を kill すると、末尾の後始末まで進まず、共用の一時領域に残る。
+# 🚨 テストを起こす sh は、受け皿を読むのも一覧に追記するのも、先に開いた番号 (3〜7) で行い、path で開き直さない。Ctrl-C で xargs が先に死ぬと、
+#   runner はどちらも消して先に終わる。その後に落ちたテストの出力が読めなくなり、消した一覧を共用の一時領域に作り直す。
+#   TEST_RAN_OUT だけは path で足す (渡す側が dir ごと消すので、作り直さない)。
 # fail-fast はしない (xargs は失敗後も残りを流す)。失敗・skip・実行済みの一覧は追記専用の一時
 # ファイルに集める (短い 1 行の O_APPEND は並列でも混ざらない)。判定はその一覧で行い、xargs の
 # 終了コードは「一覧が空なのに非 0」= runner 自体の故障を拾うためだけに見る (sh 不在等を緑にしない)。
@@ -370,12 +374,14 @@ suite_td=$$(mktemp -d) && [ -n "$$suite_td" ] || { echo "✗ 使い捨て TMPDIR
 trap 'rm -rf "$$suite_td"' EXIT; $(call record_interrupt_trap,rm -rf "$$suite_td"); \
 $(call bare_bin_guard,$$suite_td/bare-bin-stubs); \
 durs="$$suite_td/durations"; \
-printf '%s\n' "$$tests" | FAILS="$$fails" SKIPS="$$skips" RAN="$$ran" DURS="$$durs" SUITE_TD="$$suite_td" xargs -P $(NPROC) -n 1 sh -c \
-	'out=$$(mktemp); td=$$(mktemp -d "$$SUITE_TD/XXXXXX") || exit 1; st=$$(date +%s); $(TEST_CHILD_ENV) TMPDIR="$$td" "$$0" >"$$out" 2>&1; rc=$$?; \
-	d=$$(( $$(date +%s) - st )); rm -rf "$$td"; echo "$$0" >> "$$RAN"; echo "$$d $$0" >> "$$DURS"; $(call note_test_ran,$$rc,$$0); \
+printf '%s\n' "$$tests" | SUITE_TD="$$suite_td" xargs -P $(NPROC) -n 1 sh -c \
+	'out=$$(mktemp "$$SUITE_TD/out.XXXXXX") && exec 3<"$$out" && td=$$(mktemp -d "$$SUITE_TD/XXXXXX") || exit 1; st=$$(date +%s); \
+	$(TEST_CHILD_ENV) TMPDIR="$$td" "$$0" >"$$out" 2>&1 3<&- 4>&- 5>&- 6>&- 7>&-; rc=$$?; \
+	d=$$(( $$(date +%s) - st )); rm -rf "$$td"; echo "$$0" >&4; echo "$$d $$0" >&7; $(call note_test_ran,$$rc,$$0); \
 	if [ "$$rc" -eq 0 ]; then echo "[ok] $$0 ($${d}s)"; \
-	elif [ "$$rc" -eq 77 ]; then echo "[skip] $$0 ($${d}s)"; cat "$$out"; echo "$$0" >> "$$SKIPS"; \
-	else echo "[FAIL] $$0 ($${d}s)"; cat "$$out"; echo "$$0" >> "$$FAILS"; rm -f "$$out"; exit 1; fi; rm -f "$$out"' || xrc=$$?; \
+	elif [ "$$rc" -eq 77 ]; then echo "[skip] $$0 ($${d}s)"; cat <&3; echo "$$0" >&6; \
+	else echo "[FAIL] $$0 ($${d}s)"; cat <&3; echo "$$0" >&5; rm -f "$$out"; exit 1; fi; rm -f "$$out"' \
+	4>>"$$ran" 5>>"$$fails" 6>>"$$skips" 7>>"$$durs" || xrc=$$?; \
 printf '%s\n' "$$tests" | LC_ALL=C sort > "$$exp"; LC_ALL=C sort "$$ran" > "$$ran.s"; \
 LC_ALL=C comm -23 "$$exp" "$$ran.s" > "$$miss"; \
 echo ""; echo "[並列] 対象 $$(wc -l < "$$exp" | tr -d ' ') 件 / 結果を報告 $$(wc -l < "$$ran.s" | tr -d ' ') 件 (並列度 $(NPROC)$(if $(TEST_SHARD),、組 $(TEST_SHARD)))"; \
