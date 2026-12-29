@@ -33,7 +33,7 @@ fi
 
 tmp_root=$(mktemp -d)
 cleanup() { rm -rf "$tmp_root"; }
-trap cleanup EXIT
+trap cleanup EXIT ZERR # zsh は、関数の中の失敗 (set -e) で終わるとき EXIT の trap を呼ばない
 source "$SCRIPT_DIR/lib/sandbox.sh"
 tt_nvim_enter_sandbox "$tmp_root"
 

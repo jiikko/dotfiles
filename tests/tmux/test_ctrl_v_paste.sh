@@ -21,28 +21,30 @@ unset CDPATH TMUX TMUX_PANE
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONF="$ROOT_DIR/_tmux.conf"
-# tmux が非 ASCII を `_` に潰さないようロケールを UTF-8 に固定する (非 UTF-8 環境で
-# このテストの ✓ / ⚙ 等が化ける。実測 2026-09-05)。
-# shellcheck source=tests/lib/utf8_locale.sh
-. "$ROOT_DIR/tests/lib/utf8_locale.sh"
-
-# conf 内の kill-* alias が `${DOTFILES_DIR:-$HOME/dotfiles}/scripts/...` を呼ぶ。CI の checkout は
-# ~/dotfiles ではないので、明示しないと run-shell が 127 を stderr に吐く
-export DOTFILES_DIR="$ROOT_DIR"
 SOCK="ctrlv-test-$$"
 TMP_DIR="$(mktemp -d)"
+# HOME も分ける。conf を読んだサーバは、抜けるときに ~/.tmux_history を書き直す
+TMUX_TMPDIR="$TMP_DIR"
+export TMUX_TMPDIR
+# shellcheck source=tests/tmux/lib/isolate_env.sh
+. "$ROOT_DIR/tests/tmux/lib/isolate_env.sh"
 BIN="$TMP_DIR/bin"
 mkdir -p "$BIN"
 
 # 🚨 socket ファイルも消す。`kill-server` は socket を残すので、
 # このテストは走るたびに `/tmp/tmux-$uid/ctrlv-test-<pid>` を 1 個ずつ積んでいた
 # (実測 2026-09-10: 既定の socket dir に溜まった 535 個のうち最大勢力)。
+# shellcheck source=tests/lib/wait_until.sh
+. "$ROOT_DIR/tests/lib/wait_until.sh"
+# shellcheck source=tests/tmux/lib/stop_server.sh
+. "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
 # shellcheck source=tests/tmux/lib/kill_socket.sh
 . "$ROOT_DIR/tests/tmux/lib/kill_socket.sh"
 cleanup() {
   # 🚨 rc≠0 = **サーバが生き残った**。握り潰すと残骸が無言で積まれるので、
   # このテスト自身を失敗させる。🚨 **EXIT trap の中では `return` では終了コードが変わらない**
   # (実測: `cleanup(){ return 1; }` + `exit 0` は rc=0)。`exit` を呼ぶこと
+  tt_tmux_stop_server tmux -L "$SOCK" || :
   tt_tmux_kill_socket "$SOCK" || {
     printf '✗ 隔離サーバを止められなかった (上の stderr の回収手順を実行すること)\n' >&2
     rm -rf "$TMP_DIR"
@@ -55,11 +57,6 @@ trap cleanup EXIT
 fail=0
 ok()   { printf '✓ %s\n' "$1"; }
 bad()  { printf '✗ %s\n' "$1" >&2; fail=1; }
-
-# bounded-wait の実装は tests/lib/wait_until.sh に一本化 (コピペ禁止の理由はそちら)。
-# ここは rc を見て bad を出す側なので、薄いラッパは置かず tt_wait_until を直接使う。
-# shellcheck source=tests/lib/wait_until.sh
-. "$ROOT_DIR/tests/lib/wait_until.sh"
 
 pane_cmd_is() {  # $1=対象 $2=期待するコマンド名
   [ "$(tmux -L "$SOCK" display -p -t "$1" '#{pane_current_command}' 2>/dev/null)" = "$2" ]

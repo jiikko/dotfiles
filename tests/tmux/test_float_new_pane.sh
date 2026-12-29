@@ -54,11 +54,6 @@ command -v "$TMUX_BIN_PATH" >/dev/null 2>&1 || {
   exit 77
 }
 REAL_TMUX="$(command -v "$TMUX_BIN_PATH")"
-if ! grep -q -- '-X x-position' <<< "$("$REAL_TMUX" list-commands new-pane 2>/dev/null)"; then
-  [ "$fails" -gt 0 ] && exit 1
-  printf 'SKIP: この tmux (%s) は floating pane (new-pane -X) を持たない\n' "$("$REAL_TMUX" -V)"
-  exit 77
-fi
 
 # shellcheck source=tests/lib/wait_until.sh
 . "$ROOT_DIR/tests/lib/wait_until.sh"
@@ -82,6 +77,13 @@ GEOM=(-x 60 -y 3 -X 100 -Y 40)
 
 # sleep-ok: dummy: テストの間だけ居ればよいセッションの中身
 "${T[@]}" new-session -d -s s -x 200 -y 50 'sleep 600' || { ng "隔離サーバを起こせない"; exit 1; }
+# list-commands は、サーバが居なければ起こす。隔離した socket へ、セッションを作った後に打つ
+# (セッションの無いサーバはすぐに抜けるので、先に打つと new-session とぶつかる)
+if ! grep -q -- '-X x-position' <<< "$("${T[@]}" list-commands new-pane 2>/dev/null)"; then
+  [ "$fails" -gt 0 ] && exit 1
+  printf 'SKIP: この tmux (%s) は floating pane (new-pane -X) を持たない\n' "$("$REAL_TMUX" -V)"
+  exit 77
+fi
 
 # (1) zoom していない window には作り、引数は 1 byte も変わらずに届く
 # 先頭の ~ (ホームのパスへの展開)・改行 (後ろの空白は落ち、後ろの # はコメントになる)・二重引用符・$ (環境変数の展開)・\ を含める

@@ -16,15 +16,21 @@ unset CDPATH TMUX TMUX_PANE
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONF="$ROOT_DIR/_tmux.conf"
 POPUP="$ROOT_DIR/scripts/tmux_treefiler_popup.sh"
-# shellcheck source=tests/lib/utf8_locale.sh
-. "$ROOT_DIR/tests/lib/utf8_locale.sh"
-export DOTFILES_DIR="$ROOT_DIR"
 SOCK="tfcd-test-$$"
 TMP_DIR="$(cd "$(mktemp -d)" && pwd -P)"
-
+# HOME も分ける。conf を読んだサーバは、抜けるときに ~/.tmux_history を書き直す
+TMUX_TMPDIR="$TMP_DIR"
+export TMUX_TMPDIR
+# shellcheck source=tests/tmux/lib/isolate_env.sh
+. "$ROOT_DIR/tests/tmux/lib/isolate_env.sh"
+# shellcheck source=tests/lib/wait_until.sh
+. "$ROOT_DIR/tests/lib/wait_until.sh"
+# shellcheck source=tests/tmux/lib/stop_server.sh
+. "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
 # shellcheck source=tests/tmux/lib/kill_socket.sh
 . "$ROOT_DIR/tests/tmux/lib/kill_socket.sh"
 cleanup() {
+  tt_tmux_stop_server tmux -L "$SOCK" || :
   tt_tmux_kill_socket "$SOCK" || {
     printf '✗ 隔離サーバを止められなかった (上の stderr の回収手順を実行すること)\n' >&2
     rm -rf "$TMP_DIR"
@@ -37,8 +43,6 @@ trap cleanup EXIT
 fail=0
 ok()  { printf '✓ %s\n' "$1"; }
 bad() { printf '✗ %s\n' "$1" >&2; fail=1; }
-# shellcheck source=tests/lib/wait_until.sh
-. "$ROOT_DIR/tests/lib/wait_until.sh"
 
 t() { tmux -L "$SOCK" "$@"; }
 pane_opt() { t show -pqv -t "$1" "$2" 2>/dev/null; }

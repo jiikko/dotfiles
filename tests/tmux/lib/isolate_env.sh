@@ -16,7 +16,7 @@
 # shellcheck source=tests/lib/pin_go_caches.sh
 . "$ROOT_DIR/tests/lib/pin_go_caches.sh"   # HOME を差し替える前に (理由は同ファイルの冒頭)
 export HOME="$TMUX_TMPDIR/home"
-export DOTFILES_DIR="$ROOT_DIR"
+export DOTFILES_DIR="$ROOT_DIR"          # conf の run-shell は、指定が無いと $HOME/dotfiles の scripts/ を呼んで 127 になる
 export XDG_DATA_HOME="$HOME/.local/share"
 export TT_DEBOUNCE_STATE_DIR="$HOME/.cache/tt-debounce"
 export TMPDIR="$TMUX_TMPDIR/tmp"
