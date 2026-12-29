@@ -81,9 +81,12 @@
 #   mutate-verify --file src/x/main.go \
 #     --apply 'perl -0pi -e "s/if guard/if false \&\& guard/" "$MUTATE_FILE"' \
 #     --syntax 'go test -vet=off -count=1 -run ^$ ./...' \
-#     --verify 'go test ./...' \
+#     --verify 'go test -count=1 ./...' \
 #     --baseline-expect '^ok ' \
 #     --expect 'FAIL: TestGuard/case'
+#
+#   🚨 go test には -count=1 を付ける。付けないと、go test が変化に気づかない変異 (テストがビルドして起こす実行ファイルの側など) で
+#   baseline の緑 (cached) が返り、「検査が変異を捕まえない」という逆の結論になる
 #
 #   🚨 --expect / --baseline-expect は **拡張正規表現** (`grep -E`) で照合する。テスト名の `+` `.` `(` は
 #   メタ文字になるので `\` でエスケープする (`ctrl+h` → `ctrl\+h`)。`^ok ` のようにアンカーが要る場面が
