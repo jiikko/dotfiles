@@ -1,6 +1,6 @@
 // Package markdown は markdown の本文を width 桁の端末行へ整形する (見出し・箇条書き・表・
-// フェンスコードの chroma ハイライト)。glogx の issues viewer の本文と、pro-con の詳細の
-// 応答の文が同じ整形器を使う (glogx/issues から移した)。
+// フェンスコードの chroma ハイライト)。glogx の issues viewer の本文と、treefiler の md の
+// プレビューが同じ整形器を使う (glogx/issues から移した)。
 package markdown
 
 import (

@@ -216,7 +216,6 @@ cat > "$WORK/wiring.want" <<'EOF'
 .github/workflows/_go-project.yml lint: [before] -> Lint -> [after if ${{ !cancelled() }}]
 .github/workflows/_go-project.yml test: [before] -> Test -> [after if ${{ !cancelled() }}]
 .github/workflows/lint.yml dotfiles-lint: [before] -> Run lint suite -> [after if ${{ !cancelled() }}]
-.github/workflows/src_pro-con.yml e2e: [before] -> e2e -> [after if ${{ !cancelled() }}]
 .github/workflows/tests.yml dotfiles-tests: [before] -> Run dotfiles test suite (${{ matrix.group }}) -> [after if ${{ !cancelled() }}]
 EOF
 r=0; diff "$WORK/wiring.want" "$WORK/wiring" || r=1

@@ -9,7 +9,7 @@ unset CDPATH
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 fail=0 checked=0
-for app in glogx treefiler pro-con; do
+for app in glogx treefiler; do
   body="$(sed -n '/^func main() {$/,/^}$/p' "$ROOT_DIR/src/$app/main.go")"
   if [ -z "$body" ]; then
     echo "✗ src/$app/main.go の main を読めない"

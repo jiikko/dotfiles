@@ -205,8 +205,7 @@ func (q queue) lastSeq(sf *os.File) (int64, error) {
 
 // createTicket は flock (LOCK_EX) を持った札 <seq>.ticket を置く。
 // 🚨 数える対象にならない名前 (.tmp-<id>) で作って flock してから、札の名前へ rename する。札の名前で作ってから flock すると、
-// その間は他の待ち手に「持ち主のいない札」に見え、消される (src/pro-con/flockmark の Create と同じ理由。pro-con の module の
-// 中なので import しない)
+// その間は他の待ち手に「持ち主のいない札」に見え、消される
 func (q queue) createTicket(seq int64, info ticketInfo) (*os.File, error) {
 	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {

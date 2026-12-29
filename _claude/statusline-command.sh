@@ -195,7 +195,7 @@ unspent_fg="\033[94m"
 
 now=$(date +%s)
 
-# 利用枠を glogx / bin/ratelimit / pro-con へ渡す。
+# 利用枠を glogx / bin/ratelimit へ渡す。
 # 🚨 この rate_limits は Claude Code が推論の応答ヘッダから得た値で、サーバを余計に叩かない。
 #   以前の出所の `claude -p /usage` は 1 回ごとに /api/oauth/usage を叩き、glogx が 1 分ごとに取ったら 429 になった。
 #   読む側は src/ratelimit/usage/statusline.go (ファイル名・項目の名前はそこと 1:1。乖離は statusline_test.go が
@@ -236,7 +236,7 @@ write_rate_limits() {
   [ -n "$five_pct$seven_pct" ] || return 0
   local dir="${XDG_CACHE_HOME:-$HOME/.cache}/glog" fr sr ver by me w5="null" w7="null"
   local f p old="" o5p="" o5r="" o7p="" o7r="" changed="" rl_fresh=""
-  # desktop (別のアカウントで動くことがある) の値は別のファイルへ書く。CLI の読み手 (glogx・pro-con・CLI のセッションの bin/ratelimit) は
+  # desktop (別のアカウントで動くことがある) の値は別のファイルへ書く。CLI の読み手 (glogx・CLI のセッションの bin/ratelimit) は
   # claude-rate-limits.json だけを読むので、desktop のアカウントの値を CLI の枠と読まない。desktop のファイルは desktop のセッションの
   # bin/ratelimit と mod の ratelimit-warn が読む。
   # 印は desktop の mod が渡す surface と、desktop が起こしたセッションの環境の両方で見る (どちらの経路で呼ばれても分ける)

@@ -170,7 +170,7 @@ func init() {
 		symWidthTable[r-symTableLo] = uint8(w) + 1
 	}
 	// 日本語 (約 2.8 万字) は規則で埋める。🚨 x/ansi に 1 字ずつ聞くと起動のたびに約 1 ms かかり、描画をほとんどしない
-	// コマンド (毎プロンプト起動される bin/ratelimit・pro-con card 等) の起動が遅くなった (日本語を足す前は約 0.07 ms。2026-09-27)。
+	// コマンド (毎プロンプト起動される bin/ratelimit 等) の起動が遅くなった (日本語を足す前は約 0.07 ms。2026-09-27)。
 	// 規則が x/ansi と全字で一致することは TestCJKWidthRuleMatchesLibrary が確かめる (依存を上げて幅が変われば red になる)
 	for _, rg := range cjkRanges {
 		for r := rg.lo; r <= rg.hi; r++ {
@@ -228,7 +228,7 @@ func acceptSymbol(r rune) bool {
 	return false
 }
 
-// acceptCJK は日本語の行に出る字のうち、単独で 1 書記素になるもの (pro-con のカードのタイトル・glogx の issue の題。
+// acceptCJK は日本語の行に出る字のうち、単独で 1 書記素になるもの (glogx の issue の題など。
 // 日本語の行が受理集合の外だと、幅・切り詰め・切り出しが x/ansi の書記素の走査に落ちる。epic 523 の実測)。
 // 🚨 書記素を伸ばす字 (Grapheme_Cluster_Break = Extend) は入れない: 結合用の濁点・半濁点 U+3099 / U+309A、
 // 半角カナの濁点・半濁点 U+FF9E / U+FF9F、声調記号 U+302A..U+302F。ハングルは字母が組み合わさる (L / V / T) ので入れない。

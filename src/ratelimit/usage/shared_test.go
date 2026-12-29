@@ -309,7 +309,7 @@ func TestLoadSharedStripsControlSequences(t *testing.T) {
 	}
 }
 
-// 読めないときの誤りには、実際に返った文の 1 行目を 80 文字まで添える (pro-con の dispatcher から移した検査)。
+// 読めないときの誤りには、実際に返った文の 1 行目を 80 文字まで添える。
 func TestParseStreamErrorQuotesFirstLine(t *testing.T) {
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.Local)
 	_, err := ParseStream([]byte(`{"type":"result","result":"Total cost: $0.00\nTotal duration: 1s","is_error":false}`), now)

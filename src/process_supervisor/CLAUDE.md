@@ -11,7 +11,7 @@
 - `Run(ctx, Spec) Result` — 同期実行 (呼び出しが結果を待つ)
 - `Start(ctx, Spec) (stop func() Result)` — 裏で回す。`stop` は何度呼んでもよい
 - `ExitCode(err) int` — `Spec.Classify` から呼ぶヘルパー
-- 消費者: `src/pro-con` の `supervise.go` (dispatcher を子に持つ) と `monitorsup.go`
+- 消費者: 今は無い (取り込んでいた pro-con を 2026-12-29 に消した)
 
 ## ビルド・テスト
 

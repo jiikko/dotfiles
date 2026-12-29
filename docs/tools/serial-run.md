@@ -30,7 +30,7 @@ dotfiles の手元の入口は `make test-unit PATHS="<変えたファイル>"`�
 並ばないのは次の経路:
 
 - 人が端末で打つコマンド・git hook・CI 以外の自動化・スクリプトの中で呼ばれる重い処理 (字面に出ないもの)
-- codex・pro-con の PG など、ユーザーの hook を持ち込まない実行者
+- codex など、ユーザーの hook を持ち込まない実行者
 - 上の表に無いコマンド (`npm test` / `pnpm test` / `cargo test` / `bundle exec rspec` / `pytest` など)
 
 これらを並べたいときに、下の 2・3 を使う。`swift` と `xcodebuild` は、下の 1.5 の shim がスクリプトの中・人の端末の分も並べる。

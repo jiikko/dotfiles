@@ -61,7 +61,7 @@ func newAt(t testing.TB, dir string) *Model {
 }
 
 // mustWrite は path に body を書く (0o644)。
-// dupscan:allow-group 3 intentional 0o644 で書いて落とす mustWrite は safefs・pro-con のテストも同じ数行を持つ。_test.go の helper は module の外から import できず、寄せるにはテスト専用の module を新設して、使う各 module の go.mod の replace と workflow の paths に 1 行ずつ足すことになる。数行に対して依存の方が重い
+// dupscan:allow-group 2 intentional 0o644 で書いて落とす mustWrite は safefs のテストも同じ数行を持つ。_test.go の helper は module の外から import できず、寄せるにはテスト専用の module を新設して、使う各 module の go.mod の replace と workflow の paths に 1 行ずつ足すことになる。数行に対して依存の方が重い
 func mustWrite(t testing.TB, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {

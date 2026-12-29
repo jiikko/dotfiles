@@ -9,7 +9,7 @@
 codex-review の反証の周 (R2) が、上限 `-t 2400` (40 分) を過ぎても本文を出さずに 1 時間 31 分走り続け、止まって見えた。
 調べると codex は止まっておらず、**マシンが約 76 分スリープしていた**。`runtimeout` の上限はスリープ中に数えないので、壁時計で 40 分を過ぎても止めなかった。
 codex-review が codex を起こす経路 (`codex-run` → `codex-fanout` → `runtimeout`、R6 の `runtimeout` の直接起動) には「スリープした」「進んでいない」のどちらも知らせる手段が無く、見ている側 (Claude・人) は「codex が止まった」と区別できない。
-(pro-con の dispatcher には transcript の新しい出力で停滞を判定する watchdog がある (`src/pro-con/dispatcher/dispatcher.go` の `watch`) が、codex-run の log は見ない。pro-con は今使っていない)
+(pro-con の dispatcher には transcript の新しい出力で停滞を判定する watchdog がある (`src/pro-con/dispatcher/dispatcher.go` の `watch`) が、codex-run の log は見ない。pro-con は 2026-12-29 に repo から消したので、読むなら git の履歴 (`977beecda` の木))
 
 ## 起きたこと (2026-12-13 の実測)
 

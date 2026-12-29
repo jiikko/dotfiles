@@ -28,12 +28,12 @@ glogx の issues viewer で作り込んだ「一覧 → 詳細」の画面遷移
 | `layout` | `ComposeDrawer` (一覧の上に詳細を右から重ねる) / `CoverFromRight` (全幅の板が右端から覆う途中の姿。区切り線なしで、開き切ると板そのもの。止まっている間は板を合成しない画面の開閉の演出に使う) / `DrawerGeometry` / `SlideIn` / `Scrollbar` / `Panel` (落ち影つきの板。`PanelStyle.Fill` で枠の内側にだけ地を敷ける) と `PanelContentWidth` (Panel に渡す幅から中身の幅を出す) / `Overlay` / `OverlayCentered` / `OverlayRight` (右端に寄せて重ねる) / `PadTo` | 画面の合成 |
 | `confirm` | y/N 確認ダイアログ: `Dialog` (本文 + 空行 + 案内の板) / `Box` (幅 44 で頭打ちの中央の板) / `WideDialog` (幅の上限を `WideMaxWidth` = 64 にした `Dialog`。揃えた行が 44 では切れる確認用) / `IsYes` (y・Y・Enter) / `IsYesStrict` (y・Enter) / 案内の定型 `HintYesNo` / `HintYesOther` / `FitHint(案内, 幅)` (`Box` に案内の行を自分で並べるとき、`Dialog` と同じ規則で狭い板では短い形に替える) | 破壊的操作の確認を毎回組まない。語彙の正本は `docs/glogx-ui-guide.md` §4 |
 | `lineedit` | 1 行の入力欄 (カーソル + readline の編集キー: `ctrl+h` / `ctrl+w` / `ctrl+u` / `ctrl+k` / `ctrl+a` / `ctrl+e` …)。移動と削除は書記素単位 (肌色・ZWJ・国旗・結合文字を割らない)。`Window(幅)` は欄に出す文字列とキャレットの桁 (長ければキャレットが欄に収まるよう前を切る。全角は 2)。保存したカーソルは `SetCursor` で戻す。`KeyText(キー)` はキーの表記から入力する文字を推す (Text を持たない呼び出し側用) | 入力欄を毎回書かない。キーの語彙の正本は `docs/glogx-ui-guide.md` §7 |
-| `caret` | `At(x, y, 幅, 高さ)`: 入力欄のキャレットに置く棒の端末のカーソル (bubbletea v2 の `tea.Cursor`。幅の外の桁は最終列へ寄せ、画面の外の行なら nil) | IME の変換中の文字を入力欄に出す (IME は端末のカーソルの位置に出す)。桁は `lineedit.Line.Window` の「欄の左端 + 桁」。**bubbletea を import する** (置く先が `tea.Cursor` そのもの。もう 1 つは `termsync`)。pro-con の入力欄・回答フォームと schedkeys が使う (issue 517) |
+| `caret` | `At(x, y, 幅, 高さ)`: 入力欄のキャレットに置く棒の端末のカーソル (bubbletea v2 の `tea.Cursor`。幅の外の桁は最終列へ寄せ、画面の外の行なら nil) | IME の変換中の文字を入力欄に出す (IME は端末のカーソルの位置に出す)。桁は `lineedit.Line.Window` の「欄の左端 + 桁」。**bubbletea を import する** (置く先が `tea.Cursor` そのもの。もう 1 つは `termsync`)。glogx の入力欄と schedkeys などが使う (issue 517) |
 | `editor` | 実ファイルを 1 つエディタで開くコマンド ($VISUAL → $EDITOR → nvim、空白で語分割、quote は解釈しない) | `foreground.Exec` で前景で待つ前提 (GUI エディタは -w) |
-| `foreground` | 端末の前面 (前面のプロセスグループ) の確かめと取り戻し: `Owner` / `Reclaim` (使い捨ての子に移させる) / `Detached` (制御端末を持たせない子の SysProcAttr) / `Exec` (端末を外のコマンドへ渡す bubbletea の ExecCommand。戻った後、入れ直しの前に前面を取り戻す。bubbletea は import しない)。`ptytest` は擬似端末の上で helper を走らせる検査の部品 | 端末を子へ渡すときは `x := foreground.NewExec(cmd)` を `tea.Exec(x, fn)` に渡し、`fn` で `x.Err` (取り戻せなかった理由) を読む (glogx・treefiler は ruleguard、pro-con は forbidigo で `tea.ExecProcess` を禁止)。子の対話のシェルが前面を持ち去ったまま終わっても画面が固まらない (stdin が端末のとき。issue 518 / 707) |
+| `foreground` | 端末の前面 (前面のプロセスグループ) の確かめと取り戻し: `Owner` / `Reclaim` (使い捨ての子に移させる) / `Detached` (制御端末を持たせない子の SysProcAttr) / `Exec` (端末を外のコマンドへ渡す bubbletea の ExecCommand。戻った後、入れ直しの前に前面を取り戻す。bubbletea は import しない)。`ptytest` は擬似端末の上で helper を走らせる検査の部品 | 端末を子へ渡すときは `x := foreground.NewExec(cmd)` を `tea.Exec(x, fn)` に渡し、`fn` で `x.Err` (取り戻せなかった理由) を読む (glogx・treefiler は ruleguard で `tea.ExecProcess` を禁止)。子の対話のシェルが前面を持ち去ったまま終わっても画面が固まらない (stdin が端末のとき。issue 518 / 707) |
 | `toast` | 右下に数秒だけ出る通知のスタック: `Stack` (`Show` 成功 ✓緑・失敗 ✗赤 / `ShowInfo` 進行中 …シアン (`InfoColor` で色を替えられる。背景が青い端末向け) / `ShowPinned` + `Release` で Hold を待たず解放まで留める / `Advance` / `StartLeaving` / `BoxLines`)。右外から滑り込み、`Hold` (3 秒) 止まって、右へ滑り出る。`BoxLines` には重ねる窓の幅を渡す: 収まらない文は箱の中で折り返し (最大 `MaxTextLines` 行。超えた分は末尾を … にする)、窓の右端で切れない。新しい通知は上に積み、古い通知は下から抜ける (最大 3 枚。溢れたら成功・進行中から捨て、警告は残す)。タイマーは張らず `Timer` として返す | 操作の結果を画面の邪魔をせずに知らせる (glogx の push / pull の結果など)。デモの gif は下の「デモ」 |
-| `markdown` | markdown の本文を幅で整形する `Render(src, width, colored)` (見出し・箇条書き・チェックボックス・引用・表・水平線・フェンスコードの chroma ハイライト。行ごとのソース行番号も返す)。`RenderLinks` は加えて本文中のリンク (`Link`) の表示位置を返し、`LinkMark` の強調を塗る (塗っても行数・桁は変わらない)。出力は width 桁を超えず、`colored=false` なら ANSI を出さない。本文の制御文字は termsafe で落とす。第三者の本文を渡してよい: 1 段落の時間は長さに線形 (閉じない記法が多くても 2 乗にならない) | issue の本文 (glogx) と PG の応答の文 (pro-con の詳細) を同じ見た目で出す |
-| `highlight` | `Diff(lines)` (git の `--color=never` の diff に構造色 + chroma のシンタックスハイライト。行数は変えない) / `Lang(言語名, 1 行)` / `ForPath(パス)` (ファイル名で言語を 1 回だけ選び、1 行を色付けする関数を返す。分からなければ nil)。入力の無害化は使う側 (termsafe)。1 KiB を超える 1 行は色を付けずに返す (lexer が言語によって 2 乗で伸びるので、使う側は長さの上限を持たなくてよい) | glogx の diff の板・pro-con の差分の板・markdown のフェンスコード・treefiler のタイルで同じ色付けを使う |
+| `markdown` | markdown の本文を幅で整形する `Render(src, width, colored)` (見出し・箇条書き・チェックボックス・引用・表・水平線・フェンスコードの chroma ハイライト。行ごとのソース行番号も返す)。`RenderLinks` は加えて本文中のリンク (`Link`) の表示位置を返し、`LinkMark` の強調を塗る (塗っても行数・桁は変わらない)。出力は width 桁を超えず、`colored=false` なら ANSI を出さない。本文の制御文字は termsafe で落とす。第三者の本文を渡してよい: 1 段落の時間は長さに線形 (閉じない記法が多くても 2 乗にならない) | issue の本文 (glogx) と md のプレビュー (treefiler) を同じ見た目で出す |
+| `highlight` | `Diff(lines)` (git の `--color=never` の diff に構造色 + chroma のシンタックスハイライト。行数は変えない) / `Lang(言語名, 1 行)` / `ForPath(パス)` (ファイル名で言語を 1 回だけ選び、1 行を色付けする関数を返す。分からなければ nil)。入力の無害化は使う側 (termsafe)。1 KiB を超える 1 行は色を付けずに返す (lexer が言語によって 2 乗で伸びるので、使う側は長さの上限を持たなくてよい) | glogx の diff の板・markdown のフェンスコード・treefiler のタイルで同じ色付けを使う |
 | `gutter` | 本文の左に出す行番号の溝 (nvim の number): `Width(行数)` (番号 + 空白 1 の桁。最低 2 桁) / `Format(番号, 桁)` (右寄せ・色なし。番号 0 は空白だけ) = `Number(番号, 桁)` (番号の部分) + `Separator`。番号だけを塗るなら `Number` を使い、`Format` の出力を区切りの長さで切らない | 番号は**ソースの行番号**を渡す (表示行の連番ではない。折り返しの続き行は 0)。glogx の issues の本文と treefiler のタイル |
 | `hintfit` | `Fit` (最下行のキーの案内を幅に収める。入らない項目は切らずに落とし、元の並び順で繋ぐ。優先度 1 = 抜ける手段は席を予約し、入らなければ最短の 1 つを単独で返す) / `ShortestExit` | 狭い端末でも「何ができてどう抜けるか」を残す (全画面の TUI が同じ落とし方を使う。issue 785) |
 | `listnav` | `MotionOf` (キー → 移動の語彙) / `List` (一覧のカーソル + 窓 + 半ページの滑走) / `Pager` (本文のスクロール) / `Scroll` / `WindowOffset` / `ClampOffset` (窓の計算) / `Cycle` (端で回る選択の位置) | 一覧・本文の移動を毎回書かない |
@@ -230,13 +230,13 @@ CI は `.github/workflows/src_tuikit.yml` (lint + test)。tuikit を変えると
 ## フレームの重さを測る
 
 `View()` の文字列を作る時間だけを測るベンチは、bubbletea v2 のレンダラ (文字列を毎回セルへ書き直して前のコマと差分を取る) の分を見ない。
-レンダラは pro-con の 200 × 50 で View の約 2 倍、glogx の j/k で約 10 倍かかる (issue 607 の実測)。
+レンダラは glogx の j/k で View の約 10 倍かかる (issue 607 の実測)。
 
 - レンダラ込みで測る: `framebench.NewRenderer` を作り、1 コマごとに `r.Frame(v.Content, v.Cursor)`。`r.Written()` は端末へ出たバイト
-  (例: pro-con `BenchmarkFrame*Rendered` / glogx `BenchmarkCursorMoveViewJARendered`)。同じ画面を描き続けると描かない (bubbletea と同じ) ので、
+  (例: glogx `BenchmarkCursorMoveViewJARendered`)。同じ画面を描き続けると描かない (bubbletea と同じ) ので、
   描き直しの重さを測るならコマを動かす
-- 件数で伸びないことを守る: 件数を 2 通りにして View の確保バイトの比を見る (時間は合否にしない)。例: pro-con `TestDrawerActivityViewAllocDoesNotGrowWithItems` /
-  glogx `TestListFramesAllocBytesDoNotScaleWithItems` / `TestStatusFrameAllocBytesDoNotScaleWithFileCount`
+- 件数で伸びないことを守る: 件数を 2 通りにして View の確保バイトの比を見る (時間は合否にしない)。例: glogx
+  `TestListFramesAllocBytesDoNotScaleWithItems` / `TestStatusFrameAllocBytesDoNotScaleWithFileCount`
 - 🚨 ultraviolet のバージョンは取り込んだ側の go.mod で決まる。tuikit と消費者のバージョンは `tests/scripts/test_tuikit_consumers_aligned.sh` が揃える (x/ansi・bubbletea と同じ)
 
 ## デモ

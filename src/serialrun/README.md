@@ -114,7 +114,7 @@ make の target の中の重い部分を自分で列に並べている repo (oba
 
 全部か、差に関係するものを広く回す入口 (dotfiles の `make test`・`test-full`・`test-self`) を、1 ファイルの変更のたびに Claude が打つのを止めたい repo は、
 その target を宣言できる。hook は当たったコマンドを書き換えずに deny し、repo の判定の道具が出した代わりのコマンドを理由に入れる。
-止めるのは Claude Code の Bash ツールだけで、CI・人の端末・スクリプトの中・hook を持ち込まない実行者 (pro-con のテストの係など) は止めない。
+止めるのは Claude Code の Bash ツールだけで、CI・人の端末・スクリプトの中・hook を持ち込まない実行者 (codex など) は止めない。
 
 - 置き場と書式は `.serial-run-self-serialized` と同じ (toplevel の `.serial-run-local-ban`。1 行 1 件 `<toplevel からの dir> <target>`)。宣言の無い repo では何も変わらない
 - 止める条件 (全部): コマンドを読み切れた・make の走る dir (hook の cwd → いちばん外の `cd <dir>` → `-C <dir>`) が宣言の dir と同じ・target のどれかが宣言にある・dry-run 等でない・
@@ -135,7 +135,7 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
 ほかの repo も `include $(HOME)/dotfiles/make/serial-run.mk` と recipe の前置きで同じことができる (ガイドは [docs/tools/serial-run.md](../../docs/tools/serial-run.md))。
 
 
-- hook で包まれないもの: 人が端末で直接打つコマンド・git hook (pre-push 等)・スクリプトの中の重い処理・codex・pro-con の PG (user の hook を持ち込まない)。
+- hook で包まれないもの: 人が端末で直接打つコマンド・git hook (pre-push 等)・スクリプトの中の重い処理・codex (user の hook を持ち込まない)。
   dotfiles の `make test` は上の make の入口で、`swift build` / `swift test` と xcodebuild は上の PATH shim で並ぶ。
   これらは列の外で走るので、列の中の 1 本と重なりうる。必要ならその道具の側で `serial-run` を呼ぶ (入れ子は素通しになる)
 - 子が正常に終わった後に残った背景の孫は止めない (lock の外で走り、次の 1 本と同時に動く)。止めるときも、切り離された孫 (`( sleep & )`) は取りこぼす
@@ -157,7 +157,7 @@ CI (`CI`)・`SERIAL_RUN_MAKE_DISABLE=1` (serial-run の入口のビルドが壊�
 - 生死は `flock(2)` だけで決め、pid を見ない (札は持ち主が開いている間 flock を持ち、プロセスが死ねばカーネルが外す)
 - 採番 (`seq`) から札の rename までを seq の flock の中で行う (離すと、札がまだ無い間に後から来た人が先頭だと読む)
 - `seq` は固定長で同じ位置に上書きする (truncate・tmp + rename にしない)。壊れていたら残っている札の最大 + 1 から続ける
-- 札は `.tmp-<id>` で作って flock してから rename する (src/pro-con/flockmark の Create と同じ理由)
+- 札は `.tmp-<id>` で作って flock してから rename する (札の名前で作ってから flock すると、その間は持ち主のいない札に見えて、他の待ち手に消される)
 - 待ちはイベント駆動: 自分を止めている札のうち最後の 1 枚とビルドの札に blocking の flock をかけて眠り、どれかが外れたら数え直す。保険として 2 分ごとに列挙し直す (blocking の待ちが起こされなかったとき)
 - 実行権は flock (テストは `run.lock` を LOCK_EX、ビルドは checkout の lock を LOCK_EX で取ってから `run.lock` を LOCK_SH)。札の順番は公平さ、flock は排他を受け持つ
 - `ps` (子の開始時刻・状態・親) は `LC_ALL=C TZ=UTC` と時間の上限 2 秒で呼ぶ (`proc.go`)。「その pid は居ない」と「ps が使えない (判定不能)」を分け、

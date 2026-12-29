@@ -1,9 +1,9 @@
-# TUI ガイド — 操作感の世界観とキー語彙 (glogx / pro-con と tuikit)
+# TUI ガイド — 操作感の世界観とキー語彙 (glogx と tuikit)
 
-(pro-con もこの語彙に従う。pro-con で意味を変えている字は §8。slack-bbs (`src/slack-bbs`) の読む画面と購読の画面も従う)
+(slack-bbs (`src/slack-bbs`) の読む画面と購読の画面もこの語彙に従う)
 
 glogx の画面 (git log 一覧 / job パネル / diff / issues viewer / status viewer / doctor /
-ratelimit) と pro-con に共通する**操作の考え方**を 1 箇所に置く。ファイル名に glogx が残っているのは
+ratelimit) に共通する**操作の考え方**を 1 箇所に置く。ファイル名に glogx が残っているのは
 glogx から始まった名残で、扱う範囲は tuikit (`src/tuikit`) を使う TUI 全体。
 **語彙の正本は本書で、tuikit の部品 (`listnav` / `lineedit` / `confirm` / `toast` …) はそれを実装する側**
 (部品を足す・語彙を変えるときは本書を同じ変更で直す。§10)。個々のキーの一覧は
@@ -68,8 +68,7 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
   - doctor 画面も語彙を `listnav.MotionOf` に寄せたので `Ctrl-N`/`Ctrl-P` を受ける (以前は doctor だけ
     受けていなかった)。削除確認パネルは上の例外のとおり受けない
 - 🚨 **`Ctrl-B` は ← の別名ではない**。かつて push だった名残で未割当のまま。
-  issues viewer がタブ移動の左として (ユーザー要望 2026-07-31)、pro-con のボードが左の列への移動として
-  (ユーザー要望 2026-09-25)、treefiler が木の左 (親へ) として、schedkeys が候補行の左として受けている。どれも `left` が
+  issues viewer がタブ移動の左として (ユーザー要望 2026-07-31)、treefiler が木の左 (親へ) として、schedkeys が候補行の左として受けている。どれも `left` が
   「左へ動く」だけの画面。全画面へは
   広げない (一覧・パネル側の `left` に別の意味を与えないため)
 - emacs 層のキーに**新しい意味を足さない**。これは「矢印の代わり」であって動作層ではない。
@@ -78,12 +77,12 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 ### 動作層 (画面固有だが、語は横断で揃える)
 
 同じ字は全画面で同じ動詞にする。画面が違っても意味が変わらないことが、案内を読まずに
-押せる条件になる。
+押せる条件になる。動作のキーに移動の語彙 (`b` `f` `g` `Space` など) を使わない (使うと、その画面でその移動ができなくなる)。
 
 | 字 | 動詞 | 例 |
 |---|---|---|
 | `Enter` | **TUI 内の開閉 toggle** | job パネル / 本文の引き出し / doctor の内訳。開くのも閉じるのも Enter |
-| `o` | 外のアプリで開く (ブラウザ・Preview) | コミット / job / PR / pro-con のカードの添付 |
+| `o` | 外のアプリで開く (ブラウザ・Preview) | コミット / job / PR |
 | `a` | SyakeScreen (my-products の screen-share-app) で開く | mac-lan-manager だけ (`o` は Apple の画面共有のまま。issue 848)。mac-lan-manager の `u` は ssh のユーザー名を変える (pull ではない) |
 | `O` | Finder で選んだ状態で見せる (`open -R`)。大文字が小文字の強い版ではない例外 (`o` の「開く」の代わりに「置き場所を見せる」) | treefiler (木・タイル) |
 | `e` (`v`) | エディタで開く | repo root / issue 本文 / job ログ。**例外: mac-lan-manager ではメッセージ一覧** (編集する対象が無い画面) |
@@ -93,8 +92,8 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 | `p` | PR または番号 | 一覧では PR を開く、issues では番号コピー (「PR / number」の頭文字)。**例外: status viewer では pull** (status の中に PR が無いので `u` の代わりに置いた)、**mac-lan-manager では疎通の確かめ** (ping) |
 | `d` | diff | コミット / status のファイル / treefiler のタイル。**treefiler の木の上では「ゴミ箱へ移す」**(§4 の `d` 削除と同じ。y/N 確認) |
 | `m` | 名前の変更 (move / rename) | treefiler (同じフォルダの中だけ)。mac-lan-manager は台帳の別名 |
-| `c` | この Mac の IP をコピー | mac-lan-manager (選んでいる行に関係なく。板で内部 / メイン / 有線の名前を選ぶ)。**pro-con では「止めた dispatcher を起こす」** (画面ごとに意味が違う。glogx には無い) |
-| `,` | 設定 | treefiler・mac-lan-manager (macOS の ⌘, に合わせた字)。pro-con の設定は `s` |
+| `c` | この Mac の IP をコピー | mac-lan-manager (選んでいる行に関係なく。板で内部 / メイン / 有線の名前を選ぶ)。glogx には無い |
+| `,` | 設定 | treefiler・mac-lan-manager (macOS の ⌘, に合わせた字) |
 | `r` | 再読込 / 再実行 | issues の再読込、job の rerun。slack-bbs は今のチャンネルの読み直し (`R` で全チャンネル) |
 | `u` | 既読と未読の切り替え | **slack-bbs だけ** (glogx の `u` は pull。slack-bbs に pull は無い。メールの未読に戻す操作に合わせた) |
 | `a` | all / 巡回 | status で全部 stage、issues で状態フィルタ巡回。**例外: treefiler では新規作成 (add)** (ファイラーの慣習。ユーザー確認 2026-10-12。issue 722) |
@@ -134,8 +133,6 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
   `HintYesOther` (`… その他: キャンセル`) から選ぶ** (glogx の push / pull / rerun / 変更を捨てる / issues の next の目印、restartable)。
   定型なら狭い板で `confirm.Dialog` が短い形 (`y/Enter:実行 n/Esc:取消` → `y/Enter:実行 n:取消`。実行のキーは短くしても全部書く) に替えるので、
   取り消しの側が先に切れて実行のキーだけが残る形にならない (手書きの案内は短い形を持たず、そのまま切られる)。y/N でない板 (glogx の新しいバージョンの再起動 `r` など) は手書きでよい
-  - pro-con の y/N は板を出さず、最下段の 1 行 (黄色の問い) と案内の行 (`y / enter 実行` `他のキー 取り消し`) で確かめる
-    (`modeConfirm`。判定だけ `confirm.IsYesStrict`)。送る前の確認は中央の枠 (`sendconfirm.go`。§8)
 - 例外: restartable の y/N は、知らないキーでは閉じない (`n`/`Esc` だけが取り消し。誤打鍵で確認を閉じないため。理由は
   `src/restartable/internal/runner/model.go` の注記)。案内は定型の `HintYesNo` のままで嘘にはならない
 - glogx の push / pull / rerun の確認は、板の中が定型の案内で、最下行は問いの 1 行 (`push しますか? [Y/n] (Enter=y)`) を出す
@@ -164,6 +161,7 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
   入力中に案内が残っていると、載せたキーが全部検索語に化ける (issues viewer の URL ピッカーで
   実測)。入力中は案内を差し替える
 - 幅の都合で案内から落としたキー (`R` 等) も**動く**。案内は「全部」ではなく「よく使う」
+- 選んでいるものの状態によって使えない操作は、暗くして出してよい。どの状態でも使えない操作は出さない (暗いと「状態が変われば押せる」と読める)
 - 操作の結果は案内の行に出さず、通知 (§9 の `toast`) に出す。案内の行は「何が押せるか」だけを持つ
 
 ## 6. 「詳細を開いたまま隣へ」= `J` / `K`
@@ -202,7 +200,7 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 
 | キー | 動作 |
 |---|---|
-| `Enter` | 送る (確定)。pro-con は送る前に確認を挟む (§8) |
+| `Enter` | 送る (確定)。人や別のプロセスに届いて取り消せないものは、送る中身を出して確かめてから送る (日本語の変換を確定する `Enter` がアプリに届いても、それ 1 つでは送らない。issue 517) |
 | `Esc` | 取り消す (入力を捨てて閉じる) |
 | `backspace` `Ctrl-H` | カーソルの前の 1 文字を消す (`Ctrl-H` は端末によって backspace が 0x08 で届くため) |
 | `delete` `Ctrl-D` | カーソルの位置の 1 文字を消す |
@@ -212,7 +210,7 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 | `Ctrl-W` `Alt-backspace` | カーソルの前の 1 語を消す |
 | `Ctrl-U` | カーソルの前を全部消す |
 | `Ctrl-K` | カーソルの後ろを全部消す |
-| `Tab` | 欄ごとの切り替え (pro-con の追加オーダーの種類など)。使わない欄では何もしない |
+| `Tab` | 欄ごとの切り替え。使わない欄では何もしない |
 | `↑` `↓` `Ctrl-N` `Ctrl-P` / `Tab` (選ぶ一覧の絞り込み) | 絞り込みの欄の下に選ぶ一覧があるときは、打ったまま一覧を動かし、`Tab` でカーソルの項目の印を付け外す (fzf の複数選択と同じ。`Space` は語の区切りに要る)。slack-bbs の購読の画面 |
 
 - 🚨 **入力中は `Ctrl-B` / `Ctrl-F` / `Ctrl-U` / `Ctrl-D` が編集の意味になる** (一覧の移動の語彙ではない)。
@@ -230,56 +228,15 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
   (issue 589)。長い入力は `lineedit.Line.Window(幅)` がキャレットの見える位置まで前を切って出す (全角は 2 桁)
 - 🚨 **入力欄には端末のカーソルを `tuikit/caret` の `caret.At` で置く** (棒のカーソル。位置は「欄の左端 +
   `Window` が返すキャレットの桁」)。IME は変換中の文字を端末のカーソルの位置に出すので、置かないと日本語の
-  変換中の文字が入力欄の外 (描画を書き終えた位置) に出る (issue 517。pro-con の入力欄・回答フォーム・schedkeys・glogx の入力欄が置く)
+  変換中の文字が入力欄の外 (描画を書き終えた位置) に出る (issue 517。schedkeys・glogx などの入力欄が置く)
 - glogx の入力欄 (issues の番号の絞り込み `src/glogx/internal/issuesview/issues_number_filter.go` / URL ピッカー `src/glogx/internal/issuesview/url_picker.go`) も `lineedit` と
   `caret` を使う (2026-10-02 に寄せた)。番号の絞り込みは数字だけを入れ、URL ピッカーは `Space` を入れない。どちらも
   `ctrl+n` / `ctrl+p` (と `↑` `↓`) は候補の移動に使う (編集キーより先に捌く)
 
-## 8. pro-con の例外
+## 8. (欠番)
 
-pro-con (`src/pro-con`。PM / PG を分けて Claude Code を並列に回す TUI) も本書の語彙に従う。移動は `listnav.MotionOf`、
-入力は `lineedit`、`q` は 1 段戻る。
-**送る欄 (新しい依頼・issue の補足・追加オーダー・btw・回答・回答フォーム) は `Enter` で送らず、中央の枠に送る中身を出して確かめる**
-(`y` / `Enter` で送る = `IsYesStrict`、他のキーでは書いた中身のまま欄へ戻る。§4 の y/N と違って取り消しで入力を消さない。
-日本語入力の確定の `Enter` が万一アプリに届いても、それ 1 つでは送らないため。方針変更はこの枠に「PG を止める」ことを添える。issue 517)。
-**issue の一覧で、既にカードがある issue を `Enter` で選んだときの確かめ (一覧の下の 1 行の y/N) は `y` だけで足す** (`Enter` は取り消し。
-選んだ `Enter` を 2 度押しただけで二重に積まないため。§4 の `IsYesStrict` の例外。issue 537)。
-動作層で**意識して違う意味を与えている字**:
-
-| 字 | glogx | pro-con | 理由 |
-|---|---|---|---|
-| `a` | all / 巡回 | attach (PG の session を開く) | pro-con に「全部」の操作が無い。足すときに見直す |
-| `r` | 再読込 / 再実行 | 質問への回答 (reply) | 一覧は裏で自動に取り直すので再読込が要らない。PG の再実行を足すなら `r` を空ける |
-| `n` | next (claim) | 新しい依頼 (new) | pro-con に claim が無い |
-| `s` | status viewer | 設定画面 (設定 / プロセス / ディスク / ログのタブ。issue 456 / 512) | どちらも「板の toggle」。開く板が違う。中の ← → は値を変える (§1 の「← で閉じる」を採らない: 設定のタブで値の増減に使うため。閉じるのは `s` `q` `Esc`) |
-| `x` | (空き) | 完了のレーンを片付ける (y/N 確認) | glogx の `X` = 捨てる の弱い版として読める。消さずに隠すだけなので小文字 |
-| `d` | diff / 削除 (doctor) | カードを削除する (y/N 確認。依頼の列でも確かめる) | §4 の `d` 削除と同じ動詞。処理中のカードは PG を止めてから消える。diff は `D` に置いた (下の行) |
-| `D` | 板の toggle (doctor) | (詳細の中) 取り込む先との差分の板 (issue 508) | 小文字の `d` を削除に使ったので、diff を大文字へ逃がした (§2 の「大文字は強い版」の例外)。§3 のとおり開いたキー `D` でも閉じる。pro-con に doctor の板は無い |
-
-`ctrl+r` は pro-con では新しいバージョンへの切り替え (ライブアップグレード。`r` = 再読込の強い版として読める)。
-
-`/` は glogx の issues の番号の絞り込みと同じ**絞り込み** (issue 532)。打つたびに絞り、`Enter` で確定して絞り込みを残し、`Esc` でやめる。
-glogx と違って入力は `lineedit` (§7) で、題名・カード ID・issue 番号・依頼の原文で引く。欄はほかの入力欄と同じ最下段だが、打っている間もカンバンを暗くしない (絞った結果を見ながら打つため)。
-
-数字 `1`〜`6` は pro-con ではレーン (カンバンの列) へ直接移るキー (glogx では issues の番号の絞り込みの入力にだけ使う)。
-
-カードの詳細は glogx の issues の本文と同じ**右からの引き出し** (`tuikit/layout.ComposeDrawer`)。開いている間は移動のキーが本文のスクロールとして働き、
-`J` / `K` は §6 のとおり開いたまま隣のカードへ送る (カンバンでは「同じレーンの隣」)。
-詳細を閉じたカンバンでは、`K` / `J` は**選んでいるカードそのものを 1 つ上 / 下と入れ替える** (レーンの中の並び = 優先度。issue 470)。
-`j` / `k` が選択を動かし、大文字がカードを動かす (§2 の「大文字は小文字の強い版」)。詳細の中 (隣へ送る) とカンバンで意味が割れるが、
-glogx の issues の一覧 (範囲選択) と本文 (隣へ送る) と同じ割れとして承知の上で採る。`[` / `]` は空いているがホームポジションから外れるので採らない。
-
-案内の行では、**選んでいるカードで使えない操作を暗く出す** (状態によって使える操作が変わるため。押すと理由が toast に失敗として出る。§9)。
-見ているだけの画面 (`pro-con --view`) では、**どの状態でも断る操作は暗くせず出さない** (暗いと「状態が変われば押せる」と読める)。
-模擬と本物のモードは、書き込みの操作をどれも受ける (issue 438)。
-
-`i` は glogx と同じく **issues の板** (pro-con では「issue を選んで依頼する」板。issue の読み方は同じ `glogx/issues`)。
-
-- `e` (エディタで開く = カードの issue の md)・`y` (素の値 = issue の md のパス)・`Y` (整形した参照 = カードのタイトルと内容) は
-  glogx と同じ意味で使う。エディタの解決は glogx と同じ `tuikit/editor`
-- `o` は同じ「外で開く」: カードの添付 (PG が撮った画像) を `open` に渡す (issue 453)。`b` (半ページ上) は**空けてある**。追加オーダーは `+`、btw は `w` (what's up)。`?` はレーンの意味の表 (2026-09-24 に btw から移した)
-- 動作キーに移動の語彙 (`b` `f` `g` `space` …) を使わない。使うとその移動が使えなくなる (btw を `b` にしていたとき、
-  半ページ上が使えなかった)
+pro-con だけの例外を書いていた節。pro-con は 2026-12-29 に repo から消した (中身は git の履歴にある)。
+ほかの節の番号は、コードのコメントが指しているので振り直さない。
 
 ## 9. 部品の地図と通知の語彙
 
@@ -288,20 +245,20 @@ glogx の issues の一覧 (範囲選択) と本文 (隣へ送る) と同じ割�
 
 | 見た目 | 部品 | 使っている所 |
 |---|---|---|
-| 一覧の上に右から重なる詳細 (引き出し。§1・§6) | `layout.ComposeDrawer` + `layout.DrawerGeometry` / 開閉は `anim.Transition` | glogx の issues の本文・pro-con のカードの詳細 |
-| 落ち影つきの板 (確認・ピッカーなど) | `layout.Panel` (中身の幅は `layout.PanelContentWidth`) / 重ねるのは `layout.OverlayCentered` / `OverlayRight` | glogx・pro-con・restartable。**treefiler は例外**: 文字の格子に直接描き、板もタイルも角の丸い影なしの枠 (treebeard の見た目。正本は `docs/treefiler-spec.md`) |
+| 一覧の上に右から重なる詳細 (引き出し。§1・§6) | `layout.ComposeDrawer` + `layout.DrawerGeometry` / 開閉は `anim.Transition` | glogx の issues の本文 |
+| 落ち影つきの板 (確認・ピッカーなど) | `layout.Panel` (中身の幅は `layout.PanelContentWidth`) / 重ねるのは `layout.OverlayCentered` / `OverlayRight` | glogx・restartable。**treefiler は例外**: 文字の格子に直接描き、板もタイルも角の丸い影なしの枠 (treebeard の見た目。正本は `docs/treefiler-spec.md`) |
 | 自前の枠で組んだ板に同じ落ち影を付ける | `layout.DropShadow` (影の形を画面ごとに作り直さない。glogx の中に取り込んだ画面の影が glogx の板と違う形で並ぶ) | mac-lan-manager のタイル |
 | 板の内側だけに地の色を敷く | `layout.PanelStyle.Fill` (行内のリセットの後は `sgr.ReapplyAfterReset` で張り直す)。🚨 **地を塗るのは枠の内側だけ**: 影は近黒なので、枠の外まで暗い地で塗ると影が溶けて見えない | glogx の全画面 ratelimit の黒地 |
-| y/N の確認 (§4) | `confirm.Dialog` (案内は定型の `HintYesNo` / `HintYesOther`) / 判定は `confirm.IsYes` / `IsYesStrict` | 板: glogx・restartable / 判定だけ: pro-con (§4 の下の項) |
-| 本文 (issue の md・PG の応答) | `markdown.Render` | glogx の issues・pro-con の詳細 |
+| y/N の確認 (§4) | `confirm.Dialog` (案内は定型の `HintYesNo` / `HintYesOther`) / 判定は `confirm.IsYes` / `IsYesStrict` | glogx・restartable |
+| 本文 (issue の md など) | `markdown.Render` | glogx の issues・treefiler の md のプレビュー |
 | 本文の左の行番号の溝 (nvim の number) | `gutter.Width` / `gutter.Format` (番号はソースの行番号。折り返しの続き行は空白) | glogx の issues の本文・treefiler のタイル |
-| diff・コードの色付け | `highlight.Diff` (本文のフェンスコードは `markdown.Render` が中で `highlight.Lang` を通す) | glogx の diff の板・pro-con の差分の板 |
-| 一覧・本文の移動 (§2) | `listnav.MotionOf` / `List` / `Pager` | glogx の全画面・pro-con・slack-bbs |
-| 本文・一覧が欄に収まらないときの右端のスクロールバー | `layout.Scrollbar` (行は先に `layout.ScrollbarWidth` を引いた幅で組む。収まるときは何も足さない) | glogx の pager・pro-con の詳細・mac-lan-manager・slack-bbs の本文 |
+| diff・コードの色付け | `highlight.Diff` (本文のフェンスコードは `markdown.Render` が中で `highlight.Lang` を通す) | glogx の diff の板・treefiler のタイル |
+| 一覧・本文の移動 (§2) | `listnav.MotionOf` / `List` / `Pager` | glogx の全画面・slack-bbs |
+| 本文・一覧が欄に収まらないときの右端のスクロールバー | `layout.Scrollbar` (行は先に `layout.ScrollbarWidth` を引いた幅で組む。収まるときは何も足さない) | glogx の pager・mac-lan-manager・slack-bbs の本文 |
 | 最下行の案内を幅で落とす (§5) | `hintfit.Fit` (`Item{Text, Prio}`。Prio は小さいほど残す。1 = 抜ける手段) | glogx の全画面 (`term.FitHintItems`)・mac-lan-manager・slack-bbs |
-| 入力欄 (§7) | `lineedit` + `caret` | pro-con・glogx (issues の番号の絞り込み・URL ピッカー)・slack-bbs (購読の画面の検索)。schedkeys は受ける文字を絞るため自前の欄で、§7 の編集キーと語の決め方を揃えている (`src/schedkeys/editor.go`) |
-| 操作の結果の通知 (下) | `toast.Stack` | glogx・pro-con・slack-bbs (進行中は `InfoColor` で端末の文字色。背景が青い端末で水色が沈むため) |
-| 処理中の回る印 (点字の spinner) | `spinner.Frame` (自前の整数で回す) / `spinner.At` (時刻から選ぶ)。いつ tick し・いつ止めるかは各画面 | glogx・pro-con・treefiler・restartable・slack-bbs |
+| 入力欄 (§7) | `lineedit` + `caret` | glogx (issues の番号の絞り込み・URL ピッカー)・slack-bbs (購読の画面の検索)。schedkeys は受ける文字を絞るため自前の欄で、§7 の編集キーと語の決め方を揃えている (`src/schedkeys/editor.go`) |
+| 操作の結果の通知 (下) | `toast.Stack` | glogx・slack-bbs (進行中は `InfoColor` で端末の文字色。背景が青い端末で水色が沈むため) |
+| 処理中の回る印 (点字の spinner) | `spinner.Frame` (自前の整数で回す) / `spinner.At` (時刻から選ぶ)。いつ tick し・いつ止めるかは各画面 | glogx・treefiler・restartable・slack-bbs |
 | 描き直しの tick (動きの間は速く・待つ間は遅く) | `tickchain.Chain` (`Want` で張るかを決め、seq を tick の Msg に載せて `Fired` へ返す)。bool の single-flight にしない (遅い tick が張ってある間に始まった動きが止まる) | treefiler・glogx・slack-bbs |
 | 行を幅で切る・揃える・折る | `termwidth` (x/ansi の `Hardwrap` / `Wrap` は使わない) | 全部 |
 
@@ -311,9 +268,7 @@ glogx の issues の一覧 (範囲選択) と本文 (隣へ送る) と同じ割�
   画面の他の行 (案内の行・ヘッダ) には出さない (§5)
 - 色は意味で選ぶ: 成功 = `Show(…, true)` (✓ 緑) / 失敗 = `Show(…, false)` (✗ 赤) / 進行中 = `ShowInfo` (… シアン)
 - 🚨 **押したキーが働かなかった理由 (できない・使えない・選ばれていない・対象が無い) は失敗 (✗ 赤) で出す**。成功の ✓ や進行中の
-  シアンで出すと「働いた」「何かが始まった」に見える (2026-09-25 のユーザーの指摘。pro-con の `refuse` / glogx の `showWarning`)
-  - 例外: pro-con は「レーンの端」「新版はまだ無い」「取り消した」をシアンの `info` で出す (`src/pro-con/ui/toast.go`)。glogx は同じ
-    場面 (一覧の端) を ✗ で出しているので、揃えるときはこちらに寄せる
+  シアンで出すと「働いた」「何かが始まった」に見える (2026-09-25 のユーザーの指摘。glogx の `showWarning`)
 - 始めた・待っている知らせ (「確かめています」) は進行中 (… シアン) で出す。✓ 緑で出すと終わったように見える
   (mac-lan-manager は `Notice.Info`、glogx の viewer は `app.NoticeInfo`)
 - glogx の viewer (issues / status) は自分で toast を持たず、`setNotice` で置いた結果を browseModel が `takeNotice` で
@@ -331,7 +286,6 @@ glogx の issues の一覧 (範囲選択) と本文 (隣へ送る) と同じ割�
   3 秒で引っ込むと、次の板が出るまで何も出ていない間が空く (glogx の「ビルド中」→ 再起動ダイアログ。`releaseAutobuildToast`)。
   解放の経路 (失敗・打ち切りを含む) を全部持てないなら使わない
 - **時間で消えてはいけない知らせ** (起動時の警告・捨てた書きかけの文) は toast に載せず、消すまで残す行に置く
-  (pro-con の `Notify` / `sticky`。ボードの `Esc` で消す)
 - schedkeys の予約成功の通知は tuikit/toast を使わない別実装 (理由は `src/schedkeys/toast.go` の冒頭)
 
 ## 10. 新しいキー・画面を足すときのチェック

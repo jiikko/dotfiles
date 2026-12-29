@@ -49,7 +49,7 @@
 #      issues/ の md を読む検査 (リンク・番号) は、issues/ を触る push で githooks/pre-push が回し、CI の Issues も回す。分岐点の木が赤いかは見ない
 #   2. 代わりの組 (memory の「root の make test が重いときの組」): <base> からの差に Go の module (src/<m>/go.mod を持つ dir) の変更が 1 つ以上あり、
 #      module の外の差が文書だけで、<tree> に `test-lint`・`test-unused-excluding-tests`・`test-dupscan-gate` と、要る module ごとの `module:src/<m>` が全部ある → 検査済み。
-#      test-runtime の中で Go を動かすテスト (tests/glogx/・tests/pro-con/ の e2e など) はこの組では回らない (make test でだけ見る。memory が許した組の射程)
+#      test-runtime の中で Go を動かすテスト (tests/glogx/ の e2e など) はこの組では回らない (make test でだけ見る。memory が許した組の射程)
 #      要る module = 変えた module と、go.mod の replace (`=> ../<m>`) でそれを使う module (辿った先も)。消した module の中の差は module の外の差に数える
 #   2.5 <base> からの差の、文書以外のファイルが 1 本以上あり、全部にファイルごとの記録 (make test-unit) がある → 検査済み。
 #      組み合わせて初めて壊れる変更・離れた場所への影響は見ない (push の後に CI で分かる)。

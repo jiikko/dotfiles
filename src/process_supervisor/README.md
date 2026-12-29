@@ -3,7 +3,7 @@
 foreman / supervisord の 1 本ぶん。**呼んだプロセスが生きている間だけ**見張る (launchd などへの常駐の登録はしない)。
 本体の依存は共有 module の `src/ctxwait` だけ (取り消しで抜けられる待ち。go.mod の `src/testwait` はテストだけが使う)。仕様と失敗モードの一次情報は `supervisor.go` の doc コメント (パッケージ名は `supervisor`。import は `supervisor "process_supervisor"` と別名を明示する)。
 
-使っているところ: `src/pro-con` の supervisor (`supervise.go`。dispatcher を子に持つ。issue 506) と見張り (`monitorsup.go`。issue 475)。
+使っているところ: 今は無い (取り込んでいた pro-con を 2026-12-29 に消した)。
 取り込むには go.mod に `require process_supervisor v0.0.0` と `replace process_supervisor => ../process_supervisor` (`src/ctxwait` と `src/testwait` の replace も要る)。
 
 ## すること / しないこと

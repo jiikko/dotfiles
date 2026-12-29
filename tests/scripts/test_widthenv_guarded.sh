@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tuikit を import するパッケージのテストが、幅の環境の検査 (widthenv.ExitIfUnsupported) を呼ぶことを pin する。
 #
-# なぜ: RUNEWIDTH_EASTASIAN=1 では幅の数え方が変わり、幅を見るテストが大量に落ちる (pro-con/ui で「行の幅 131 が画面の幅 120 を
-# 超える」)。検査を呼ばないパッケージでは、落ちた理由が環境だと分からない。
+# なぜ: RUNEWIDTH_EASTASIAN=1 では幅の数え方が変わり、幅を見るテストが大量に落ちる (「行の幅 131 が画面の幅 120 を超える」)。
+# 検査を呼ばないパッケージでは、落ちた理由が環境だと分からない。
 # 脅威モデル: うっかりの漏れ (tuikit を使うパッケージにテストを足したが TestMain で呼ばない) を止める。
 # 呼んだと認める形 (直接 / internal/testenv の Main 経由) は tests/lib/go_testmain_guard.sh の冒頭。
 # 拾う形: src/<module> の .go のどれかが github.com/jiikko/dotfiles/src/tuikit/ を import しているディレクトリで、_test.go を持つもの。

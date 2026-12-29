@@ -101,7 +101,7 @@ var OpenInBrowser = func(url string) error {
 var CopyToClipboard = clipboard.Copy
 
 // EditorCommand は実ファイルを開くエディタのコマンドを組む。**解決の規則 ($VISUAL → $EDITOR → nvim、
-// 値は空白で語分割、quote は解釈しない) は github.com/jiikko/dotfiles/src/tuikit/editor が持つ** (pro-con と共有。2 実装にしない)。
+// 値は空白で語分割、quote は解釈しない) は github.com/jiikko/dotfiles/src/tuikit/editor が持つ** (treefiler と共有。2 実装にしない)。
 // 起動に失敗したときは browse_screens.go の onEditorClosed がトーストで理由を出す。
 //
 // 🚨 この経路は「実ファイルを 1 つ開く」ものにだけ使う。nvim を直に呼んでいる他の 2 箇所

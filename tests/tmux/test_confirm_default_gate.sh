@@ -44,7 +44,7 @@ while IFS= read -r f; do
     *) unreadable+=("$f") ;;     # 検査できなかった = 緑にしない
   esac
 done < <(
-  # .claude/worktrees は pro-con の worktree (別の checkout の写し)。-name .claude だと追跡している .claude/rules まで外れる
+  # .claude/worktrees はセッションごとの worktree (別の checkout の写し)。-name .claude だと追跡している .claude/rules まで外れる
   find "$ROOT_DIR" \
     \( -name .git -o -name tmp -o -name tests -o -name docs -o -name issues \
        -o -name node_modules -o -name vendor -o -name src -o -name .venv \

@@ -16,7 +16,7 @@ import (
 // 確認の対象そのもの (宛先・パス) だと「実行前の唯一の確認画面」に何も出ない。
 const MaxWidth = 44
 
-// WideMaxWidth は WideDialog の板の幅の上限 (表のような揃えた行を並べる確認。pro-con の終了のダイアログ)。
+// WideMaxWidth は WideDialog の板の幅の上限 (表のような揃えた行を並べる確認)。
 const WideMaxWidth = 64
 
 // 案内の定型。どのキーが取り消しになるかは IsYes / IsYesStrict のどちらで判定するかに合わせて選ぶ

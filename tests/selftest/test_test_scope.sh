@@ -471,18 +471,17 @@ hasnt "src/glogx → HEAD を写して hook を通すテストは選ばない" t
 hasnt "src/glogx → src/ を symlink するが ja-writing だけを起こすテストは選ばない" test tests/bin/test_ja_textlint.sh
 has "src/glogx → issue-claim を作るテスト" test tests/issues/test_issue_claim.sh
 has "src/glogx → repo の src/ を走査するテスト" test tests/scripts/test_git_calls_hardened.sh
-scope "$R" --paths src/pro-con/main.go
-has "src/pro-con → helper から binary を起こす e2e" test tests/pro-con/test_e2e_multi_screen.sh
 scope "$R" --paths docs/agent-instructions.md
 has "テストが読む文書 → そのテスト" test tests/setup/test_agent_instructions_link.sh
 scope "$R" --paths githooks/pre-push
 has "hook → HEAD を写して hook を通すテスト" test tests/githooks/test_pre_push.sh
-scope "$R" --paths src/lockman/lock.go
-has "src/lockman → lockman" module lockman
-has "src/lockman → pro-con (replace でなく build して使う)" module pro-con
+scope "$R" --paths src/runtimeout/main.go
+has "src/runtimeout → runtimeout" module runtimeout
+has "src/runtimeout → codexreview (replace でなく build して使う)" module codexreview
 scope "$R" --paths src/subproc/subproc.go
 has "src/subproc → replace で使う glogx" module glogx
-has "src/subproc → glogx 経由の pro-con" module pro-con
+scope "$R" --paths src/userdirs/userdirs.go
+has "src/userdirs → mac-lan-manager 経由の glogx" module glogx
 scope "$R" --paths theme/colors.yml
 has "theme → glogx" module glogx
 whole "theme → tests/theme を丸ごと" tests/theme
@@ -530,16 +529,16 @@ chmod +x "$WORK/fake/make"
 run_tc() { : > "$WORK/calls"; tc_rc=0; tc_out=$(PATH="$WORK/fake:$PATH" "$TC" "$@" 2>&1) || tc_rc=$?; }
 called() { if grep -qE -- "$2" "$WORK/calls"; then ok "$1"; else ng "$1: make の呼び出しに $2 が無い"; sed 's/^/      /' "$WORK/calls"; fi; }
 not_called() { if grep -qE -- "$2" "$WORK/calls"; then ng "$1: make を $2 で呼んだ"; else ok "$1"; fi; }
-run_tc --dry-run src/lockman/lock.go
+run_tc --dry-run src/runtimeout/main.go
 [ "$tc_rc" -eq 0 ] && [ ! -s "$WORK/calls" ] && ok "--dry-run は make を呼ばない" || ng "--dry-run が make を呼んだ (rc=$tc_rc)"
 grep -q "dry-run: テストは実行していません" <<<"$tc_out" && ok "--dry-run は実行していないと出す" || ng "--dry-run の文が無い"
-grep -q "module *pro-con" <<<"$tc_out" && ok "選んだものと理由を出す" || ng "選んだものが出ない: $tc_out"
-run_tc src/lockman/lock.go scripts/check_go_test_outside_refs.sh
+grep -q "module *codexreview" <<<"$tc_out" && ok "選んだものと理由を出す" || ng "選んだものが出ない: $tc_out"
+run_tc src/runtimeout/main.go scripts/check_go_test_outside_refs.sh
 called "毎回の target を回す" '^test-lint$'
 called "選んだ target を回す" '^test-dupscan-gate$'
 called "選んだテストを test-dir に渡す" '^test-dir DIR=tests/(bin|claude|githooks)/'
-called "module の lint" '^-C src/pro-con lint$'
-called "module の test" '^-C src/pro-con test$'
+called "module の lint" '^-C src/codexreview lint$'
+called "module の test" '^-C src/codexreview test$'
 called "名指す自己テストを回す" '^test-dir DIR=tests/selftest/.*test_check_go_test_outside_refs\.sh'
 not_called "選べたときは全部を回さない" '^test(-full)?$'
 grep -q "make test-self も回すこと" <<<"$tc_out" && ok "make test-self が要ると出す" || ng "make test-self の案内が無い"

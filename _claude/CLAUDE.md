@@ -210,7 +210,6 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | codex-review, Codexレビュー, コードレビュー依頼 | `codex-review` |
 | codexにリード, codex主導で着手, 設計から codex に任せて（実装は Claude）, codex-lead | `codex-lead` |
 | codexに書かせて, codexメインで実装, codexに作らせて, 設計から実装まで codex に丸投げ, codex-drive | `codex-drive` |
-| pro-con, カード, PM, PG, レーン, dispatcher, dogfooding (pro-con を外から動かす・調べる) | `pro-con` (正本は `pro-con help <話題>`) |
 | 視認性, 色被り, UXレビュー | `ux-visibility-review` |
 | slack-bbs, Slack を話題ごとに読む, Slack に追いつきたい, チャンネルを掲示板風に | `slack-bbs` (分類はこのセッションのサブエージェント。購読を選ぶのは端末の `slack-bbs sub`) |
 | ずんだもん解説, VOICEVOX, ずんだもん, キャラ音声の掛け合い動画, 読み上げ動画 | `zundamon-kaisetsu` |

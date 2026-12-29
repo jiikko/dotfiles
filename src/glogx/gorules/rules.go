@@ -59,7 +59,7 @@ func execViaForeground(m dsl.Matcher) {
 // 検出しない形: 受けた err を上書きして読まない (ineffassign の担当。受けて一度も使わない形はコンパイラが止める)・
 // `if iss.LoadMeta() == nil` や `if err := …; err != nil {}` で判定してから黙って先へ進む (失敗の扱いを書いているので、レビューで見る)・
 // 値型の Issue・Issue を埋め込んだ型・メソッド値 (`f := iss.LoadMeta`) 経由の呼び出し (どれも今の呼び出し元に無い)・
-// glogx の外の module (pro-con の picker は親を番号の形だけで決めるので、読めなくても見出しが slug に落ちるだけ)
+// glogx の外の module
 func issueReadErrorNotDiscarded(m dsl.Matcher) {
 	m.Import("glogx/issues")
 	m.Match(`_ = $x.LoadMeta()`, `$_, _ = $x.ReadBody()`, `$_, _ := $x.ReadBody()`).

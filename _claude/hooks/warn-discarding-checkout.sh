@@ -15,7 +15,7 @@
 # 理由 (消える一覧) が出る。`claude -p` では default / bypassPermissions / acceptEdits / auto のどれでも拒否になり、理由がモデルに届く
 # (claude 2.1.287 で実測。待ち続けはしない)。対話の auto mode と、サブエージェントの中での見え方は未実測。
 # ブランチの切り替えかもしれない曖昧な `checkout <x>` は、偽陽性のたびに人を止めないよう、今までどおり additionalContext の注意だけ。
-# pro-con の役 (PG 等) はユーザーの settings の hook が走らないので、どちらも届かない (431。今までと同じ)。
+# ユーザーの settings を読まない起動 (--setting-sources から user を外した claude) には、どちらも届かない。
 #
 # 🚨 **脅威モデルと射程** (adversarial-review-own-safeguards §8):
 #   - 止めるのは「未コミットの変更がある状態で、破棄しうる checkout / restore を打つ」形だけ

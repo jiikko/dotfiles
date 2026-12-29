@@ -73,7 +73,7 @@ func Command(name string, args ...string) *exec.Cmd {
 //
 // 足したもの (どれも開いた repo の設定から走る。2026-10-09 に再現):
 //   - log.showSignature=false: `log.showSignature=true` と `gpg.program=<cmd>` で、署名つきの commit を出す log / show が gpg.program を走らせた
-//     (glogx は repo を開いただけで走った。`.git` を普通のディレクトリとして置けば git clone でも届く)。署名の表示は glogx も pro-con も使っていない
+//     (glogx は repo を開いただけで走った。`.git` を普通のディレクトリとして置けば git clone でも届く)。署名の表示はどの道具も使っていない
 //   - diff.submodule=short: `diff.submodule=diff` だと submodule の中の diff は --no-textconv / --no-ext-diff を受け継がず、submodule の textconv が走った
 //   - --no-optional-locks: status・diff が index を書き直すと、`core.hooksPath` の post-index-change hook が走った
 //   - --no-lazy-fetch: partial clone を名乗る repo (extensions.partialClone) で消えた blob があると、status の rename の検出や diff が
@@ -83,10 +83,10 @@ func Command(name string, args ...string) *exec.Cmd {
 //     この引数は GIT_NO_LAZY_FETCH=1 として子 (hook・submodule の git) にも引き継がれる。
 //     手元に無い blob を取りに行かないと成り立たない操作 (pull --rebase・merge-tree など) は GitArgsLazyFetch を通す
 //
-// 止めないもの (続き): merge.<名前>.driver は merge-tree で走る (pro-con の見張りが自分の管理する repo に打つだけ)。
+// 止めないもの (続き): merge.<名前>.driver は merge-tree で走る (今は打つ所が無い)。
 // 🚨 safe.bareRepository=explicit は付けない: 埋め込んだ bare repo (`.git` の中身を普通のディレクトリとして置いた形) の設定を拾わなくなるが、
-// -c は GIT_CONFIG_PARAMETERS で hook にも引き継がれ、`git -C <bare>` を打つ pre-push hook と、bare repo の中で起動した glogx・
-// bare + worktree の repo を指す pro-con が rc=128 で壊れた (レビューで再現 2026-10-09)。埋め込みの形は記録に留める
+// -c は GIT_CONFIG_PARAMETERS で hook にも引き継がれ、`git -C <bare>` を打つ pre-push hook と、bare repo の中で起動した glogx が
+// rc=128 で壊れた (レビューで再現 2026-10-09)。埋め込みの形は記録に留める
 // push / pull / commit の hook・credential helper・sshCommand はキーを押す操作で、シェルの git と同じ (sshCommand は遅延 fetch からは走らない。上の --no-lazy-fetch)。
 var gitHarden = []string{
 	"-c", "core.fsmonitor=false",
@@ -101,7 +101,7 @@ func GitArgs(args ...string) []string {
 }
 
 // GitArgsLazyFetch は GitArgs から --no-lazy-fetch だけを外す。本物の partial clone (clone --filter=blob:none) で、手元に無い blob を
-// 取りに行かないと失敗する操作に使う: pull --rebase・push・pro-con が見張る repo への merge-tree
+// 取りに行かないと失敗する操作に使う: pull --rebase・push
 // (付けたままだと rc=128 で落ちる)。🚨 キーを押す操作か、自分の管理する repo に打つ操作に限る:
 // 遅延 fetch は repo の core.sshCommand・remote.<名前>.uploadpack を走らせる (開いただけの他人の repo への表示には GitArgs)
 func GitArgsLazyFetch(args ...string) []string {

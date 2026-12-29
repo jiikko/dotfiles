@@ -14,7 +14,7 @@
   - `GitRepoArgs` / `GitRepoCommand` — 上に加えて repo のローカルの filter を止める。作業ツリーを表示のために読む status・diff 用 (issue 732)
   - `GitArgsLazyFetch` / `GitCommandLazyFetch` — 遅延 fetch だけ許す。push / pull などキー操作と自分の管理する repo 用。使う場所は hardened の検査の許可リスト
 - `UnsetGitLocationEnv` / `IsGitLocationEnv` — 継承すると `git -C` の先ではなく別の repo を書かせる環境変数 (GIT_DIR など)。本物の git を起こすテストのパッケージは
-  TestMain で外す (`tests/scripts/test_git_tests_unset_location_env.sh` が呼び忘れを止める。issue 740)。pro-con の gitx は production で同じ一覧を外す
+  TestMain で外す (`tests/scripts/test_git_tests_unset_location_env.sh` が呼び忘れを止める。issue 740)
 - `WaitDelay` — 上記が張る値。`GitOpTimeout` — 呼び出し側が git の timeout に使う値 (glogx の `gitOpTimeout`)
 
 ## ビルド・テスト

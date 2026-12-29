@@ -504,7 +504,7 @@ func (s *Stack) Animating() bool {
 // Advance は全ての枚を 1 フレーム進め、静止に入った枚の退場タイマーをまとめて返す。
 // 抜け切った (hidden) 枚はここで取り除く = 下から抜けていく。
 // 🚨 返した Timer は、使う側が After の後に Msg を StartLeaving へ戻す (bubbletea なら tea.Tick)。捨てると静止したまま
-// 永久に残る (部品は枠組みを import しないので、変換は使う側に置く。glogx・pro-con・treefiler の 3 か所)。
+// 永久に残る (部品は枠組みを import しないので、変換は使う側に置く)。
 func (s *Stack) Advance() []Timer {
 	var timers []Timer
 	if t := s.advance(); t != nil {

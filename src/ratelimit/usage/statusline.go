@@ -16,18 +16,18 @@ import (
 // /api/oauth/usage を叩き、429 になると枠が取れない (対話の /usage は応答ヘッダの値で答えるので 429 でも見える)。
 //
 // 欠点 (ユーザー判断 2026-10-02 で受け入れた): モデル別の週の枠 (7d(Fable) 等) は statusline に来ないので出ない。
-// このマシンの対話セッションが送信しない間は新しい値が来ない (pro-con の PG は statusline を走らせない)。observedAt は
+// このマシンの対話セッションが送信しない間は新しい値が来ない。observedAt は
 // 「誰かが新しい値を受け取った時刻」(書き手が値で新旧を比べ、新しいときだけ書く) なので、statuslineMaxAge のあいだ
-// 新しい値が来なければ予備 (サーバの値。PG や他のデバイスの消費も見える) へ落ちる。
+// 新しい値が来なければ予備 (サーバの値。他のデバイスの消費も見える) へ落ちる。
 // 🚨 desktop (CLI と別のアカウントで動く) の statusline は desktopFile へ書き、このファイルには書かない。desktopFile を読むのは、
 // desktop のセッションの中で起きた bin/ratelimit だけ (ReadDesktop)。
-// CLI どうしで別のアカウントのセッション (CLAUDE_CONFIG_DIR を変えた等) は同じファイルに書く。CLI は同じアカウントだけを使う前提
-// (pro-con の dispatcher/usage.go の 431 の注記と同じ)。CLI で別のアカウントを使うようになったら、ファイルを分ける。
+// CLI どうしで別のアカウントのセッション (CLAUDE_CONFIG_DIR を変えた等) は同じファイルに書く。CLI は同じアカウントだけを使う前提。
+// CLI で別のアカウントを使うようになったら、ファイルを分ける。
 const (
 	statuslineFile = "claude-rate-limits.json"
 	desktopFile    = "claude-rate-limits-desktop.json"
-	// statuslineMaxAge: これより古い観測は使わず予備 (`claude -p /usage`) へ落ちる。予備は共有ゲートで 5 分に 1 回まで
-	// なので、落ちている間のサーバへの問い合わせは pro-con が元々していた頻度 (5 分ごと) に収まる。
+	// statuslineMaxAge: これより古い観測は使わず予備 (`claude -p /usage`) へ落ちる。予備は共有ゲートで 5 分に 1 回までしか
+	// サーバへ問い合わせない。
 	statuslineMaxAge = 15 * time.Minute
 )
 

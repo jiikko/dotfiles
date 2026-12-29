@@ -38,7 +38,7 @@ pro-con は当初「PM (producer) と PG (consumer) を分け、複数の Claude
 
 ## 今の pro-con にすでにあるもの (2026-09-27)
 
-正本は親 [415](415-design-claude-pm-worker-orchestration.md)、PM の規律は [pm-guide.md](../../../src/pro-con/pm-guide.md)。
+正本は親 [415](415-design-claude-pm-worker-orchestration.md)、PM の規律は `src/pro-con/pm-guide.md` (2026-12-29 に pro-con ごと消した。読むなら git の履歴の `977beecda` の木)。
 
 ### 1. 人間の依頼を card として durable にする
 

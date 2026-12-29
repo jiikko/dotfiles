@@ -13,7 +13,7 @@
 #
 # 検出しない形: テストの子が PATH を自分で組み直す (PATH=/usr/bin:/bin 等) / 開発機の PATH の別の場所
 # (~/.local/bin 等) にも同じ名前の別の実体が在る道具 (stub にしない) / make の runner (run_tests 系・test-bats) を
-# 通らない起動 (テストの直接実行・Makefile の recipe が直接起こすテスト (test-go-packages-index・test-pro-con-slow)・
+# 通らない起動 (テストの直接実行・Makefile の recipe が直接起こすテスト (test-go-packages-index)・
 # Go のテストの exec・workflow が make を介さず起こすもの)。
 # CI と食い違う形: stub は「在るが落ちる」で、CI の「無い」とは違う。`command -v X` で在るかを見る分岐は手元と CI で
 # 逆へ進む (在ることだけを assert するテストは手元で緑のまま / `command -v X || exit 77` で skip するテストは手元で落ちる)。

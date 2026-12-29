@@ -34,8 +34,8 @@ while IFS= read -r dir; do
   fi
 done < <(find src -name '*_test.go' ! -path '*/testdata/*' -exec dirname {} \; | sort -u)
 
-# 空振り (走査の根や正規表現が壊れて 0 件) を緑にしない。2026-10-12 に 9 パッケージ
-if [ "$pkgs" -lt 8 ]; then
+# 空振り (走査の根や正規表現が壊れて 0 件) を緑にしない。2026-12-29 に 7 パッケージ
+if [ "$pkgs" -lt 6 ]; then
   printf '✗ 本物の git を起こすテストのパッケージが %d 個しか見つからない (走査が壊れている)\n' "$pkgs" >&2
   exit 1
 fi

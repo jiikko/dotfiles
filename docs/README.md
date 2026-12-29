@@ -30,7 +30,7 @@ dotfiles が入れる道具の使い方。root の README からはここへ案�
 
 | 文書 | 何が書かれているか | 読む trigger |
 |---|---|---|
-| [`claude-mods.md`](claude-mods.md) | Claude Code の mods (関数 hook の plugin) の置き場所・読み込み (`CLAUDE_CODE_PLUGIN_DIRS`)・読まれる経路の実測・**このマシンで mod に届かないイベント**・pro-con の役に載せない理由・テストと CI の扱い | `_claude/mods/` に mod を足す / settings の hook を mod へ移す |
+| [`claude-mods.md`](claude-mods.md) | Claude Code の mods (関数 hook の plugin) の置き場所・読み込み (`CLAUDE_CODE_PLUGIN_DIRS`)・読まれる経路の実測・**このマシンで mod に届かないイベント**・テストと CI の扱い | `_claude/mods/` に mod を足す / settings の hook を mod へ移す |
 | [`claude-mods-guide.md`](claude-mods-guide.md) | mods の全体像 (どのファイルが何をするか)・各 mod の仕組み (desktop-statusline のデータの流れ、`/statusline-refresh` とは何か)・変更と試し方の手順・反映のタイミング・つまずき | mod を初めて触る / 直す / 足す / desktop に出ない |
 | [`../devtool/README.md`](../devtool/README.md) | 別の repo へ切り出す前提の開発の道具の置き場 (道具ごとの使い方と repo からの呼び出し例は `devtool/docs/`)。**devtool/ の外を参照しない**約束、dotfiles の道具を `bin/devtool-run` が環境変数で渡す仕組み、各 repo の wrapper からの起こし方、テストを `tests/devtool/` に置く理由 | `devtool/` に道具を足す・直す / app の `bin/mutate` を触る |
 | [`glogx-bubbletea-v2.md`](glogx-bubbletea-v2.md) | glogx が bubbletea v2 で動く前提、v2 の新機能を採らなかった判断、次に上げるとき測り直すもの。**v1 のまま repo の外へ出たモジュール (parallel-each) を上げない理由**と、charm 依存のバージョンを module 間で揃える検査も | glogx の TUI を触る / bubbletea を上げる |
@@ -46,7 +46,7 @@ glogx の画面のうち、**複数 repo をこの規約に寄せる** / **書�
 | 文書 | 対象 | 性格 |
 |---|---|---|
 | [`issues-viewer-spec.md`](issues-viewer-spec.md) | glogx の issues viewer (`i` キー) が `issues/` をどう解釈するか | repo を寄せるための契約。読み方だけでなく、なぜその読み方かを実測つきで |
-| [`glogx-ui-guide.md`](glogx-ui-guide.md) | tuikit を使う TUI (glogx 全画面と pro-con) に共通する操作感とキー語彙 (vim 層 / emacs 別名層 / 動作層、開閉・破壊的操作・案内の規律、`J`/`K` 項目送り、入力欄の編集キー、pro-con の例外、tuikit の部品の地図と通知の語彙) | 新しいキーを足す / 画面を足す / tuikit の部品を足す前に読む。個別キーの一覧は `src/glogx/README.md` |
+| [`glogx-ui-guide.md`](glogx-ui-guide.md) | tuikit を使う TUI (glogx の全画面など) に共通する操作感とキー語彙 (vim 層 / emacs 別名層 / 動作層、開閉・破壊的操作・案内の規律、`J`/`K` 項目送り、入力欄の編集キー、tuikit の部品の地図と通知の語彙) | 新しいキーを足す / 画面を足す / tuikit の部品を足す前に読む。個別キーの一覧は `src/glogx/README.md` |
 | [`treefiler-spec.md`](treefiler-spec.md) | treefiler: glogx の `F` と単体の `bin/treefiler` で開くファイラー (issue 662 で実装済み)。treebeard を写す | §0 が glogx での決定 (変える所・組み込み先・未決)、§1〜9 が treebeard のソースから抜いた配色・線・レイアウト・ばねの定数・キー・設定、§10 が treebeard の README とソースの食い違い |
 | [`status-viewer-spec.md`](status-viewer-spec.md) | glogx の status viewer (`s` キー) の stage / unstage | **write する画面**なので「何を絶対にしないか」が本体 |
 | [`macos-health-check.md`](macos-health-check.md) | Mac の健康診断の項目 (`bin/mac-healthcheck` と skill `mac-healthcheck` が実装済み。glogx のヘルス画面は開くキーが未定で**未実装**) | 画面の前段の情報源。項目・取得コマンド・判定と、コマンドごとの stdout / stderr / rc の実測 (macOS 27.0)。壊れていないかに加えて、推奨の設定 (CIS 由来のログイン・共有、Homebrew・Brewfile・CLT などの開発環境) になっているかも。点数を付ける方針 (健康と設定で分ける・判定不能は数えない) と `D` の doctor との境界も |
@@ -77,8 +77,8 @@ glogx の画面のうち、**複数 repo をこの規約に寄せる** / **書�
 |---|---|---|
 | [`nvim-plugins.md`](nvim-plugins.md) | 2026-08 | プラグイン単位の棚卸し。カテゴリごとのデファクト候補と乗り換え可否 |
 | [`nvim-trends-2026-08.md`](nvim-trends-2026-08.md) | 2026-08 | Neovim 生態系の流れ (0.12 / vim.pack / treesitter main / ACP) と、この設定の立ち位置 |
-| [`pro-con-vs-parallel-sessions-2026-09-26.md`](pro-con-vs-parallel-sessions-2026-09-26.md) | 2026-09-26 | pro-con 経由で作業させるか、Claude を何本も立ち上げてチャットで指示するかのトレードオフ (2 日の dogfooding の実測つき) |
-| [`pro-con-vs-chat-cli-2026-09-27.md`](pro-con-vs-chat-cli-2026-09-27.md) | 2026-09-27 | pro-con は便利か。普通の Claude Code CLI のチャットと比べた Claude の観点 (チャット側の調査と pro-con のカード 10 枚を並べた 1 日の実例つき) |
+| [`pro-con-vs-parallel-sessions-2026-09-26.md`](pro-con-vs-parallel-sessions-2026-09-26.md) | 2026-09-26 | (pro-con は 2026-12-29 に repo から消した) pro-con 経由で作業させるか、Claude を何本も立ち上げてチャットで指示するかのトレードオフ (2 日の dogfooding の実測つき) |
+| [`pro-con-vs-chat-cli-2026-09-27.md`](pro-con-vs-chat-cli-2026-09-27.md) | 2026-09-27 | (pro-con は 2026-12-29 に repo から消した) pro-con は便利か。普通の Claude Code CLI のチャットと比べた Claude の観点 (チャット側の調査と pro-con のカード 10 枚を並べた 1 日の実例つき) |
 | [`feedback-nvim-tmux-2026-07-29.md`](feedback-nvim-tmux-2026-07-29.md) | 2026-07-29 | nvim 約 2,000 行 + tmux 約 2,600 行の全読レビュー (実測つき) |
 
 ## アイデア (未着手)

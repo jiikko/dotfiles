@@ -10,7 +10,6 @@
 | プロジェクト | 何か |
 |---|---|
 | [`glogx`](glogx/README.md) | git log の TUI (tmux の `C-g` の popup)。stage / push・CI・issues viewer・ratelimit・doctor の画面 |
-| [`pro-con`](pro-con/README.md) | PM と PG を分けて Claude Code を並列に回すカンバンの TUI |
 | [`schedkeys`](schedkeys/README.md) | 「いつ・何を pane へ打つか」を決める予約入力の popup の UI |
 | [`ratelimit`](ratelimit/README.md) | Claude / codex の利用枠 (5h / weekly) を取って整形する module と `bin/ratelimit` |
 | [`doctor`](doctor/README.md) | 消してよさそうなもの・壊れて残っている常駐を見つけるライブラリと `diskdoctor` / `svcdoctor`、Mac 全体の健康診断 `mac-healthcheck`・アプリと formula の片付け `mac-uninstall` (それぞれ同名の skill の本体) |

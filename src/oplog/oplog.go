@@ -1,4 +1,4 @@
-// Package oplog は、画面を占有する道具 (glogx・treefiler・pro-con・mac-lan-manager) の運用のログを ~/Library/Logs/<道具>.log へ書く。
+// Package oplog は、画面を占有する道具 (glogx・treefiler・mac-lan-manager) の運用のログを ~/Library/Logs/<道具>.log へ書く。
 //
 // 画面を描いている間は stdout / stderr へ出せない (表示が崩れる) ので、想定外の失敗はここへ残す。
 // 書けなくても道具の操作は止めず、知らせもしない (ログは調べるための写しで、失敗を知らせると操作のたびに知らせが出る)。

@@ -1,5 +1,5 @@
-// Package highlight は diff とコードの行へシンタックスハイライト (chroma) を付ける。glogx の diff の板と、
-// pro-con の詳細の差分の板、markdown のフェンスコード (github.com/jiikko/dotfiles/src/tuikit/markdown) が同じ色付けを使う
+// Package highlight は diff とコードの行へシンタックスハイライト (chroma) を付ける。glogx の diff の板・
+// treefiler のタイル・markdown のフェンスコード (github.com/jiikko/dotfiles/src/tuikit/markdown) が同じ色付けを使う
 // (glogx の highlight.go から移した)。
 //
 // 方式: git は --color=never で受け、diff の構造色 (メタ行/hunk/追加/削除の記号) は

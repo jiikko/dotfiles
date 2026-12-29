@@ -51,7 +51,7 @@ EXTERNAL_REPO_NAMES = ("obaket", "vlc-multi-video-player", "VLCMultiVideoPlayer"
 # 名前と参照のあいだを句読点・リンクの閉じで切る。切らないと「SnapTrim、`bin/x`」「[obaket の手順](docs/x.md)」の dotfiles のパスまで隠れる
 CONTEXT_GAP = r"[^\n。、,.\]]{0,12}$"
 EXTERNAL_REPO = re.compile(r"(" + "|".join(EXTERNAL_REPO_NAMES) + r")" + CONTEXT_GAP)
-# dotfiles の中にも同じ名前の dir がある (src/pro-con)。パスの判定に使うと、その dir の古いパスを隠す
+# dotfiles の中にも同じ名前の dir があった (src/pro-con。2026-12-29 に消した)。パスの判定に使うと、その dir の古いパスを隠す
 IN_REPO_NAMES = ("pro-con",)
 EXTERNAL_PATH_CONTEXT = re.compile(r"(" + "|".join(n for n in EXTERNAL_REPO_NAMES if n not in IN_REPO_NAMES) + r")" + CONTEXT_GAP)
 # この repo を名指すパスは、直前の文脈に関わらず dotfiles のもの

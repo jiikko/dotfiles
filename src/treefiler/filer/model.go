@@ -1046,7 +1046,7 @@ func init() {
 	do := func(f func(m *Model)) func(m *Model) Result { return func(m *Model) Result { f(m); return None } }
 	bind(func(*Model) Result { return Quit }, "q", "esc")
 	bind(do((*Model).descend), "l", "right", "ctrl+f", "enter")
-	// ctrl+b を ← の別名にするのは glogx-ui-guide §2 の例外 (pro-con のボードと同じ「← が左の列へ動くだけ」の画面)
+	// ctrl+b を ← の別名にするのは glogx-ui-guide §2 の例外 (「← が左へ動くだけ」の画面)
 	// root では root を 1 段上げるだけで、カーソルは元の root に残す (- を押さずに ← で上へ辿れる)。treebeard (spec §6.1) は上げた後に
 	// 新しい root へカーソルを移すが、写さない: 木が左へ広がるだけで選んでいた項目から外れ、壊れたように見える (ユーザー回答 2026-10-22)
 	bind(do(func(m *Model) {

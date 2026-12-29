@@ -79,7 +79,6 @@ make test        # only what the working-tree diff touches (scripts/test_scope.p
 make test-full   # everything, regardless of the diff
 make test-self # self-tests of the lint/test/CI machinery in tests/selftest (not part of make test; CI runs them every push)
 make test-bats   # bats tests (skips if bats is not installed)
-make test-pro-con-slow # pro-con e2e that take a minute or more (not part of make test; CI runs them in src_pro-con.yml)
 make test-unit PATHS="a b"     # only the tests that name the given files + the whole Go module of a changed file (records per-file results for bin/land; DRY_RUN=1 lists them)
 make test-changed PATHS="a b"  # the broader selection (whole test dirs, enumerating tests, dependent modules) for the given paths (DRY_RUN=1 lists them)
 make test-dir DIR=tests/<dir>  # run one tests/ directory
@@ -95,4 +94,4 @@ tests/zshrc/test_zshrc.sh  # existing zsh tests (also run via make test)
 - [動画のシェル関数](docs/tools/video-functions.md) — `repair` / `repair-mp4-editlist` / `av1ify` (`av1c`) / `concat`
 - [macOS 連携](docs/tools/macos.md) — Karabiner-Elements / `kernel-alloc-watch` / Finder Quick Actions
 - [serial-run を他のプロジェクトに組み込む](docs/tools/serial-run.md) — 重いコマンドを 1 本ずつ流す待ち列
-- Go で書いた自作ツール (glogx・pro-con など) — [`src/README.md`](src/README.md) から各プロジェクトの README へ
+- Go で書いた自作ツール (glogx・treefiler など) — [`src/README.md`](src/README.md) から各プロジェクトの README へ

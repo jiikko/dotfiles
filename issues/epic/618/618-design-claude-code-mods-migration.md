@@ -85,6 +85,7 @@ settings の hook は失敗すれば stderr に出る。**移したものは、�
       reference.md によれば `CLAUDE_CODE_PLUGIN_DIRS` は、`~/.claude/settings.json` (= `_claude/settings.json` への link) の `env` に加えて**プロセスの環境**からも読まれる。
       dispatcher は PG を `os.Environ()` (tmux の変数だけ外す) で起こしていたので、Claude のペインの中から pro-con を起動すると、
       その経路の PG にだけ mod が載りえた。→ 619 で外すと決め、`roleEnv` (dispatcher が claude を起こす 3 箇所) にした
+      → 2026-12-29 に pro-con を repo から消したので、この経路はもう無い
 - [x] **subagent / fork**。`prompt.compose` で足した節が subagent のシステムプロンプトにも入るかは未確認 (今の SessionStart の注入は subagent に届かない)
       → このマシンでは `prompt.compose` 自体が mod に届かないので、問いが消えた (620)
 - [ ] **二重に働かないこと**。移行の途中で、mod と settings の hook が同じ注入・同じ表示をしないようにする (1 本ずつ切り替える)

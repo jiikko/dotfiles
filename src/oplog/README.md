@@ -1,6 +1,6 @@
 # oplog
 
-画面を占有する道具 (glogx・treefiler・pro-con・mac-lan-manager) の運用のログを `~/Library/Logs/<道具>.log` へ書く共有 module。
+画面を占有する道具 (glogx・treefiler・mac-lan-manager) の運用のログを `~/Library/Logs/<道具>.log` へ書く共有 module。
 画面を描いている間は stdout / stderr へ出せないので、握り潰した失敗はここへ残す (`_claude/rules/warn-log-on-unexpected-behavior.md`)。
 
 読むとき: `tail ~/Library/Logs/glogx.log`。1 行は `時刻 warn <処理>: "理由" id="識別子"`。

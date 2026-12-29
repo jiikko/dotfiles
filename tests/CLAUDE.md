@@ -242,7 +242,7 @@ platform の差が消えた今も残るのが **「手元には在るが git に
   テストごとに空の dir へ替えて 1 本ずつ回し、残ったものを見る。手元の置き場のままだと、前からある本人のファイルや本番の tmux サーバに隠れて、書いても見えない。
   回す一覧には、直列の組 (Makefile の `SERIAL_TEST_DIRS`) も入れる
 - `TestMain` が一時 dir を作って defer で消す package では、自分のバイナリを子として起こす役 (`os.Args[0] -test.run=…`) も `TestMain` を通る。
-  役が `os.Exit`・`syscall.Exec`・kill で抜けると片付けは走らないので、役の印があれば dir を作らずに `m.Run` へ進む (例: `src/pro-con/dispatcher/isolate_test.go`)
+  役が `os.Exit`・`syscall.Exec`・kill で抜けると片付けは走らないので、役の印があれば dir を作らずに `m.Run` へ進む (例: `src/treefiler/filer/main_test.go`)
 
 ## 新しいテストを書いたら
 

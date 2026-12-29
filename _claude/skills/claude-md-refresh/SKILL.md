@@ -117,7 +117,7 @@ git ls-files -- "${@:-.}" | grep -E '(^|/)(CLAUDE|README)\.md$' \
 |---|---|---|
 | src/glogx | 直した | README: 廃止した --foo flag の記述を削除 / CLAUDE.md: rename 後の symbol 名に追従 |
 | src/doctor | 乖離なし | |
-| src/pro-con | 確かめられなかった | CLAUDE.md の「X は Y に依存」— 依存先が見つからず、削除か rename か判断できない |
+| src/treefiler | 確かめられなかった | CLAUDE.md の「X は Y に依存」— 依存先が見つからず、削除か rename か判断できない |
 ```
 
 - 件数を数えてから書く (「N 件直した」は `git diff --stat` で数える)

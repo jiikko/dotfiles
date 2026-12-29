@@ -12,8 +12,7 @@ import (
 )
 
 // Exec の取り戻しの判断 (持っていた前面だけを取り戻し、結果を Was / Err に入れる) を、前面の確かめと取り戻しを
-// 差し替えて見る (pty は要らない)。pro-con の ui/terminal_test.go も同じことを termExec 越しに見ているが、
-// tuikit だけを変えたときにも tuikit のテストで止める。
+// 差し替えて見る (pty は要らない)。
 func TestExecReclaimsOnlyWhatItHeld(t *testing.T) {
 	stolen := errors.New("stolen")
 	for _, held := range []bool{true, false} {

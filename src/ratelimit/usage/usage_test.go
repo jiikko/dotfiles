@@ -521,7 +521,7 @@ func TestParseStreamFailsWhenSessionIsUnreadable(t *testing.T) {
 	}
 }
 
-// 7d (scope の無い weekly_all) が読めないときは 7d を落として 5h を返す (pro-con は 7d を Missing として見せ、5h で絞る)。
+// 7d (scope の無い weekly_all) が読めないときは 7d を落として 5h を返す。
 func TestParseStreamDropsUnreadableWeeklyAll(t *testing.T) {
 	for _, c := range []struct{ name, limits string }{
 		{"使用率が無い", `{"kind":"weekly_all","percent":null,"resets_at":"2026-12-17T23:00:00+00:00","scope":null}`},
@@ -847,7 +847,7 @@ func TestParseStreamFailsWhenSessionIsAbsentAndRowIsUnreadable(t *testing.T) {
 	}
 }
 
-// 構造にも文にも 5h が無ければ、5h の無い snapshot を返す (誤りにすると pro-con が 7d まで失う)。
+// 構造にも文にも 5h が無ければ、5h の無い snapshot を返す (誤りにすると 7d まで失う)。
 func TestParseStreamReturnsWithoutSessionWhenNowhere(t *testing.T) {
 	now := time.Date(2026, 12, 12, 7, 35, 0, 0, time.Local)
 	snap, err := ParseStream(streamOf(limAll, "Current week (all models): 23% used · resets Dec 16 at 6pm (Asia/Tokyo)"), now)

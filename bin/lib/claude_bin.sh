@@ -10,7 +10,7 @@
 # なぜ `command -v claude` で済ませないか:
 #   版管理 (nodenv 等) の shim は、どれかの版に claude が入っているだけで PATH の先頭に現れる。
 #   今の版に無ければ shim は実行時に rc=127 で終わるが、`command -v` も `-x` もそれを「在る」と判定する。
-#   shim を `nodenv which claude` で辿る方法 (src/pro-con/dispatcher/claude.go) も、今の版に無ければ失敗して
+#   shim を `nodenv which claude` で辿る方法も、今の版に無ければ失敗して
 #   後ろの本物に落ちないので使えない。実際に起動して確かめるのが唯一の判定になる。
 #
 # --version には時間の上限を付ける (10 秒。環境変数 CLAUDE_BIN_VERSION_TIMEOUT で変えられる)。終わらない候補が

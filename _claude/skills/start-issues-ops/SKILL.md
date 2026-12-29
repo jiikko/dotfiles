@@ -43,7 +43,7 @@ hook が注入する。README には写さない。
        glogx の issues viewer (`i` キー) もその repo の `issues/` を読む
      - 新規採番の出力は最低 4 桁（`0001`・`0694`・`1846`、`10000` 以上はそのまま）。repo 独自の採番を案内する場合も出力を確認する。既存のファイル名・番号・参照は移行しない
      - **dotfiles にしか無いもの** (消すか、その repo の同等物に置き換える): `tests/issues/` の検査、`githooks/pre-push`、
-       pro-con 用の `issue_number_drafts.sh`、`audit-log`、経緯の節
+       番号の無い仮の名前に番号を付ける `issue_number_drafts.sh`、`audit-log`、経緯の節
    - 次のセッションから適用される hook: 規約の注入 (`issue-rules-inject.sh`。本体・claim・反証レビュー・検証レポートの移し方)、
      `human` の期限 (`human-tasks-due.sh`)、未決着の `retro` (`retro-open.sh`)、本文の更新漏れ (`issue-progress-check.sh`)、
      claim を使うなら未 push の claim (`next-claim-push.sh` / `next-claim-unshared.sh`)

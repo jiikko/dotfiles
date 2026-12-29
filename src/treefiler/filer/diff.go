@@ -118,7 +118,7 @@ func startDiff(path string) *diffJob {
 	go func() {
 		defer cancel()
 		lines := fetchDiff(ctx, path)
-		// 色付けもここで済ませる (glogx の gitdata・pro-con の diffview と同じ)。🚨 描画 (tileview.go の view) へ戻さない: highlight.Diff は
+		// 色付けもここで済ませる (glogx の gitdata と同じ)。🚨 描画 (tileview.go の view) へ戻さない: highlight.Diff は
 		// 行ごとに chroma の lexer を回すので diff の行数に比例し、約 400 行の diff で 1 フレームが 21ms 止まった (tools/tfprobe の live-tile-diff)。
 		// 見える行だけ遅らせて付ける形 (本体のタイルの styledLine) にしない: diff は行をまたぐ状態 (どのファイルの lexer か) を持つ
 		styled := lines

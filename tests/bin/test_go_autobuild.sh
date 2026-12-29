@@ -1233,7 +1233,7 @@ got="$(zsh -c 'source "$1"; _go_autobuild_embed_files "$2"; print -rn -- "$#repl
 [[ "$got" == "0 1" ]] || fail "embed: 無いパスの pattern を 0 件として知らせない (got: 件数 未解決 = $got)"
 ok "embed: グロブの文字の無い pattern が無いパスなら、0 件として知らせる"
 
-# 入れ替えの経路 (pro-con の ctrl+r・dispatcher) も同じ判定を通る
+# 走行中の道具から呼ぶ経路 (glogx) も同じ判定を通る
 freeze "$ROOT"
 bump "$T/assets/b.md"
 FAKE_GO_EMBEDS="$ROOT/embeds" FAKE_GO_MARK=spawned spawn_if_stale "$ROOT" || fail "embed: md だけの変更で go_autobuild_spawn_if_stale が起動しない"
@@ -1241,7 +1241,7 @@ wait_for "embed: 起動したビルドの成果物が設置されない" binary_
 wait_for "embed: builder が lock を解放しない" builder_done "$ROOT"
 ok "embed したファイルだけの変更で go_autobuild_spawn_if_stale も再ビルドする"
 
-# 展開して 0 件 = こちらの展開の誤り。黙らずに起動のたびに知らせる。作り直し続けにはしない (backoff と pro-con の入れ替えを回し続ける)
+# 展開して 0 件 = こちらの展開の誤り。黙らずに起動のたびに知らせる。作り直し続けにはしない (backoff が効かなくなる)
 printf '%s\t%s\n' "$T" 'nomatch/*.md' > "$ROOT/embeds"
 bump "$T/main.go"
 embed_run u1 >/dev/null

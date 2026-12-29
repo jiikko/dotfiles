@@ -4,16 +4,4 @@
 1	233f8893723a0730	src/mac-lan-manager/lanmgr/style.go
 1	58feb1cb2517a868	src/mac-lan-manager/main.go
 1	3ab3c85468014079	src/mac-lan-manager/setup/staticip.go
-1	49c1ffb067d00ca2	src/pro-con/attachcmd_test.go
-1	584664d80975a1a8	src/pro-con/backend/inspect.go
-1	434d9351519e4efa	src/pro-con/card/card.go
-2	6471543626243d18	src/pro-con/config/config.go
-1	6a4afbe3237da354	src/pro-con/dispatcher/claude.go
-2	4eede2331e128307	src/pro-con/dispatcher/dispatcher.go
-3	330f4c8d4f969956	src/pro-con/dispatcher/review.go
-1	71f3f36318151347	src/pro-con/dispatchercmd.go
-1	2adea0742e3bd4cd	src/pro-con/store/dispatcher_state.go
-3	2fa1e6400941a6db	src/pro-con/store/settings.go
-1	497d44fd0a58996b	src/pro-con/ui/settings_test.go
-2	2cf433c12b5f8512	src/pro-con/ui/settings.go
 1	269679fb05473140	tests/claude/test_issue_progress_check.sh

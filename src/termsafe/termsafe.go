@@ -59,7 +59,7 @@ func PlainLines(ss []string) []string {
 }
 
 // ClipRunes は s を n rune までにし、切ったときだけ末尾に … を足す (ログ・記録・案内に入れる文の長さの上限。表示幅で切るなら
-// tuikit の termwidth)。pro-con と ratelimit が同じ 4 行を 5 か所に持っていた。
+// tuikit の termwidth)。
 func ClipRunes(s string, n int) string {
 	if r := []rune(s); len(r) > n {
 		return string(r[:n]) + "…"

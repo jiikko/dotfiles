@@ -19,7 +19,7 @@ cd "$(dirname "$0")/.." || exit 1
 #   .git       : メタデータ
 #   vendor     : 取り込んだ第三者のコード (こちらの規約を当てる対象ではない)
 #   node_modules / tmp : 生成物・作業領域 (tmp は ~/.gitignore_global で ignore)
-#   .claude/worktrees  : pro-con が作る worktree (.gitignore)。中身は別の checkout の写しで、他のセッションの
+#   .claude/worktrees  : セッションごとの worktree (.gitignore)。中身は別の checkout の写しで、他のセッションの
 #                        作業途中を含む。CI の checkout には無いので、手元だけ数が膨らむ
 # 🚨 `-not -path` にしない (prune で除く)。結果からは消えても find は中を歩き、Makefile が起動のたびに呼ぶので、
 #    作業ファイルの溜まった tmp/ があると、どの target も始まるまで待つ

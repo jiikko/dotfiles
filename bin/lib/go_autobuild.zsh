@@ -358,7 +358,7 @@ _go_autobuild_fingerprint() {  # $1=src_dir (入力集合は _go_autobuild_input
   # embed の記録も入力 (中身が変われば pattern が変わった)。無ければ無いことを入力にする (_go_autobuild_inputs の doc)
   if [[ -s "${1:A}/.autobuild.embeds" ]]; then files+=("${1:A}/.autobuild.embeds"); else out+="embeds: none"$'\n'; fi
   if (( $#_go_autobuild_embed_unresolved )); then
-    # 起動のたびに知らせる。作り直し続けにはしない (毎回違う値を入れると backoff も効かず、pro-con の入れ替えが毎周「新版あり」になる)
+    # 起動のたびに知らせる。作り直し続けにはしない (毎回違う値を入れると backoff も効かない)
     print -u2 -- "go_autobuild: //go:embed の pattern を展開できない (そのファイルの変更では再ビルドしない): ${(j:, :)_go_autobuild_embed_unresolved}"
     out+="embeds: unresolved ${(j: :)_go_autobuild_embed_unresolved}"$'\n'
   fi

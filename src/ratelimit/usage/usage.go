@@ -214,8 +214,7 @@ type limitsRead struct {
 // 値の欠け (使用率が null・負・時刻が読めない・使用率があるのにリセット時刻が null) は文で補わない:
 // 文は同じ値から作られるので、値の欠けた枠は文にも出ない。形が読めない (型が違う・鍵が無い) 枠だけは文に値が出うるので、reread に載せる。
 //   - 5h (session) の値が欠ける・2 つあるときは err。-check は 5h だけで判定するので、在るのに読めない 5h を成功にしない
-//   - 7d (weekly_all) の値が欠ける・2 つあるときは、その枠を落とす。pro-con の usageOf は欠けた枠を Missing として画面に出し、
-//     読める側で絞る (誤りにすると、5h まで失って 30 分後から絞らずに起動する)
+//   - 7d (weekly_all) の値が欠ける・2 つあるときは、その枠を落とす (誤りにすると、読めた 5h まで失う)
 //
 // 要素は 1 つずつ decode する (判定に使わない枠の形が変わっただけで、構造全体を捨てさせない)。scope の付いた session・weekly_all は
 // 判定の枠に数えない。モデル別の週の枠 (weekly_scoped) は、読めない行・名前の無い行 (scope は model の代わりに surface を持ちうる)・
@@ -310,7 +309,7 @@ func windowsFromLimits(limits []json.RawMessage) (limitsRead, error) {
 
 // ParseStream は `claude -p /usage --output-format stream-json --verbose` の出力を Snapshot にする。
 // サーバから枠を受け取れなかった (usage_report.rate_limits が null で、枠の行が無い) ときは errNoLimits を包んで返す。
-// `claude -p /usage` を自分の引数で起こす呼び出し元 (pro-con の dispatcher) も、これと FetchShared を使う。
+// `claude -p /usage` を自分の引数で起こす呼び出し元も、これと FetchShared を使う。
 func ParseStream(out []byte, now time.Time) (*Snapshot, error) {
 	res, err := parseStream(out)
 	if err != nil {
@@ -519,9 +518,8 @@ func positivePct(s string) bool {
 // Parse は `/usage` の result 文字列から利用枠を抽出する。now はリセット時刻の年補完に使う
 // (`/usage` は年を出力しないため)。1 枠も取れなければエラー。
 // 5h・7d の行 (`Current session`・`Current week (all models)`) が読めなければエラーにする: 読める枠だけを返すと、
-// 5h が欠けた snapshot が成功として共有のキャッシュに載り、読み手 (-check・pro-con) は欠けたことを知らずに判定不能や「枠が無い」になる。
-// モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。使用率 0 で resets の無い 5h・7d の行 (消費が始まっていない枠) も読み飛ばす
-// (pro-con の usageOf はその枠を 0% として扱う)。
+// 5h が欠けた snapshot が成功として共有のキャッシュに載り、読み手 (-check など) は欠けたことを知らずに判定不能や「枠が無い」になる。
+// モデル別の枠・超過枠の行は、読めなければ読み飛ばす (判定に使わない)。使用率 0 で resets の無い 5h・7d の行 (消費が始まっていない枠) も読み飛ばす。
 func Parse(result string, now time.Time) (*Snapshot, error) {
 	rows := parseRows(result, now)
 	if len(rows.unread) > 0 {

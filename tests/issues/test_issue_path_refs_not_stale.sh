@@ -57,7 +57,7 @@ scan_tree() {
     printf 'VIOL\t%s\t%s\t%s\n' "$loc" "$written" "$actual"
   done < <(
     cd "$root" &&
-    # worktrees は .claude/worktrees (pro-con の worktree。別の checkout の写し) を外すため。
+    # worktrees は .claude/worktrees (セッションごとの worktree。別の checkout の写し) を外すため。
     # --exclude-dir は名前でしか外せない (追跡している worktrees という名前のディレクトリは無い)
     grep -rnI 'issues/' . \
       --exclude-dir=issues --exclude-dir=.git --exclude-dir=tmp --exclude-dir=node_modules --exclude-dir=worktrees \

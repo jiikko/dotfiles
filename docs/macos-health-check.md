@@ -85,8 +85,8 @@ SSD の状態のように、何気なく開いた画面で毎回調べるので�
 
 クラッシュの件数を異常に数えない方がよいもの (2026-09-27 に実物を見て、どれも無害だった):
 
-- **`bash-*.ips` が大量**: dotfiles の Go のテストが `sh -c 'kill -SEGV $$'` を実行するたびに 1 件出る
-  (`src/pro-con/dispatcher/execrunner_test.go` の `TestRunCommandKeepsMeaningAndExitCode`。1 回走らせて 1 件増えるのを確認)。
+- **`bash-*.ips` が大量**: `sh -c 'kill -SEGV $$'` を実行するテストがあると、走らせるたびに 1 件出る
+  (dotfiles では pro-con のテストが出していた。1 回走らせて 1 件増えるのを確認。pro-con は 2026-12-29 に消した)。
   macOS の `/bin/sh` の実体は `/bin/bash` なので名前が bash になる。形は「寿命 3ms・親は終了済み・`main` から直接 `__kill`」
 - **`ExcUserFault_<アプリ>-*.ips`**: 動いているアプリを Homebrew の cask が上書きしたとき (`EXC_GUARD`・落ちない記録)。
   アプリを再起動すれば止まる。Chrome はこの状態で新しいタブが開けなくなる (補助プロセスの古いバージョンのファイルが消えるため)

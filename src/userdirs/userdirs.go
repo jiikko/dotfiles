@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 )
 
-// ConfigBase は設定の置き場の根 ($XDG_CONFIG_HOME、未設定なら <home>/.config)。home を外から渡す道具 (pro-con) のため。
+// ConfigBase は設定の置き場の根 ($XDG_CONFIG_HOME、未設定なら <home>/.config)。home を外から渡す道具のため。
 // 🚨 相対パスの XDG_CONFIG_HOME は無視する (XDG の仕様どおり)。受け付けると起動した cwd の下へ設定を移してしまい、cwd を変えて
 // 起動すると設定が消えたように見える。
 func ConfigBase(home string) string { return xdgBase("XDG_CONFIG_HOME", home, ".config") }

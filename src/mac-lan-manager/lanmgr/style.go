@@ -109,7 +109,7 @@ func card(content string, width int, surf string, edge ...color.Color) string {
 	return strings.Join(append(out, bot.String()), "\n")
 }
 
-// shadow はタイルに右と下の落ち影を付ける (幅と高さが 1 ずつ増える)。形は glogx・pro-con の板と同じ tuikit の影にそろえる
+// shadow はタイルに右と下の落ち影を付ける (幅と高さが 1 ずつ増える)。形は glogx の板と同じ tuikit の影にそろえる
 // (glogx の L 画面で、glogx の外枠の影の中に別の形の影が並ばないように)。色は地 (cBg) に合わせた cShadow。
 func shadow(block string) string {
 	return strings.Join(layout.DropShadow(strings.Split(block, "\n"), true, fgSGR(cShadow)), "\n")

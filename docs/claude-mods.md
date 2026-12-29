@@ -61,7 +61,7 @@ mod の側からは何も起きないように見える (2.1.287 で実測。iss
   mod を足しても settings は書き換えない (2.1.287 で実測。プロセスの環境で渡した場合。`~` も使える)
   - 子のうち `.claude-plugin/plugin.json` の無いディレクトリは読まれない (debug log に `no manifest in <dir>` が出るだけ)。
     子の 1 本の hooks module が壊れていても、他の子は読まれる
-  - settings の `env` からも読まれる (対話・`claude -p`。2.1.287 で実測)。`--setting-sources` から `user` を外した起動 (pro-con の役) では読まれない。
+  - settings の `env` からも読まれる (対話・`claude -p`。2.1.287 で実測)。`--setting-sources` から `user` を外した起動では読まれない (起こす環境に値があれば、外していても読まれる)。
     値はセッションの Bash の子へ継承される (`~` のまま) ので、Claude の中から起こした `claude -p` も mods を読む
 - 読まれるのは `~/dotfiles` の実体。hook と同じく、worktree で編集しても master へ push して `~/dotfiles` へ pull するまで反映されない
   (`.claude/rules/worktree-per-session.md`)。対話のセッションはフォルダを見張っていて、`hooks/` などを保存すると mod を読み直す
@@ -77,16 +77,10 @@ mod の側からは何も起きないように見える (2.1.287 で実測。iss
 |---|---|---|
 | 対話 (`claude`) | 読む | 読まない |
 | `claude -p` | 読む (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` は要らない) | 読まない |
-| `claude --bg` (pro-con の役と同じ引数) | 読む | 読まない |
+| `claude --bg` (`--setting-sources project,local` 付き) | 読む | 読まない |
 
 - `claude --bg` の session は daemon が先に起こした spare で、環境は基本的に daemon を起こしたプロセスのもの (例: `DOTFILES_MOD_CANARY_DIR`)。
   ただし `CLAUDE_CODE_PLUGIN_DIRS` だけは `claude --bg` を叩いた client の値に従う: daemon の環境にあっても client に無ければ mods は読まれず、session の Bash の環境にも残らない
-
-## pro-con の役 (PG・PM・取り込みの係・haiku・枠を読む `claude -p /usage`) には載せない
-
-役は `--setting-sources project,local` (枠を読む係は `""`) でユーザーの settings の hook と env を外して起動している (issue 431)。mods もそれに揃え、
-dispatcher が claude を起こす環境から `CLAUDE_CODE_PLUGIN_DIRS` を落とす (`src/pro-con/dispatcher/launcher.go` の `roleEnv`)。
-`--setting-sources` はプロセスの環境の値を落とさないので、dispatcher の環境にこの値があると、落とさない限りその起こし方のときだけ役に mods が載る。
 
 ## テスト
 
