@@ -40,9 +40,18 @@ cleanup() {
     printf '\n' >&2
   fi
   if declare -F stop_toasts >/dev/null; then stop_toasts; fi
+  stop_hung_server
   rm -rf "$TMP_DIR"
 }
 negate() { ! "$@"; }
+# 止めて固まらせた本物の tmux サーバ ((10b) の (b)) を、動かしてから終わらせる
+HUNG_PID=""
+stop_hung_server() {
+  [ -n "$HUNG_PID" ] || return 0
+  kill -CONT "$HUNG_PID" 2>/dev/null; kill -TERM "$HUNG_PID" 2>/dev/null
+  tt_wait_until negate kill -0 "$HUNG_PID" || printf '🚨 止めておいた tmux サーバ (pid %s) が終わらない\n' "$HUNG_PID" >&2
+  HUNG_PID=""
+}
 trap cleanup EXIT
 
 
@@ -395,7 +404,7 @@ n_clients="$(find "$BUSY_DIR" -name 'tt-server-busy-*.clients' | wc -l | tr -d '
 printf '✓ 古い組は .ps と .sample の両方を消す (残り .ps %s / .sample %s / .clients %s)\n' "$n_ps" "$n_sample" "$n_clients"
 
 # --- (10b) 固まりの最中に client の表 (.clients) を撮る ---------------------------
-# fake の tmux は list-clients にだけ応える。LC_MODE=ok は 2 回で client_written が増える表を返し、hang は返らず、
+# fake の tmux は list-clients にだけ応える。LC_MODE=ok は 2 回で client_written が増える表を返し、hang は止めた本物のサーバに問い合わせて返らず、
 # fail は rc=1 で落ちる。gate の問い合わせ (display-message) には default socket を返す。
 mkdir -p "$TMP_DIR/bin_lc"
 cat > "$TMP_DIR/bin_lc/tmux" <<'EOS2'
@@ -406,7 +415,7 @@ case " $* " in
 esac
 echo "$*" >> "$LC_ARGS"
 case "$LC_MODE" in
-  hang) exec sleep 60 ;;  # sleep-ok: stub: 固まったサーバに並んだ list-clients が返らない
+  hang) PATH="$LC_REAL_PATH" exec tmux -S "$LC_HUNG_SOCK" list-clients ;;
   fail) exit 1 ;;
 esac
 echo x >> "$LC_COUNT"
@@ -475,6 +484,12 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   printf '✓ busy を撮るとき、socket を名指しした list-clients の表を 2 回分、生のまま残す\n'
 
   # (b) 返らない list-clients は上限で切り、時間切れとして残す。待たないので死の看取りは止まらない
+  # 🚨 返らない client を sleep で演じない。本物の client は自分の stdout をサーバへ渡すので、答えをパイプで受ける実装は、client を止めても返らない
+  LC_HUNG_SOCK="$TMP_DIR/hung.sock"; LC_REAL_PATH="$PATH"; export LC_HUNG_SOCK LC_REAL_PATH
+  # sleep-ok: dummy: 止めるサーバのセッションの中身
+  env -u TMUX -u TMUX_PANE tmux -S "$LC_HUNG_SOCK" -f /dev/null new-session -d 'sleep 300' \
+    && HUNG_PID="$(env -u TMUX -u TMUX_PANE tmux -S "$LC_HUNG_SOCK" display -p '#{pid}')" && [ -n "$HUNG_PID" ] && kill -STOP "$HUNG_PID" \
+    || { printf '✗ 固まったサーバを用意できない\n'; exit 1; }
   reset_lc
   spawn_busy; BUSY="$REPLY_PID"
   lc_env hang & track_wd
@@ -489,6 +504,7 @@ if [ "$HAVE_RUNTIMEOUT" = 1 ]; then
   grep -qE '^# sample=1 epoch=[0-9]+ status=timeout$' "$cpath" && grep -qE '^# sample=2 epoch=[0-9]+ status=timeout$' "$cpath" \
     || { printf '✗ 上限切れが「時間切れ」として残っていない:\n'; cat "$cpath"; exit 1; }
   ! grep -q 'status=ok' "$cpath" || { printf '✗ 返らなかった回を ok に読んだ:\n'; cat "$cpath"; exit 1; }
+  stop_hung_server
   printf '✓ 返らない list-clients は上限で切って時間切れと残し、看取りを止めない\n'
 
   # (b2) 失敗する list-clients は失敗として残す (空の表を「client 0 本」と読ませない)

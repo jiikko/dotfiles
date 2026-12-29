@@ -238,6 +238,8 @@ start_busy_window() {
 # 🚨 背景で起こして待たない。list-clients もサーバに並ぶので、固まっている間は返らない (本番で 15 秒以上返らなかった)。
 #   上限 (30 秒) は、固まりが自然に解ける 20〜30 秒の終わり近くで返る回を拾い、返らない回は切る長さ。
 #   指定しないときの値では、2 回で最大 GAP + 2 * (上限 + KILL までの猶予 1 秒) = 約 65 秒で、cooldown (600 秒) より十分短い。
+# 🚨 答えを $(…) で直に受けない。tmux の client は自分の stdout をサーバへ渡すので、固まったサーバがパイプを握り、
+#   上限で client を止めても、固まりが解けるまで返らない。
 # 🚨 上限切れ・失敗は status=timeout / status=failed として行に残す。出力が空の回は status=ok rows=0 と区別される。
 # 🚨 行の最後の列 (server_pid) が見出しの pid と違う行は、撮っている間に同じ socket へ立った別のサーバのもの。
 # 🚨 撮る相手は引数の socket だけ (-S)。環境の TMUX と default socket に頼ると、watchdog が見ているのと別のサーバを撮りうる。
@@ -245,9 +247,14 @@ start_busy_window() {
 CLIENTS_COLUMNS='client_tty client_pid client_session window_index client_size window_size client_written client_discarded client_flags server_pid'
 CLIENTS_FORMAT=$'#{client_tty}\t#{client_pid}\t#{client_session}\t#{window_index}\t#{client_width}x#{client_height}\t#{window_width}x#{window_height}\t#{client_written}\t#{client_discarded}\t#{client_flags}\t#{pid}'
 clients_sample() {  # $1=書き先 $2=番号
-  local out rc=0 at status
+  local out raw rc=0 at status
   at="$(date +%s)"
-  out="$("$HEALTH_RUNTIMEOUT" -k 1 "$TT_BUSY_CLIENTS_TIMEOUT" tmux -S "$SOCKET_PATH" list-clients -F "$CLIENTS_FORMAT" 2>/dev/null)" || rc=$?
+  if raw="$(mktemp)"; then
+    "$HEALTH_RUNTIMEOUT" -k 1 "$TT_BUSY_CLIENTS_TIMEOUT" tmux -S "$SOCKET_PATH" list-clients -F "$CLIENTS_FORMAT" >"$raw" 2>/dev/null || rc=$?
+    out="$(cat "$raw")"; rm -f "$raw"
+  else
+    rc=no-tmpfile
+  fi
   case "$rc" in
     0) if [ -n "$out" ]; then status="ok rows=$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; else status="ok rows=0"; fi ;;
     124) status=timeout; out="" ;;
