@@ -24,6 +24,10 @@ func ConfigDir(app string) (string, error) { return xdgDir("XDG_CONFIG_HOME", ".
 // 相対パスの XDG_CACHE_HOME は ConfigBase と同じ理由で無視する。
 func CacheDir(app string) (string, error) { return xdgDir("XDG_CACHE_HOME", ".cache", app) }
 
+// StateDir は app の状態 (実行の履歴など、設定ではないが作り直せないもの) の置き場 ($XDG_STATE_HOME/<app>、未設定なら
+// ~/.local/state/<app>)。作りはしない。相対パスの XDG_STATE_HOME は ConfigBase と同じ理由で無視する。
+func StateDir(app string) (string, error) { return xdgDir("XDG_STATE_HOME", ".local/state", app) }
+
 func xdgBase(env, home, fallback string) string {
 	if base := os.Getenv(env); base != "" && filepath.IsAbs(base) {
 		return base

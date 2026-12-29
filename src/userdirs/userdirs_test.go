@@ -93,6 +93,20 @@ func TestCacheDir(t *testing.T) {
 	}
 }
 
+func TestStateDir(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", "/x/state")
+	if d, err := StateDir("tool"); err != nil || d != "/x/state/tool" {
+		t.Fatalf("XDG あり: %q %v", d, err)
+	}
+	t.Setenv("HOME", "/h")
+	for _, v := range []string{"", "rel"} { // 未設定と相対パスは ~/.local/state
+		t.Setenv("XDG_STATE_HOME", v)
+		if d, err := StateDir("tool"); err != nil || d != "/h/.local/state/tool" {
+			t.Fatalf("XDG_STATE_HOME=%q: %q %v", v, d, err)
+		}
+	}
+}
+
 func TestConfigBaseIgnoresRelativeXDG(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "rel")
 	if b := ConfigBase("/h"); b != "/h/.config" {
