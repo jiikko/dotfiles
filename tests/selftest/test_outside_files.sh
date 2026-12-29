@@ -96,6 +96,9 @@ fresh empty-private; mv "$F/private" "$F/moved"; mkdir "$F/private"; : > "$F/all
 echo new > "$F/private/leak"; after
 r=0; { [ "$RC" = 1 ] && says "増えた: /private/tmp/leak (4 B)"; } || r=1; check "検査の前に空だった置き場に増えたものも出す" "$r"
 
+fresh others; mv "$F/private" "$F/moved"; ln -s /usr/share "$F/private"; tool before "$F/list.json" # /usr/share の中は root のもの
+r=0; { [ "$RC" = 0 ] && says "/private/tmp: 0 個"; } || { r=1; cat "$WORK/out"; }; check "打った人と持ち主の違うものは数えない" "$r"
+
 fresh empty-home; mv "$F/home" "$F/moved"; mkdir "$F/home"; tool before "$F/list.json"
 r=0; { [ "$RC" = 2 ] && says "ホームの直下が空か、無い"; } || r=1; check "ホームの直下が空なら、HOME の取り違えとして止める" "$r"
 

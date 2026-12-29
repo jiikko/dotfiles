@@ -20,6 +20,7 @@ CI は、テスト・Go の検査・lint・計測の前後で毎回打つ (.gith
   macOS の常駐が書き続けるので、! の行に挙げたものしか出ない) /
   どの検査が書いたか (検査は並べて走るので、path しか出せない) / 前からある dir の、見ない深さへの書き込み (~/.npm の中など) /
   ~/Library のほかの dir への書き込み (macOS の常駐が書き続けるので、検査が書いたものと見分けられない) /
+  打った人と持ち主の違うもの (root の常駐が /private/tmp に作る dir など。検査が sudo で書いても出ない) /
   後の一覧を取った後に書かれたもの / 書いた後で消したもの。
   検査と関係の無いプロセスが同じ間に書いたものも出る
 
@@ -45,6 +46,7 @@ MAX_LINES = 200  # 名指しする行の上限。置き場と変わり方 (増�
 QUIET = ("~", "~/.cache", "~/.config", "~/.local", "~/Library/LaunchAgents", "/private/tmp")
 KINDS = {stat.S_IFREG: "file", stat.S_IFLNK: "link", stat.S_IFSOCK: "socket", stat.S_IFIFO: "fifo"}
 DIR = ["dir"]
+ME = os.getuid()
 
 
 class Fail(Exception):
@@ -90,6 +92,8 @@ def scan(root, depth, skip):
                         st = e.stat(follow_symlinks=False)
                     except FileNotFoundError:
                         continue  # 数えている間に消えた
+                    if st.st_uid != ME:
+                        continue
                     if stat.S_ISDIR(st.st_mode):
                         entries[child] = DIR
                         if depth is None or level < depth:

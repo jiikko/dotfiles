@@ -3,6 +3,7 @@
 # 検査と道具が、わざと残すもの
 ~/Library/Caches/go-build # Go のビルドのキャッシュ。テストが bin/ の Go の道具をビルドする
 ~/Library/Application Support/go/telemetry # go のコマンドが、打たれた回数を日ごとに数える
+~/go # go が module を置く dir。module の要る道具を、setup-go の無い job が最初にビルドするとできる
 ~/Library/Caches/dotfiles-go-tools # バージョンを固定した golangci-lint の実行ファイル (scripts/golangci_lint.sh)
 ~/Library/Caches/golangci-lint # golangci-lint の結果のキャッシュ
 ~/Library/Caches/goimports # golangci-lint が使う goimports の、module の索引
