@@ -1,0 +1,3 @@
+# 検査が git の外に書いてよいもの。scripts/outside_files.py が読む。1 行に 1 つ、`<パス> # <理由>` (書き方は scripts/outside_files.py --help)
+~/Library/Caches/go-build # Go のビルドのキャッシュ。テストが bin/ の Go の道具をビルドする
+~/.cache/dotfiles-test-fails # テストの失敗の記録 (scripts/test_fail_ledger.sh)。手元の検査だけが書く

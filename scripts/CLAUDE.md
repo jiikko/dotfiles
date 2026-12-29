@@ -114,6 +114,13 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - **CI が赤いとき、`make test` の選び方でも選ばない検査かどうかは `scripts/ci_scope_miss.py [<commit>]`** (`--run <id>` で run を名指し) が知らせる。
   「漏れ候補」と「混在」(範囲の一部の commit だけが選ぶ) のうち、ログを読んで選ばない commit の差が原因だったものだけ、規則か宣言を足す (flaky なら足さない)。区分の意味と rc は `--help`
 
+## 検査が git の外に書いたものを数える道具 (`outside_files.py`)
+
+- 検査の前後に打ち、`~/.cache`・`~/.config`・`~/.local`・`~/Library`・ホームの直下・一時領域で増えた・変わった・消えたものを名指しする。CI の Tests が毎回打つ。
+  いつ使う: 自分のテストや道具が、手元のキャッシュ・記録・設定へ書いていないかを見たいとき。使い方・rc・検出しない形は `--help`
+- 作業ツリーの中の変化は `tree_fingerprint.sh` (`make test` が前後で打つ) が見る。使い分けは、git の中か外か
+- 書いてよいものは `outside_files_allow.txt` に、1 行に 1 つ、理由を添えて書く
+
 ## Ruby のスクリプト (golangci_ruleguard_key.rb・nvim/ruby-refs-index/measure.rb ほか)
 
 - 日本語を含む入力を JSON.parse するスクリプトは、冒頭で `Encoding.default_external = Encoding::UTF_8` にする (golangci_config.rb は YAML を読むだけで、落ちないので付けていない)。LANG・LC_ALL が空のシェル

@@ -230,6 +230,14 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 
 - `tests/<area>/bench_*.sh` は `metric=<name> ms=<value>` 行を出し、同ディレクトリの `bench_budgets.ci` と `tests/check_bench_budgets.sh` で照合する (CI の bench.yml が tests/run_bench.sh で複数回実行 → min 集約)。`make test` の対象ではない。予算値の決め方は各 `bench_budgets.ci` のコメントが一次情報
 
+## 検査が git の外に残したもの
+
+- テストは、一時 dir か差し替えた HOME の中にだけ書く。手元のキャッシュ・設定・記録と一時領域に残したものは、`git status` にも `make test` の前後の指紋にも出ない。
+  CI の Tests は検査の前後で git の外の一覧を比べ、増えた・変わった・消えたファイルの path を「Report files the tests left outside the repo」の step に出す
+  (`scripts/outside_files.py`。見る置き場と検出しない形は `--help`)
+- 名指しされたら、書いているテストを直す。書いてよいもの (Go のビルドのキャッシュなど) だけを、理由を添えて `scripts/outside_files_allow.txt` に足す
+- 手元で 1 本のテストが書く所を見るときは、前後に打つ: `scripts/outside_files.py before <一覧のファイル>` → テスト → `scripts/outside_files.py after <一覧のファイル>`
+
 ## 新しいテストを書いたら
 
 - 壊す変更を 1 つ当てて red を見るまで commit しない (`~/.claude/rules/mutation-verify-new-tests.md`)。変異は使い捨て worktree で当てる (共有 tree では並行セッションの変異と混ざる)
