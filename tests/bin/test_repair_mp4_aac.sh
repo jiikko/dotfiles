@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # bin/repair-mp4-aac: 合成した MP4 の AAC パケットをゼロで潰して、診断と修復の結果を固定する。
+# test-scope: reads bin/lib/repair_mp4.py
 set -euo pipefail
 unset CDPATH
 

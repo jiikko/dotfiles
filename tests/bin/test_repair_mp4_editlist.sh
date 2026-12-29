@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # bin/repair-mp4-editlist: 合成した MP4 の edit list を差し替えて、診断と修復の結果を固定する。
+# test-scope: reads bin/lib/repair_mp4.py
 set -euo pipefail
 unset CDPATH
 
