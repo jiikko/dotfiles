@@ -14,7 +14,8 @@ tt__ask_init() { # tt__ask_init <リポジトリルート>
   . "$1/bin/lib/runtimeout.sh" && runtimeout_resolve "$1"
 }
 
-# tt__within は上限までコマンドを走らせる。戻り値はコマンドのもの / 124 = 時間切れ / 2 = 走らせていない (runtimeout か一時ファイルを用意できない)
+# tt__within は上限までコマンドを走らせる。戻り値はコマンドのもの / 124 = 時間切れ / 2 = 走らせていない (runtimeout か一時ファイルを用意できない) /
+# 125〜127 = runtimeout が起こせない (秒数の誤り・コマンドが無い)。tmux の client 自身は 0 か 1 を返すので、それ以外を「サーバが居ない」と読まない
 tt__within() { # tt__within <コマンド...>
   local secs="${TT_TMUX_REPLY_SECS:-15}"
   if [ "$secs" = 0 ]; then "$@"; return; fi
