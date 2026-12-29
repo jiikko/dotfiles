@@ -9,6 +9,11 @@
 > 共有の module の公開の関数のうち、これらのテストだけが名指ししていたものは 0 件 (2026-12-29 に、呼び出しの字面で数えた)。
 > 失ったのは、共有の module を本物の画面と dispatcher の中で動かして見る経路 (lockman・process_supervisor・tuikit)。それぞれの単体のテストは残っている (lockman 139 本・process_supervisor 12 本)。
 > 使う側が無くなったので、process_supervisor をまた使うときは、使う側のテストで組み合わせを見る
+>
+> 消した commit は codex に反証させた (2026-12-30。直した 99 ファイルの差分と、消した物に頼っていた所)。壊れた所・弱くなった検査・一緒に外れた守りは見つからなかった。
+> 指摘は説明の残りの 2 件で、どちらも今は直さない。
+> - pending の 7 本 (437・439・440・495・525・546・576) の冒頭が `src/pro-con/README.md` を名指ししている: リンクではなくパスの表記。閉じるかが決まったときに一緒に直す
+> - `src/tuikit/toast/toast_test.go` の見本の文に pro-con が出てくる: 長い文の折り返しを見る入力で、読む人への案内ではない
 
 > 2026-09-27、ユーザーの判断で pro-con に関わる epic をこの epic にまとめた: epic 441 (viewer。親 [441](done/441-design-pro-con-viewer.md)) と
 > epic 523 (asm 対応。親 [523](done/523-design-asm-fast-paths.md)) の issue をこのディレクトリへ移した。441 と 523 はこの epic の子の issue として残す。
