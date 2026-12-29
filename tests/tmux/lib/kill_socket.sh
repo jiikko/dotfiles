@@ -49,35 +49,14 @@
 # 🚨 **lsof が無い環境では生死を確認できない**ので、その場合は**何も消さず** rc=1 を返す
 # (fail-closed)。この repo は macOS 専用で `/usr/sbin/lsof` は常在するため実害は無い。
 
-# tt__run_bounded は <コマンド> を最大 <秒> だけ走らせ、最初の 1 行を <出力変数> へ返す。
-# 戻り値: 0 = コマンドが自分で終了した / 2 = **時間切れ** (無応答)。
-# 🚨 **呼び出し側は必ず `|| ...` で受ける**。`set -e` の呼び出し元 (trap から呼ぶテストがある) では、
-# 受けそこねた 1 箇所でシェルが即死し、**昇格も stderr の案内も丸ごと飛ぶ** (2 周目 P1-A の実測)。
-# 時間切れのときは待ち続けている子を KILL する (EOF と時間切れを rc で見分けてから撃つ。
-# 既に終了した pid を撃つと、pid 再利用で無関係なプロセスに当たりうる)。
-# process substitution の中は `exec` で置き換える。bash は単純コマンドなら暗黙に exec するので
-# 今の呼び出しでは差が出ない (実測: `exec` を外す変異は全ケース緑 = 等価変異) が、複合コマンドを
-# 渡す呼び出しが増えた瞬間に `$!` がサブシェルを指し、撃っても実体が孤児として残る。
-# 🚨 fd は 199 を使う。`exec 9<` は**呼び出し元の fd 9 を奪って閉じる**。
-tt__run_bounded() { # tt__run_bounded <出力変数名> <秒> <コマンド...>
-  local __var="$1" __secs="$2"; shift 2
-  local __line="" __pid="" __rc=0 __ret=0
-  exec 199< <(exec "$@" 2>/dev/null)
-  __pid=$!
-  IFS= read -r -t "$__secs" -u 199 __line || __rc=$?
-  if [ "$__rc" -gt 128 ]; then            # 128 超 = read の時間切れ (EOF は 1)
-    __line=""; __ret=2
-    kill -KILL "$__pid" 2>/dev/null || :
-  fi
-  exec 199<&-
-  printf -v "$__var" '%s' "$__line"
-  return "$__ret"
-}
-
 # 条件待ちの正本 (呼び出し側が source していなくても使えるよう、この lib 自身が読む)。
 # 🚨 BASH_SOURCE で置き場所を引くので、この lib は bash からだけ source する (zsh では空になり /wait_until.sh を読む)
 # shellcheck source=tests/lib/wait_until.sh
 . "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" && pwd)/wait_until.sh"
+# shellcheck source=tests/tmux/lib/ask_server.sh
+. "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ask_server.sh"
+# 用意できなくても続ける (理由は runtimeout_resolve が stderr に出す)。問い合わせずに、lsof で引いた持ち主を KILL する経路で片付く
+tt__ask_init "$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)" || :
 
 # tt__wait_gone は pid が消えるまで最大 <回> x 0.05s 待つ。消えたら 0、残っていたら 1。
 tt__pid_gone() { ! kill -0 "$1" 2>/dev/null; }
@@ -138,8 +117,6 @@ tt__rm_socket() { # tt__rm_socket <socket パス>
 # (中断で trap が走らなかった前回の残骸を、次の run が回収できるようにするため)。
 tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
   local name="$1" path="" pid="" ans="" comm="" OWNER="" grc=0
-  # shellcheck disable=SC2034 # discard は tt__run_bounded へ**名前で**渡す出力先 (間接代入)
-  local discard=""
   [ -n "$name" ] || return 0
   # 🚨🚨 **本番 (default) の除外は「どの tmux コマンドより前」に置く。**
   # 2026-09-11 00:28、この関数が本番サーバ (30 セッション) を kill した。除外は `rm` の
@@ -150,7 +127,7 @@ tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
   # 名前で弾けば、隔離が何段崩れても本番へは届かない。
   case "$name" in default) return 0 ;; esac
   # 生きているうちに pid と実パスを 1 往復で取る (取れなくてもよい。生死の判定には使わない)
-  tt__run_bounded ans 3 tmux -L "$name" display -p '#{pid} #{socket_path}' || :
+  tt__ask ans tmux -L "$name" display -p '#{pid} #{socket_path}' || :
   case "$ans" in
     *' '*) pid="${ans%% *}"; path="${ans#* }" ;;
   esac
@@ -176,7 +153,7 @@ tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
   # されない。実測 2026-09-16 で確認。`if` にしたのは読みやすさのためで、安全性の差は無い)
   grc=0; tt__owner_gone_or_bail "$path" || grc=$?   # 持ち主が居ない = dead
   case "$grc" in 0) return 0 ;; 2) return 1 ;; esac
-  tt__run_bounded discard 3 tmux -L "$name" kill-server || :
+  tt__within tmux -L "$name" kill-server >/dev/null 2>&1 || :
   grc=0; tt__owner_gone_or_bail "$path" || grc=$?
   case "$grc" in 0) return 0 ;; 2) return 1 ;; esac
   # まだ持ち主が居る。pid を確定させて KILL へ昇格する。

@@ -79,5 +79,10 @@ env -u RUNTIMEOUT TT_TMUX_REPLY_SECS=0 bash -c '
   . "$ROOT_DIR/tests/lib/wait_until.sh"; . "$ROOT_DIR/tests/tmux/lib/stop_server.sh"; tt_tmux_stop_server "$@" && [ -z "${RUNTIMEOUT:-}" ]' _ "${T[@]}"; rc=$?
 if [ "$rc" -eq 0 ] && ! pgrep -g "$pid" >/dev/null 2>&1; then ok "上限が 0 なら、runtimeout を起こさずに止める"; else ng "上限 0 で止められないか、runtimeout を解決した (rc=$rc)"; fi
 
+# (5) 問い合わせられないのを、サーバが居ないと読まない
+( unset RUNTIMEOUT; tt_tmux_stop_server "${T[@]}" ) 2>"$WORK/noask.err"; rc=$?
+[ "$rc" -eq 1 ] && grep -q '問い合わせられない' "$WORK/noask.err" \
+  && ok "問い合わせられなければ、知らせて 1 を返す" || ng "問い合わせられないのに rc=$rc: $(cat "$WORK/noask.err")"
+
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails"; exit 1; }
 printf 'OK: tt_tmux_stop_server\n'
