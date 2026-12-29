@@ -89,6 +89,7 @@ HELP_EPILOG = """\
   「moov atom not found」が出る MP4           → untrunc 等の moov 再構築系
   音声側が壊れている AVI                      → repair_avi_vorbis_audio.sh
   再生速度がおかしい MP4                      → repair-mp4-timebase
+  音声の途中が壊れている MP4                  → repair-mp4-aac
 
 備考:
   - 一時ファイルは出力先と同じディレクトリに作り、終了時に削除する

@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# @DotfilesSyncer: finder-menu true
+# @DotfilesSyncer:accepts .mp4,.mov,.m4v,.m4a
+# @DotfilesSyncer:input-type file,files
+# @DotfilesSyncer:description 壊れた AAC 音声を無音に差し替えて無劣化修復
+"""repair-mp4-aac — AAC 音声の一部が壊れた MP4/MOV の、壊れた所だけを同じ長さの無音に差し替える。
+
+使い方:
+  repair-mp4-aac [--check] <ファイル>...
+
+  --check  診断だけ。何も書き込まない
+  -h       この説明
+
+使う場面: ダウンロードや同期で途中が欠けた動画、av1ify / validate-mp4 が decode-error にした動画。
+壊れていると判定するのは、デコードしても音にならない AAC のパケット。--check で場所と長さを表示する。
+
+再エンコードも作り直しもしない。元のコピーの、壊れたパケットの中身だけを無音に書き換えるので、
+映像・ほかの音声・長さ・字幕などは変わらず、音ズレもしない。欠けた音は戻らない (そこは無音になる)。
+
+出力は同じ場所に作る。元のファイルは変えず、出力先が既にあれば何もしない。
+  <名前>_fixed.<拡張子>、末尾が -enc なら <名前>_fixed-enc.<拡張子>
+  av1ify の -check_ng-decode-error が付いた名前は、デコードエラーが無くなればその印を外す
+
+対象外: 途中で切れて終わりが無いファイル、LC 以外の AAC (HE-AAC など)、3 チャンネル以上、音声の半分以上が壊れているもの。
+映像の破損は直さない (終了コード 4 で知らせる)。デコーダーがエラーにしない破損 (雑音になるもの) は見つからない。
+
+終了コード: 0 異常なし / 修復した、1 修復に失敗、3 --check で異常を検出、
+  4 修復したがデコードエラーがある、64 使い方の誤り、65 対象外・読めない。
+  複数指定時は 1 > 65 > 4 > 3 > 0 の順に重いものを返す。
+"""
+
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from repair_mp4 import RepairFailed, Unsupported, decode_errors, main, publish, refuse_existing, report, run, temp_beside, top_boxes  # noqa: E402
+
+# チャンネル数ごとの、無音の AAC-LC の 1 パケット (ffmpeg の aac エンコーダーが無音の入力に出すもの)。
+# サンプルレートには依存しない。後ろに余った場所があっても、デコーダーは終わりの印の先を読まない。
+SILENCE = {1: bytes.fromhex("01182007"), 2: bytes.fromhex("211004608c1c")}
+
+
+def audio_streams(path):
+    result = run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                  "format=format_name:stream=index,codec_name,profile,channels", "-of", "json", f"file:{path}"])
+    if result.returncode:
+        raise Unsupported(f"読めない: {result.stderr.strip()[-500:]}")
+    info = json.loads(result.stdout)
+    # packet の pos をファイルの中の位置として書き込むので、パケットをそのまま並べる形式に限る。
+    if "mp4" not in info["format"]["format_name"].split(","):
+        raise Unsupported("MP4/MOV ではない")
+    # ffprobe は、途中で切れたファイルをそこで終わったものとして読み、rc=0 を返す。切れ目がパケットの境目だと警告も出ない。
+    for _ in top_boxes(path):
+        pass
+    return [s for s in info["streams"] if s.get("codec_name") == "aac"]
+
+
+def lost_packets(path, index):
+    """(音にならないパケットの一覧, パケットの総数)。"""
+    result = run(["ffprobe", "-v", "quiet", "-select_streams", str(index), "-show_entries",
+                  "packet=dts,dts_time,duration_time,size,pos,flags:frame=pkt_dts,pkt_pos", "-of", "compact", f"file:{path}"])
+    packets, decoded = [], set()
+    for line in result.stdout.splitlines():
+        kind, _, rest = line.partition("|")
+        row = dict(field.split("=", 1) for field in rest.split("|") if "=" in field)
+        if kind == "frame":
+            decoded.add((row.get("pkt_dts"), row.get("pkt_pos")))
+        elif kind == "packet":
+            packets.append(row)
+    # D はデコードしても捨てる印。健全なファイルでも、先頭の助走のパケットがこれに当たり、音にならない。
+    return [p for p in packets if (p["dts"], p["pos"]) not in decoded and "D" not in p["flags"]], len(packets)
+
+
+def spans(packets):
+    """続いているパケットをまとめた (開始の秒数, 長さの秒数, 個数) の一覧。"""
+    found = []
+    for packet in packets:
+        start, length = float(packet["dts_time"]), float(packet["duration_time"])
+        if found and abs(found[-1][0] + found[-1][1] - start) < length / 2:
+            found[-1][1] = start + length - found[-1][0]
+            found[-1][2] += 1
+        else:
+            found.append([start, length, 1])
+    return found
+
+
+def clock(seconds):
+    minutes, rest = divmod(max(seconds, 0.0), 60)
+    return f"{int(minutes) // 60}:{int(minutes) % 60:02d}:{rest:04.1f}"
+
+
+def diagnose(path):
+    """(壊れたパケットと、その場所に書く無音) の一覧。壊れた場所の説明を表示する。"""
+    streams = audio_streams(path)
+    if not streams:
+        raise Unsupported("AAC の音声が無い")
+    patches, lines = [], []
+    for stream in streams:
+        lost, total = lost_packets(path, stream["index"])
+        name = f"ストリーム {stream['index']}"
+        if not total:
+            raise Unsupported(f"{name}: 音声のパケットを 1 つも読めない")
+        if not lost:
+            continue
+        silence = SILENCE.get(stream.get("channels"))
+        if stream.get("profile") != "LC" or silence is None:
+            raise Unsupported(f"{name}: 壊れているが、差し替えられない形式 "
+                              f"(AAC {stream.get('profile')}・{stream.get('channels')} チャンネル)")
+        # 破損ではなく、形式をデコーダーが読めていないだけのときに、音を全部消さないため。
+        if len(lost) * 2 >= total:
+            raise Unsupported(f"{name}: 音声の半分以上が音にならない ({total} パケット中 {len(lost)})")
+        lines += [f"  {name}: {clock(start)} から {length:.2f} 秒 ({count} パケット)" for start, length, count in spans(lost)]
+        patches += [(packet, silence) for packet in lost]
+    if patches:
+        print(f"{path}: 音声が壊れている")
+        print("\n".join(lines), flush=True)
+    return patches
+
+
+def write_silence(temp, patches):
+    with open(temp, "r+b") as f:
+        for packet, silence in patches:
+            size = int(packet["size"])
+            if size < len(silence):
+                raise RepairFailed(f"壊れたパケットが小さすぎて無音を書けない ({size} バイト)")
+            f.seek(int(packet["pos"]))
+            f.write(silence.ljust(size, b"\0"))
+
+
+def output_path(source, clean):
+    # -enc は末尾に残す。後ろに付け足すと av1ify が変換済みと認識できず、出力をもう一度変換する。
+    stem, enc = source.stem, ""
+    if stem.endswith("-enc"):
+        stem, enc = stem.removesuffix("-enc"), "-enc"
+    # 末尾の数字は、同名のファイルがあるときに __av1ify_mark_issue が付ける連番。
+    unmarked = re.sub(r"-check_ng-decode-error[0-9]*$", "", stem)
+    if clean and unmarked != stem:
+        return source.with_name(f"{unmarked}{enc}{source.suffix}")
+    return source.with_name(f"{stem}_fixed{enc}{source.suffix}")
+
+
+def handle(source, check_only):
+    patches = diagnose(source)
+    if not patches:
+        print(f"{source}: 音声に壊れたパケットなし (何もしない)")
+        return 0
+    if check_only:
+        return 3
+    source = source.absolute()
+    refuse_existing(output_path(source, clean=True))
+    print("  無音に差し替えて全体を検証中...", flush=True)
+    with temp_beside(source, ".repair-aac-") as temp:
+        shutil.copyfile(source, temp)
+        write_silence(temp, patches)
+        if any(lost_packets(temp, stream["index"])[0] for stream in audio_streams(temp)):
+            raise RepairFailed("差し替えても音にならないパケットが残る")
+        errors = decode_errors(temp)
+        output = output_path(source, clean=not errors)
+        publish(temp, source, output)
+    return report(output, errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:], __doc__, handle, check_needs=("ffprobe",)))

@@ -169,7 +169,7 @@ __validate_mp4_usage() {
   print -u2 -- "    unreadable    ... コンテナが壊れている (moov欠損等, ffprobeで読めない)"
   print -u2 -- "    no-video      ... 映像ストリームなし"
   print -u2 -- "    no-audio      ... 音声ストリームなし"
-  print -u2 -- "    decode-error  ... 全デコードで破損フレーム検出"
+  print -u2 -- "    decode-error  ... 全デコードで破損フレーム検出 (AAC 音声の破損なら repair-mp4-aac で直せる)"
   print -u2 -- "    truncated     ... 宣言durationより実デコード終端が大きく手前で切れている"
   print -u2 -- "    trim-drops-audio ... 再生可だがMP4音声が非AAC(mp3等)。QuickTime/Finder等のトリムで音声が無言で消える"
   print -u2 -- ""

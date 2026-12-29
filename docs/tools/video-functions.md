@@ -1,4 +1,4 @@
-# 動画のシェル関数と修復の道具 (repair / repair-mp4-editlist / av1ify / concat)
+# 動画のシェル関数と修復の道具 (repair / repair-mp4-editlist / repair-mp4-aac / av1ify / concat)
 
 `zshlib/` に定義している動画処理のシェル関数。
 
@@ -29,7 +29,21 @@ repair-mp4-editlist movie.mp4           # movie_fixed.mp4 を作る。元は変�
 repair-mp4-editlist --help              # 判定の条件・対象外・終了コード
 ```
 
-time_base の破損は `repair-mp4-timebase`、コンテナやフレームレートの問題は `repair`、全体のデコード検証だけなら `validate-mp4` を使います。
+time_base の破損は `repair-mp4-timebase`、音声の途中の破損は `repair-mp4-aac`、コンテナやフレームレートの問題は `repair`、全体のデコード検証だけなら `validate-mp4` を使います。
+
+## repair-mp4-aac (`bin/`)
+
+AAC 音声の途中が壊れた MP4 / MOV の、壊れた所だけを同じ長さの無音に差し替えます。`av1ify` / `validate-mp4` が `decode-error` にした動画は、まずこれの `--check` で音声の破損かどうかを見ます。
+
+```bash
+repair-mp4-aac --check movie.mp4   # 診断だけ。壊れた場所と長さを出す (rc=3 で異常あり)
+repair-mp4-aac movie.mp4           # movie_fixed.mp4 を作る。元は変えない
+repair-mp4-aac --help              # 判定の条件・対象外・出力の名前・終了コード
+```
+
+- 再エンコードも作り直しもしないので、映像・長さ・ほかの音は変わらない。欠けた音は戻らず、そこは無音になる
+- `av1ify` の `movie-check_ng-decode-error-enc.mp4` を渡すと、デコードエラーが無くなったときは `movie-enc.mp4` を作る
+- 映像の破損は直さない。元の動画の映像も壊れているときは、`av1ify` の出力 (映像は変換し直されている) に掛ける
 
 ## av1ify
 
