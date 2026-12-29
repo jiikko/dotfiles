@@ -46,4 +46,4 @@ nvim のテストを手元の環境から分けた。踏んだ所だけを書く
   (`_claude/rules/verify-execution-not-just-exit-code.md`) では見えない。機械で止められるか: 道具
   - 手元ではほかのアプリの書き込みと混ざるので、CI で数えるか、身代わりのホームで走らせて数える
   - runner 自身の記録 (`~/.cache/dotfiles-test-fails/`) と Go のキャッシュは、書いてよいものとして除く
-  - → [1241](../1241-test-report-files-tests-leave-outside-git.md) に起こした (2026-12-29。ユーザーが承認した)
+  - → [1241](1241-test-report-files-tests-leave-outside-git.md) に起こした (2026-12-29。ユーザーが承認した)
