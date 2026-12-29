@@ -1,0 +1,25 @@
+#!/usr/bin/env zsh
+# 子の nvim を動かす道具 (tests/nvim/lib/child_nvim.lua) の待ちが、上限で終わり、子の待ちを止めないことの headless テスト。
+# 検証内容は child_nvim_check.lua 参照。
+
+set -euo pipefail
+unset CDPATH
+
+NVIM_BIN=${NVIM:-nvim}
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+ROOT_DIR=$(cd "$SCRIPT_DIR/../.." && pwd)
+CONFIG_FILE="$ROOT_DIR/_nviminit.lua"
+
+if ! command -v "$NVIM_BIN" >/dev/null 2>&1; then
+  print -u2 "Error: nvim binary not found. Install Neovim or set \$NVIM."
+  exit 1
+fi
+
+print "[test-child-nvim] verifying waits end at their limit and do not stall the child"
+
+# headless nvim の実行と 3 つの検査 (異常終了 / FAIL・lua 例外 / 行頭の OK) は
+# tests/nvim/lib/check_log.sh に一元化してある。個別に grep を手書きしないこと —
+# 3 本へコピペしていた結果、うち 1 本が `grep -q "OK"` (アンカー無し) へ drift して
+# いた。
+source "$SCRIPT_DIR/lib/check_log.sh"
+tt_nvim_run_check "test-child-nvim" "child_nvim_check.lua"

@@ -214,7 +214,8 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 - `*_check.lua` を 1 本走らせるなら `tests/nvim/lib/check_log.sh` の `tt_nvim_run_check` で起こす。自分で起こすなら、その前に `tests/nvim/lib/sandbox.sh` の
   `tt_nvim_enter_sandbox <一時 dir>` を 1 回呼ぶ。どちらも、手元の undo・shada・キャッシュ・`_lazy-lock.json` に書かせず、この checkout の設定を読ませる
   (通っているかは `test_sandbox.sh` が見る。見ない起こし方はその冒頭)
-- 本物のキーを送って外から見るなら、check.lua から `tests/nvim/lib/child_nvim.lua` を使う
+- 本物のキーを送って外から見るなら、check.lua から `tests/nvim/lib/child_nvim.lua` を使う。子への問い合わせを条件にして待つときは、`vim.wait` に条件を渡さず、
+  その `wait_for` / `poll` を使う (`vim.wait` だと、間隔が空かず、上限を過ぎても終わらない。`make test` ごと止まる)
 
 ## 並列実行と CI の分割
 

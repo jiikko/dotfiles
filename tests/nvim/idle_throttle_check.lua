@@ -8,7 +8,7 @@ local config = vim.fn.fnamemodify(here .. "/../../_nviminit.lua", ":p")
 local load_trace = "luafile " .. here .. "/lib/timer_trace.lua"
 
 local IDLE_MS = 300 -- 子の nvim が休むまでの時間
-local HANG_MS = 30000 -- 待ちの上限。合否の基準ではなく、止まったときにテストを終わらせるためのもの
+local nvim = dofile(here .. "/lib/child_nvim.lua") -- 待ちだけを使う (子の起こし方が違う)
 
 local job, channel, screen_buf
 local server_pids = {} -- 端末に描く側 (job) が起こした、本体の nvim
@@ -33,7 +33,7 @@ local function screen()
 end
 
 local function wait_for(what, condition)
-  if not vim.wait(HANG_MS, condition, 20) then fail(what .. "\n画面:\n" .. screen()) end
+  if not nvim.poll(condition) then fail(what .. "\n画面:\n" .. screen()) end
 end
 
 -- 入力待ちで止まっている nvim は nvim_exec_lua に返事をしない (nvim_get_mode だけは返す) ので、先に確かめる
@@ -345,7 +345,7 @@ local function started_with(idle_ms)
   local out = vim.system({
     vim.v.progpath, "--headless", "--cmd", load_trace, "-u", config,
     "+lua io.stdout:write(vim.json.encode({ listeners = vim.on_key(), waits = TimerTrace.waits }))", "+qa!",
-  }, { env = { DOTFILES_PLUGIN_LOAD_TRACKER = "0", DOTFILES_TS_SKIP_ENSURE = "1" } }):wait(HANG_MS)
+  }, { env = { DOTFILES_PLUGIN_LOAD_TRACKER = "0", DOTFILES_TS_SKIP_ENSURE = "1" } }):wait(nvim.HANG_MS)
   local ok, got = pcall(vim.json.decode, out.stdout)
   if not ok then fail("起動した nvim の状態を読めない: " .. (out.stdout or "") .. (out.stderr or "")) end
   for where, ms in pairs(got.waits) do

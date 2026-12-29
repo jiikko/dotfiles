@@ -26,8 +26,20 @@ function M.fail(msg)
   os.exit(1)
 end
 
+-- condition が真になるまで待つ。上限を過ぎたら false を返す。
+-- 🚨 vim.wait に condition を渡さない。condition の中で子に問い合わせると、返事や中の待ちの後始末ですぐ起こされ、間隔が空かない。
+-- vim.wait は 1 ms 未満で起こされ続けると残り時間が減らず (nvim 0.11.5)、親の上限も、問い合わせを受ける子の vim.wait も終わらない
+function M.poll(condition)
+  local deadline = vim.uv.hrtime() + M.HANG_MS * 1e6
+  while not condition() do
+    if vim.uv.hrtime() > deadline then return false end
+    vim.wait(5)
+  end
+  return true
+end
+
 function M.wait_for(what, condition)
-  if not vim.wait(M.HANG_MS, condition, 5) then M.fail(what) end
+  if not M.poll(condition) then M.fail(what) end
 end
 
 -- 入力待ちで止まっている nvim は nvim_exec_lua に返事をしない (nvim_get_mode だけは返す) ので、先に確かめる
