@@ -21,10 +21,10 @@ func init() {
 	}
 }
 
-// Each は f を、locale の設定が違う 3 つの環境 (LC_ALL=C・LANG も LC_* も無い・ja_JP.UTF-8) で 1 回ずつ回す。
-func Each(t *testing.T, f func(t *testing.T)) {
+// Each は f を、locale の設定が違う 3 つの環境 (LC_ALL=C・LANG も LC_* も無い・ja_JP.UTF-8) と、LC_ALL を more にした環境で 1 回ずつ回す。
+func Each(t *testing.T, f func(t *testing.T), more ...string) {
 	t.Helper()
-	for _, lcAll := range []string{"C", "", "ja_JP.UTF-8"} {
+	for _, lcAll := range append([]string{"C", "", "ja_JP.UTF-8"}, more...) {
 		t.Run("LC_ALL="+lcAll, func(t *testing.T) {
 			for _, kv := range os.Environ() {
 				if k, _, _ := strings.Cut(kv, "="); k == "LANG" || strings.HasPrefix(k, "LC_") {

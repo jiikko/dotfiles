@@ -649,7 +649,7 @@ func TestOpenSetRealLsofNames(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "書類"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"memo.swp", "メモ.swp", "ゼロ幅\u200b.swp", `a\b.swp`, `a\x41.swp`, `ッ\x.swp`, "tab\t改行\n.swp", "esc\x1b.swp", "書類/a.swp"} {
+	for _, name := range []string{"memo.swp", "メモ.swp", "ゼロ幅\u200b.swp", `a\b.swp`, `a\x41.swp`, `ッ\x41.swp`, "tab\t改行\n.swp", "esc\x1b.swp", "書類/a.swp"} {
 		fh, err := os.Create(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -657,8 +657,7 @@ func TestOpenSetRealLsofNames(t *testing.T) {
 		t.Cleanup(func() { _ = fh.Close() })
 		opened = append(opened, fh.Name())
 	}
-	for _, locale := range []string{"C", "ja_JP.UTF-8", "ja_JP.SJIS"} {
-		t.Setenv("LC_ALL", locale)
+	localetest.Each(t, func(t *testing.T) {
 		out, err := lsofInC(context.Background(), deps{run: runner.Exec}, "-p", strconv.Itoa(os.Getpid()))
 		if err != nil {
 			t.Fatal(err)
@@ -666,15 +665,15 @@ func TestOpenSetRealLsofNames(t *testing.T) {
 		s := newOpenSet(out)
 		for _, p := range append(opened, filepath.Join(dir, "書類")) { // dir は、中のものが開かれていれば開かれていると読む
 			if !s.has(p) {
-				t.Errorf("LC_ALL=%s: 開いている %q を、開かれていないと読んだ", locale, p)
+				t.Errorf("開いている %q を、開かれていないと読んだ", p)
 			}
 		}
 		for _, name := range []string{"メ.swp", "書"} {
 			if s.has(filepath.Join(dir, name)) {
-				t.Errorf("LC_ALL=%s: 開いていない %s を、開かれていると読んだ", locale, name)
+				t.Errorf("開いていない %s を、開かれていると読んだ", name)
 			}
 		}
-	}
+	}, "ja_JP.SJIS") // lsof は SJIS のとき \ を書き換えずに返すことがあり、UTF-8 と C だけでは、その読み違いが出ない
 }
 
 // 長く動く daemon の一時 dir (中が空で mtime は起動時刻のまま) は、名前が動いているプロセスと同じなら残す。
