@@ -17,7 +17,7 @@ nvim のテストを手元の環境から分けた。踏んだ所だけを書く
 - 反証レビューの 1 周目が、日本語名の swap を開いたまま移せることを見つけた (push の前)。lsof の出力を読み替えて合わせたら、2 周目が、文字コードが SJIS のときの別の形を見つけた。
   読み替えを増やすのをやめ、開かれているファイルの写しを取る lsof は言語の設定を固定して、返る形を 1 つにした
 - 同じ書き方の照合は `src/doctor` の 2 か所と `src/pro-con` の 1 か所にもある (LANG の無い環境でだけ見落とす。pro-con は未確認)。直しておらず、issue にするかはユーザーに聞く
-  - → [1238](../1238-bug-lsof-ps-readers-miss-japanese-names-without-lang.md) に起こした (2026-12-29。ユーザーが承認した)。3 か所とも本物の lsof と ps で見落とすことを確かめ、同じ読み方がもう 2 つ (`scripts/tmux_reap_orphan_servers.sh` と、`src/tmpclean/live.go` の `collectProcNames`) 見つかった
+  - → [1238](1238-bug-lsof-ps-readers-miss-japanese-names-without-lang.md) に起こした (2026-12-29。ユーザーが承認した)。3 か所とも本物の lsof と ps で見落とすことを確かめ、同じ読み方がもう 2 つ (`scripts/tmux_reap_orphan_servers.sh` と、`src/tmpclean/live.go` の `collectProcNames`) 見つかった
 
 ### 2. テストが、手元の undo とキャッシュに書き続けていた
 
