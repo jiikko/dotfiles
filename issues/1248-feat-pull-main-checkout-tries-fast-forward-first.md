@@ -5,7 +5,7 @@
 ## 概要
 
 `scripts/pull_main_checkout.sh` は、本体に未 commit の変更があると、取り込む差分に関係が無くても止まる。早送りで済むときは、先に早送りする。
-[1246](1246-retro-lsof-ja-and-outside-files-2026-12-29.md) の 9 から (ユーザーの承認 2026-12-30)。
+[1246](done/1246-retro-lsof-ja-and-outside-files-2026-12-29.md) の 9 から (ユーザーの承認 2026-12-30)。
 
 ## 詳細
 

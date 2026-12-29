@@ -5,7 +5,7 @@
 ## 概要
 
 shell のスクリプトを Edit / Write した直後に、そのファイルだけへ shellcheck を掛けて、指摘を知らせる PostToolUse の hook を足す。
-[1246](1246-retro-lsof-ja-and-outside-files-2026-12-29.md) の提案 P-5 から (ユーザーの承認 2026-12-30)。
+[1246](done/1246-retro-lsof-ja-and-outside-files-2026-12-29.md) の提案 P-5 から (ユーザーの承認 2026-12-30)。
 
 ## 詳細
 

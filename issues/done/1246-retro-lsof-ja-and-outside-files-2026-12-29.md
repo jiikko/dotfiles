@@ -4,8 +4,8 @@
 
 ## 概要
 
-[1237](done/1237-retro-nvim-input-gone-sources-2026-12-28.md) から起こした [1238](done/1238-bug-lsof-ps-readers-miss-japanese-names-without-lang.md) と
-[1241](done/1241-test-report-files-tests-leave-outside-git.md) を直した。踏んだ所だけを書く。
+[1237](1237-retro-nvim-input-gone-sources-2026-12-28.md) から起こした [1238](1238-bug-lsof-ps-readers-miss-japanese-names-without-lang.md) と
+[1241](1241-test-report-files-tests-leave-outside-git.md) を直した。踏んだ所だけを書く。
 commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 4・P2 7・P3 5) を反映した。出典を「tmp」と書いた数は、作業のログを片付けると裏が取れなくなる。
 
 ## どこで踏んだか
@@ -65,7 +65,7 @@ commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 
 ### 9. 局所 (切り出さない)
 
 - 本体の pull が 2 回止まり、land が rc=4 になった。本体に無関係な未 commit の変更があり、取り込む差分はそのファイルに触れていなかった。どちらも早送りで済んだ。
-  同じ形は [370](done/370-retro-codex-drive-sandbox-and-ledger-2026-09-13.md) の反省 1 にもあり、「次に同じ形を踏んだら追記を再検討する」で閉じている。その条件を満たしたので、下の「別の issue にする案」に挙げる
+  同じ形は [370](370-retro-codex-drive-sandbox-and-ledger-2026-09-13.md) の反省 1 にもあり、「次に同じ形を踏んだら追記を再検討する」で閉じている。その条件を満たしたので、下の「別の issue にする案」に挙げる
 - 共通の部品を変えた差で `make test-unit PATHS=…` を回し (23 分。うち 14 分は列の待ち。出典は tmp)、land に「この記録では通さない」と断られて、`make test` を回し直した。
   `test-unit` は「全部に切り替わる差 (共通の部品)」と出すが、列の待ちの後で、land が受け付けないことは書いていない
 
@@ -87,7 +87,7 @@ commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 
 別の issue にする案 (局所。9 から):
 
 - `scripts/pull_main_checkout.sh` は、rebase の前に早送りを試す。lock の中で fetch した後の `git merge --ff-only @{upstream}` にし、だめなら今の rebase へ進む (370 の再検討)
-- `make test-unit` は、land が受け付けない差なら、列に並ぶ前にそう言う。隣の問題が [1191](1191-bug-land-suggests-substitute-checks-that-cannot-pass.md) にある
+- `make test-unit` は、land が受け付けない差なら、列に並ぶ前にそう言う。隣の問題が [1191](../1191-bug-land-suggests-substitute-checks-that-cannot-pass.md) にある
 
 ## 決着 (2026-12-30)
 
@@ -98,9 +98,9 @@ commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 
 | P-1 | `_claude/rules/verify-execution-not-just-exit-code.md` に追記 |
 | P-2 | 同名の checklist に追記 |
 | P-3・P-4 | `_claude/rules-checklists/adversarial-review-own-safeguards.md` の 0-A と 0-B に追記 |
-| P-5 | [1247](1247-feat-shellcheck-hook-on-edit.md) |
+| P-5 | [1247](../1247-feat-shellcheck-hook-on-edit.md) |
 | P-6 | `_claude/rules/instrument-before-second-fix.md` の「観測後の判断」に追記 |
-| 本体の pull の早送り | [1248](1248-feat-pull-main-checkout-tries-fast-forward-first.md) |
-| `make test-unit` の知らせ | [1249](1249-ux-test-unit-tells-land-will-not-accept.md) |
+| 本体の pull の早送り | [1248](../1248-feat-pull-main-checkout-tries-fast-forward-first.md) |
+| `make test-unit` の知らせ | [1249](../1249-ux-test-unit-tells-land-will-not-accept.md) |
 
 追記の文は、反証レビュー (opus 1 体) の後に案から 3 か所直した。P-1 は「数えて除く」だと検査から丸ごと外すと読めたので、「0 件」の失敗だけを外すと書いた。P-4 の例は、比べた入力も違ったことを足した。P-6 は置く節を替えた。

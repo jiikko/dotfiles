@@ -5,7 +5,7 @@
 ## 概要
 
 共通の部品 (`Makefile`・`tests/lib/`・`.github/actions/` など) を変えた差では、`make test-unit` が緑でも `bin/land` は通さない。回し終わってから分かる。
-[1246](1246-retro-lsof-ja-and-outside-files-2026-12-29.md) の 9 から (ユーザーの承認 2026-12-30)。
+[1246](done/1246-retro-lsof-ja-and-outside-files-2026-12-29.md) の 9 から (ユーザーの承認 2026-12-30)。
 
 ## 詳細
 
