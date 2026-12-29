@@ -29,7 +29,8 @@ export TMUX_TMPDIR
 SOCK="dfstop-$$"
 REAL_TMUX="$(command -v "$TMUX_BIN_PATH")"
 T=("$REAL_TMUX" -L "$SOCK" -f /dev/null)
-cleanup() { tt_tmux_stop_server "${T[@]}" >/dev/null 2>&1; rm -rf "$WORK"; }
+hung=""
+cleanup() { [ -z "$hung" ] || kill -CONT "$hung" 2>/dev/null; tt_tmux_stop_server "${T[@]}" >/dev/null 2>&1; rm -rf "$WORK"; }
 trap cleanup EXIT
 
 # (1) session-closed の hook のジョブ (少し遅れて印を書く) が済むまで返らない
@@ -53,6 +54,20 @@ fi
 # (2) サーバが居なければ何も待たずに 0 を返す
 tt_tmux_stop_server "${T[@]}"; rc=$?
 [ "$rc" -eq 0 ] && ok "サーバが居なければ 0 を返す" || ng "サーバが居ないのに rc=$rc"
+
+# (3) 応答しないサーバでは、止まらずに 1 を返す
+# sleep-ok: dummy: 止めるサーバのセッションの中身
+if "${T[@]}" new-session -d -s b 'sleep 300' && pid="$("${T[@]}" display -p '#{pid}')" && hung="$pid" && kill -STOP "$pid"; then
+  export ROOT_DIR
+  # shellcheck disable=SC2016  # 中の $ は起こした bash が展開する
+  TT_TMUX_REPLY_SECS=1 "$RUNTIMEOUT" 60 bash -c '
+    . "$ROOT_DIR/tests/lib/wait_until.sh"; . "$ROOT_DIR/tests/tmux/lib/stop_server.sh"; tt_tmux_stop_server "$@"' _ "${T[@]}" 2>"$WORK/hung.err"; rc=$?
+  kill -CONT "$pid"; hung=""
+  [ "$rc" -eq 1 ] && grep -q '応答しない' "$WORK/hung.err" \
+    && ok "応答しないサーバでは、知らせて 1 を返す" || ng "応答しないサーバで rc=$rc (124 = 返らない): $(cat "$WORK/hung.err")"
+else
+  ng "応答しないサーバを用意できない"
+fi
 
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails"; exit 1; }
 printf 'OK: tt_tmux_stop_server\n'

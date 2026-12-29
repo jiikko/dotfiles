@@ -102,8 +102,7 @@ fi
 # --- 2. 判定式がペインの前面プロセスで正しく分かれる ---
 # 🚨 最初のセッションを消してから作り直さない。最後のセッションが消えるとサーバごと終了し、
 # 次の new-session は **conf を読まない新サーバ** を立てる (-f はサーバ起動時にしか効かない)。
-# 手元では ~/.tmux.conf -> _tmux.conf の link が同じ bind を読み直すので緑に見え、CI (link 無し)
-# で「bind から判定式を取り出せない」として初めて出た (2026-09-04 run 33823346926)。
+# そのサーバには bind が無く、「bind から判定式を取り出せない」で落ちる。
 tmux -L "$SOCK" new-session -d -s zsh -x 120 -y 30 "zsh -f" 2>/dev/null
 tmux -L "$SOCK" new-session -d -s other -x 120 -y 30 "sh -c 'sleep 30'" 2>/dev/null  # sleep-ok: dummy: session を生かすだけのコマンド
 tmux -L "$SOCK" kill-session -t 0 2>/dev/null

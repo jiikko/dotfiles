@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # tests/tmux/lib/stop_server.sh — 隔離した tmux サーバを止め、サーバと hook のジョブが抜けるまで待つ。
 # bash と zsh の両方から source する (test_tmux.sh / test_smooth_scroll.sh は zsh)。
-# 呼ぶ前に tests/lib/wait_until.sh を source しておく。
+# 呼ぶ前に tests/lib/wait_until.sh を source し、ROOT_DIR (リポジトリルート) を用意しておく。
 #
 # 🚨 `kill-server` の直後に隔離 dir を `rm -rf` しない。kill-server はサーバが抜ける前に返り、
 #   抜けるときに history-file (_tmux.conf の ~/.tmux_history) を書き、session-closed の hook
@@ -12,13 +12,25 @@
 #   サーバの pid を待つだけでも今は足りる。グループで待つのは、ジョブが起こした子が TERM を無視してグループに残る形も待つため。
 #
 # 使い方: tt_tmux_stop_server <tmux を呼ぶ argv>   例: tt_tmux_stop_server tmux -L "$SOCK"
-# 戻り値: 0 = グループが空になった (サーバが元から居ない場合も含む) / 1 = 待ちきれなかった (stderr に 🚨)
+# 戻り値: 0 = グループが空になった (サーバが元から居ない場合も含む) / 1 = 待ちきれなかった・サーバが応答しない (stderr に 🚨)
+# 🚨 サーバへの問い合わせに上限を付ける。固まったサーバ (floating pane の無限ループ) では client も返らず、後始末ごと止まる。
+#   固まったサーバを落とすのは tt_tmux_kill_socket (lsof で持ち主を引いて KILL まで上げる)。この関数は知らせて返すだけ
+# shellcheck source=bin/lib/runtimeout.sh
+. "$ROOT_DIR/bin/lib/runtimeout.sh"
+runtimeout_resolve "$ROOT_DIR" || return 1
 # pgrep の rc は 0 = 居る / 1 = 居ない / それ以外 = pgrep の失敗。失敗を「空」と読むと待たずに返すので、1 だけを空にする
 tt__tmux_pgrp_empty() { local rc=0; pgrep -g "$1" >/dev/null 2>&1 || rc=$?; [ "$rc" -eq 1 ]; }
 tt_tmux_stop_server() {
-  local pid
-  pid=$("$@" display -p '#{pid}' 2>/dev/null) || pid=""
-  "$@" kill-server >/dev/null 2>&1 || :
+  local pid out rc=0 limit="${TT_TMUX_REPLY_SECS:-15}"
+  # 🚨 答えを $(…) で直に受けない。tmux の client は自分の stdout をサーバへ渡すので、固まったサーバがパイプを握り、client を止めても返らない
+  out=$(mktemp) || return 1
+  "$RUNTIMEOUT" "$limit" "$@" display -p '#{pid}' >"$out" 2>/dev/null || rc=$?
+  pid=$(cat "$out"); rm -f "$out"
+  "$RUNTIMEOUT" "$limit" "$@" kill-server >/dev/null 2>&1 || :
+  if [ "$rc" -eq 124 ]; then
+    printf '🚨 tt_tmux_stop_server: サーバが %s 秒待っても応答しない: %s\n' "$limit" "$*" >&2
+    return 1
+  fi
   # pgrep -g に 0 や空を渡すと自分のグループを指すので、ここで弾く
   case "$pid" in ''|0|*[!0123456789]*) return 0 ;; esac
   tt_wait_until tt__tmux_pgrp_empty "$pid" && return 0

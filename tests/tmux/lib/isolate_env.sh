@@ -3,7 +3,7 @@
 # 隔離するため、HOME/XDG_DATA_HOME/TT_DEBOUNCE_STATE_DIR/TMPDIR を TMUX_TMPDIR 配下へ逃がす。
 # go の module cache / build cache だけは隔離せず、実の場所に固定する (tests/lib/pin_go_caches.sh)。
 # 呼び出し前に TMUX_TMPDIR (mktemp -d 済み) と ROOT_DIR (リポジトリルート) を用意し source すること。
-# test_tmux.sh / bench_tmux.sh / test_smooth_scroll.sh / test_mark_seen.sh 共通
+# _tmux.conf を読むサーバを起こすテストと計測で共通
 # (各自にコピペすると、test_fork_scratch.sh のように subset に乖離する)。
 #
 # 🚨 TMPDIR を隔離するのは smooth-scroll の状態ファイル置き場のためだけではない。
