@@ -29,6 +29,8 @@ end
 -- condition が真になるまで待つ。上限を過ぎたら false を返す。
 -- 🚨 vim.wait に condition を渡さない。condition の中で子に問い合わせると、返事や中の待ちの後始末ですぐ起こされ、間隔が空かない。
 -- vim.wait は 1 ms 未満で起こされ続けると残り時間が減らず (nvim 0.11.5)、親の上限も、問い合わせを受ける子の vim.wait も終わらない
+-- 上限を見るのは condition から戻った後だけなので、入れ子の待ちは段ごとに上限を数え、子が固まって返事をしないと戻らない
+-- (vim.rpcrequest に上限が無い)。子が固まりうる操作の後は、ctrl_e_file_tree_check.lua のように、子からの知らせを条件にする
 function M.poll(condition)
   local deadline = vim.uv.hrtime() + M.HANG_MS * 1e6
   while not condition() do
