@@ -28,27 +28,18 @@ data トラック (timecode 等) は引き継がない。
   複数指定時は 1 > 65 > 4 > 3 > 0 の順に重いものを返す。
 """
 
-import os
-import shutil
 import struct
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
+from repair_mp4 import RepairFailed, Unsupported, decode_errors, main, publish, refuse_existing, report, run, temp_beside, top_boxes  # noqa: E402
 
 TOLERANCE = 1.0  # 秒。重複と超過の許容量
 SHIFT_LIMIT = 0.5  # 秒。無視すると音ズレになる開始位置の調整
 MAX_MOOV = 256 * 1024 * 1024  # ファイルが名乗る大きさで確保する上限
 MAX_EDITS = 100_000
-SEVERITY = [0, 3, 4, 65, 1]
-
-
-class Unsupported(Exception):
-    pass
-
-
-class RepairFailed(Exception):
-    pass
 
 
 def boxes(data):
@@ -80,28 +71,13 @@ def child(data, *path):
 
 
 def read_moov(path):
-    total = os.path.getsize(path)
-    with open(path, "rb") as f:
-        pos = 0
-        while pos + 8 <= total:
-            f.seek(pos)
-            size, kind = struct.unpack(">I4s", f.read(8))
-            head = 8
-            if size == 1:
-                ext = f.read(8)
-                if len(ext) != 8:
-                    break
-                size = struct.unpack(">Q", ext)[0]
-                head = 16
-            elif size == 0:
-                size = total - pos
-            if size < head or pos + size > total:
-                raise Unsupported("途中で切れているか、MP4/MOV ではない")
-            if kind == b"moov":
-                if size > MAX_MOOV:
-                    raise Unsupported("moov が大きすぎる")
-                return f.read(size - head)
-            pos += size
+    for kind, start, size in top_boxes(path):
+        if kind == b"moov":
+            if size > MAX_MOOV:
+                raise Unsupported("moov が大きすぎる")
+            with open(path, "rb") as f:
+                f.seek(start)
+                return f.read(size)
     raise Unsupported("moov が無い (MP4/MOV ではないか、書き出しが途中で終わっている)")
 
 
@@ -189,10 +165,6 @@ def diagnose(path):
         raise Unsupported(f"構造が壊れている: {error}") from error
 
 
-def run(command):
-    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
-
-
 def sample_counts(path):
     result = run(["ffprobe", "-v", "error", "-ignore_editlist", "1", "-show_entries",
                   "stream=codec_type,nb_frames", "-of", "csv=p=0", f"file:{path}"])
@@ -208,23 +180,9 @@ def has_data_stream(path):
     return bool(result.stdout.strip())
 
 
-def publish(temp, output):
-    """output が無いときだけ temp を output にする。"""
-    try:
-        os.link(temp, output)  # 既にあれば失敗する
-    except FileExistsError:
-        raise RepairFailed(f"出力先が既にある: {output}")
-    except OSError:  # hard link の無い filesystem
-        if os.path.lexists(output):
-            raise RepairFailed(f"出力先が既にある: {output}")
-        os.rename(temp, output)
-
-
 def repair(source, output):
     """作り直して検証する。デコードエラーの行の一覧を返す。"""
-    handle, temp = tempfile.mkstemp(dir=output.parent, prefix=".repair-editlist-", suffix=output.suffix)
-    os.close(handle)
-    try:
+    with temp_beside(source, ".repair-editlist-") as temp:
         result = run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ignore_editlist", "1", "-i", f"file:{source}",
                       "-map", "0:v?", "-map", "0:a?", "-map", "0:s?", "-c", "copy",
                       "-movflags", "+faststart", f"file:{temp}"])
@@ -235,22 +193,12 @@ def repair(source, output):
         left, _ = diagnose(temp)
         if left:
             raise RepairFailed("作り直しても異常が残る: " + " / ".join(left))
-        decoded = run(["ffmpeg", "-nostdin", "-v", "error", "-i", f"file:{temp}",
-                       "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"])
-        errors = decoded.stderr.strip().splitlines()
-        if decoded.returncode and not errors:
-            errors = [f"ffmpeg が rc={decoded.returncode} で終了"]
-        os.chmod(temp, source.stat().st_mode & 0o666)
-        publish(temp, output)
+        errors = decode_errors(temp)
+        publish(temp, source, output)
         return errors
-    finally:
-        if os.path.lexists(temp):
-            os.unlink(temp)
 
 
 def handle(source, check_only):
-    if not source.is_file():
-        raise Unsupported("通常のファイルではない")
     problems, shift = diagnose(source)
     if not problems:
         print(f"{source}: edit list に異常なし (何もしない)")
@@ -265,54 +213,12 @@ def handle(source, check_only):
     # 拡張子の無い入力は ffmpeg が出力形式を決められず失敗する (rc=1)。形式を推測して補うことはしない。
     source = source.absolute()
     output = source.with_name(f"{source.stem}_fixed{source.suffix}")
-    if os.path.lexists(output):
-        raise RepairFailed(f"出力先が既にある: {output}")
+    refuse_existing(output)
     print("  作り直して全体を検証中...", flush=True)
     if has_data_stream(source):
         print(f"warn: {source}: data トラックは引き継がない", file=sys.stderr)
-    errors = repair(source, output)
-    print(f"  出力: {output}")
-    if errors:
-        print(f"warn: {output}: デコードエラー {len(errors)} 行 (先頭: {errors[0]})", file=sys.stderr)
-        return 4
-    return 0
-
-
-def main(argv):
-    check_only, files, options_done = False, [], False
-    for arg in argv:
-        if options_done or not arg.startswith("-"):
-            files.append(Path(arg))
-        elif arg == "--":
-            options_done = True
-        elif arg == "--check":
-            check_only = True
-        elif arg in ("-h", "--help"):
-            print(__doc__)
-            return 0
-        else:
-            print(f"知らないオプション: {arg}", file=sys.stderr)
-            return 64
-    if not files:
-        print("ファイルを指定する (--help で説明)", file=sys.stderr)
-        return 64
-    missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
-    if missing and not check_only:
-        print(f"{' / '.join(missing)} が見つからない", file=sys.stderr)
-        return 1
-
-    codes = [0]
-    for source in files:
-        try:
-            codes.append(handle(source, check_only))
-        except Unsupported as error:
-            print(f"warn: {source}: 対象外: {error}", file=sys.stderr)
-            codes.append(65)
-        except (RepairFailed, OSError) as error:
-            print(f"warn: {source}: 失敗: {error}", file=sys.stderr)
-            codes.append(1)
-    return max(codes, key=SEVERITY.index)
+    return report(output, repair(source, output))
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:], __doc__, handle))
