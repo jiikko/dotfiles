@@ -116,7 +116,7 @@ tt__rm_socket() { # tt__rm_socket <socket パス>
 # socket ファイルを消す。サーバが既にいなければ、既定の socket dir から名前で組み立てて消す
 # (中断で trap が走らなかった前回の残骸を、次の run が回収できるようにするため)。
 tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
-  local name="$1" path="" pid="" ans="" comm="" OWNER="" grc=0
+  local name="$1" path="" pid="" ans="" comm="" OWNER="" grc=0 base="${TMUX_TMPDIR:-/tmp}"
   [ -n "$name" ] || return 0
   # 🚨🚨 **本番 (default) の除外は「どの tmux コマンドより前」に置く。**
   # 2026-09-11 00:28、この関数が本番サーバ (30 セッション) を kill した。除外は `rm` の
@@ -137,7 +137,8 @@ tt_tmux_kill_socket() { # tt_tmux_kill_socket <-L の名前>
   case "$pid" in ''|0|*[!0123456789]*) pid="" ;; esac
   if [ "${#pid}" -gt 9 ]; then pid=""; fi
   if [ -z "$path" ]; then
-    path="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$name"
+    [ -d "$base" ] || base=/tmp   # tmux も、TMUX_TMPDIR が無い dir なら /tmp に socket を作る
+    path="$base/tmux-$(id -u)/$name"
   fi
   # パス側でももう一度弾く (名前は default でなくても、組み立てたパスが本番を指す形を防ぐ)。
   # 🚨 **こちらは二重の保険であって主防御ではない**。主防御は関数の先頭の名前チェック。

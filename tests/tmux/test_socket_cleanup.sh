@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: reads tests/tmux/lib/ask_server.sh
 # 隔離 tmux サーバの後始末が **socket ファイルまで** 消すことを固定する。
 #
 # 🚨 なぜ: **`tmux kill-server` は socket ファイルを消さない** (実測 2026-09-10。SIGKILL でも同じ)。
@@ -61,7 +62,7 @@ shim_dir=""
 hang_dir=""
 # 🚨 shellcheck は `printf -v "$1"` の間接代入を追えない (SC2154) ので、ここで宣言しておく。
 # 消すと lint_test_scripts.sh が「referenced but not assigned」で落ちる
-raw=""; s1=""; s2=""; s7=""; s11=""; s16=""; owner8=""
+raw=""; s1=""; s2=""; s7=""; s11=""; s17=""; owner8=""
 TT_FAKE_PIDS=()
 tt_cleanup_all() {
   local s p uid; uid=$(id -u)
@@ -553,15 +554,20 @@ tt_tmux_kill_socket "$s2"
 if [ -e "$p2" ]; then bad "死んでいるサーバの socket を回収できていない: $p2"; rm -f -- "$p2"
 else ok "サーバが既に死んでいても socket を回収する"; fi
 
-# --- ⑯ runtimeout を用意できない所 (Go が無い) でも、サーバを止めて socket を消す ---------------------
-tt_new_socket s16 tt-cleanup-nogo
-tmux -L "$s16" -f /dev/null new-session -d 'sleep 30' >/dev/null 2>&1  # sleep-ok: dummy: session を生かすだけのコマンド
-p16=$(tmux -L "$s16" display -p '#{socket_path}' 2>/dev/null)
-pid16=$(tmux -L "$s16" display -p '#{pid}' 2>/dev/null)
-( unset RUNTIMEOUT; tt_tmux_kill_socket "$s16" ); rc16=$?
-if [ -z "$pid16" ]; then bad "⑯ の前提: サーバの pid を取れない"
-elif [ "$rc16" -ne 0 ] || kill -0 "$pid16" 2>/dev/null || [ -e "$p16" ]; then bad "⑯ runtimeout が無いと片付かない (rc=$rc16 pid=$pid16 socket=$p16)"
-else ok "⑯ runtimeout が無くても、持ち主を外から引いて片付ける"; fi
+# --- ⑰ runtimeout を用意できない所 (Go が無い) でも、サーバを止めて socket を消す ---------------------
+# 2 回目は、TMUX_TMPDIR が無い dir を指す場面 (tmux は /tmp に socket を作る)。組み立てるパスが違うと、持ち主が居ないと読んでサーバを残す
+for dir17 in "${TMUX_TMPDIR:-/tmp}" /nonexistent-tt; do
+  tt_new_socket s17 "tt-cleanup-nogo${#dir17}"
+  out17=$(
+    export TMUX_TMPDIR="$dir17"
+    tmux -L "$s17" -f /dev/null new-session -d 'sleep 30' >/dev/null 2>&1  # sleep-ok: dummy: session を生かすだけのコマンド
+    tmux -L "$s17" display -p '#{pid} #{socket_path}' 2>/dev/null
+    unset RUNTIMEOUT; tt_tmux_kill_socket "$s17"; echo "rc=$?"
+  )
+  { read -r pid17 p17; read -r rc17; } <<<"$out17"
+  if [ "$rc17" = rc=0 ] && [ -n "$p17" ] && ! kill -0 "$pid17" 2>/dev/null && [ ! -e "$p17" ]; then ok "⑰ runtimeout が無くても、持ち主を外から引いて片付ける (TMUX_TMPDIR=$dir17)"
+  else bad "⑰ runtimeout が無いと片付かない (TMUX_TMPDIR=$dir17): $out17"; fi
+done
 
 # --- ④ 🚨 default (本番) は絶対に消さない ------------------------------------------------------
 #
@@ -690,8 +696,8 @@ done
 # 結合しており、「対象を 1 つ減らす正しい変更」が閾値割れで red になった。可変部から導出する。
 # 🚨 **新設したケースを式に足し忘れると、そのケースを丸ごと消しても緑になる**
 # (実測 2026-09-15: 式が 15 のまま実測 21 件で、⑦〜⑫ の 6 件を全部消しても `21-6 >= 15` で通った)。
-# 内訳: ⓪ 2 + ⑥ 7 + ①〜④ 4 + ⑤ ${#WIRED[@]} + ⑦〜⑭ 8 + ⑮ 2 + ⑯ 1
-want_checks=$(( 2 + 7 + 4 + ${#WIRED[@]} + 8 + 2 + 1 ))   # ⑦〜⑭ = 8 / ⑮ = lsof の失敗と複数の 2
+# 内訳: ⓪ 2 + ⑥ 7 + ①〜④ 4 + ⑤ ${#WIRED[@]} + ⑦〜⑭ 8 + ⑮ 2 + ⑰ 2
+want_checks=$(( 2 + 7 + 4 + ${#WIRED[@]} + 8 + 2 + 2 ))   # ⑦〜⑭ = 8 / ⑮ = lsof の失敗と複数の 2
 [ "$checks" -ge "$want_checks" ] || bad "検査が $checks 件しか走っていない (${want_checks} 件以上のはず)"
 printf '\n検査 %d 件: fail=%d\n' "$checks" "$fails"
 [ "$fails" -eq 0 ] || exit 1

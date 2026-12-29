@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# test-scope: reads tests/tmux/lib/ask_server.sh
 # tests/tmux/lib/stop_server.sh の tt_tmux_stop_server が、サーバの hook のジョブが済むまで待ってから返すことを固定する。
 # 待たずに返すと、呼び出し側の rm -rf の後にジョブが書き、隔離 dir が $TMPDIR に作り直される。
 # 🚨 socket 隔離: $TMUX は TMUX_TMPDIR より優先されるため必ず unset し、-L に一意名を付ける。
@@ -80,9 +81,20 @@ env -u RUNTIMEOUT TT_TMUX_REPLY_SECS=0 bash -c '
 if [ "$rc" -eq 0 ] && ! pgrep -g "$pid" >/dev/null 2>&1; then ok "上限が 0 なら、runtimeout を起こさずに止める"; else ng "上限 0 で止められないか、runtimeout を解決した (rc=$rc)"; fi
 
 # (5) 問い合わせられないのを、サーバが居ないと読まない
-( unset RUNTIMEOUT; tt_tmux_stop_server "${T[@]}" ) 2>"$WORK/noask.err"; rc=$?
-[ "$rc" -eq 1 ] && grep -q '問い合わせられない' "$WORK/noask.err" \
-  && ok "問い合わせられなければ、知らせて 1 を返す" || ng "問い合わせられないのに rc=$rc: $(cat "$WORK/noask.err")"
+for case5 in 'runtimeout が無い' 'runtimeout のパスが違う' '秒数が読めない' 'tmux が無い'; do
+  (
+    t=("${T[@]}")
+    case "$case5" in
+      'runtimeout が無い') unset RUNTIMEOUT ;;
+      'runtimeout のパスが違う') RUNTIMEOUT=/nonexistent/runtimeout ;;
+      '秒数が読めない') TT_TMUX_REPLY_SECS=15s ;;
+      'tmux が無い') t=(/nonexistent/tmux -L "$SOCK") ;;
+    esac
+    tt_tmux_stop_server "${t[@]}"
+  ) 2>"$WORK/noask.err"; rc=$?
+  [ "$rc" -eq 1 ] && grep -q '問い合わせられない' "$WORK/noask.err" \
+    && ok "問い合わせられなければ、知らせて 1 を返す ($case5)" || ng "問い合わせられないのに rc=$rc ($case5): $(cat "$WORK/noask.err")"
+done
 
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails"; exit 1; }
 printf 'OK: tt_tmux_stop_server\n'

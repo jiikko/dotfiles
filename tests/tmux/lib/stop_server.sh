@@ -24,8 +24,9 @@ tt_tmux_stop_server() {
   tt__ask pid "$@" display -p '#{pid}' || rc=$?
   tt__within "$@" kill-server >/dev/null 2>&1 || :
   case "$rc" in
+    0 | 1) ;; # tmux 自身の答え (1 = サーバが居ない)
     124) printf '🚨 tt_tmux_stop_server: サーバが %s 秒待っても応答しない: %s\n' "${TT_TMUX_REPLY_SECS:-15}" "$*" >&2; return 1 ;;
-    2) printf '🚨 tt_tmux_stop_server: サーバに問い合わせられない (runtimeout か一時ファイルを用意できない): %s\n' "$*" >&2; return 1 ;;
+    *) printf '🚨 tt_tmux_stop_server: サーバに問い合わせられない (rc=%s): %s\n' "$rc" "$*" >&2; return 1 ;;
   esac
   # pgrep -g に 0 や空を渡すと自分のグループを指すので、ここで弾く
   case "$pid" in ''|0|*[!0123456789]*) return 0 ;; esac
