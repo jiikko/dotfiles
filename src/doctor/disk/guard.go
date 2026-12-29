@@ -547,6 +547,15 @@ func brewCleanupTargets(ctx context.Context, run runner.Runner) ([]string, error
 // 同じ規則 (anyenv 側 ~/.anyenv/envs/<tool> があればそちら、無ければ ~/.<tool> へ fallback)。
 // 「ディレクトリの存在」で判定しない: ~/.rbenv は同じ形で現役だった (実測)。
 func effectiveVMRoot(env Env, tool string) (string, error) {
+	p, err := effectiveVMRootPath(env, tool)
+	if err != nil {
+		return "", err
+	}
+	return canonicalPath(env, p)
+}
+
+// effectiveVMRootPath は、symlink を解く前の effectiveVMRoot。
+func effectiveVMRootPath(env Env, tool string) (string, error) {
 	if v := env.Getenv(strings.ToUpper(tool) + "_ROOT"); v != "" {
 		got, err := canonicalPath(env, v)
 		if err != nil {
@@ -568,7 +577,7 @@ func effectiveVMRoot(env Env, tool string) (string, error) {
 				}
 			}
 		}
-		return got, nil
+		return absPath(env, v)
 	}
 	// ここから先は HOME を前提にする (fallback の 2 つとも HOME 配下)。
 	// 空のまま filepath.Join に渡すと ".anyenv/envs/<tool>" や ".<tool>" という**相対パス**が
@@ -583,26 +592,31 @@ func effectiveVMRoot(env Env, tool string) (string, error) {
 	}
 	anyenv := filepath.Join(env.Home, ".anyenv", "envs", tool)
 	if fi, err := os.Stat(anyenv); err == nil && fi.IsDir() {
-		return canonicalPath(env, anyenv)
+		return absPath(env, anyenv)
 	}
-	return canonicalPath(env, filepath.Join(env.Home, "."+tool))
+	return absPath(env, filepath.Join(env.Home, "."+tool))
 }
 
-// vmRootLinksInto は実効の root (root) が、別の場所にある候補 (cand) の中身を symlink で使っているか。見るのは root の直下
-// (versions・shims ごと指す形) と versions/ の直下 (1 つのバージョンだけを指す形)。どちらも canonicalPath を通した値で渡す。
+// vmRootUses は実効の root (root。symlink を解く前の path) が、別の場所にある候補 (cand。canonicalPath を通した値) を使っているか。
+// 見るのは、root までの path が候補を通るかと、root の直下・vmRootLinkDirs の直下の symlink が候補を通るか。
+// それより深い symlink (versions/<バージョン>/bin など) は見ない: バージョンの中身まで歩くことになる。
 //
-// dir が無いのは symlink が無いのと同じ。中を読めないときだけ error (使っていないとは言えない)。
-func vmRootLinksInto(root, cand string) (bool, error) {
-	for _, dir := range []string{root, filepath.Join(root, "versions")} {
+// dir が無い・循環しているのは symlink が無いのと同じ。中を読めないときだけ error (使っていないとは言えない)。
+func vmRootUses(root, cand string) (bool, error) {
+	if passesThrough(root, cand) {
+		return true, nil
+	}
+	for _, sub := range vmRootLinkDirs {
+		dir := filepath.Join(root, sub)
 		ents, err := os.ReadDir(dir)
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
 			continue
 		}
 		if err != nil {
 			return false, err
 		}
 		for _, e := range ents {
-			if e.Type()&fs.ModeSymlink != 0 && linkPassesThrough(filepath.Join(dir, e.Name()), cand) {
+			if e.Type()&fs.ModeSymlink != 0 && passesThrough(filepath.Join(dir, e.Name()), cand) {
 				return true, nil
 			}
 		}
@@ -610,35 +624,30 @@ func vmRootLinksInto(root, cand string) (bool, error) {
 	return false, nil
 }
 
-// linkPassesThrough は link を 1 段ずつ辿り、途中か終わりが root (かその中) にあるか。
-// 🚨 EvalSymlinks で終点だけを見ない: 先の無い symlink で失敗し、root の中の symlink を経て外へ出る形 (root を消すと切れる) も見落とす。
-func linkPassesThrough(link, root string) bool {
-	p := link
-	for range 40 { // 循環の上限
-		dest, err := os.Readlink(p)
-		if err != nil {
-			return false // symlink の終わり (実体か、先が無い)
-		}
-		if !filepath.IsAbs(dest) {
-			dest = filepath.Join(resolveExisting(filepath.Dir(p)), dest)
-		}
-		p = filepath.Join(resolveExisting(filepath.Dir(dest)), filepath.Base(dest))
-		if safefs.WithinFold(p, root) { // 大小を区別する volume で別の dir を中と読んでも、候補から外す向き
+var vmRootLinkDirs = []string{"", "versions", "plugins", "shims", "bin"}
+
+// passesThrough は、絶対パス p を開くまでに dir (かその中) を通るか。
+// 🚨 EvalSymlinks の結果だけを見ない: 先の無い symlink で失敗し、dir の中の symlink を経て外へ出る形 (dir を消すと切れる) も見落とす。
+func passesThrough(p, dir string) bool {
+	cur, rest := "/", strings.Split(p, "/")
+	for links := 0; len(rest) > 0; {
+		cur, rest = filepath.Join(cur, rest[0]), rest[1:]
+		if safefs.WithinFold(cur, dir) { // 大小を区別する volume で別の dir を中と読んでも、候補から外す向き
 			return true
+		}
+		dest, err := os.Readlink(cur)
+		if err != nil {
+			continue // symlink でないか、無い
+		}
+		if links++; links > 40 { // 循環
+			return false
+		}
+		rest = append(strings.Split(dest, "/"), rest...)
+		if cur = filepath.Dir(cur); filepath.IsAbs(dest) {
+			cur = "/"
 		}
 	}
 	return false
-}
-
-// resolveExisting は p の symlink を、在る所まで解く (無い要素はそのまま残す)。
-func resolveExisting(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	if filepath.Dir(p) == p {
-		return p
-	}
-	return filepath.Join(resolveExisting(filepath.Dir(p)), filepath.Base(p))
 }
 
 // canonicalPath は比較用の正規化 (~ 展開 / 絶対化 / symlink 解決)。🚨 削除対象の決定には使わない
@@ -651,6 +660,18 @@ func resolveExisting(p string) string {
 // 削除候補に影響する**。展開に使う値が空なら候補 0 件ではなく診断できずへ倒す
 // (`expand` の各変数と同じ規律。ユーザー要求 2026-09-03)。
 func canonicalPath(env Env, p string) (string, error) {
+	p, err := absPath(env, p)
+	if err != nil {
+		return "", err
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r, nil
+	}
+	return p, nil
+}
+
+// absPath は ~ の展開と絶対化だけをする (symlink は解かない)。
+func absPath(env Env, p string) (string, error) {
 	needsHome := strings.HasPrefix(p, "~/") || p == "~" || !filepath.IsAbs(p)
 	if needsHome && env.Home == "" {
 		return "", fmt.Errorf("HOME が空なので %q を解決できません (診断できず)", p)
@@ -661,11 +682,7 @@ func canonicalPath(env Env, p string) (string, error) {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(env.Home, p)
 	}
-	p = filepath.Clean(p)
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r, nil
-	}
-	return p, nil
+	return filepath.Clean(p), nil
 }
 
 // appSupportRoot は `~/Library/Application Support` の展開値。

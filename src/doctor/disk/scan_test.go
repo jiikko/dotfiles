@@ -395,10 +395,13 @@ func TestVersionManagerRootKeepsLinkedRoot(t *testing.T) {
 		{"バージョン 1 つだけ", map[string]string{anyenv + "/versions/1.25.4": "HOME/.goenv/versions/x"}, false},
 		{"versions が別の場所の dir で、その中の 1 つだけ", map[string]string{anyenv + "/versions": "HOME/elsewhere", "elsewhere/x": "../.goenv/versions/x"}, false},
 		{"先が無い", map[string]string{anyenv + "/versions/9.9.9": "HOME/.goenv/versions/9/9.9.9"}, false},
-		{"候補の中の symlink を経て外へ出る", map[string]string{anyenv + "/bin": "HOME/.goenv/hop", ".goenv/hop": "HOME/outside"}, false},
+		{"候補の中の symlink を経て外へ出る", map[string]string{anyenv + "/bin": "HOME/.goenv/hop", ".goenv/hop": "HOME/elsewhere"}, false},
+		{"候補の中の、途中の dir の symlink を経て外へ出る", map[string]string{anyenv + "/versions/1.2": "HOME/.goenv/ver2/1.2", ".goenv/ver2": "HOME/elsewhere"}, false},
+		{"plugins の中の 1 つだけ", map[string]string{anyenv + "/plugins/go-build": "HOME/.goenv/plugins/go-build"}, false},
 		{"外の symlink を経て候補へ入る", map[string]string{anyenv + "/bin": "HOME/hop", "hop": "HOME/.goenv/versions"}, false},
 		{"symlink が無い", nil, true},
 		{"名前の先頭が同じだけの隣を指す", map[string]string{anyenv + "/versions": "HOME/.goenv-old"}, true},
+		{"versions が自分を指す", map[string]string{anyenv + "/versions": "versions"}, true},
 		{"循環", map[string]string{anyenv + "/a": "b", anyenv + "/b": "a"}, true},
 		{"候補の側から実効の root を指すだけ", map[string]string{".goenv/goenv": "HOME/" + anyenv}, true},
 	} {
@@ -421,6 +424,43 @@ func TestVersionManagerRootKeepsLinkedRoot(t *testing.T) {
 			r := scanOne(t, env, &fakeRunner{}, e, okBoot)
 			if r.Status != StatusOK || (len(r.Items) == 1) != c.candidate {
 				t.Errorf("候補 %d 件 (status=%s reason=%s), want candidate=%v", len(r.Items), r.Status, r.Reason, c.candidate)
+			}
+		})
+	}
+}
+
+// 実効の root そのものが候補の中にある・候補を通って決まる形も使用中。
+func TestVersionManagerRootKeepsRootHoldingEffectiveRoot(t *testing.T) {
+	for _, c := range []struct{ name, env, link string }{
+		{"環境変数が候補の中", "~/.goenv/repo", ""},
+		{"anyenv の側が候補の中を指す", "", ".goenv/repo"},
+		{"anyenv の側が候補の中の symlink を経て外へ出る", "", ".goenv/hop"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env := testEnv(t)
+			env.Getenv = func(k string) string {
+				if k == "GOENV_ROOT" {
+					return c.env
+				}
+				return ""
+			}
+			mkfile(t, filepath.Join(env.Home, ".goenv", "repo", "x"), 8)
+			mkfile(t, filepath.Join(env.Home, "outside", "x"), 8)
+			if err := os.Symlink(filepath.Join(env.Home, "outside"), filepath.Join(env.Home, ".goenv", "hop")); err != nil {
+				t.Fatal(err)
+			}
+			if c.link != "" {
+				at := filepath.Join(env.Home, ".anyenv", "envs", "goenv")
+				if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(env.Home, c.link), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := Entry{ID: "vm", Paths: []string{filepath.Join(env.Home, ".goenv")}, Guard: GuardVMRoot}
+			if r := scanOne(t, env, &fakeRunner{}, e, okBoot); r.Status != StatusOK || len(r.Items) != 0 {
+				t.Errorf("候補 %d 件 (status=%s reason=%s)", len(r.Items), r.Status, r.Reason)
 			}
 		})
 	}

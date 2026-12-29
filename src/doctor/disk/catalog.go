@@ -83,7 +83,7 @@ const (
 	GuardOrphanApp     Guard = "orphan-app"     // /Applications に bundle id を持つ .app が無い
 	GuardBrewOrphan    Guard = "brew-orphan"    // 対応 formula が brew list に無い
 	GuardBrewCleanup   Guard = "brew-cleanup"   // brew cleanup --dry-run が挙げるものだけ
-	GuardVMRoot        Guard = "vm-root"        // <TOOL>_ROOT の実効値と一致せず、実効の root の中の symlink からも指されていないものだけ
+	GuardVMRoot        Guard = "vm-root"        // <TOOL>_ROOT の実効値と一致せず、実効の root からも使われていないもの (vmRootUses) だけ
 	GuardSimRuntime    Guard = "sim-runtime"    // simctl runtime list から取る (走査しない)
 	// go env GOMODCACHE と一致するもの / しないもの。`go clean -modcache` は
 	// GOMODCACHE の 1 世代しか消さないので、走査の範囲を削除の範囲に合わせる。
@@ -375,7 +375,7 @@ var catalog = []Entry{
 		Recover: "brew cleanup で消えるもの (古い portable-ruby / ダウンロード等)", Detail: "~/Library/Caches/Homebrew の外 (vendor/portable-ruby) も含む",
 		Guard: GuardBrewCleanup},
 	{ID: "versionmanager-orphan-root", Label: "未参照のバージョンマネージャ root", Tier: 2, Risk: RiskConfirm, DeleteVia: "trash", Inspect: true,
-		Recover: "そのマネージャで入れた言語の全世代が消えます", Detail: "<TOOL>_ROOT の実効値と一致せず、その中の symlink からも指されていないものだけ (存在するだけでは候補にしない)",
+		Recover: "そのマネージャで入れた言語の全世代が消えます", Detail: "<TOOL>_ROOT の実効値と一致せず、その直下と versions などの直下の symlink からも指されていないものだけ (存在するだけでは候補にしない)",
 		// 🚨 **`~/.anyenv/envs/*` は意図的に走査しない** (2026-09-04 に足して撤回した。同じ提案を再生成しないこと):
 		//   - **原理的に孤児と判定できない**。`effectiveVMRoot` は「<TOOL>_ROOT が無ければ
 		//     `~/.anyenv/envs/<tool>` が実効 root」という規則 (= `_zshrc` のローダと同じ) なので、
