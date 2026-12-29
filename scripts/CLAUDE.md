@@ -116,7 +116,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 ## 検査が git の外に書いたものを数える道具 (`outside_files.py`)
 
 - 検査の前後に打ち、`~/.cache`・`~/.config`・`~/.local`・`~/Library` の一部・ホームの直下・一時領域で増えた・変わった・消えたものを名指しする。
-  CI のテスト・Go の検査・lint・計測が毎回打つ (`.github/actions/outside-files`)。
+  CI のテスト・Go の検査・lint・計測が毎回打ち (`.github/actions/outside-files`)、検査しか書かない置き場に残ったものがあれば赤にする。
   いつ使う: 自分のテストや道具が、手元のキャッシュ・記録・設定へ書いていないかを見たいとき。使い方・rc・検出しない形は `--help`
 - 作業ツリーの中の変化は `tree_fingerprint.sh` (`make test` が前後で打つ) が見る。使い分けは、git の中か外か
 - 書いてよいものは `outside_files_allow.txt` に、1 行に 1 つ、理由を添えて書く

@@ -23,8 +23,9 @@ CI は、テスト・Go の検査・lint・計測の前後で毎回打つ (.gith
   後の一覧を取った後に書かれたもの / 書いた後で消したもの。
   検査と関係の無いプロセスが同じ間に書いたものも出る
 
-終了コード: 0 = 書いてよいもののほかに変化が無い / 1 = ある / 2 = 比べられない (在る置き場を読めない・ホームの直下が空・前の一覧か、書いてよいものの行の誤り・途中で落ちた) /
-  64 = 使い方の誤り
+終了コード: 0 = 書いてよいもののほかに変化が無い / 1 = ある / 3 = あるが、macOS の常駐も書く置き場 (一時領域と、~/Library の LaunchAgents のほか) の中だけ /
+  2 = 比べられない (在る置き場を読めない・ホームの直下が空・前の一覧か、書いてよいものの行の誤り・途中で落ちた) / 64 = 使い方の誤り
+  CI は 1 を赤にし、3 はログに出すだけにする
 環境変数 (テスト用): OUTSIDE_FILES_USER_TMP・OUTSIDE_FILES_PRIVATE_TMP = macOS の mktemp が使う所・/private/tmp の代わりに見る dir
 """
 import json
@@ -40,6 +41,8 @@ ALLOW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outside_f
 FORMAT = 1
 LIBRARY = ("Caches", "Application Support", "Preferences", "LaunchAgents", "Logs")
 MAX_LINES = 200  # 名指しする行の上限。置き場と変わり方 (増えた・変わった・消えた) の組ごと。通しの上限にすると、多い置き場が使い切って、後の置き場が出ない
+# 検査が走っていなければ、CI の runner では何も書かれない置き場。ほかの置き場は、macOS の常駐も書く
+QUIET = ("~", "~/.cache", "~/.config", "~/.local", "~/Library/LaunchAgents", "/private/tmp")
 KINDS = {stat.S_IFREG: "file", stat.S_IFLNK: "link", stat.S_IFSOCK: "socket", stat.S_IFIFO: "fifo"}
 DIR = ["dir"]
 
@@ -170,8 +173,8 @@ def at(name, rel):
     return name + "/" + rel if rel else name
 
 
-def grouped(rels, whole, entries, name):
-    """名指しする行。丸ごと増えた (消えた) dir の中のものは、一番上の dir 1 行にまとめる。"""
+def grouped(rels, whole, entries, name, path):
+    """名指しする行。丸ごと増えた (消えた) dir の中のものは、一番上の dir 1 行にまとめる。path は置き場の実際の path。"""
     groups = {}
     for r in sorted(rels):
         parts = r.split("/")
@@ -181,9 +184,18 @@ def grouped(rels, whole, entries, name):
         sizes = sum(entries[r][1] for r in members if entries[r] != DIR)
         if len(members) == 1:
             r = members[0]
-            yield show(at(name, r)) + ("/" if entries[r] == DIR else " (%s)" % size(sizes))
+            yield show(at(name, r)) + ("/" + peek(os.path.join(path, r)) if entries[r] == DIR else " (%s)" % size(sizes))
         else:
             yield "%s/ (中に %d 個・%s)" % (show(at(name, top)), len(members), size(sizes))
+
+
+def peek(path):
+    """中のものを名指ししていない dir の、中の名前を少しだけ。mktemp が付けた名前だけでは、どの検査が残したかが分からない。"""
+    try:
+        names = sorted(os.listdir(path))
+    except OSError:
+        return ""
+    return " (中: %s%s)" % ("・".join(show(n) for n in names[:5]), " ほか %d 個" % (len(names) - 5) if len(names) > 5 else "") if names else ""
 
 
 def show(path):
@@ -236,7 +248,7 @@ def after(listing, allow_file):
     start = time.monotonic()
     snap, broken = take([(p["name"], p["path"], p["depth"]) for p in old["places"]], listing)
     found = {"増えた": [], "変わった": [], "消えた": []}
-    lines, total, skipped = [], 0, 0
+    lines, total, quiet, skipped = [], 0, 0, 0
     for p, q in zip(old["places"], snap):
         name, was, now = p["name"], contents(p), contents(q)
         added, changed, removed = changes(was, now, p["unreadable"] + q["unreadable"])
@@ -247,10 +259,11 @@ def after(listing, allow_file):
             named = [r for r in ends if not allowed(at(name, r))]
             skipped += len(ends) - len(named)
             total += len(named)
+            quiet += len(named) if name in QUIET else 0
             if label == "変わった":
                 rows = ["%s (%s)" % (show(at(name, r)), how(was[r], now[r])) for r in sorted(named)]
             else:
-                rows = list(grouped(named, set(rels), entries, name))
+                rows = list(grouped(named, set(rels), entries, name, p["path"]))
             found[label] += rows[:MAX_LINES]
             if len(rows) > MAX_LINES:
                 found[label].append("%s のほか %d 行は出していない" % (name, len(rows) - MAX_LINES))
@@ -265,7 +278,8 @@ def after(listing, allow_file):
         for line in named:
             print("  %s: %s" % (label, line))
     print("検査が書いたものなら、書かないように直す。書いてよいものなら、理由を添えて %s に足す" % os.path.basename(allow_file))
-    return rc or 1
+    print("このうち、検査しか書かない置き場 (%s) の中は %d 個" % ("・".join(QUIET), quiet))
+    return rc or (1 if quiet else 3)
 
 
 def how(old, new):

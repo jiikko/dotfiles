@@ -55,14 +55,17 @@ expect '~/.cache に増えたファイル' 1 "増えた: ~/.cache/old/new (4 B)"
 expect '~/.config に増えたファイル' 1 "増えた: ~/.config/new (4 B)" 'echo new > "$F/home/.config/new"'
 expect '~/.local に増えたファイル' 1 "増えた: ~/.local/share/new (4 B)" 'echo new > "$F/home/.local/share/new"'
 for d in "${library[@]}"; do
-  expect "~/Library/$d に増えたファイル" 1 "増えた: ~/Library/$d/new (4 B)" 'echo new > "$F/home/Library/$d/new"'
+  want=3; [ "$d" != LaunchAgents ] || want=1
+  expect "~/Library/$d に増えたファイル" "$want" "増えた: ~/Library/$d/new (4 B)" 'echo new > "$F/home/Library/$d/new"'
 done
 expect '~/Library のほかの dir (常駐が書き続ける) は見ない' 0 "✓" 'echo new > "$F/home/Library/Biome/new"'
 expect "ホームの直下に増えたファイル" 1 "増えた: ~/.viminfo (4 B)" 'echo new > "$F/home/.viminfo"'
-expect "TMPDIR の直下に増えた dir" 1 '増えた: $TMPDIR/tmp.x/' 'mkdir "$F/tmp/tmp.x"'
-expect "mktemp が使う所の直下に増えた dir" 1 "/tmp.y/" 'mkdir "$F/mktemp/tmp.y"'
+expect "TMPDIR の直下に増えた dir" 3 '増えた: $TMPDIR/tmp.x/' 'mkdir "$F/tmp/tmp.x"'
+expect "中を見ない深さの dir は、中の名前を少しだけ添える" 3 '増えた: $TMPDIR/tmp.x/ (中: 1・2・3・4・5 ほか 1 個)' 'mkdir "$F/tmp/tmp.x"; touch "$F"/tmp/tmp.x/{1,2,3,4,5,6}'
+expect "mktemp が使う所の直下に増えた dir" 3 "/tmp.y/" 'mkdir "$F/mktemp/tmp.y"'
 expect "/private/tmp の 2 段目に増えた socket" 1 "増えた: /private/tmp/tmux-501/leak" \
   'python3 -c "import os,socket,sys; os.chdir(sys.argv[1]); socket.socket(socket.AF_UNIX).bind(\"leak\")" "$F/private/tmux-501"'
+expect "常駐も書く置き場と、検査しか書かない置き場の両方に増えたら、rc=1" 1 "の中は 1 個" 'mkdir "$F/tmp/tmp.x"; echo new > "$F/home/.viminfo"'
 expect "同じ大きさの上書き" 1 "変わった: ~/.cache/old/a (大きさは同じ 4 B)" 'echo NEW > "$F/home/.cache/old/a"'
 expect "中身と更新時刻を戻した書き換え" 1 "変わった: ~/.config/a (ctime だけ)" \
   'cp -p "$F/home/.config/a" "$F/keep"; echo tmp > "$F/home/.config/a"; cp -p "$F/keep" "$F/home/.config/a"'
@@ -184,7 +187,8 @@ before 0 0 検査へ進む
 before 2 0 前の一覧を取れなくても、検査は回す
 before 64 64 使い方の誤りは落とす
 after 0 0 変わったものが無い
-after 1 0 見つかったものは知らせるだけ
+after 1 1 検査しか書かない置き場に残したら落とす
+after 3 0 常駐も書く置き場の中だけなら知らせるだけ
 after 2 2 比べられなければ落とす
 after 64 64 使い方の誤りは落とす
 EOF

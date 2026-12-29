@@ -4,8 +4,15 @@
 ~/Library/Caches/go-build # Go のビルドのキャッシュ。テストが bin/ の Go の道具をビルドする
 ~/Library/Application Support/go/telemetry # go のコマンドが、打たれた回数を日ごとに数える
 ~/Library/Caches/dotfiles-go-tools # バージョンを固定した golangci-lint の実行ファイル (scripts/golangci_lint.sh)
+~/Library/Caches/golangci-lint # golangci-lint の結果のキャッシュ
+~/Library/Caches/goimports # golangci-lint が使う goimports の、module の索引
 ~/.cache/ja-textlint # bin/ja-textlint が初回に入れる npm の package
 ~/.cache/dotfiles-test-fails # テストの失敗の記録 (scripts/test_fail_ledger.sh)。手元の検査だけが書く
+~/Library/Logs/DiagnosticReports # テストがわざと落とすプロセスの、macOS のクラッシュの記録 (src/runtimeout・src/serialrun)
+~/Library/Application Support/CrashReporter # 同じクラッシュの、macOS が持つ回数の記録
+$TMPDIR/dotfiles-go-test # 次に走ったときに、死んだ pid の残りを片付ける作業場所の親 (src/doctor/testtmp)
+/private/tmp/tmux-* # tmux が -L の socket を置く dir。止めたサーバの後にも残る
+!/private/tmp/tmux-*/* # 片付けていない socket
 $TMPDIR/xcrun_db # xcrun が引いた道具の場所のキャッシュ
 
 # macOS・Xcode・CI の runner の常駐が書くもの
@@ -21,10 +28,15 @@ $TMPDIR/xcrun_db # xcrun が引いた道具の場所のキャッシュ
 ~/Library/Caches/PassKit # ウォレット
 ~/Library/Preferences/ByHost/com.apple.* # macOS の常駐
 ~/Library/Preferences/ByHost/.GlobalPreferences.* # 機械ごとの共通の設定 (defaults -currentHost)。この repo の scripts は書かない
+~/Library/Preferences/ContextStoreAgent.plist # macOS の常駐
+~/Library/Preferences/diagnostics_agent.plist # macOS の常駐
+~/Library/Logs/SiriTTSService # macOS の常駐
+~/Library/Logs/com.apple.* # macOS の常駐
 ~/Library/Logs/CoreSimulator # Xcode の simulator の常駐
 ~/Library/Logs/CrashReporter # Spotlight などの診断の記録
 ~/Library/Logs/hca.log # CI の runner に入っている agent の記録 (手元には無い)
 $TMPDIR/com.apple.* # macOS の常駐の作業場所
+$TMPDIR/betaenrollmentagent # macOS の常駐の作業場所
 $TMPDIR/duetexpertd # macOS の常駐の作業場所
 
 # com.apple. で始まるもののうち、検査が書きうるもの

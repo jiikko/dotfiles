@@ -14,10 +14,10 @@ runs:
   using: composite
   steps:
     # 前の一覧を取れなくても (before の rc=2)、検査は回す。after が、比べられないとして落とす。
-    # after で見つかったもの (rc=1) は知らせるだけにする
+    # after で見つかったものが、macOS の常駐も書く置き場の中だけなら (rc=3)、検査が書いたとは言えないので、赤にせずログに出す
     - shell: bash
       env:
         WHEN: ${{ inputs.when }}
       run: |
         rc=0; scripts/outside_files.py "$WHEN" "$RUNNER_TEMP/outside-files.json" || rc=$?
-        case "$WHEN:$rc" in before:2|after:[01]) ;; *) exit "$rc" ;; esac
+        case "$WHEN:$rc" in before:2|after:[03]) ;; *) exit "$rc" ;; esac
