@@ -55,7 +55,7 @@ var ownSourceExcluded = map[string]string{
 	"../oplog":      "ログのファイルへ書くだけで、画面に出す文字列を持たない",
 	"../testwait":   "テストの待ちの helper だけで、画面に出す文字列を持たない (テストからだけ使う)",
 	"../ctxwait":    "取り消しで抜けられる待ち (sleep と flock) だけで、画面に出す文字列を持たない",
-	"../proctree":   "ps の etime の読み取りとプロセスの停止だけで、画面に出す文字列を持たない (doctor の依存)",
+	"../proctree":   "ps と lsof の出力の読み取りとプロセスの停止だけで、画面に出す文字列を持たない (doctor の依存)",
 }
 
 // ownSourceRoots の正本は go.mod の replace (ローカルの module を取り込んだら、その module は

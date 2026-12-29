@@ -15,7 +15,7 @@ import (
 //
 // Exe は comm 列で、中身は argv[0] (起動した側が書いた文字列)。普段は実行ファイルのパスだが、exec -a や process.title で
 // 何でも書けるので、トークンが載りうる。🚨 Exe はレポートに出さない: Chrome の版 (…/Versions/<版>/…) や .app の所属のような
-// 内部の判定にだけ使い、表示する名前は UName (ucomm 列 = カーネルが実行ファイルから付けた名前。最長 16 文字) から取る。
+// 内部の判定にだけ使い、表示する名前は UName (ucomm 列 = カーネルが実行ファイルから付けた名前。最長 16 バイト) から取る。
 // 引数 (args) は同じ理由で最初から取らない。
 type proc struct {
 	PID, PPID int
@@ -30,10 +30,10 @@ type proc struct {
 
 // Name は表示に使う名前 (ucomm)。ucomm が取れなかった行は "?" (argv[0] へ戻さない)。
 func (p proc) Name() string {
-	if p.UName == "" {
-		return "?"
+	if name := strings.ToValidUTF8(p.UName, ""); name != "" { // 長い日本語の名前は、字の途中で切れて返る
+		return name
 	}
-	return p.UName
+	return "?"
 }
 
 // ucommMax は ucomm の最長 (MAXCOMLEN)。名前で照合するときは相手の名前もこの長さで切る。
@@ -126,15 +126,23 @@ func (s *psSnapshot) secondByPID() map[int]proc {
 	return m
 }
 
+func (s *scanner) ps(ctx context.Context, args []string) (string, error) {
+	out, stderr, rc, err := s.cmd(ctx, 20*time.Second, "/usr/bin/env", append([]string{proctree.PSLocale, "/bin/ps"}, args...)...)
+	if err != nil || rc != 0 {
+		return "", errors.New(cmdNote("ps", rc, err, stderr))
+	}
+	return out, nil
+}
+
 // snapshot は 1 回の Scan の中で 1 度だけ ps を 2 回読む (proc / tmux / nvim / chrome / apps が同じ材料を使う)。
 func (s *scanner) snapshot(ctx context.Context) (*psSnapshot, error) {
 	if s.snap != nil || s.snapErr != nil {
 		return s.snap, s.snapErr
 	}
 	read := func() ([]proc, error) {
-		out, stderr, rc, err := s.cmd(ctx, 20*time.Second, "/bin/ps", psArgs...)
-		if err != nil || rc != 0 {
-			return nil, errors.New(cmdNote("ps", rc, err, stderr))
+		out, err := s.ps(ctx, psArgs)
+		if err != nil {
+			return nil, err
 		}
 		ps, bad := parsePS(out)
 		if len(ps) == 0 {
@@ -152,10 +160,8 @@ func (s *scanner) snapshot(ctx context.Context) (*psSnapshot, error) {
 	}
 	if err == nil {
 		// 名前は 2 回目の直後に 1 度だけ読み、両方に付ける (数秒のうちに pid が使い回されることは実際上ない)
-		out, stderr, rc, cerr := s.cmd(ctx, 20*time.Second, "/bin/ps", ucommArgs...)
-		if cerr != nil || rc != 0 {
-			err = errors.New(cmdNote("ps", rc, cerr, stderr))
-		} else {
+		var out string
+		if out, err = s.ps(ctx, ucommArgs); err == nil {
 			names := parseUcomm(out)
 			for _, ps := range [][]proc{first, second} {
 				for i := range ps {

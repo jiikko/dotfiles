@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"proctree"
 	"safefs"
 
 	"golang.org/x/sys/unix"
@@ -843,7 +844,7 @@ func liveTextPaths(ctx context.Context, run runner.Runner) ([]heldFile, error) {
 				cur.ino, cur.hasIno = v, true
 			}
 		case strings.HasPrefix(line, "n") && filepath.IsAbs(line[1:]):
-			cur.path = unescapeLsofName(line[1:])
+			cur.path = proctree.UnescapeLsofName(line[1:])
 			out = append(out, cur)
 		}
 	}
@@ -859,42 +860,6 @@ type heldFile struct {
 	path   string
 	ino    uint64
 	hasIno bool
-}
-
-// unescapeLsofName は lsof が名前に施すエスケープを戻す。
-//
-// 🚨 戻さずに比べると guard が外れる (fail-open)。実測 2026-10-22 (lsof 4.91): locale (LANG / LC_*) の無い環境では
-// 非 ASCII を `\xNN` で出す (ja_JP.UTF-8 では原文のまま)。glogx は locale を持たない環境 (launchd・`env -i`) からも
-// 起動されうる。locale を渡して起動する形にしないのは、locale があっても印字不能と判定された文字は `\xNN` で出るため (man lsof の OUTPUT 節)。
-// `\` そのものは `\\`、タブは `\t` で出る (同日に実測)。
-// 戻さないもの: 他の制御文字の `^X` 形式。`^` そのものはエスケープされないので区別できない (その名前の
-// プロジェクトは照合が外れる)。
-func unescapeLsofName(s string) string {
-	if !strings.Contains(s, `\`) {
-		return s
-	}
-	simple := map[byte]byte{'\\': '\\', 'b': '\b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t'}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+1 >= len(s) {
-			b.WriteByte(s[i])
-			continue
-		}
-		if c, ok := simple[s[i+1]]; ok {
-			b.WriteByte(c)
-			i++
-			continue
-		}
-		if s[i+1] == 'x' && i+4 <= len(s) {
-			if v, err := strconv.ParseUint(s[i+2:i+4], 16, 8); err == nil {
-				b.WriteByte(byte(v))
-				i += 3
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
 }
 
 // pathHeldUnder は dir の配下にある Mach-O (実行ファイル・dylib・framework の本体) を、txt のどれかが指しているか。

@@ -142,7 +142,7 @@ type world struct {
 	tmpdirNames     []string
 	live            liveInfo
 	open            openSet
-	procs           map[string]bool // 動いているプロセスの名前 (tmpdir で使う)
+	namedLikeProcs  map[safefs.ID]bool // TMPDIR の直下で、動いているプロセスと同じ名前のもの (tmpdir で使う)
 	// derivedData は DerivedData の直下と読んだ持ち主 (derived-data で使う)。derivedDataRoot が空なら根が無い (0 件)
 	derivedData     []ddEntry
 	derivedDataRoot string
@@ -187,8 +187,8 @@ func gatherWorld(ctx context.Context, d deps, sel selection) (world, error) {
 	if w.open, err = collectOpen(ctx, d); err != nil {
 		return world{}, err
 	}
-	if sel.has(kindTmpdir) {
-		if w.procs, err = collectProcNames(ctx, d); err != nil {
+	if sel.has(kindTmpdir) && r.tmpdir != "" {
+		if w.namedLikeProcs, err = collectNamedLikeProcs(ctx, d, r.tmpdir); err != nil {
 			return world{}, err
 		}
 	}
@@ -271,14 +271,15 @@ func candidates(w world, sel selection) ([]entry, []kept) {
 		for _, name := range w.tmpdirNames {
 			p := filepath.Join(w.roots.tmpdir, name)
 			fi, err := os.Lstat(p)
+			id, idErr := safefs.Identity(p)
 			switch {
-			case err != nil:
+			case err != nil || idErr != nil:
 				keep(p, "読めない")
 			case strings.HasPrefix(name, "com.apple."):
 				keep(p, "システム")
 			case unmovable(fi):
 				keep(p, "移せない属性 (immutable / SIP)")
-			case w.procs[name]:
+			case w.namedLikeProcs[id]:
 				// 長く動く daemon の一時 dir (contentlinkingd など)。中が空で mtime は起動時刻のままなので、日数の閾値では守れない
 				keep(p, "動いているプロセスと同じ名前")
 			case fi.Mode()&fs.ModeSymlink != 0:

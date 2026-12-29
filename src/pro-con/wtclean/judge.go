@@ -379,11 +379,29 @@ func usedElsewhere(all []worktree, w worktree) bool {
 	return slices.ContainsFunc(all, func(o worktree) bool { return o.Path != w.Path && o.Branch == w.Branch })
 }
 
-// within は p が dir そのものかその下か。symlink を解いてから、大文字小文字を無視して比べる
-// (🚨 APFS は既定で大文字小文字を区別しないので、session の cwd が PC-C-001 と書かれていても同じ dir。区別する volume では
-// 別の dir も「その下」と読むが、消さない側に倒れるだけ)。
+// within は p が dir そのものかその下か (空と相対の path は、どこの下でもない)。
+//
+// 🚨 綴りだけで比べない。同じ dir の綴りは、出所 (git・lsof・設定・session の記録) ごとに、大小と濁点の書き方 (Unicode の正規化) が違う。
+// 綴りで比べるのは、実体の無い所 (もう無い dir とその下) の名前だけ。
 func within(p, dir string) bool {
-	return safefs.WithinFold(resolve(p), resolve(dir))
+	p, dir = resolve(p), resolve(dir)
+	if !filepath.IsAbs(p) || !filepath.IsAbs(dir) {
+		return false
+	}
+	base := dir
+	want, err := os.Stat(base)
+	for err != nil && base != "/" {
+		base = filepath.Dir(base)
+		want, err = os.Stat(base)
+	}
+	for a := p; ; a = filepath.Dir(a) {
+		if fi, err := os.Stat(a); err == nil && os.SameFile(fi, want) {
+			return safefs.WithinFold(p[len(a):], dir[len(base):])
+		}
+		if a == "/" {
+			return false
+		}
+	}
 }
 
 func samePath(a, b string) bool {

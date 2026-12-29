@@ -7,12 +7,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"proctree/localetest"
 	"safefs/sandbox"
 	"tmpclean/internal/runner"
 )
@@ -649,6 +651,35 @@ func TestRunningDaemonDirIsKept(t *testing.T) {
 	if countCandidates(out) != 0 || !strings.Contains(out, "kept (動いているプロセスと同じ名前): 1") {
 		t.Fatalf("動いている daemon の dir が候補になった\n%s", out)
 	}
+}
+
+// 日本語の名前のプロセスと同じ名前の dir も、本物の ps で見て残す。名前が comm にだけ出るもの (長くて ucomm では切れる・右端が空白) と、
+// ucomm にだけ出るもの (argv[0] を書き換えて起こした) を別々に動かす。1 つは、濁点の綴りをプロセスと dir で変える。
+func TestDirNamedLikeRunningJapaneseProcessIsKept(t *testing.T) {
+	const long, spaced, short = "長い日本語の名前の常駐", "右端が空白 ", "常駐番"
+	bin := t.TempDir()
+	for _, name := range []string{long, spaced, "ブラウザ"} {
+		localetest.Start(t, localetest.Program(t, filepath.Join(bin, name)))
+	}
+	renamed := localetest.Program(t, filepath.Join(bin, short))
+	renamed.Args[0] = "x"
+	localetest.Start(t, renamed)
+	localetest.Each(t, func(t *testing.T) {
+		f := newFixture(t)
+		f.d.run = func(ctx context.Context, name string, args ...string) (string, string, int, error) {
+			if name == "ps" || slices.Contains(args, "ps") {
+				return runner.Exec(ctx, name, args...)
+			}
+			return f.sys.run(ctx, name, args...)
+		}
+		for _, name := range []string{long, spaced, "フ\u3099ラウサ\u3099", short, "動いていない名前"} {
+			f.oldTmp(name, 30)
+		}
+		_, out := mustPlan(t, f, "tmpdir")
+		if countCandidates(out) != 1 || !strings.Contains(out, "kept (動いているプロセスと同じ名前): 4") {
+			t.Errorf("動いているプロセスと同じ名前の 4 つを残し、残りの 1 つだけを候補にする\n%s", out)
+		}
+	})
 }
 
 // ブラウザ連携の常駐 (claude --chrome-native-host) は除外するが、引数に同じ語を含む普通のセッションは守る。

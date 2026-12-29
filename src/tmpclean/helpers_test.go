@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"proctree"
 	"safefs/sandbox"
 	"subproc"
 )
@@ -93,9 +94,14 @@ func (f *fakeSys) run(_ context.Context, name string, args ...string) (string, s
 			fmt.Fprintf(&b, "%5d %11s %s\n", p.pid, et, p.command)
 		}
 		return b.String(), "", 0, nil
-	case call == "ps -Ao pid=,comm=":
+	case call == "env "+proctree.PSLocale+" ps -Ao pid=,comm=":
 		for _, p := range f.procs {
 			fmt.Fprintf(&b, "%5d %s\n", p.pid, strings.Fields(p.command + " x")[0])
+		}
+		return b.String(), "", 0, nil
+	case call == "env "+proctree.PSLocale+" ps -Ao pid=,ucomm=":
+		for _, p := range f.procs {
+			fmt.Fprintf(&b, "%5d %-16s\n", p.pid, p.ucomm)
 		}
 		return b.String(), "", 0, nil
 	case call == "ps -Ao pid=,ucomm=":

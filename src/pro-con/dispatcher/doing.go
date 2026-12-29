@@ -26,6 +26,7 @@ import (
 	"pro-con/live"
 	"pro-con/store"
 
+	"proctree"
 	"subproc"
 )
 
@@ -49,7 +50,7 @@ type Proc struct {
 func PSProcs(ctx context.Context) ([]Proc, error) {
 	ctx, cancel := context.WithTimeout(ctx, psTimeout) // ps が詰まっても Tick (登録・割り当て) を止めない
 	defer cancel()
-	out, err := subproc.CommandContext(ctx, "ps", "-A", "-ww", "-o", "pid=,ppid=,etime=,command=").Output()
+	out, err := subproc.CommandContext(ctx, "/usr/bin/env", proctree.PSLocale, "ps", "-A", "-ww", "-o", "pid=,ppid=,etime=,command=").Output()
 	if err != nil {
 		return nil, err
 	}

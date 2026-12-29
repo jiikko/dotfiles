@@ -241,6 +241,46 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+// 同じ dir なら、綴り (濁点を分けるか・大小・symlink) が違っても中と読む。もう無い path は、在る祖先までを実体で、残りの名前を綴りで比べる。
+func TestWithin(t *testing.T) {
+	root := t.TempDir()
+	onDisk, typed := filepath.Join(root, "フ\u309aロシ\u3099ェクト"), filepath.Join(root, "プロジェクト")
+	for _, d := range []string{filepath.Join(onDisk, "sub"), onDisk + "2"} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link, toSub := filepath.Join(root, "link"), filepath.Join(root, "toSub")
+	for l, target := range map[string]string{link: onDisk, toSub: filepath.Join(onDisk, "sub")} {
+		if err := os.Symlink(target, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone, goneInTyped := filepath.Join(root, "Gone"), filepath.Join(typed, "wt")
+	for _, c := range []struct {
+		p, dir string
+		want   bool
+	}{
+		{onDisk, typed, true},
+		{typed, onDisk, true},
+		{filepath.Join(onDisk, "sub"), filepath.Join(onDisk, "SUB"), true},
+		{filepath.Join(onDisk, "sub", "もう無い"), typed, true},
+		{filepath.Join(onDisk, "sub"), link, true},
+		{toSub, typed, true},
+		{filepath.Join(root, "gone", "sub"), gone, true},
+		{filepath.Join(onDisk, "wt", "sub"), goneInTyped, true},
+		{onDisk + "2", typed, false},
+		{root, typed, false},
+		{root, gone, false},
+		{filepath.Join(onDisk, "wt2"), goneInTyped, false},
+		{onDisk, goneInTyped, false},
+	} {
+		if got := within(c.p, c.dir); got != c.want {
+			t.Errorf("within(%q, %q) = %v, want %v", c.p, c.dir, got, c.want)
+		}
+	}
+}
+
 func TestCleanRemovesOnlyRemovable(t *testing.T) {
 	f := newFixture(t, sandbox)
 	anc := f.add("C-001")
@@ -385,6 +425,13 @@ func TestAllowRefusesBeforeDestroying(t *testing.T) {
 	}
 	if err := allow(f.in, v, filepath.Join(sandbox, "state")); err != nil {
 		t.Errorf("消してよいものを拒否した: %v", err)
+	}
+
+	t.Chdir(f.repo)
+	SetTestSandbox("")
+	defer SetTestSandbox(sandbox)
+	if err := allow(f.in, v, ""); err == nil {
+		t.Error("置き場が空なのに、cwd の下を拒否しなかった")
 	}
 }
 

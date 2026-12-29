@@ -188,7 +188,7 @@ func TestDerivedDataUnescapesLsofNames(t *testing.T) {
 }
 
 // lsofEscape は locale の無い lsof 4.91 の出し方を写す (実測: 非 ASCII のバイトと 0x7f は `\xNN`、`\` は `\\`、
-// タブ・改行は `\t` `\n`)。`^X` の形で出る他の制御文字は戻せないので写さない (guard.go の unescapeLsofName)。
+// タブ・改行は `\t` `\n`)。`^X` の形で出る他の制御文字は戻せないので写さない (proctree.UnescapeLsofName)。
 func lsofEscape(p string) string {
 	var b strings.Builder
 	for _, c := range []byte(p) {

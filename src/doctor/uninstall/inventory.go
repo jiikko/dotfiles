@@ -25,6 +25,7 @@ import (
 	"howett.net/plist"
 
 	"doctor/runner"
+	"proctree"
 )
 
 // Source はアプリの入り方。
@@ -388,13 +389,13 @@ func runningPaths(ctx context.Context, run runner.Runner) (paths, args []string,
 	}
 	for line := range strings.SplitSeq(out, "\n") {
 		if p, ok := strings.CutPrefix(line, "n"); ok && strings.HasPrefix(p, "/") {
-			paths = append(paths, p)
+			paths = append(paths, proctree.UnescapeLsofName(p))
 		}
 	}
 	if len(paths) == 0 {
 		return nil, nil, errors.New("lsof が実行ファイルを 1 つも返さない")
 	}
-	psOut, stderr, rc, err := runner.WithTimeout(ctx, run, 20*time.Second, "/bin/ps", "-axww", "-o", "comm=")
+	psOut, stderr, rc, err := runner.WithTimeout(ctx, run, 20*time.Second, "/usr/bin/env", proctree.PSLocale, "/bin/ps", "-axww", "-o", "comm=")
 	if err != nil || rc != 0 {
 		return nil, nil, cmdErr("ps", rc, err, stderr)
 	}
@@ -408,7 +409,7 @@ func runningPaths(ctx context.Context, run runner.Runner) (paths, args []string,
 			paths = append(paths, real)
 		}
 	}
-	argOut, stderr, rc, err := runner.WithTimeout(ctx, run, 20*time.Second, "/bin/ps", "-axww", "-o", "args=")
+	argOut, stderr, rc, err := runner.WithTimeout(ctx, run, 20*time.Second, "/usr/bin/env", proctree.PSLocale, "/bin/ps", "-axww", "-o", "args=")
 	if err != nil || rc != 0 {
 		return nil, nil, cmdErr("ps", rc, err, stderr)
 	}

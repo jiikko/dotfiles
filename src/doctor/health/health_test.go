@@ -23,6 +23,9 @@ type fakeOut struct {
 func fakeRun(t *testing.T, m map[string]fakeOut) func(ctx context.Context, name string, args ...string) (string, string, int, error) {
 	t.Helper()
 	return func(_ context.Context, name string, args ...string) (string, string, int, error) {
+		if name == "/usr/bin/env" { // env <変数> <コマンド> … は、中のコマンドとして答える
+			name, args = args[1], args[2:]
+		}
 		key := filepath.Base(name)
 		if len(args) > 0 {
 			if o, ok := m[key+" "+args[0]]; ok {

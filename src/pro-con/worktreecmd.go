@@ -27,6 +27,7 @@ import (
 	"pro-con/store"
 	"pro-con/wtclean"
 
+	"proctree"
 	"subproc"
 )
 
@@ -267,7 +268,7 @@ func lsofCwds(ctx context.Context) ([]string, error) {
 	var cwds []string
 	for _, l := range strings.Split(string(out), "\n") {
 		if p, ok := strings.CutPrefix(l, "n"); ok && p != "" {
-			cwds = append(cwds, p)
+			cwds = append(cwds, proctree.UnescapeLsofName(p))
 		}
 	}
 	if len(cwds) == 0 {

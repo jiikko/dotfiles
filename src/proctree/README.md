@@ -12,11 +12,16 @@ proctree.Target{Root: cmd.Process.Pid, Group: true}.Stop(5 * time.Second)
 - `Group` が false (根が呼び出し元のグループに居る) のときは、グループ宛てに撃たない (呼び出し元ごと止めるため)
 - `Forward(sig)` は凍らせずにそのまま伝える (子に後始末の機会を渡す)
 
-`ParseEtime`: ps の `etime` (`[[dd-]hh:]mm:ss`) を時間にする (macOS の ps には秒で返す `etimes` が無い)。doctor の `health` が使う。
-
 止められないもの: 止める前に親を離れて init の子になり、かつグループも抜けたもの (daemon 化した子・`tmux -L` のサーバ等)。
 
 使う module は `scripts/go_module_consumers.sh proctree` で出す。
+
+## ps と lsof の出力の読み取り
+
+- `ParseEtime`: ps の `etime` (`[[dd-]hh:]mm:ss`) を時間にする (macOS の ps には秒で返す `etimes` が無い)
+- `PSLocale`・`UnescapeLsofName`: ps と lsof の行を path や名前と比べるときに通す。locale の設定が無い環境では、どちらも日本語の字を書き換えて返すので、
+  そのまま比べると動いているもの・開かれているものを見落とす。ps は `/usr/bin/env` で `PSLocale` を渡して起こし、lsof は返った名前を `UnescapeLsofName` で戻す
+- `localetest` (同じ module の package): その読み取りを、locale の設定が違う 3 つの環境と本物の ps・lsof で試すテストの道具。テストからだけ import する
 
 ## `childrun` (同じ module の package)
 

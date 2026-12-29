@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"proctree"
+	"safefs"
 )
 
 const cmdTimeout = 60 * time.Second
@@ -85,6 +88,9 @@ func runOK(ctx context.Context, d deps, okRC []int, name string, args ...string)
 	ctx, cancel := context.WithTimeout(ctx, cmdTimeout)
 	defer cancel()
 	out, errOut, rc, err := d.run(ctx, name, args...)
+	if name == "env" && len(args) > 1 { // env <変数> <コマンド> … の断りには、コマンドの名前を出す
+		name = args[1]
+	}
 	if err != nil {
 		return "", rc, stopf("%s を実行できない: %v", name, err)
 	}
@@ -296,24 +302,44 @@ func checkSelf(d deps, r roots, procs map[int]proc, claude map[int]bool, info li
 	return stopf("自分の claude (%d) の project を導けていない", mine)
 }
 
-// collectProcNames は動いているプロセスの名前 (実行ファイルの basename と、16 字に切られた UCOMM) の集合。
-func collectProcNames(ctx context.Context, d deps) (map[string]bool, error) {
-	names := map[string]bool{}
-	for _, col := range []string{"comm=", "ucomm="} {
-		out, _, err := runOK(ctx, d, []int{0}, "ps", "-Ao", "pid="+","+col)
+// psNames は動いているプロセスの名前の列 (comm か ucomm) を pid ごとに読む。
+func psNames(ctx context.Context, d deps, col string) (map[int]string, error) {
+	out, _, err := runOK(ctx, d, []int{0}, "env", proctree.PSLocale, "ps", "-Ao", "pid=,"+col+"=")
+	if err != nil {
+		return nil, err
+	}
+	names := map[int]string{}
+	for _, line := range strings.Split(out, "\n") {
+		if col == "ucomm" { // 短い名前の右を空白で埋めて返る
+			line = strings.TrimRight(line, " ")
+		}
+		if pid, name, ok := pidRest(line); ok && name != "" {
+			names[pid] = name
+		}
+	}
+	return names, nil
+}
+
+// collectNamedLikeProcs は dir の直下で、動いているプロセス (実行ファイルの basename か ucomm) と同じ名前のもの。
+// 名前を文字列で比べずに dir の中で引くのは、同じ名前でも ps の返す綴りとディスクの綴りが違うことがあるため (濁点を分けるか・大小)。
+func collectNamedLikeProcs(ctx context.Context, d deps, dir string) (map[safefs.ID]bool, error) {
+	found, read := map[safefs.ID]bool{}, 0
+	for _, col := range []string{"comm", "ucomm"} {
+		names, err := psNames(ctx, d, col)
 		if err != nil {
 			return nil, err
 		}
-		for _, line := range strings.Split(out, "\n") {
-			if _, v, ok := pidRest(line); ok && v != "" {
-				names[filepath.Base(v)] = true
+		read += len(names)
+		for _, name := range names {
+			if id, err := safefs.Identity(filepath.Join(dir, filepath.Base(name))); err == nil {
+				found[id] = true
 			}
 		}
 	}
-	if len(names) == 0 {
+	if read == 0 {
 		return nil, stopf("ps からプロセスの名前を 1 つも読めない")
 	}
-	return names, nil
+	return found, nil
 }
 
 // openSet は lsof で開かれているパスの写し。字の書き方は C locale の lsof のもの (lsofForm)。
@@ -337,10 +363,7 @@ func lsofEscapes(r rune) bool { return r > 0x7e || r < 0x20 || r == '\\' }
 // 返ることがある) ので、1 つに決めて lsofForm と比べる。
 func lsofInC(ctx context.Context, d deps, args ...string) (string, error) {
 	out, _, err := runOK(ctx, d, []int{0, 1}, "env", append([]string{"LC_ALL=C", "lsof", "-w", "-Fn"}, args...)...)
-	if err != nil {
-		return "", stopf("lsof: %v", err)
-	}
-	return out, nil
+	return out, err
 }
 
 // lsofForm は path を、C locale の lsof が書く形にする。

@@ -99,7 +99,10 @@ for pid in $pids; do
     # (実測 2026-08-21: cwd を変えるだけで同じ生存サーバが would reap に入った / 消えた。
     # 冒頭の不変条件「生存 socket を 1 つでも持つプロセスは絶対に停止しない」に反していた)。
     # 確認できないものは alive 側へ倒す = 停止しない (fail-safe)。
+    # lsof が字を書き換えて返した path も確認できない: locale の設定が無い環境では日本語などが `\xNN` に、UTF-8 の locale でも `\` は `\\` に、
+    # 制御文字は `^X` になり、[ -S ] は在る socket を「無い」と読む。
     case "$s" in
+      *\\*|*^*) alive=1 ;;
       /*) [ -S "$s" ] && alive=1 ;;
       *)  alive=1 ;;
     esac

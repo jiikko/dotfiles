@@ -14,6 +14,8 @@ import (
 	"pro-con/card"
 	"pro-con/live"
 	"pro-con/store"
+
+	"proctree/localetest"
 )
 
 // ps の etime は [[dd-]hh:]mm:ss。command は空白を含んだまま行末まで。
@@ -28,6 +30,22 @@ func TestParsePS(t *testing.T) {
 	if want := 2*24*time.Hour + 3*time.Hour + 4*time.Minute + 5*time.Second; ps[1].Elapsed != want {
 		t.Fatalf("日を含む etime: %v (期待 %v)", ps[1].Elapsed, want)
 	}
+}
+
+// 日本語を含むコマンドを、本物の ps から元の字のまま読む (画面と card show にそのまま出す)。
+func TestPSProcsKeepsJapaneseCommand(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "日本語の文を直す")
+	cmd := localetest.Program(t, path)
+	localetest.Start(t, cmd)
+	localetest.Each(t, func(t *testing.T) {
+		procs, err := PSProcs(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := slices.IndexFunc(procs, func(p Proc) bool { return p.PID == cmd.Process.Pid }); i < 0 || procs[i].Command != path {
+			t.Errorf("起こした %q を、同じ字で読めない (%d 個中の位置 %d)", path, len(procs), i)
+		}
+	})
 }
 
 // Claude Code の Bash の包み (2.1.282 で実測した形) からコマンドを取り出す。

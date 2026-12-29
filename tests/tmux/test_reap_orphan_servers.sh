@@ -1,13 +1,14 @@
 #!/usr/bin/env zsh
 #
 # scripts/tmux_reap_orphan_servers.sh の回帰テスト。
-# 不変条件を 4 つ検査する:
+# 次の不変条件を検査する (E と F は、それぞれの節に書く):
 #   A) socket ファイルが消えた孤児 tmux サーバ（プロセスだけ生存）を reap が kill する
 #   B) 生存 socket を持つサーバ（実サーバ・接続中 client 相当）を reap が絶対に kill しない
 #   C) 空白入り TMUX_TMPDIR の生存サーバを誤殺しない
 #      (lsof NAME 列を awk $NF で取るとパスが truncate → [ -S ] 常に偽 → 誤殺)
 #   D) socket ファイルが消えていても client が attach 中のサーバは kill しない
 #      (unix socket は unlink 後も接続維持。accept 済み fd の有無で使用中を判定する)
+#   G) lsof が字を書き換えて返す path (日本語・制御文字) の生存サーバを kill しない
 #
 # 隔離方針: 孤児役・生存役とも専用 TMUX_TMPDIR + 名前付き socket (-L) で起こす。reap は
 # ユーザーの全 `^tmux` プロセスを走査するが、判定キーは「socket ファイルの実在」なので、
@@ -37,11 +38,13 @@ ORPHAN_SOCK="ro$$"
 LIVE_SOCK="rl$$"
 SPACE_SOCK="rs$$"
 ATT_SOCK="ra$$"
+REWRITTEN_SOCK="rj$$"
 orphan_pid=""
 live_pid=""
 space_pid=""
 att_pid=""
 prot_pid=""
+rewritten_pids=()
 reap_log_probe_dir=""
 
 fail() { print -u2 "[test-reap:zsh] FAIL: $1"; exit 1; }
@@ -54,6 +57,7 @@ cleanup() {
   [[ -n "$space_pid" ]]  && kill -KILL "$space_pid"  2>/dev/null || true
   [[ -n "$att_pid" ]]    && kill -KILL "$att_pid"    2>/dev/null || true
   [[ -n "${prot_pid:-}" ]] && kill -KILL "$prot_pid" 2>/dev/null || true
+  (( ${#rewritten_pids} )) && kill -KILL "${rewritten_pids[@]}" 2>/dev/null || true
   # 🚨 dir 変数は `${VAR:-}` で読む。trap は**作成の途中でも走る**ので、まだ代入されて
   # いない段階で set -u に殺されると、そこで cleanup 全体が止まる (回収されない)
   env TMUX_TMPDIR="${LIVE_DIR:-}"   "$TMUX_BIN_PATH" -L "$LIVE_SOCK"   kill-server >/dev/null 2>&1 || true
@@ -74,6 +78,7 @@ reap_mktemp_d LIVE_DIR /tmp/reapl.XXXXXX
 reap_mktemp_d SPACE_BASE /tmp/reaps.XXXXXX
 SPACE_DIR="$SPACE_BASE/s p"   # 空白入り TMUX_TMPDIR (ケース C 用)
 reap_mktemp_d ATT_DIR /tmp/reapa.XXXXXX
+reap_mktemp_d REWRITTEN_BASE /tmp/reapj.XXXXXX   # ケース G 用
 # reap は実プロセステーブルを pgrep で走査する設計のため、このテストの reap 実行は「自分が作った
 # 孤児」だけでなく、実環境に偶々存在する他の dead-socket 孤児も回収しうる（reap は生存 socket を
 # 持つプロセスには絶対触れないので副作用は常に良性=ゴミ掃除）。ただし reap のログ書き込みは
@@ -291,5 +296,25 @@ TT_WAIT_TICKS=30 TT_WAIT_TICK=0.1 tt_wait_until pid_gone "$prot_pid" || :
 kill -0 "$prot_pid" 2>/dev/null \
   && fail "E(対照): 保護を外しても kill されない (= E は reap 対象外を見ていただけ)"
 ok "E(対照): 保護を外すと同じプロセスが reap される (保護が実際に効いている)"
+
+# ---- G) lsof が字を書き換えて返す path の生存サーバを止めない ----
+# 日本語は locale の設定が無い環境で `\xNN` に、ESC はどの環境でも `^[` になる。client は繋がない (繋がっていると、接続の数だけで保護される)。
+for name in 日本語 $'esc\e'; do
+  mkdir -p "$REWRITTEN_BASE/$name"
+  env TMUX_TMPDIR="$REWRITTEN_BASE/$name" "$TMUX_BIN_PATH" -L "$REWRITTEN_SOCK" \
+    new-session -d -s rewritten "tail -f /dev/null" >>"$start_log" 2>&1 || { cat "$start_log" >&2; fail "G: サーバを起こせない (${(V)name})" }
+  pid=$(env TMUX_TMPDIR="$REWRITTEN_BASE/$name" "$TMUX_BIN_PATH" -L "$REWRITTEN_SOCK" display-message -p '#{pid}')
+  [[ -n "$pid" ]] || fail "G: サーバの pid を取れない (${(V)name})"
+  rewritten_pids+=("$pid")
+  env LC_ALL=C lsof -p "$pid" -a -U -F n 2>/dev/null | grep -F -e '\x' -e '^[' >/dev/null \
+    || fail "G: lsof が path の字を書き換えていない (このケースの前提が成り立たない。${(V)name})"
+done
+for lc in LC_ALL=C ''; do
+  env -u LANG -u LC_ALL -u LC_CTYPE ${lc:+"$lc"} "$REAP" >/dev/null 2>&1 || true
+  for pid in "${rewritten_pids[@]}"; do
+    kill -0 "$pid" 2>/dev/null || fail "G: 生存サーバ (pid=$pid。起こした順は ${rewritten_pids[*]}) を reap が止めた (${lc:-locale の設定なし})"
+  done
+done
+ok "G: lsof が字を書き換えて返す path (日本語・制御文字) の生存サーバは、locale の設定が無い環境でも保護された"
 
 print "[test-reap:zsh] done"

@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"proctree"
 )
 
 const (
@@ -264,7 +266,7 @@ func (s *scanner) openFilesIn(ctx context.Context, dir string) (map[string]bool,
 		// +d で範囲は dir の直下に絞られている。lsof は symlink を解いた実体のパスを返すので、dir と文字列で比べず名前だけで照合する。
 		// 自分が開いた canary (dir 自身) は数えない
 		if name, ok := strings.CutPrefix(line, "n"); ok && pid != self {
-			m[filepath.Base(name)] = true
+			m[filepath.Base(proctree.UnescapeLsofName(name))] = true
 		}
 	}
 	if !sawSelf {

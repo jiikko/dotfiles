@@ -35,6 +35,7 @@ require (
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/sync v0.22.0 // indirect
+	proctree v0.0.0
 	ratelimit v0.0.0
 	safefs v0.0.0
 	subproc v0.0.0

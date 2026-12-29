@@ -94,6 +94,9 @@ func (w *world) lib(rel string) string {
 }
 
 func (w *world) run(_ context.Context, name string, args ...string) (string, string, int, error) {
+	if name == "/usr/bin/env" { // env <変数> <コマンド> … は、中のコマンドとして答える
+		name, args = args[1], args[2:]
+	}
 	cmd := filepath.Base(name) + " " + strings.Join(args, " ")
 	w.calls = append(w.calls, cmd)
 	switch filepath.Base(name) {

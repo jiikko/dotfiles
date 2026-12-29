@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,18 +22,26 @@ import (
 	"pro-con/schedule"
 	"pro-con/store"
 	"pro-con/wtclean"
+
+	"proctree/localetest"
 )
 
 // worktreeFixture は sandbox (TestMain が wtclean に登録した置き場) の下に、完了したカード C-001 の PG の worktree を持つ repo と
 // 状態の置き場を作る。worktree の先端は origin/master の祖先 (消してよい)。
 func worktreeFixture(t *testing.T) (env worktreeEnv, wt string) {
 	t.Helper()
+	return worktreeFixtureIn(t, "repo")
+}
+
+// worktreeFixtureIn は worktreeFixture を、repo の dir の名前を選んで作る。
+func worktreeFixtureIn(t *testing.T, name string) (env worktreeEnv, wt string) {
+	t.Helper()
 	root, err := os.MkdirTemp(worktreeSandbox, "cmd")
 	if err != nil {
 		t.Fatal(err)
 	}
 	root, _ = filepath.EvalSymlinks(root)
-	repo, dir := filepath.Join(root, "repo"), filepath.Join(root, "state")
+	repo, dir := filepath.Join(root, name), filepath.Join(root, "state")
 	for _, d := range []string{repo, dir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -297,4 +306,54 @@ func TestWorktreeUsage(t *testing.T) {
 			t.Errorf("%v: rc = %d", args, rc)
 		}
 	}
+}
+
+// 濁点のある名前の dir の repo でも、中でプロセスが動いている worktree は消してよいものに出さない。
+// lsof はディスクにある綴り (ここでは濁点を分けたもの) で、git は濁点をまとめた綴りで返す。設定の repo も、人が打つまとめた綴りにする。
+func TestWorktreeCleanKeepsBusyWorktreeUnderJapaneseDir(t *testing.T) {
+	const onDisk, typed = "フ\u309aロシ\u3099ェクト", "プロジェクト"
+	env, wt := worktreeFixtureIn(t, onDisk)
+	env.repos["r"] = strings.Replace(env.repos["r"], onDisk, typed, 1)
+	env.procCwds = lsofCwds
+	cmd := exec.Command("/bin/cat")
+	cmd.Dir = wt
+	localetest.Start(t, cmd)
+	localetest.Each(t, func(t *testing.T) {
+		var out, errOut bytes.Buffer
+		if rc := runWorktree([]string{"clean"}, env, &out, &errOut); rc != 0 {
+			t.Fatalf("rc = %d: %s", rc, errOut.String())
+		}
+		if !strings.Contains(out.String(), "その中を作業ディレクトリにしたプロセスが居る") {
+			t.Errorf("中でプロセスが動いている worktree を、残すものに数えていない:\n%s", out.String())
+		}
+	})
+}
+
+// path に日本語や `\` を含む dir で動いているプロセスを、本物の lsof で見つける。
+func TestLsofCwdsFindsRewrittenPaths(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for _, name := range []string{"作業", `a\b`} {
+		cmd := exec.Command("/bin/cat")
+		cmd.Dir = filepath.Join(root, name)
+		if err := os.Mkdir(cmd.Dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		localetest.Start(t, cmd)
+		dirs = append(dirs, cmd.Dir)
+	}
+	localetest.Each(t, func(t *testing.T) {
+		got, err := lsofCwds(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, dir := range dirs {
+			if !slices.Contains(got, dir) {
+				t.Errorf("%s で動いているプロセスを見落とした", dir)
+			}
+		}
+	})
 }
