@@ -243,17 +243,29 @@ func allow(in Inputs, v Verdict, stateDir string) error {
 	case name != v.Name:
 		return fmt.Errorf("%s は判定した worktree (%s) ではない", wt, v.Name)
 	}
-	if stateDir != "" {
-		sd := resolve(stateDir)
-		if within(wt, sd) || within(sd, wt) || within(repo, sd) {
-			return fmt.Errorf("%s は状態の置き場 (%s) に重なる", wt, sd)
-		}
+	if err := clearOfState(wt, stateDir); err != nil {
+		return err
 	}
 	if testing.Testing() {
 		root := testSandboxRoot()
 		if root == "" || !within(repo, root) || !within(wt, root) {
 			return fmt.Errorf("テストの二進で、置き場 (%q) の外 (%s) を消そうとした", root, wt)
 		}
+	}
+	return nil
+}
+
+// clearOfState は、消すもの p が状態の置き場とその中・その親のどれでもないことを確かめる。
+// 相対パスの置き場は、どこを指すのかを決められず重なりを見落とすので断る ($XDG_STATE_HOME が相対パスのときに起こる)。
+func clearOfState(p, stateDir string) error {
+	if stateDir == "" {
+		return nil
+	}
+	if !filepath.IsAbs(stateDir) {
+		return fmt.Errorf("状態の置き場 (%q) が絶対パスではない", stateDir)
+	}
+	if sd := resolve(stateDir); within(p, sd) || within(sd, p) {
+		return fmt.Errorf("%s は状態の置き場 (%s) に重なる", p, sd)
 	}
 	return nil
 }

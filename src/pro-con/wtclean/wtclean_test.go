@@ -2,9 +2,11 @@ package wtclean
 
 import (
 	"context"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -269,15 +271,135 @@ func TestWithin(t *testing.T) {
 		{toSub, typed, true},
 		{filepath.Join(root, "gone", "sub"), gone, true},
 		{filepath.Join(onDisk, "wt", "sub"), goneInTyped, true},
+		{filepath.Join(toSub, "もう無い"), typed, true},
+		{filepath.Join(root, "none", "wt", "sub"), filepath.Join(root, "none", "wt"), true},
 		{onDisk + "2", typed, false},
 		{root, typed, false},
 		{root, gone, false},
 		{filepath.Join(onDisk, "wt2"), goneInTyped, false},
 		{onDisk, goneInTyped, false},
+		{filepath.Join("rel", "x"), typed, false},
+		{typed, "rel", false},
 	} {
 		if got := within(c.p, c.dir); got != c.want {
 			t.Errorf("within(%q, %q) = %v, want %v", c.p, c.dir, got, c.want)
 		}
+	}
+}
+
+// 同じ場所を指す path なら、綴り (大小・濁点の書き方・symlink 越し) と、その先がもう無いことによらず、答えは同じ。
+// 正解は、綴りを変える前の名前の並びで決める。
+func TestWithinIgnoresSpelling(t *testing.T) {
+	type link struct {
+		path string
+		to   []string
+	}
+	nfd := strings.NewReplacer("ガ", "カ\u3099", "ポ", "ホ\u309a")
+	_, err := os.Stat(strings.ToUpper(t.TempDir()))
+	foldCase := err == nil // 大小を区別する volume では、大小の違う名前は別の場所
+	total, inside := 0, 0
+	for seed := range int64(40) {
+		rnd := rand.New(rand.NewSource(seed))
+		root := t.TempDir()
+		dirs, links, made := [][]string{nil}, []link(nil), map[string]bool{}
+		child := func(names ...string) []string {
+			return append(slices.Clone(dirs[rnd.Intn(len(dirs))]), names[rnd.Intn(len(names))])
+		}
+		spell := func(names []string) string {
+			p, from := root, 0
+			for _, l := range links {
+				if len(l.to) <= len(names) && slices.Equal(l.to, names[:len(l.to)]) && rnd.Intn(2) == 0 {
+					p, from = l.path, len(l.to)
+				}
+			}
+			for i := from; i < len(names); i++ {
+				n := names[i]
+				switch rnd.Intn(3) {
+				case 0:
+					if foldCase {
+						n = strings.ToUpper(n)
+					}
+				case 1:
+					if made[strings.Join(names[:i+1], "/")] { // もう無い名前は綴りで比べるので、濁点の書き方は変えない
+						n = nfd.Replace(n)
+					}
+				}
+				p = filepath.Join(p, n)
+			}
+			return p
+		}
+		for range 8 {
+			d := child("wt", "wt2", "ガポ")
+			if err := os.MkdirAll(filepath.Join(root, filepath.Join(d...)), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			dirs, made[strings.Join(d, "/")] = append(dirs, d), true
+		}
+		for i := range 4 {
+			l := link{filepath.Join(root, "link"+strconv.Itoa(i)), dirs[rnd.Intn(len(dirs))]}
+			if err := os.Symlink(spell(l.to), l.path); err != nil {
+				t.Fatal(err)
+			}
+			links = append(links, l)
+		}
+		place := func() []string {
+			names := dirs[rnd.Intn(len(dirs))]
+			for n := rnd.Intn(3); n > 0; n-- {
+				names = append(slices.Clone(names), []string{"gone", "wt", "wt2"}[rnd.Intn(3)])
+			}
+			return names
+		}
+		for range 100 {
+			p, dir := place(), place()
+			want := len(p) >= len(dir) && slices.Equal(p[:len(dir)], dir)
+			ps, ds := spell(p), spell(dir)
+			if got := within(ps, ds); got != want {
+				t.Fatalf("seed %d: within(%q, %q) = %v, want %v (場所は %v と %v)", seed, ps, ds, got, want, p, dir)
+			}
+			total++
+			if want {
+				inside++
+			}
+		}
+	}
+	if inside == 0 || inside == total {
+		t.Fatalf("%d 組のうち中が %d 組で、片方の答えしか試していない", total, inside)
+	}
+}
+
+// 判定の途中で dir が作り直されても (同じ path のまま別の実体に替わっても)、同じ綴りの path で中に居るものは中と読む。
+func TestWithinWhileReplaced(t *testing.T) {
+	root := t.TempDir()
+	dir, a, b := filepath.Join(root, "wt"), filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, d := range []string{dir, b} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = os.Rename(dir, a)
+				_ = os.Rename(b, dir)
+				_ = os.Rename(a, b)
+			}
+		}
+	}()
+	missed := 0
+	for range 5000 {
+		if !within(filepath.Join(dir, "src"), dir) {
+			missed++
+		}
+	}
+	close(stop)
+	<-done
+	if missed > 0 {
+		t.Errorf("5000 回のうち %d 回、中に居るものを外と読んだ", missed)
 	}
 }
 
@@ -417,6 +539,8 @@ func TestAllowRefusesBeforeDestroying(t *testing.T) {
 		"判定と違う名前":      {f.in, withPath(v, filepath.Join(f.repo, ".claude", "worktrees", "pc-c-002")), ""},
 		"状態の置き場の中":     {f.in, v, filepath.Join(wt, "state")},
 		"状態の置き場が repo": {f.in, v, f.repo},
+		"状態の置き場の直下":    {f.in, v, worktreesDir(f.repo)},
+		"状態の置き場が相対パス":  {f.in, v, "state"},
 	}
 	for name, c := range cases {
 		if err := allow(c.in, c.v, c.stateDir); err == nil {
@@ -427,9 +551,13 @@ func TestAllowRefusesBeforeDestroying(t *testing.T) {
 		t.Errorf("消してよいものを拒否した: %v", err)
 	}
 
+	defer SetTestSandbox(sandbox)
+	SetTestSandbox(worktreesDir(f.repo))
+	if err := allow(f.in, v, ""); err == nil {
+		t.Error("worktree だけが置き場の中で、消すブランチを持つ repo は外なのに、拒否しなかった")
+	}
 	t.Chdir(f.repo)
 	SetTestSandbox("")
-	defer SetTestSandbox(sandbox)
 	if err := allow(f.in, v, ""); err == nil {
 		t.Error("置き場が空なのに、cwd の下を拒否しなかった")
 	}
@@ -523,6 +651,7 @@ func TestJudgeKeepsWhatRemoveWouldLose(t *testing.T) {
 	write(t, filepath.Join(skip, "a.txt"), "changed\n")
 	busy := f.add("C-008")
 	f.in.ProcCwds = []string{filepath.Join(busy, "sub")}
+	f.in.Cwd = filepath.Join(f.add("C-009"), "sub")
 
 	got := f.scan()
 	for name, why := range map[string]string{
@@ -532,6 +661,7 @@ func TestJudgeKeepsWhatRemoveWouldLose(t *testing.T) {
 		"pc-c-005": "空白まで比べると origin/master に無い変更が 1 本",
 		"pc-c-007": "skip-worktree",
 		"pc-c-008": "プロセスが居る",
+		"pc-c-009": "このコマンドを",
 	} {
 		if v := got[name]; v.Action != Keep || !strings.Contains(v.Why, why) {
 			t.Errorf("%s = %s / %q, want 消さない / %q を含む", name, v.Action, v.Why, why)

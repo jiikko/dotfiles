@@ -290,7 +290,7 @@ func ranIn(path, wt string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = f.Close() }()
-	seen := false
+	inside := map[string]bool{} // 照らし終えた cwd。同じ cwd の行が数万続くことがあり、1 行ずつ照らすと数秒かかる
 	br := bufio.NewReader(f)
 	for {
 		line, err := br.ReadBytes('\n')
@@ -298,15 +298,15 @@ func ranIn(path, wt string) (bool, error) {
 			var r struct {
 				Cwd string `json:"cwd"`
 			}
-			if json.Unmarshal(line, &r) == nil && r.Cwd != "" {
+			if json.Unmarshal(line, &r) == nil && r.Cwd != "" && !inside[r.Cwd] {
 				if !within(r.Cwd, wt) {
 					return false, nil
 				}
-				seen = true
+				inside[r.Cwd] = true
 			}
 		}
 		if errors.Is(err, io.EOF) {
-			return seen, nil
+			return len(inside) > 0, nil
 		}
 		if err != nil {
 			return false, err
@@ -459,11 +459,8 @@ func allowSessions(in Inputs, v SessionVerdict, stateDir string) error {
 			return fmt.Errorf("%s は symlink (辿った先を消さない)", p)
 		}
 		full := filepath.Join(parent, base)
-		if stateDir != "" {
-			sd := resolve(stateDir)
-			if within(full, sd) || within(sd, full) {
-				return fmt.Errorf("%s は状態の置き場 (%s) に重なる", full, sd)
-			}
+		if err := clearOfState(full, stateDir); err != nil {
+			return err
 		}
 		if testing.Testing() {
 			root := testSandboxRoot()

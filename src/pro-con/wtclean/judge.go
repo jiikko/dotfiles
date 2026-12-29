@@ -379,10 +379,11 @@ func usedElsewhere(all []worktree, w worktree) bool {
 	return slices.ContainsFunc(all, func(o worktree) bool { return o.Path != w.Path && o.Branch == w.Branch })
 }
 
-// within は p が dir そのものかその下か (空と相対の path は、どこの下でもない)。
+// within は p の場所が dir そのものかその下か (空と相対の path は、どこの下でもない)。
 //
 // 🚨 綴りだけで比べない。同じ dir の綴りは、出所 (git・lsof・設定・session の記録) ごとに、大小と濁点の書き方 (Unicode の正規化) が違う。
-// 綴りで比べるのは、実体の無い所 (もう無い dir とその下) の名前だけ。
+// 綴りで比べるのは、実体を読めない所 (もう無い・権限が無い・切れた symlink) の名前だけ。そこでは、大小だけが違う名前を同じと読み
+// (大小を区別する volume では別の dir のことがある)、濁点の書き方が違う名前を別と読む。
 func within(p, dir string) bool {
 	p, dir = resolve(p), resolve(dir)
 	if !filepath.IsAbs(p) || !filepath.IsAbs(dir) {
@@ -395,7 +396,8 @@ func within(p, dir string) bool {
 		want, err = os.Stat(base)
 	}
 	for a := p; ; a = filepath.Dir(a) {
-		if fi, err := os.Stat(a); err == nil && os.SameFile(fi, want) {
+		// 🚨 同じ綴りなら実体を見ない。2 つの Stat の間に dir が作り直されると、同じ dir なのに実体が違う (綴りも違う組は、そのとき外と読む)
+		if fi, err := os.Stat(a); a == base || (err == nil && os.SameFile(fi, want)) {
 			return safefs.WithinFold(p[len(a):], dir[len(base):])
 		}
 		if a == "/" {
@@ -413,11 +415,18 @@ func samePath(a, b string) bool {
 	return resolve(a) == resolve(b)
 }
 
+// resolve は symlink を辿った先の path。無い path は、在る所までを辿り、残りの名前をそのまま繋ぐ。
 func resolve(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r
 	}
-	return filepath.Clean(p)
+	p = filepath.Clean(p)
+	for a := filepath.Dir(p); filepath.IsAbs(a); a = filepath.Dir(a) {
+		if r, err := filepath.EvalSymlinks(a); err == nil {
+			return filepath.Join(r, p[len(a):])
+		}
+	}
+	return p
 }
 
 func firstNonEmpty(xs ...string) string {

@@ -149,6 +149,10 @@ func TestSessionsKeep(t *testing.T) {
 			write(r.t, filepath.Join(r.place, sid2+".jsonl"), `{"cwd":"`+r.wt+`-other"}`+"\n") // 名前の頭が同じだけの別の dir
 			return "C-001", "cwd にした記録が無い"
 		},
+		"transcript に cwd の記録が無い": func(r *sessionRig) (string, string) {
+			write(r.t, filepath.Join(r.place, sid2+".jsonl"), `{"type":"summary"}`+"\n")
+			return "C-001", "cwd にした記録が無い"
+		},
 		"job が別の worktree": func(r *sessionRig) (string, string) {
 			r.job("aaaa0001", sid1, r.wt, filepath.Join(r.repo, ".claude", "worktrees", "other"))
 			return "C-001", "別の worktree"
@@ -162,6 +166,14 @@ func TestSessionsKeep(t *testing.T) {
 		"-w の job の cwd が repo の外": func(r *sessionRig) (string, string) {
 			r.job("aaaa0001", sid1, sandbox, r.wt)
 			return "C-001", "repo の外"
+		},
+		"-w でない job の cwd が別の worktree": func(r *sessionRig) (string, string) {
+			r.job("aaaa0001", sid1, filepath.Join(r.repo, ".claude", "worktrees", "other"), "")
+			return "C-001", "worktree の外"
+		},
+		"このコマンドをその中で走らせている": func(r *sessionRig) (string, string) {
+			r.in.Cwd = filepath.Join(r.wt, "src")
+			return "C-001", "このコマンドを"
 		},
 		"job が別の session": func(r *sessionRig) (string, string) {
 			r.job("aaaa0001", sid2, r.wt, "")
@@ -247,6 +259,7 @@ func TestAllowSessionsRefusesBeforeDestroying(t *testing.T) {
 		"判定と違う session":  {r.in, with(filepath.Join(r.place, "33333333-3333-4333-8333-333333333333.jsonl")), ""},
 		"symlink":        {r.in, with(link), ""},
 		"状態の置き場に重なる":     {r.in, v, r.place},
+		"状態の置き場が相対パス":    {r.in, v, "state"},
 		"置き場が相対パス":       {Inputs{Projects: "projects"}, v, ""},
 		"claude rm の id": {r.in, func() SessionVerdict { w := v; w.Jobs = []string{"-rf"}; return w }(), ""},
 	}
