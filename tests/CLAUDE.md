@@ -233,8 +233,8 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 ## 検査が git の外に残したもの
 
 - テストは、一時 dir か差し替えた HOME の中にだけ書く。手元のキャッシュ・設定・記録と一時領域に残したものは、`git status` にも `make test` の前後の指紋にも出ない。
-  CI の Tests は検査の前後で git の外の一覧を比べ、増えた・変わった・消えたファイルの path を「Report files the tests left outside the repo」の step に出す
-  (`scripts/outside_files.py`。見る置き場と検出しない形は `--help`)
+  CI は、テスト・Go の検査・lint・計測の前後で git の外の一覧を比べ、増えた・変わった・消えたファイルの path を出す
+  (step は `.github/actions/outside-files`、本体は `scripts/outside_files.py`。見る置き場と検出しない形は `--help`)。見つかっても job は赤にならないので、ログで読む
 - 名指しされたら、書いているテストを直す。書いてよいもの (Go のビルドのキャッシュなど) だけを、理由を添えて `scripts/outside_files_allow.txt` に足す
 - 手元で 1 本のテストが書く所を見るときは、前後に打つ: `scripts/outside_files.py before <一覧のファイル>` → テスト → `scripts/outside_files.py after <一覧のファイル>`
 

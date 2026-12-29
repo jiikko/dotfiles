@@ -529,7 +529,8 @@ scene 'id=5 name=A rounds=success' 'id=6 name=B rounds=success'
 FAKE_GARBAGE='actions/runs/5$' CI_LOG_WAIT_GH_RETRIES=1 run_it "$RERUN" 5 6
 check "JSON でない答えは判定できないと言い、ほかの run の結末は出す" 1 "" "答えを読めない" "(run 6): success"
 scene 'id=5 rounds=success'
-CI_LOG_WAIT_GH_RETRIES=0 run_it env PATH=/usr/bin:/bin "$RERUN" 5
+# /usr/bin/python3 は、標準ライブラリの pyc を本人の ~/Library/Caches/com.apple.python に書く
+CI_LOG_WAIT_GH_RETRIES=0 run_it env PATH=/usr/bin:/bin PYTHONDONTWRITEBYTECODE=1 "$RERUN" 5
 check "gh を起こせなければ判定できないと言う" 1 "" "gh を起こせない"
 scene 'id=5 rounds=lost|success denied=1'
 CI_LOG_WAIT_GH_RETRIES=2 run_it "$RERUN" 5

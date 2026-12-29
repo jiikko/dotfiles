@@ -124,22 +124,9 @@ jobs:
           go-version-file: .github/go-version # CI の Go の版の正本 (go.mod の go 行は最小の版で、別に持つ)
           cache-dependency-path: src/*/go.sum
 
-      # 一時の計測: 検査を挟まない 60 秒の前後を数え、runner の常駐が書くものを分ける。上書きが出ることも、ここで置いたファイルで見る
-      - name: Count what changes without running tests (temporary)
-        continue-on-error: true
-        run: |
-          mkdir -p ~/.cache && echo 1 > ~/.cache/outside-files-probe-existing
-          if [ '${{ matrix.group }}' = heavy ]; then
-            for d in ~/* ~/.[!.]* ~/Library/*; do printf '%8d %s\n' "$(find "$d" 2>/dev/null | wc -l)" "$d"; done
-          fi
-          scripts/outside_files.py before "$RUNNER_TEMP/quiet.json" || echo "before rc=$?"
-          sleep 60
-          scripts/outside_files.py after "$RUNNER_TEMP/quiet.json" || echo "after rc=$?"
-
-      # 前の一覧を取れなくても検査は回す (後の段が、比べられないとして落とす)
-      - name: List files outside the repo (before)
-        continue-on-error: true
-        run: scripts/outside_files.py before "$RUNNER_TEMP/outside-files.json"
+      - uses: ./.github/actions/outside-files
+        with:
+          when: before
 
       - name: Run dotfiles test suite (${{ matrix.group }})
         env:
@@ -148,11 +135,7 @@ jobs:
         # 縮まず (10.5 分 → 11 分)、時間の上限を持つテスト 3 本が負荷で落ちた (run 45291097303)
         run: make ${{ matrix.make-target }}
 
-      # 見つかったもの (rc=1) は知らせるだけ。比べられないとき (rc=2) は落とす。
-      # 一時: runner で置き場が読めるかをまだ確かめていないので、落ちても job を赤にしない (確かめたら continue-on-error を外す)
-      - name: Report files the tests left outside the repo
+      - uses: ./.github/actions/outside-files
         if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          rc=0; scripts/outside_files.py after "$RUNNER_TEMP/outside-files.json" || rc=$?
-          [ "$rc" -le 1 ] || exit "$rc"
+        with:
+          when: after

@@ -85,10 +85,19 @@ jobs:
           path: ~/Library/Caches/dotfiles-go-tools
           key: ${{ steps.gl.outputs.key }}
 
+      - uses: ./.github/actions/outside-files
+        with:
+          when: before
+
       # Lint の make lint は先に scripts/go_module_graph.sh (go mod tidy -diff / go list -m all) を回す (step を
       # make lint へ寄せてある。手元の make test と同じ入口)。go build / go test / golangci-lint は replace の抜けで落ちない
       - name: Lint
         run: make -C ${{ inputs.dir }} lint
+
+      - uses: ./.github/actions/outside-files
+        if: ${{ !cancelled() }}
+        with:
+          when: after
 
   test:
     # 対象は macOS のみ。lint と同じ理由で pin する。
@@ -104,5 +113,14 @@ jobs:
           go-version-file: .github/go-version # CI の Go の版の正本 (go.mod の go 行は最小の版で、別に持つ)
           cache-dependency-path: ${{ inputs.dir }}/go.sum
 
+      - uses: ./.github/actions/outside-files
+        with:
+          when: before
+
       - name: Test
         run: make -C ${{ inputs.dir }} test
+
+      - uses: ./.github/actions/outside-files
+        if: ${{ !cancelled() }}
+        with:
+          when: after

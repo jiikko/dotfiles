@@ -30,6 +30,7 @@ EXEMPT = {
     "bin/treefiler": "key を押したときの popup だけが起こす",
     "mac/karabiner.json": "起動時に裏で hash を取るだけで、中身は所要に関わらない",
     "scripts/lib": "tmux-toast が lib の置き場を変数に入れる行。読むファイルは scripts/lib/tmux_* で覆う",
+    "scripts/outside_files.py": "計測の前と後に git の外のファイルを数えるだけで、計測の間は動かない",
     "setup.sh": "起動時に裏で hash を取るだけで、中身は所要に関わらない",
 }
 

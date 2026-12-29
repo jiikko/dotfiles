@@ -108,8 +108,17 @@ jobs:
           [ "$got" = "$ACTIONLINT_VERSION" ] \
             || { echo "::error::actionlint の版が pin と違う (取得=$got 期待=$ACTIONLINT_VERSION)"; exit 1; }
 
+      - uses: ./.github/actions/outside-files
+        with:
+          when: before
+
       - name: Run lint suite
         run: make test-lint
+
+      - uses: ./.github/actions/outside-files
+        if: ${{ !cancelled() }}
+        with:
+          when: after
 
 # Go プロジェクト (src/*) の lint / test は、ここではなく再利用 workflow _go-project.yml を
 # 呼ぶ paths filter 付きの caller (src_<project>.yml) で回す。全 push で走る lint.yml に置くと

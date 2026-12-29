@@ -1,3 +1,36 @@
 # 検査が git の外に書いてよいもの。scripts/outside_files.py が読む。1 行に 1 つ、`<パス> # <理由>` (書き方は scripts/outside_files.py --help)
+
+# 検査と道具が、わざと残すもの
 ~/Library/Caches/go-build # Go のビルドのキャッシュ。テストが bin/ の Go の道具をビルドする
+~/Library/Application Support/go/telemetry # go のコマンドが、打たれた回数を日ごとに数える
+~/Library/Caches/dotfiles-go-tools # バージョンを固定した golangci-lint の実行ファイル (scripts/golangci_lint.sh)
+~/.cache/ja-textlint # bin/ja-textlint が初回に入れる npm の package
 ~/.cache/dotfiles-test-fails # テストの失敗の記録 (scripts/test_fail_ledger.sh)。手元の検査だけが書く
+$TMPDIR/xcrun_db # xcrun が引いた道具の場所のキャッシュ
+
+# macOS・Xcode・CI の runner の常駐が書くもの
+~/Library/Application Support/com.apple.* # macOS の常駐
+~/Library/Caches/com.apple.* # macOS の常駐
+~/Library/Preferences/com.apple.* # macOS の常駐
+~/Library/Application Support/AddressBook # 連絡先
+~/Library/Application Support/CallHistoryDB # 通話の履歴
+~/Library/Application Support/Knowledge # アプリの使用状況
+~/Library/Application Support/locationaccessstored # 位置情報の許可
+~/Library/Application Support/networkserviceproxy # iCloud のネットワークの中継
+~/Library/Caches/CloudKit # iCloud の同期
+~/Library/Caches/PassKit # ウォレット
+~/Library/Preferences/ByHost/com.apple.* # macOS の常駐
+~/Library/Preferences/ByHost/.GlobalPreferences.* # 機械ごとの共通の設定 (defaults -currentHost)。この repo の scripts は書かない
+~/Library/Logs/CoreSimulator # Xcode の simulator の常駐
+~/Library/Logs/CrashReporter # Spotlight などの診断の記録
+~/Library/Logs/hca.log # CI の runner に入っている agent の記録 (手元には無い)
+$TMPDIR/com.apple.* # macOS の常駐の作業場所
+$TMPDIR/duetexpertd # macOS の常駐の作業場所
+
+# com.apple. で始まるもののうち、検査が書きうるもの
+!~/Library/Caches/com.apple.python # /usr/bin/python3 が書く、標準ライブラリの pyc。PATH を絞って python3 を起こすテストは PYTHONDONTWRITEBYTECODE=1 を渡す
+# この repo の scripts が書く macOS の設定。変わったら、テストが本物の設定を書き換えている (defaults には HOME の差し替えが効かない)
+!~/Library/Preferences/com.apple.finder.plist # mac/setup_system.sh
+!~/Library/Preferences/com.apple.menuextra.clock.plist # mac/setup_system.sh
+!~/Library/Preferences/com.apple.driver.AppleBluetoothMultitouch.trackpad.plist # mac/setup_system.sh
+!~/Library/Preferences/com.apple.Terminal.plist # scripts/terminal_profile_restore.sh

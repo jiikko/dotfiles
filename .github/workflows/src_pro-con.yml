@@ -110,6 +110,10 @@ jobs:
         with:
           commands: tmux jq zsh
 
+      - uses: ./.github/actions/outside-files
+        with:
+          when: before
+
       - name: e2e
         run: |
           n=0
@@ -120,3 +124,8 @@ jobs:
             echo "[ok] $t"; n=$((n + 1))
           done
           [ "$n" -gt 0 ] || { echo "::error::tests/pro-con/ にテストが 1 件も無い"; exit 1; }
+
+      - uses: ./.github/actions/outside-files
+        if: ${{ !cancelled() }}
+        with:
+          when: after

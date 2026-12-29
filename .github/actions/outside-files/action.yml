@@ -1,0 +1,23 @@
+---
+name: List files outside the repo
+description: >-
+  検査 (テスト・lint・計測) が、git の外 (本人のキャッシュ・設定・一時領域) に残した・書き換えたファイルを名指しする。
+  検査の前に when: before、検査の後に when: after で使う (after の step には if: !cancelled() を付ける)。
+  本体は scripts/outside_files.py (見る置き場・終了コード・検出しない形は --help)。
+
+inputs:
+  when:
+    description: before (検査の前) か after (検査の後)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # 前の一覧を取れなくても (before の rc=2)、検査は回す。after が、比べられないとして落とす。
+    # after で見つかったもの (rc=1) は知らせるだけにする
+    - shell: bash
+      env:
+        WHEN: ${{ inputs.when }}
+      run: |
+        rc=0; scripts/outside_files.py "$WHEN" "$RUNNER_TEMP/outside-files.json" || rc=$?
+        case "$WHEN:$rc" in before:2|after:[01]) ;; *) exit "$rc" ;; esac
