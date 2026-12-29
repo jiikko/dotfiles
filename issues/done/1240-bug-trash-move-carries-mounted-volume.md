@@ -1,7 +1,5 @@
 # 1240 (bug): ディスクイメージをマウントしたままのフォルダを、ゴミ箱へ移せてしまう
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-29〜）
-
 起票日: 2026-12-29
 
 ## 概要
@@ -36,7 +34,7 @@
 - `scripts/clean_tmp.sh` (`make clean-tmp`) の `rm -rf`。冒頭のコメントの「未確認: tmp の下にマウントポイントがあると rm -rf がその先へ入りうる」は、上の表の `rm -rf` の行で確かめた形
 - skill `cleanup-tmp-dir` の「名指しされた repo の tmp/ の分け方」。Claude が `mv -n` で移すとき、マウントは残す条件に入っていない
 - `git worktree remove` を打つ `bin/land` と、pro-con の片付け (`src/pro-con/wtclean/clean.go` の `removeWorktree`)。git が無視する dir の下にマウントがあると、イメージの中身を消してから止まる
-  ([1192](done/1192-feat-cleanup-tmp-dir-worktree-scan-command.md) で再現)。`tmpclean worktrees` だけは、中のマウントを見て残す (`nestedLoss`)
+  ([1192](1192-feat-cleanup-tmp-dir-worktree-scan-command.md) で再現)。`tmpclean worktrees` だけは、中のマウントを見て残す (`nestedLoss`)
 - glogx の doctor 画面が `rm` で消す経路 (`src/doctor/disk/delete.go` の `removeItem`)。`os.Root.RemoveAll` なのでイメージの中身は残るが、フォルダのほかの中身は途中まで消え、残りが `.glogx-delete-<乱数>` という名前で残る
 
 ## 対応方針
@@ -84,5 +82,5 @@
 
 ## 関連
 
-- [1192](done/1192-feat-cleanup-tmp-dir-worktree-scan-command.md): 使っていない worktree の片付けで、同じ問題を直した
-- [729](done/729-bug-clean-tmp-judges-dirs-by-top-level-mtime-only.md): `make clean-tmp` が「検出しない」と記録していた
+- [1192](1192-feat-cleanup-tmp-dir-worktree-scan-command.md): 使っていない worktree の片付けで、同じ問題を直した
+- [729](729-bug-clean-tmp-judges-dirs-by-top-level-mtime-only.md): `make clean-tmp` が「検出しない」と記録していた
