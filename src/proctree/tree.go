@@ -1,7 +1,7 @@
-// Package proctree はプロセスの子孫を集めて止める。プロセスグループの全員と、ppid でたどれる子孫
+// Package proctree はプロセスの子孫を集めて止め、ps と lsof の出力を読む。止めるときは、プロセスグループの全員と、ppid でたどれる子孫
 // (setsid / setpgid でグループを抜けた子も、親が生きていれば木に居る) を凍らせてから集め、TERM → 猶予 → KILL。
 // 使う側: src/runtimeout (時間の上限付き実行) / src/zundamon-kaisetsu (mermaid の描画。puppeteer は Chrome を別のグループで起こす)。
-// ps と lsof の出力の読み取り (ParseEtime・PSLocale・UnescapeLsofName) も持つ。
+// ps と lsof の出力の読み取りは ParseEtime・PSLocale・UnescapeLsofName。
 package proctree
 
 import (

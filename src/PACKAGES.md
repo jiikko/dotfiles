@@ -133,7 +133,7 @@
 - `src/pro-con/wake` (`pro-con/wake`) — Package wake は dispatcher を即時に起こす口 (Unix domain socket)。
 - `src/pro-con/wtclean` (`pro-con/wtclean`) — Package wtclean は閉じたカードの PG の worktree を片付ける。
 - `src/process_supervisor` (`process_supervisor`) — Package supervisor は子プロセスを 1 つ起こして見張る (foreman / supervisord の 1 本ぶん。
-- `src/proctree` (`proctree`) — Package proctree はプロセスの子孫を集めて止める。
+- `src/proctree` (`proctree`) — Package proctree はプロセスの子孫を集めて止め、ps と lsof の出力を読む。
 - `src/proctree/childrun` (`proctree/childrun`) — Package childrun は、子を 1 本起こして待つ道具 (runtimeout・serialrun) の共通部: 秒の引数・起動の失敗の rc・子の終わり方の rc・道具の死に直し。
 - `src/proctree/localetest` (`proctree/localetest`) — Package localetest は、ps と lsof の出力を読むテストのための道具。
 - `src/ratelimit` (`ratelimit`) — ratelimit — Claude Code / codex の利用枠 (5h / weekly) を表示・判定する単独コマンド。 (main)

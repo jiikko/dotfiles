@@ -1,6 +1,6 @@
 # proctree
 
-プロセスの子孫を集めて止める共有 module (Go のライブラリ。CLI は持たない)。
+プロセスの子孫を集めて止め、ps と lsof の出力を読む共有 module (Go のライブラリ。CLI は持たない)。
 
 ```go
 proctree.Target{Root: cmd.Process.Pid, Group: true}.Stop(5 * time.Second)
