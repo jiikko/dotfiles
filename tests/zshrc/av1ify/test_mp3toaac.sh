@@ -166,7 +166,7 @@ printf '\n## A source below 96 kbps is not raised\n'
 ffmpeg -nostdin -hide_banner -v error -y -i "$source" \
   -f lavfi -i 'anoisesrc=color=pink:sample_rate=24000:duration=3' \
   -map 0:v:0 -map 1:a:0 -c:v copy -c:a libmp3lame -b:a 56k "$naming_dir/low-enc.mp4"
-source_kbps=$(( $(stream_field "$naming_dir/low-enc.mp4" a:0 bit_rate) / 1000 ))
+source_kbps=$(( $(stream_field "$naming_dir/low-enc.mp4" a:0 bit_rate) * 98 / 100000 ))
 check_default_name "$naming_dir/low-enc.mp4" "low-aac${source_kbps}k-enc.mp4"
 low_bitrate="$(stream_field "$naming_dir/low-aac${source_kbps}k-enc.mp4" a:0 bit_rate)"
 if (( source_kbps < 60 && low_bitrate > 0 && low_bitrate < 62000 )); then
@@ -174,6 +174,30 @@ if (( source_kbps < 60 && low_bitrate > 0 && low_bitrate < 62000 )); then
 else
   bad "AAC bitrate was raised ($source_kbps kbps -> $low_bitrate bps)"
 fi
+
+printf '\n## The measured output bitrate never exceeds the source\n'
+make_tone() {
+  ffmpeg -nostdin -hide_banner -v error -y -i "$source" \
+    -f lavfi -i "sine=frequency=440:sample_rate=$2:duration=3" \
+    -map 0:v:0 -map 1:a:0 -c:v copy -c:a libmp3lame -b:a "$1k" -ac "$3" "$TEST_TMP/tone-$1.mp4"
+}
+make_tone 64 44100 2
+rc=0
+"$TOOL" "$TEST_TMP/tone-64.mp4" --output "$TEST_TMP/tone-64-out.mp4" >/dev/null 2>&1 || rc=$?
+check_eq "$rc" "0" "a 64 kbps source converts"
+source_bps="$(stream_field "$TEST_TMP/tone-64.mp4" a:0 bit_rate)"
+output_bps="$(stream_field "$TEST_TMP/tone-64-out.mp4" a:0 bit_rate)"
+if (( output_bps > 0 && output_bps <= source_bps )); then
+  printf '✓ output bitrate does not exceed the source (%s -> %s bps)\n' "$source_bps" "$output_bps"
+else
+  bad "output bitrate exceeds the source ($source_bps -> $output_bps bps)"
+fi
+make_tone 8 16000 1
+rc=0
+exceed_log=$("$TOOL" "$TEST_TMP/tone-8.mp4" --output "$TEST_TMP/tone-8-out.mp4" 2>&1) || rc=$?
+check_eq "$rc" "1" "an output the encoder cannot keep below the source is rejected"
+check_contains "$exceed_log" "元のMP3を超えました" "the exceeded bitrate is explained"
+check_no_file "$TEST_TMP/tone-8-out.mp4" "an exceeding output is not published"
 
 printf '\n## Each audio track is limited by its own source bitrate\n'
 ffmpeg -nostdin -hide_banner -v error -y -i "$source" -i "$naming_dir/low-enc.mp4" \
@@ -281,7 +305,8 @@ import subprocess
 import sys
 
 args = sys.argv[1:]
-if any(args[index:index + 2] == ["-f", "null"] for index in range(len(args) - 1)):
+is_output = "/.decode-failure." in args[args.index("-i") + 1]
+if is_output and any(args[index:index + 2] == ["-f", "null"] for index in range(len(args) - 1)):
     print("injected decode failure", file=sys.stderr)
     raise SystemExit(1)
 result = subprocess.run([os.environ["REAL_FFMPEG"], *args])
@@ -298,6 +323,51 @@ check_contains "$decode_log" "全編デコードできませんでした" "decod
 check_no_file "$decode_output" "decode failure is not published"
 leftover_count="$(find "$TEST_TMP" -name '.decode-failure.*.mp4' -type f | wc -l | tr -d ' ')"
 check_eq "$leftover_count" "0" "temporary output is removed after decode failure"
+
+printf '\n## A damaged MP3 source is rejected unless --allow-damaged-audio is given\n'
+damaged_dir="$TEST_TMP/damaged"
+mkdir -p "$damaged_dir"
+ffmpeg -nostdin -hide_banner -v error -y -i "$source" -map 0:a:0 -c copy "$damaged_dir/clean.mp3"
+python3 - "$damaged_dir/clean.mp3" "$damaged_dir/bad.mp3" <<'PY'
+import sys
+
+data = bytearray(open(sys.argv[1], "rb").read())
+frames = []
+position = data.index(b"\xff\xfb")
+while position != -1 and position + 4 <= len(data):
+    frames.append(position)
+    position = data.find(b"\xff\xfb", position + 300)
+for start in frames[40:43]:
+    data[start + 4:start + 21] = b"\xff" * 17
+open(sys.argv[2], "wb").write(data)
+PY
+ffmpeg -nostdin -hide_banner -v error -y -i "$source" -i "$damaged_dir/bad.mp3" \
+  -map 0:v:0 -map 1:a:0 -c copy "$damaged_dir/bad.mp4"
+ffmpeg -nostdin -hide_banner -v error -y -i "$source" -i "$damaged_dir/bad.mp3" \
+  -map 0:v:0 -map 0:a:0 -map 1:a:0 -c copy "$damaged_dir/second-bad.mp4"
+cp "$source" "$damaged_dir/good.mp4"
+
+for name in bad second-bad; do
+  rc=0
+  damaged_log=$("$TOOL" "$damaged_dir/$name.mp4" 2>&1) || rc=$?
+  check_eq "$rc" "1" "$name: damaged audio is rejected"
+  check_contains "$damaged_log" "壊れた箇所があるため変換しません" "$name: the damage is explained"
+  check_contains "$damaged_log" "--allow-damaged-audio" "$name: the error names the option"
+done
+leftover_count="$(find "$damaged_dir" -name '*aac*' | wc -l | tr -d ' ')"
+check_eq "$leftover_count" "0" "rejected damaged input leaves no output"
+
+rc=0
+damaged_log=$("$TOOL" --allow-damaged-audio "$damaged_dir/bad.mp4" "$damaged_dir/good.mp4" 2>&1) || rc=$?
+check_eq "$rc" "0" "--allow-damaged-audio converts damaged audio"
+check_file "$damaged_dir/bad-aac96k.mp4" "the damaged input has an output"
+check_contains "$damaged_log" "警告: 元のMP3音声に壊れた箇所があります" "the damage is still warned about"
+check_contains "$damaged_log" "🚨 $damaged_dir/bad.mp4" "the summary names the damaged input"
+if [[ "$damaged_log" == *"🚨 $damaged_dir/good.mp4"* ]]; then
+  bad "an intact input is reported as damaged"
+else
+  printf '✓ an intact input is not reported as damaged\n'
+fi
 
 printf '\n## Multiple inputs: failures do not stop the rest\n'
 multi_dir="$TEST_TMP/multi dir"

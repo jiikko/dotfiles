@@ -21,6 +21,8 @@ from typing import Any
 DURATION_TOLERANCE_SECONDS = 0.01
 MAX_AUDIO_BITRATE_KBPS = 96
 BITRATE_RELATIVE_TOLERANCE = 0.10
+# 元のビットレートをそのまま指定しない。ffmpeg の AAC の平均は指定より上に振れ (実測: 16〜96 kbps で最大 1.4%)、元の MP3 を超える。
+SOURCE_BITRATE_RATIO = 0.98
 
 
 class Mp3ToAacError(Exception):
@@ -64,11 +66,16 @@ def is_actual_video_stream(stream: dict[str, Any]) -> bool:
     )
 
 
+def source_bitrate_bps(source_audio: dict[str, Any]) -> float | None:
+    bitrate = number(source_audio.get("bit_rate"))
+    return bitrate if bitrate is not None and bitrate >= 2000 else None
+
+
 def target_bitrate_kbps(source_audio: dict[str, Any]) -> int:
-    source_bitrate = number(source_audio.get("bit_rate"))
-    if source_bitrate is None or source_bitrate < 1000:
+    source_bitrate = source_bitrate_bps(source_audio)
+    if source_bitrate is None:
         return MAX_AUDIO_BITRATE_KBPS
-    return min(MAX_AUDIO_BITRATE_KBPS, int(source_bitrate // 1000))
+    return min(MAX_AUDIO_BITRATE_KBPS, int(source_bitrate * SOURCE_BITRATE_RATIO // 1000))
 
 
 def compare_timing(label: str, source: Any, output: Any, field: str) -> float:
@@ -127,9 +134,16 @@ def validate_streams(source: dict[str, Any], output: dict[str, Any]) -> tuple[fl
             raise Mp3ToAacError(f"{label}がAAC-LCになっていません")
         bitrate = number(stream.get("bit_rate"))
         if bitrate is not None:
+            source_bitrate = source_bitrate_bps(source_stream)
+            if source_bitrate is not None and bitrate > source_bitrate:
+                raise Mp3ToAacError(
+                    f"{label}のビットレートが元のMP3を超えました: "
+                    f"入力 {source_bitrate / 1000:.1f} kbps / 出力 {bitrate / 1000:.1f} kbps"
+                )
             target_kbps = target_bitrate_kbps(source_stream)
-            relative_difference = abs(bitrate / 1000 - target_kbps) / target_kbps
-            if relative_difference > BITRATE_RELATIVE_TOLERANCE:
+            relative_difference = (bitrate / 1000 - target_kbps) / target_kbps
+            too_high = source_bitrate is None and relative_difference > BITRATE_RELATIVE_TOLERANCE
+            if too_high or relative_difference < -BITRATE_RELATIVE_TOLERANCE:
                 raise Mp3ToAacError(
                     f"{label}の平均ビットレートが{target_kbps} kbpsから大きく外れています: "
                     f"{bitrate / 1000:.1f} kbps"
@@ -183,6 +197,24 @@ def validate_streams(source: dict[str, Any], output: dict[str, Any]) -> tuple[fl
     return max_start_difference, max_duration_difference
 
 
+def source_audio_decode_error(path: Path, ffmpeg: str) -> str | None:
+    # 変換の終了コードや出力の検証では代用できない。ffmpeg は壊れたフレームを飛ばして rc=0 で変換を終え、
+    # 混ざったノイズは正常な AAC になり、欠けた分は時刻の飛びとして残って長さも変わらない。
+    # stderr の有無で判定しない。デコードに成功したフレームでもエラーの行が出ることがある (invalid new backstep など)。
+    print("元の音声を全編デコードして破損がないか確認します…", flush=True)
+    result = subprocess.run(
+        [ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-xerror",
+         "-i", str(path), "-map", "0:a", "-f", "null", "-"],
+        check=False,
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    if result.returncode == 0:
+        return None
+    return result.stderr.strip() or f"ffmpeg decode failed (終了コード {result.returncode})"
+
+
 def decode_entire_file(path: Path, ffmpeg: str) -> None:
     print("全編をデコードして破損がないか確認します…", flush=True)
     result = subprocess.run(
@@ -229,10 +261,12 @@ def default_output_path(source: Path, bitrate_kbps: int) -> Path:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="MP3音声の動画を、映像をコピーしたままAAC-LCのMP4に変換し、出力を自己検証する。"
-        f"ビットレートは{MAX_AUDIO_BITRATE_KBPS} kbps。元の音声がそれより低ければ元の値に合わせ、引き上げない。",
+        f"ビットレートは{MAX_AUDIO_BITRATE_KBPS} kbps。元の音声が低ければ、出力が元のビットレートを超えないように元より少し低い値にする。",
         epilog=(
             "字幕やデータ等のストリームがある入力は、取りこぼし防止のため変換を拒否します。 "
-            f"長さ・開始時刻の差が{DURATION_TOLERANCE_SECONDS:.3f}秒を超えた場合も失敗として出力を残しません。"
+            f"長さ・開始時刻の差が{DURATION_TOLERANCE_SECONDS:.3f}秒を超えた場合も失敗として出力を残しません。 "
+            "元のMP3にデコードできない箇所があるときも変換しません (--allow-damaged-audio で変換できます)。"
+            "デコーダーがエラーにしない破損 (音だけが乱れるもの) は検出できません。"
         ),
     )
     parser.add_argument("inputs", metavar="input", type=Path, nargs="+", help=(
@@ -243,13 +277,17 @@ def parse_args() -> argparse.Namespace:
         "出力MP4のパス (省略時: <入力名>-aac<ビットレート>k.mp4。入力名の末尾が -enc なら <名前>-aac<ビットレート>k-enc.mp4 とし、"
         "av1ify が付けた -check_ng-trim-drops-audio は取り除く)。入力が 1 つのときだけ使える"
     ))
+    parser.add_argument("--allow-damaged-audio", action="store_true", help=(
+        "元のMP3にデコードできない箇所があっても、警告を出して変換する。その箇所は出力でも音が欠けたり、ノイズになったりする"
+    ))
     args = parser.parse_args()
     if args.output and len(args.inputs) > 1:
         parser.error("--output は入力が 1 つのときだけ使えます")
     return args
 
 
-def convert(source_arg: Path, output_override: Path | None) -> None:
+def convert(source_arg: Path, output_override: Path | None, allow_damaged_audio: bool) -> bool:
+    """元の音声に破損があるまま変換したら True。"""
     source_path = source_arg.expanduser()
     if not source_path.is_file():
         raise Mp3ToAacError(f"入力ファイルが見つかりません: {source_path}")
@@ -301,6 +339,19 @@ def convert(source_arg: Path, output_override: Path | None) -> None:
         raise Mp3ToAacError(f"出力先フォルダがありません: {output.parent}")
     if output.exists():
         raise Mp3ToAacError(f"出力ファイルがすでにあります (上書きしません): {output}")
+
+    damage = source_audio_decode_error(source, ffmpeg)
+    if damage is not None:
+        if not allow_damaged_audio:
+            raise Mp3ToAacError(
+                "元のMP3音声に壊れた箇所があるため変換しません "
+                f"(承知のうえで変換するなら --allow-damaged-audio)\n{damage}"
+            )
+        print(
+            f"mp3toaac: 警告: 元のMP3音声に壊れた箇所があります。音の欠けやノイズが出力にも残ります: {source}\n{damage}",
+            file=sys.stderr,
+            flush=True,
+        )
 
     with tempfile.NamedTemporaryFile(
         prefix=f".{output.stem}.", suffix=".mp4", dir=output.parent, delete=False
@@ -384,7 +435,8 @@ def convert(source_arg: Path, output_override: Path | None) -> None:
         print(f"検証OK: 映像・音声を全編デコード", flush=True)
         if duration is not None:
             print(f"長さ: {duration:.3f}秒 / 音声: {sizes}", flush=True)
-        print(f"完了: {output}", flush=True)
+        print(f"完了{' (元の音声に破損あり)' if damage is not None else ''}: {output}", flush=True)
+        return damage is not None
     finally:
         try:
             temporary_output.unlink(missing_ok=True)
@@ -396,11 +448,13 @@ def main() -> int:
     args = parse_args()
     inputs: list[Path] = args.inputs
     failures: list[tuple[Path, str]] = []
+    damaged: list[Path] = []
     for index, source_arg in enumerate(inputs, start=1):
         if len(inputs) > 1:
             print(f"---- 処理 ({index}/{len(inputs)}): {source_arg}", flush=True)
         try:
-            convert(source_arg, args.output)
+            if convert(source_arg, args.output, args.allow_damaged_audio):
+                damaged.append(source_arg)
         except (Mp3ToAacError, OSError) as exc:
             print(f"mp3toaac: エラー: {exc}", file=sys.stderr, flush=True)
             failures.append((source_arg, str(exc).splitlines()[0]))
@@ -411,6 +465,8 @@ def main() -> int:
         print(f"== サマリ: OK={len(inputs) - len(failures)} / NG={len(failures)} / ALL={len(inputs)}", flush=True)
         for source_arg, reason in failures:
             print(f"  ✗ {source_arg}\n    └─ {reason}", flush=True)
+        for source_arg in damaged:
+            print(f"  🚨 {source_arg}\n    └─ 元の音声に壊れた箇所があるまま変換しました", flush=True)
     return 1 if failures else 0
 
 
