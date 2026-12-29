@@ -44,7 +44,7 @@
 
 ### P2: Stop のレビュー対象を、実際に拾った SHA の集合に限定する
 
-[commit_followup_check.py の `block_reason`](../_claude/hooks/lib/commit_followup_check.py) は個別 SHA を列挙する一方、Codex 段に「repo ごとに最古の親から最新まで」と指示する。[codex-review の「2. 出力先とプロンプトの準備」](../_claude/skills/codex-review/SKILL.md) はその端点の差分を読む。同じ基点から別枝で A・B を作った例では端点範囲から A が抜け、A と C の間に別作業の X が入った例では範囲に X が入った。後段の [domain-review-on-session の「Step 1: 対象の差分を決める」](../_claude/skills/domain-review-on-session/SKILL.md) は既に列挙された SHA だけを対象にする。
+[commit_followup_check.py の `block_reason`](../_claude/hooks/lib/commit_followup_check.py) は個別 SHA を列挙する一方、Codex 段に「repo ごとに最古の親から最新まで」と指示する。[codex-review の「1. 対象と指定を決める」](../_claude/skills/codex-review/SKILL.md) で範囲を渡すと、道具 `codex-review run` はその端点の差分を読む (2026-12-29 に 1200 で道具にした後も、範囲の渡し方は変わっていない)。同じ基点から別枝で A・B を作った例では端点範囲から A が抜け、A と C の間に別作業の X が入った例では範囲に X が入った。後段の [domain-review-on-session の「Step 1: 対象の差分を決める」](../_claude/skills/domain-review-on-session/SKILL.md) は既に列挙された SHA だけを対象にする。
 
 また、[Bash の結果の取り込み (`read_transcript`)](../_claude/hooks/lib/commit_followup_check.py) は後段のコマンドでエラーになった呼び出しを全部外す。commit が成立し、そのあとの push が失敗して push だけをやり直した場合は、commit を拾い直す契機がない。[git-state-verify の方針 (冒頭のコメント)](../_claude/hooks/git-state-verify.sh) とは対象判定の粒度が違う。こちらはコード追跡で、追加の実機再現なし。
 

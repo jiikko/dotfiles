@@ -68,7 +68,7 @@ codex-review が codex を起こす経路 (`codex-run` → `codex-fanout` → `r
 - `src/runtimeout/main.go` (上限の timer)
 - `bin/codex-fanout` (`runs.tsv` の `elapsed_s`・`<label>.time`)
 - `bin/codex-run`
-- `_claude/skills/codex-review/SKILL.md` (手順 4 の `-t 2400`・R6 の `runtimeout 2400`)
+- `src/codexreview/review/round.go` の `roundLimit` と `launch` (codex-review の周の上限。2026-12-29 から、周は `codex-run` を通さず、道具 `codex-review` が `runtimeout` で起こす)
 - `_claude/skills/codex-drive/SKILL.md` (1 本の上限の記述)
 - `issues/waiting/1110-feat-codex-fanout-show-unclassified-failure-cause.md` (失敗の原因の候補を要約に出す。スリープの知らせを要約に足すなら同じ場所)
 
@@ -78,3 +78,4 @@ codex-review が codex を起こす経路 (`codex-run` → `codex-fanout` → `r
 - [ ] 2 を採るなら、通常の run の無出力の最長を測る
 - 2026-12-13 反証レビュー (codex、read-only): P3 3 件を全部採った (pro-con の watchdog があるので「手段が無い」を codex-review の経路に限った / `codex-fanout` に `-t` は無い / Go の関数名の参照を直した)。原因の断定と実測は反証されなかった (実測の原記録は repo に無いので、pmset の要の行を本文に貼った)
 - 2026-12-27: 1235 で、背景で起こした run を待って 20 分動きが無ければ、Claude が 1 度だけ出力とプロセスを確かめるようになった。1〜4 はどれも済んでいない (スリープしていた時間も 20 分に数えるかは、確かめていない)
+- 2026-12-29: 「ついでの観測」の、周のプロンプトを手で連結する手順は、1200 で道具 `codex-review` に置き換えた。1〜4 は済んでいない
