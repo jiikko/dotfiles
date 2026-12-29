@@ -42,6 +42,7 @@ SOCKET_NAME="dotfiles-bench-$$"
 # 状態隔離 (HOME/XDG/TT_DEBOUNCE を TMUX_TMPDIR 配下へ) は lib へ集約 (test_tmux/smooth_scroll と共通)。
 source "$ROOT_DIR/tests/tmux/lib/isolate_env.sh"
 source "$ROOT_DIR/tests/lib/wait_until.sh"
+TT_TMUX_REPLY_SECS=0 # bench.yml の bench-tmux の job には Go が無い。入れると、conf の hook が呼ぶ道具のビルドが計測に混ざる
 source "$ROOT_DIR/tests/tmux/lib/stop_server.sh"
 
 if ! command -v "$TMUX_BIN_PATH" >/dev/null 2>&1; then

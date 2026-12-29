@@ -69,5 +69,15 @@ else
   ng "応答しないサーバを用意できない"
 fi
 
+# (4) 上限を 0 にすると、Go でビルドする runtimeout を起こさずに止める
+# sleep-ok: dummy: 止めるサーバのセッションの中身
+"${T[@]}" new-session -d -s c 'sleep 300' || ng "隔離サーバを起こせない"
+pid="$("${T[@]}" display -p '#{pid}')"
+export ROOT_DIR
+# shellcheck disable=SC2016  # 中の $ は起こした bash が展開する
+env -u RUNTIMEOUT TT_TMUX_REPLY_SECS=0 bash -c '
+  . "$ROOT_DIR/tests/lib/wait_until.sh"; . "$ROOT_DIR/tests/tmux/lib/stop_server.sh"; tt_tmux_stop_server "$@" && [ -z "${RUNTIMEOUT:-}" ]' _ "${T[@]}"; rc=$?
+if [ "$rc" -eq 0 ] && ! pgrep -g "$pid" >/dev/null 2>&1; then ok "上限が 0 なら、runtimeout を起こさずに止める"; else ng "上限 0 で止められないか、runtimeout を解決した (rc=$rc)"; fi
+
 [ "$fails" -eq 0 ] || { printf '✗ %d 件失敗\n' "$fails"; exit 1; }
 printf 'OK: tt_tmux_stop_server\n'

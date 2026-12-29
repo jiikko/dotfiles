@@ -162,3 +162,9 @@ P1 を受けて、CI のログに無かった 8 つの module (pro-con・treefil
 pro-con の `e2e_*.sh` と、CI のログに無い module の lint は回していない。
 
 直した差分に 4 周目は回していない。足した判定は「持ち主が違えば数えない」の 1 つで、残りは直接確かめた (止めたサーバ・残る dir の数)。直しを元へ戻す 4 通りで、テストが赤になる。
+
+### push の後 (2026-12-29)
+
+`bench-tmux` が赤くなった。3 回目のレビューの直しで `tt_tmux_stop_server` に上限を付けたとき、Go でビルドする `runtimeout` を使った。`bench-tmux` の job には Go が無い。
+`tests/tmux/bench_tmux.sh` は上限を付けない (0) 形にして、`runtimeout` を起こさないようにした。Go を job に入れる形は、conf の hook が呼ぶ道具のビルドが計測に混ざりうるので採らなかった。
+Go もビルド済みの `runtimeout` も無い写しの木で、直す前は rc=1 (計測 0 件)、直した後は rc=0 (15 件)。

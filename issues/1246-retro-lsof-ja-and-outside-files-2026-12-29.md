@@ -56,7 +56,13 @@ commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 
 - 入っていなかった pro-con のテストは、緑でも毎回 2 個残していた。push していれば、pro-con の test が毎回赤くなっていた (反証レビューが見つけた)
 - 手元の `/private/tmp` には、同じ名前の残骸が 12 個あった (出典は tmp)。手元の置き場を先に見ていれば、分かった
 
-### 8. 局所 (切り出さない)
+### 8. 共有の部品に依存を足し、使う側の job にその道具が在るかを見なかった
+
+- tmux の後始末の部品に時間の上限を付けるため、Go でビルドする `runtimeout` を使った。部品は計測 (`tests/tmux/bench_tmux.sh`) も使っていて、その job には Go が無い。push の後に `bench-tmux` が赤くなった
+- 手元の全体のテストは緑だった (手元には Go がある。計測は全体のテストに入っていない)。計測の workflow の `paths:` に道具が入っていることは見たが、job に Go が在るかは見なかった
+- 同じ規範は既にある (`_claude/rules/verify-execution-not-just-exit-code.md` の「既存の物に足す依存」。checklist を読むよう求めている)。守っていなかった
+
+### 9. 局所 (切り出さない)
 
 - 本体の pull が 2 回止まり、land が rc=4 になった。本体に無関係な未 commit の変更があり、取り込む差分はそのファイルに触れていなかった。どちらも早送りで済んだ。
   同じ形は [370](done/370-retro-codex-drive-sandbox-and-ledger-2026-09-13.md) の反省 1 にもあり、「次に同じ形を踏んだら追記を再検討する」で閉じている。その条件を満たしたので、下の「別の issue にする案」に挙げる
@@ -78,7 +84,7 @@ commit の前に反証レビュー (opus 1 体) に通し、16 件の指摘 (P1 
 - **P-6 (6 から)**: `_claude/rules/instrument-before-second-fix.md` に足す。案の文: 「犯人を総当たりで探して『無い』と出たら、方法を替える前に、回した対象の一覧が母集合の全部を覆うかを数える」。機械で止められるか: 文
   (書いたテストの探し方そのものは、`tests/CLAUDE.md` の「検査が git の外に残したもの」に足した)
 
-別の issue にする案 (局所。8 から):
+別の issue にする案 (局所。9 から):
 
 - `scripts/pull_main_checkout.sh` は、rebase の前に早送りを試す。lock の中で fetch した後の `git merge --ff-only @{upstream}` にし、だめなら今の rebase へ進む (370 の再検討)
 - `make test-unit` は、land が受け付けない差なら、列に並ぶ前にそう言う。隣の問題が [1191](1191-bug-land-suggests-substitute-checks-that-cannot-pass.md) にある
