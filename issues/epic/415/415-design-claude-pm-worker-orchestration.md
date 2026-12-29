@@ -4,6 +4,11 @@
 
 > 🚨 2026-12-29、ユーザーの指示で pro-con を repo から消した (`src/pro-con`・`bin/pro-con`・`tests/pro-con`・専用の workflow と skill・tmux の件数の表示)。
 > 最後に在った木は `977beecda`。残っている子の issue を閉じるかは、ユーザーの判断を待っている
+>
+> 一緒に消したテストは、Go の 1216 本 (203 ファイル) と `tests/pro-con` の e2e 5 本。どれも pro-con の動きを見るもの。
+> 共有の module の公開の関数のうち、これらのテストだけが名指ししていたものは 0 件 (2026-12-29 に、呼び出しの字面で数えた)。
+> 失ったのは、共有の module を本物の画面と dispatcher の中で動かして見る経路 (lockman・process_supervisor・tuikit)。それぞれの単体のテストは残っている (lockman 139 本・process_supervisor 12 本)。
+> 使う側が無くなったので、process_supervisor をまた使うときは、使う側のテストで組み合わせを見る
 
 > 2026-09-27、ユーザーの判断で pro-con に関わる epic をこの epic にまとめた: epic 441 (viewer。親 [441](done/441-design-pro-con-viewer.md)) と
 > epic 523 (asm 対応。親 [523](done/523-design-asm-fast-paths.md)) の issue をこのディレクトリへ移した。441 と 523 はこの epic の子の issue として残す。
