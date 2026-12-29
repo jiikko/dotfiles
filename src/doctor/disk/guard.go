@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"safefs"
+
 	"golang.org/x/sys/unix"
 	"howett.net/plist"
 )
@@ -584,6 +586,59 @@ func effectiveVMRoot(env Env, tool string) (string, error) {
 		return canonicalPath(env, anyenv)
 	}
 	return canonicalPath(env, filepath.Join(env.Home, "."+tool))
+}
+
+// vmRootLinksInto は実効の root (root) が、別の場所にある候補 (cand) の中身を symlink で使っているか。見るのは root の直下
+// (versions・shims ごと指す形) と versions/ の直下 (1 つのバージョンだけを指す形)。どちらも canonicalPath を通した値で渡す。
+//
+// dir が無いのは symlink が無いのと同じ。中を読めないときだけ error (使っていないとは言えない)。
+func vmRootLinksInto(root, cand string) (bool, error) {
+	for _, dir := range []string{root, filepath.Join(root, "versions")} {
+		ents, err := os.ReadDir(dir)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		for _, e := range ents {
+			if e.Type()&fs.ModeSymlink != 0 && linkPassesThrough(filepath.Join(dir, e.Name()), cand) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// linkPassesThrough は link を 1 段ずつ辿り、途中か終わりが root (かその中) にあるか。
+// 🚨 EvalSymlinks で終点だけを見ない: 先の無い symlink で失敗し、root の中の symlink を経て外へ出る形 (root を消すと切れる) も見落とす。
+func linkPassesThrough(link, root string) bool {
+	p := link
+	for range 40 { // 循環の上限
+		dest, err := os.Readlink(p)
+		if err != nil {
+			return false // symlink の終わり (実体か、先が無い)
+		}
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(resolveExisting(filepath.Dir(p)), dest)
+		}
+		p = filepath.Join(resolveExisting(filepath.Dir(dest)), filepath.Base(dest))
+		if safefs.WithinFold(p, root) { // 大小を区別する volume で別の dir を中と読んでも、候補から外す向き
+			return true
+		}
+	}
+	return false
+}
+
+// resolveExisting は p の symlink を、在る所まで解く (無い要素はそのまま残す)。
+func resolveExisting(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	if filepath.Dir(p) == p {
+		return p
+	}
+	return filepath.Join(resolveExisting(filepath.Dir(p)), filepath.Base(p))
 }
 
 // canonicalPath は比較用の正規化 (~ 展開 / 絶対化 / symlink 解決)。🚨 削除対象の決定には使わない

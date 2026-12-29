@@ -369,7 +369,14 @@ func scanEntry(ctx context.Context, opt Options, g *guards, e Entry) Result {
 			if err != nil {
 				return failed(e, "実効 root を決められず (孤児判定をしない): "+err.Error())
 			}
-			if got != want { // 両側を同じ正規化で比べる
+			if got == want { // 両側を同じ正規化で比べる
+				continue
+			}
+			used, err := vmRootLinksInto(want, got)
+			if err != nil {
+				return failed(e, "実効 root の中の symlink を確かめられず (孤児判定をしない): "+err.Error())
+			}
+			if !used {
 				kept = append(kept, p)
 			}
 		}

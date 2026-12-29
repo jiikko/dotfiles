@@ -381,6 +381,68 @@ func TestVersionManagerRootUsesEffectiveRoot(t *testing.T) {
 	}
 }
 
+// 実効の root の中の symlink が指している root は、path が違っても使用中 (候補にしない)。
+func TestVersionManagerRootKeepsLinkedRoot(t *testing.T) {
+	const anyenv = ".anyenv/envs/goenv"
+	for _, c := range []struct {
+		name      string
+		links     map[string]string // HOME からの場所 → 書く先 (HOME/ で始まるものは絶対パスにする)
+		candidate bool
+	}{
+		{"versions ごと", map[string]string{anyenv + "/versions": "HOME/.goenv/versions"}, false},
+		{"相対の先", map[string]string{anyenv + "/versions": "../../../.goenv/versions"}, false},
+		{"root の大小の違い", map[string]string{anyenv + "/versions": "HOME/.GOENV/versions"}, false},
+		{"バージョン 1 つだけ", map[string]string{anyenv + "/versions/1.25.4": "HOME/.goenv/versions/x"}, false},
+		{"versions が別の場所の dir で、その中の 1 つだけ", map[string]string{anyenv + "/versions": "HOME/elsewhere", "elsewhere/x": "../.goenv/versions/x"}, false},
+		{"先が無い", map[string]string{anyenv + "/versions/9.9.9": "HOME/.goenv/versions/9/9.9.9"}, false},
+		{"候補の中の symlink を経て外へ出る", map[string]string{anyenv + "/bin": "HOME/.goenv/hop", ".goenv/hop": "HOME/outside"}, false},
+		{"外の symlink を経て候補へ入る", map[string]string{anyenv + "/bin": "HOME/hop", "hop": "HOME/.goenv/versions"}, false},
+		{"symlink が無い", nil, true},
+		{"名前の先頭が同じだけの隣を指す", map[string]string{anyenv + "/versions": "HOME/.goenv-old"}, true},
+		{"循環", map[string]string{anyenv + "/a": "b", anyenv + "/b": "a"}, true},
+		{"候補の側から実効の root を指すだけ", map[string]string{".goenv/goenv": "HOME/" + anyenv}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env := testEnv(t)
+			env.Getenv = func(string) string { return "" }
+			mkfile(t, filepath.Join(env.Home, ".goenv", "versions", "x", "bin"), 8)
+			mkfile(t, filepath.Join(env.Home, anyenv, "README"), 1)
+			mkfile(t, filepath.Join(env.Home, "elsewhere", "README"), 1)
+			for at, to := range c.links {
+				at = filepath.Join(env.Home, at)
+				if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(strings.Replace(to, "HOME/", env.Home+"/", 1), at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := Entry{ID: "vm", Paths: []string{filepath.Join(env.Home, ".goenv")}, Guard: GuardVMRoot}
+			r := scanOne(t, env, &fakeRunner{}, e, okBoot)
+			if r.Status != StatusOK || (len(r.Items) == 1) != c.candidate {
+				t.Errorf("候補 %d 件 (status=%s reason=%s), want candidate=%v", len(r.Items), r.Status, r.Reason, c.candidate)
+			}
+		})
+	}
+}
+
+// 実効の root の中を読めないときは、使われていないとは言えないので診断できずにする。
+func TestVersionManagerRootFailsWhenRootUnreadable(t *testing.T) {
+	env := testEnv(t)
+	env.Getenv = func(string) string { return "" }
+	mkfile(t, filepath.Join(env.Home, ".goenv", "versions", "x"), 8)
+	versions := filepath.Join(env.Home, ".anyenv", "envs", "goenv", "versions")
+	mkfile(t, filepath.Join(versions, "y"), 1)
+	if err := os.Chmod(versions, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(versions, 0o755) })
+	e := Entry{ID: "vm", Paths: []string{filepath.Join(env.Home, ".goenv")}, Guard: GuardVMRoot}
+	if r := scanOne(t, env, &fakeRunner{}, e, okBoot); r.Status != StatusFailed || len(r.Items) != 0 || !strings.Contains(r.Reason, "symlink を確かめられず") {
+		t.Errorf("status=%s reason=%s items=%d", r.Status, r.Reason, len(r.Items))
+	}
+}
+
 // <TOOL>_ROOT と anyenv 側が食い違うときは「診断できず」へ倒す。
 //
 // `_zshrc:15-31` のローダは既存の <TOOL>_ROOT を見ずに anyenv 側で上書き export するので、
