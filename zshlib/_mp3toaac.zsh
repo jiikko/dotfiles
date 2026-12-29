@@ -9,7 +9,13 @@ source "${${(%):-%x}:A:h}/_av1ify.zsh"
 typeset -g __MP3TOAAC_TOOL="${${(%):-%x}:a:h:h}/bin/mp3toaac"
 
 mp3toaac() {
-  if (( $# > 0 )) || ! __av1ify_clipboard_mode_available; then
+  # 単独で付けられるオプションだけなら入力なしとみなす。ほかの引数があれば本体に渡し、使い方の誤りは本体が出す。
+  local arg
+  local -i has_input=0
+  for arg in "$@"; do
+    [[ "$arg" == --allow-damaged-audio ]] || has_input=1
+  done
+  if (( has_input )) || ! __av1ify_clipboard_mode_available; then
     "$__MP3TOAAC_TOOL" "$@"
     return
   fi
@@ -29,5 +35,5 @@ mp3toaac() {
     print -r -- "エラー: 変換する動画がありません" >&2
     return 1
   fi
-  "$__MP3TOAAC_TOOL" "${files[@]}"
+  "$__MP3TOAAC_TOOL" "$@" "${files[@]}"
 }

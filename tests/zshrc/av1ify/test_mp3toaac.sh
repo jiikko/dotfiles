@@ -92,6 +92,9 @@ check_eq "$rc" "0" "MP3 input converts successfully"
 check_file "$output" "AAC MP4 is published after validation"
 check_contains "$conversion_log" "検証OK: AAC-LC" "AAC-LC is reported"
 check_contains "$conversion_log" "検証OK: 映像・音声を全編デコード" "complete decode is reported"
+check_contains "$conversion_log" "== サマリ: OK=1 / NG=0 / ALL=1" "a single file also gets a summary"
+check_contains "${conversion_log##*== サマリ}" "✓ $source" "the summary names the converted input"
+check_contains "${conversion_log##*== サマリ}" "source-aac96k.mp4 (音声 128." "the summary shows the output name and bitrates"
 if [[ ! -f "$output" ]]; then
   printf '%s\n' "$conversion_log" >&2
   exit 1
@@ -389,6 +392,29 @@ multi_log=$("$TOOL" "$multi_dir/a b.mp4" "$multi_dir/c.mp4" --output "$multi_dir
 check_eq "$rc" "2" "--output with multiple inputs is a usage error"
 check_no_file "$multi_dir/out.mp4" "--output with multiple inputs writes nothing"
 
+printf '\n## Interrupting still prints the summary\n'
+interrupt_bin="$TEST_TMP/interrupt-bin"
+mkdir -p "$interrupt_bin"
+cat > "$interrupt_bin/ffmpeg" <<'PY'
+#!/usr/bin/env python3
+import os
+import signal
+import sys
+
+if sys.argv[sys.argv.index("-i") + 1].endswith("/c.mp4"):
+    os.kill(os.getppid(), signal.SIGINT)
+    signal.pause()
+os.execv(os.environ["REAL_FFMPEG"], sys.argv)
+PY
+chmod +x "$interrupt_bin/ffmpeg"
+rc=0
+interrupt_log=$(PATH="$interrupt_bin:$PATH" REAL_FFMPEG="$real_ffmpeg" \
+  "$TOOL" "$multi_dir/a b.mp4" "$multi_dir/c.mp4" 2>&1) || rc=$?
+check_eq "$rc" "130" "an interrupted batch returns 130"
+check_contains "$interrupt_log" "== サマリ: OK=1 / NG=0 / 未処理=1 / ALL=2" "the summary counts the unprocessed input"
+check_no_file "$multi_dir/c-aac96k.mp4" "the interrupted input leaves no output"
+rm -f "$multi_dir"/*-aac96k.mp4
+
 printf '\n## No arguments: files come from the clipboard\n'
 clip_bin="$TEST_TMP/clip-bin"
 mkdir -p "$clip_bin"
@@ -426,6 +452,20 @@ run_clip y
 check_eq "$rc" "0" "quoted and escaped paths on one line are converted"
 check_file "$multi_dir/a b-aac96k.mp4" "the quoted path is converted"
 check_file "$multi_dir/c-aac96k.mp4" "the escaped path is converted"
+
+cp "$damaged_dir/bad.mp4" "$multi_dir/bad.mp4"
+export MOCK_CLIPBOARD="$multi_dir/bad.mp4"
+run_clip y
+check_eq "$rc" "1" "a damaged file from the clipboard is rejected without the option"
+rc=0
+clip_log=$(PATH="$clip_bin:$PATH" mp3toaac --allow-damaged-audio 2>&1 <<< y) || rc=$?
+check_eq "$rc" "0" "the option alone still reads the clipboard and is passed on"
+check_file "$multi_dir/bad-aac96k.mp4" "the damaged clipboard file is converted with the option"
+
+rc=0
+clip_log=$(PATH="$clip_bin:$PATH" mp3toaac --help 2>&1 <<< y) || rc=$?
+check_eq "$rc" "0" "--help does not read the clipboard"
+check_contains "$clip_log" "usage:" "--help shows the usage"
 
 cp "$source" "$multi_dir/tree/d.mp4"
 export MOCK_CLIPBOARD="$multi_dir/tree"

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +28,15 @@ SOURCE_BITRATE_RATIO = 0.98
 
 class Mp3ToAacError(Exception):
     pass
+
+
+@dataclass
+class Converted:
+    output: Path
+    damaged: bool
+    bitrates: str
+    source_size: int
+    output_size: int
 
 
 def probe(path: Path, ffprobe: str) -> dict[str, Any]:
@@ -69,6 +79,11 @@ def is_actual_video_stream(stream: dict[str, Any]) -> bool:
 def source_bitrate_bps(source_audio: dict[str, Any]) -> float | None:
     bitrate = number(source_audio.get("bit_rate"))
     return bitrate if bitrate is not None and bitrate >= 2000 else None
+
+
+def bitrate_label(stream: dict[str, Any]) -> str:
+    bitrate = number(stream.get("bit_rate"))
+    return "不明" if bitrate is None else f"{bitrate / 1000:.1f} kbps"
 
 
 def target_bitrate_kbps(source_audio: dict[str, Any]) -> int:
@@ -270,8 +285,8 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument("inputs", metavar="input", type=Path, nargs="+", help=(
-        "入力動画 (音声トラックはすべてMP3)。複数渡すと順に変換し、失敗したものがあっても残りを続けて、最後に一覧を出す。"
-        "対話シェルで何も渡さないと、クリップボードのファイル (Finder でコピーしたもの・パスの文字列) を一覧で見せ、確認してから変換する"
+        "入力動画 (音声トラックはすべてMP3)。複数渡すと順に変換し、失敗したものがあっても残りを続ける。最後に結果の一覧を出す。"
+        "対話シェルで入力を渡さないと、クリップボードのファイル (Finder でコピーしたもの・パスの文字列) を一覧で見せ、確認してから変換する"
     ))
     parser.add_argument("-o", "--output", type=Path, help=(
         "出力MP4のパス (省略時: <入力名>-aac<ビットレート>k.mp4。入力名の末尾が -enc なら <名前>-aac<ビットレート>k-enc.mp4 とし、"
@@ -286,8 +301,7 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def convert(source_arg: Path, output_override: Path | None, allow_damaged_audio: bool) -> bool:
-    """元の音声に破損があるまま変換したら True。"""
+def convert(source_arg: Path, output_override: Path | None, allow_damaged_audio: bool) -> Converted:
     source_path = source_arg.expanduser()
     if not source_path.is_file():
         raise Mp3ToAacError(f"入力ファイルが見つかりません: {source_path}")
@@ -436,7 +450,16 @@ def convert(source_arg: Path, output_override: Path | None, allow_damaged_audio:
         if duration is not None:
             print(f"長さ: {duration:.3f}秒 / 音声: {sizes}", flush=True)
         print(f"完了{' (元の音声に破損あり)' if damage is not None else ''}: {output}", flush=True)
-        return damage is not None
+        return Converted(
+            output=output,
+            damaged=damage is not None,
+            bitrates=", ".join(
+                f"{bitrate_label(before)} → {bitrate_label(after)}"
+                for before, after in zip(source_audio, output_audio)
+            ),
+            source_size=source.stat().st_size,
+            output_size=output.stat().st_size,
+        )
     finally:
         try:
             temporary_output.unlink(missing_ok=True)
@@ -444,30 +467,58 @@ def convert(source_arg: Path, output_override: Path | None, allow_damaged_audio:
             pass
 
 
+def human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB"):
+        if value < 1000:
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1000
+    return f"{value:.2f} GB"
+
+
+def print_summary(results: list[tuple[Path, Converted | str]], total: int) -> None:
+    ng = sum(isinstance(result, str) for _, result in results)
+    skipped = total - len(results)
+    print(
+        f"== サマリ: OK={len(results) - ng} / NG={ng}"
+        f"{f' / 未処理={skipped}' if skipped else ''} / ALL={total}",
+        flush=True,
+    )
+    for source, result in results:
+        if isinstance(result, str):
+            print(f"  ✗ {source}\n    └─ {result}", flush=True)
+            continue
+        print(f"  {'🚨' if result.damaged else '✓'} {source}", flush=True)
+        if result.damaged:
+            print("    ├─ 元の音声に壊れた箇所があるまま変換しました", flush=True)
+        print(
+            f"    └─ {result.output.name} (音声 {result.bitrates} / "
+            f"サイズ {human_size(result.source_size)} → {human_size(result.output_size)})",
+            flush=True,
+        )
+
+
 def main() -> int:
     args = parse_args()
     inputs: list[Path] = args.inputs
-    failures: list[tuple[Path, str]] = []
-    damaged: list[Path] = []
+    results: list[tuple[Path, Converted | str]] = []
+    interrupted = False
     for index, source_arg in enumerate(inputs, start=1):
         if len(inputs) > 1:
             print(f"---- 処理 ({index}/{len(inputs)}): {source_arg}", flush=True)
         try:
-            if convert(source_arg, args.output, args.allow_damaged_audio):
-                damaged.append(source_arg)
+            results.append((source_arg, convert(source_arg, args.output, args.allow_damaged_audio)))
         except (Mp3ToAacError, OSError) as exc:
             print(f"mp3toaac: エラー: {exc}", file=sys.stderr, flush=True)
-            failures.append((source_arg, str(exc).splitlines()[0]))
+            results.append((source_arg, str(exc).splitlines()[0]))
         except KeyboardInterrupt:
             print("mp3toaac: 中断しました", file=sys.stderr)
-            return 130
-    if len(inputs) > 1:
-        print(f"== サマリ: OK={len(inputs) - len(failures)} / NG={len(failures)} / ALL={len(inputs)}", flush=True)
-        for source_arg, reason in failures:
-            print(f"  ✗ {source_arg}\n    └─ {reason}", flush=True)
-        for source_arg in damaged:
-            print(f"  🚨 {source_arg}\n    └─ 元の音声に壊れた箇所があるまま変換しました", flush=True)
-    return 1 if failures else 0
+            interrupted = True
+            break
+    print_summary(results, len(inputs))
+    if interrupted:
+        return 130
+    return 1 if any(isinstance(result, str) for _, result in results) else 0
 
 
 if __name__ == "__main__":
