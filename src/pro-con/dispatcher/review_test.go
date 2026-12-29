@@ -54,7 +54,7 @@ func TestPromptCodexTellsPathAndFallback(t *testing.T) {
 		t.Fatal("PG を起動していない")
 	}
 	p := r.l.prompts[0]
-	for _, want := range []string{"`/opt/x/codex`", "ratelimit -source codex -check", "codex-review/SKILL.md", "pro-con card attach C-001",
+	for _, want := range []string{"`/opt/x/codex`", "ratelimit -source codex -check", "codex-review/SKILL.md", "part-adversarial.md", "pro-con card attach C-001",
 		"codex の敵対的レビュー", "Claude のサブエージェントで代わりに回した"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("codex の指示に %q が無い:\n%s", want, p)

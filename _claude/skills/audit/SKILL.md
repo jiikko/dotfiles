@@ -129,7 +129,7 @@ AskUserQuestion は最大4選択肢のため、カテゴリ別に2段階で選�
 - 所要: タイプごとに codex の run が 1 本 (最大 40 分) と、未読が残ったときの gap の run が 1 本延びる
 - 失うもの: そのタイプの Claude 側の独立した検出 (forge なら専門家の並行の調査とクロスレビュー)。luna の検出と Claude の検出の質の比較は未実測。監査の記録に件数を残し、比べる材料にする
 
-codex を組み合わせる (3問目) か codex で検出する (4問目) なら、4問目まで答えを得た後に 1 回だけ `ratelimit -source codex -check` を打つ。rc=1 なら超過した枠を示し、codex の周を縮める (反証の周を 1 周だけにする・タイプを絞る・codex で検出するタイプを減らす) か Claude だけで回すかを聞き直す。rc=0 でも rc=3 (判定不能) でも、最初の codex の周の前に疎通確認を 1 本打つ。疎通確認は長い run と同じ `-J` を付け、置き場の中に出す: 置き場 `<work>` を Step 4 の「codex を組み合わせる場合」の 1 の手順でここで作り、`codex-run -J -o <work>/ping -l ping -t 120 ro <短いプロンプト>` を打つ (`-J` は起動の前に codex-events をビルドするので、go が無い・ビルドが落ちる環境はここで分かる)。rc≠0・本文が空・runs.tsv が無いのどれかなら通らなかったとする (打ち方と通らなかったときの扱いは `subagent-model-tiering.md` の checklist の「codex の疎通確認」)。
+codex を組み合わせる (3問目) か codex で検出する (4問目) なら、4問目まで答えを得た後に 1 回だけ `ratelimit -source codex -check` を打つ。rc=1 なら超過した枠を示し、codex の周を縮める (反証の周を 1 周だけにする・タイプを絞る・codex で検出するタイプを減らす) か Claude だけで回すかを聞き直す。rc=0 でも rc=3 (判定不能) でも、最初の codex の周の前に疎通確認を 1 本打つ。疎通確認は長い run と同じ `-J` を付け、置き場の中に出す: 置き場 `<work>` を Step 4 の「codex を組み合わせる場合」の 1 の手順でここで作り、`uuidgen > <work>/ping.value` で値を書き、「コマンド `cat <work の絶対パス>/ping.value` を実行し、出力された 1 行だけをそのまま返して」と書いたファイルを渡して `codex-run -J -o <work>/ping -l ping -t 180 ro <そのファイル>` を打つ (`-J` は起動の前に codex-events をビルドするので、go が無い・ビルドが落ちる環境はここで分かる)。rc≠0・runs.tsv が無い・本文にその値が無いのどれかなら通らなかったとする (通らなかったときの扱いは `subagent-model-tiering.md` の checklist の「codex の疎通確認」)。
 
 ## Step 4: 監査の実行
 

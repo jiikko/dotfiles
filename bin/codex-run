@@ -15,9 +15,8 @@
 #                  workspace-write は扱わない (codex-fanout と同じ安全域。実装は codex-drive の phases-1-2.md の [2] の直接起動)
 #     prompt-file  プロンプトのファイル。- で stdin から読む
 #                  **selector (--uncommitted / --base / --commit) は扱わない** — codex exec review は
-#                  selector と PROMPT を併用できず (codex-review スキル手順 1)、本スクリプトは
-#                  PROMPT 側だけを担当する。selector を使うなら codex を直接起動する (codex-review スキルは
-#                  深掘りのプロンプトを必ず渡すので selector を使わない)
+#                  selector と PROMPT を併用できず (codex-review スキルの「ルール」の 6)、本スクリプトは
+#                  PROMPT 側だけを担当する。selector を使うなら codex を直接起動する
 #     -J           JSONL events + meta.json を保存し、未完了の rc=0 を失敗扱いにする
 #     -S FILE      ro の構造化応答に --output-schema FILE を使う (review は不可)
 #     -C dir       このディレクトリへ cd してから起動する (worktree / 別 checkout のレビュー用)
@@ -30,7 +29,7 @@
 # 出力 (outdir): <label>.out.md (最終応答) / <label>.log (stdout+stderr 全文) /
 #                 runs.tsv (label / rc / started_at / elapsed_s / out / log / cause の台帳。列の正本は codex-fanout のヘッダ)
 #   cause が usage_limit (codex の利用上限で落ちた) なら、その旨を要約に 1 行出す。rc は変えない
-#   review は本文が -o でなく stdout にだけ出ることがある (codex-review スキル手順 5) ので、
+#   review は本文が -o でなく stdout にだけ出ることがある (codex-review スキルの「ルール」の 6) ので、
 #   out.md が空のときは log を読むよう案内する。
 #
 # exit code: codex-fanout の rc をそのまま返す (0 = 成功 / 1 = 失敗・引数エラー)。

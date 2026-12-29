@@ -102,8 +102,10 @@ fakebin="$WORK/fakebin"; mkdir -p "$fakebin"; printf '#!/bin/sh\nexit 0\n' >"$fa
 withcodex() { PATH="$fakebin:$PATH" "$@"; }
 got=$(unset CLAUDE_CODEX; withcodex reason s30 "$t1")
 check "CLAUDE_CODEX が無ければ codex-review を最初の段に置く" "^1:codex-review 2:refresh-on-session 3:domain-review-on-session 4:rule-harvest $" "$(steps "$got")"
-check "codex-review の段は読み取り用の worktree で読ませ、待たずに次へ進み、周の本文を読まずに集約の run まで終えてから報告すると言う" "codex-review.*読み取り用の worktree.*結果を待たずに次の段へ進む.*周の本文は読まない.*集約の run と ID の照合.*まで終えてから" "$got"
-check "codex-review の段は、検出と変異の周を同時に起こし、検出が揃ってから e1 を起こすと言う" "codex-review.*検出の周.*変異の周 \(m1\).*同時に起こし.*検出が揃ったら e1 を起こし.*取り合う repo.*m1 の終わりも待って.*e1 と m1 の後の集約" "$got"
+check "codex-review の段は、背景で起こして待たずに次へ進み、終わってから台帳の指摘を裏取りして報告すると言う" "codex-review.*背景で起こし、結果を待たずに次の段へ進む.*終わりの通知が来たら、台帳.*の指摘を裏取りして報告する" "$got"
+check "codex-review の段は、commit を作った worktree が消えていれば本体の checkout を渡すと言う" "codex-review.*統合されて既に消えていれば、-C で本体の checkout を渡す" "$got"
+check "codex-review の段は、起こせなければ答えを待たずに飛ばすと言う" "codex-review.*rc=4.*答えを待たずにこの段を飛ばし" "$got"
+check "codex-review の段は、途中で枠が切れたら終わった分を報告すると言う" "codex-review.*rc=5.*終わった分の指摘を裏取りして報告し、続きを回すかは聞かない" "$got"
 check "codex-review の段は、ラベルだけの変更なら簡易で回すと言う" "codex-review.*ラベル・文言だけなら.*簡易" "$got"
 for v in on ' ON ' ''; do
   check "CLAUDE_CODEX='$v' なら codex-review を出す" "^1:codex-review " "$(steps "$(CLAUDE_CODEX="$v" withcodex reason "s30x$v" "$t1")")"

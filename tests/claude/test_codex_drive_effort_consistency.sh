@@ -22,6 +22,7 @@
 #   4. SKILL.md のモデル表に、基準の組と切り替え先の組がその書き方 (`モデル` + `effort`) で載っていること
 #   5. codex-drive の外で codex を起動する文書 (EXTERNAL_MDS) の `-m gpt-*` を持つ行のうち、`codex exec` を含む行 (起動例) は同じ行に基準の組を、
 #      含まない行 (散文) は基準の組か切り替え先の組を持つこと。散文の組は codex-run の引数の形 (`-m <model> -e <effort>`) でもよい
+#   6. 道具 codex-review (src/codexreview/review/round.go) の定数 luna が基準の組、sol が切り替え先の組であること
 #
 # 値そのものの pin は tests/codex_fanout.bats (merger) と tests/codex_run.bats (ro / review の 1 本) が持つ。
 # こちらは相対的な一致だけを見るので、両方が揃って初めて「どこか 1 箇所を変えたら赤」になる。
@@ -52,13 +53,14 @@ DRIVER="$ROOT_DIR/bin/codex-fanout"
 RUNNER="$ROOT_DIR/bin/codex-run"
 SKILL_DIR="$ROOT_DIR/_claude/skills/codex-drive"
 SKILL_MD="$SKILL_DIR/SKILL.md"
+REVIEW_TOOL="$ROOT_DIR/src/codexreview/review/round.go"
 # 本体だけを読まない: 起動例の多くは Phase のファイル (phases-*.md / parallel-launch.md) にある。
 # templates/ はプロンプトの部品で起動例を持たないので対象外
 SKILL_MDS=("$SKILL_DIR"/*.md)
 
 fail=0
 
-for f in "$DRIVER" "$RUNNER" "$SKILL_MD" "${SKILL_MDS[@]}"; do
+for f in "$DRIVER" "$RUNNER" "$SKILL_MD" "$REVIEW_TOOL" "${SKILL_MDS[@]}"; do
   [ -f "$f" ] || { echo "FAIL: 検査対象が存在しない: $f" >&2; exit 1; }
 done
 
@@ -195,7 +197,6 @@ done
 EXTERNAL_MDS=(
   "$ROOT_DIR/_claude/skills/codex-review/SKILL.md"
   "$ROOT_DIR/_claude/skills/codex-lead/SKILL.md"
-  "$ROOT_DIR/_claude/issue-rules.d/issue-creation-codex-review.md"
 )
 n_ext=0
 for f in "${EXTERNAL_MDS[@]}"; do
@@ -219,13 +220,23 @@ for f in "${EXTERNAL_MDS[@]}"; do
   n_ext=$((n_ext + n_file))
 done
 
+# 写し 6: 道具 codex-review の定数 (`luna = model{"<model>", "<effort>"}`)
+tool_pair() { sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*model{"\([^"]*\)", "\([^"]*\)"}.*/\1:\2/p' "$REVIEW_TOOL"; }
+pair=$(tool_pair luna)
+need "$pair" "$REVIEW_TOOL の luna の組"
+same "$pair" "$w_model:$w_effort" "${REVIEW_TOOL#"$ROOT_DIR"/} の luna の組"
+pair=$(tool_pair sol)
+need "$pair" "$REVIEW_TOOL の sol の組"
+case " $SWITCH_PAIRS " in *" $pair "*) ;; *) echo "FAIL: ${REVIEW_TOOL#"$ROOT_DIR"/} の sol の組 ($pair) が切り替え先 ($SWITCH_PAIRS) に無い" >&2; fail=1 ;; esac
+
 if [ "$fail" -ne 0 ]; then
   echo "" >&2
   echo "codex-drive の既定を変えるときは次をすべて同時に更新すること:" >&2
   echo "  1. bin/codex-fanout (merger) / bin/codex-run の値と usage コメント" >&2
   echo "  2. _claude/skills/codex-drive/*.md の起動例と、SKILL.md のモデル表。codex-drive の外の文書 (この検査の EXTERNAL_MDS)" >&2
   echo "  3. tests/codex_fanout.bats / tests/codex_run.bats の絶対 pin" >&2
+  echo "  4. src/codexreview/review/round.go の luna / sol" >&2
   exit 1
 fi
 
-echo "ok: codex-drive のモデルと effort が driver・usage・skill の *.md で一致 (${w_model}/${w_effort}。書く run ${n_write} 本・読む run ${n_read} 本・codex-drive の外 ${n_ext} 行)"
+echo "ok: codex-drive のモデルと effort が driver・usage・skill の *.md・道具 codex-review で一致 (${w_model}/${w_effort}。書く run ${n_write} 本・読む run ${n_read} 本・codex-drive の外 ${n_ext} 行)"

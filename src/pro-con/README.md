@@ -315,7 +315,7 @@ disposable_tmp = ["~/dotfiles"] # worktree clean で tmp/ の無視されたフ�
 
 - **敵対的レビューの担い手 (`review`)** は `pro-con config set review claude|codex` と設定画面 (s) の「設定」のタブでも変えられ、そちらが config.toml より勝つ
   (設定 > config.toml > 既定 claude。`pro-con config show` に今の値と出どころ・codex の実体が出る)。codex のとき dispatcher は PG の起動の指示に
-  codex の実体の絶対パス (担い手が初めて codex になった Tick に 1 回だけ解く。claude のままなら解かない) と作法 (`~/.claude/skills/codex-review/SKILL.md` の敵対的モード) を差し込む。
+  codex の実体の絶対パス (担い手が初めて codex になった Tick に 1 回だけ解く。claude のままなら解かない) と、プロンプトに繋ぐ文の場所 (skill codex-review の `templates/part-adversarial.md`)・起こし方の正本 (同じ skill の「ルール」) を差し込む。
   取り込みの係への知らせには、**codex の設定で起動した PG のカード** (カードの `ReviewBy`) について「codex の証拠の添付か、Claude で代わりに回した添付があるかを確かめる」を足す
   (今の設定では決めない: claude で起動した PG を、後で codex に変えた設定で差し戻さない)。codex が使えない (実体が無い・`ratelimit -source codex -check` が rc≠0・
   codex が rc≠0) ときは、PG は Claude のサブエージェントで代わりに回し、そのことを添付で履歴に残す。🚨 変えても、起動済みの PG の指示は変わらない (次に起動する PG から)

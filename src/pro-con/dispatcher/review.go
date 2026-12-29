@@ -1,8 +1,10 @@
 package dispatcher
 
 // 敵対的レビューの担い手。設定 review が codex なら、PG は commit 前の最終ゲートの敵対的レビューを codex exec で回す。
-// 担い手を PG への指示と取り込みの係への知らせに書くのはここだけ (設定の値を差し込む)。レビューの作法の正本は
-// ~/.claude/skills/codex-review/SKILL.md の「敵対的モード」で、ここには書き写さない。
+// 担い手を PG への指示と取り込みの係への知らせに書くのはここだけ (設定の値を差し込む)。codex に渡す文と、codex の起こし方の正本は
+// skill codex-review (templates/part-adversarial.md と SKILL.md の「ルール」) で、ここには書き写さない。
+// 🚨 PG に `codex-review run` (検出・実験・変異の周を並べて起こす) を使わせない: 実験と変異の周は自分の worktree でテストを回し、
+// カードの間でテストの順番を守る仕組み (pro-con card run) を通らない。PG の数だけ重なると、マシンを取り合う
 // 🚨 claude (既定) のときは何も足さない: 514 の前の動き (PG が自分のサブエージェントで回す) のまま
 
 import (
@@ -68,7 +70,8 @@ func (r Review) pgRule(id string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "- 敵対的レビュー (判断ロジック・境界・状態遷移・外部 I/O が動いた変更の commit 前の最終ゲート) は、設定 review = codex (%s) により codex で回す。"+
-		"作法は `~/.claude/skills/codex-review/SKILL.md` の「敵対的モード」(読み取りのみ。パターン G / H)。指摘は今と同じく実コードで裏を取ってから採る\n", r.From)
+		"読み取りだけの 1 本にする (`codex-review run` は使わない)。プロンプトは、対象の差分の見方 (`git diff` のコマンド) の後に `~/.claude/skills/codex-review/templates/part-adversarial.md` の本文を繋いで作り、"+
+		"起こし方は `~/.claude/skills/codex-review/SKILL.md` の「ルール」の 1〜4 に従う。指摘は今と同じく実コードで裏を取ってから採る\n", r.From)
 	fallback := fmt.Sprintf("黙って飛ばさず Claude のサブエージェントで代わりに回し、理由 (コマンドの出力) を書いたファイルを "+
 		"`pro-con card attach %s <ファイル> --note \"%s\"` で添付する (履歴に残る)", id, codexFallbackNote)
 	if r.Codex == "" {
