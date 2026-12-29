@@ -24,6 +24,7 @@ ZSH_SYNTAX_FILES := \
   bin/binav1c \
   bin/concat \
   bin/codex-events \
+  bin/codex-review \
   bin/diskdoctor \
   bin/dupscan \
   bin/glogx \

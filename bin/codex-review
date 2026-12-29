@@ -1,0 +1,11 @@
+#!/usr/bin/env zsh
+# codex-review — codex にコード変更をレビューさせ、全部の周の出力を 1 つの台帳にまとめる (skill codex-review の本体)。
+# Go implementation at:
+#   ~/dotfiles/src/codexreview/
+#     codex-review run [<対象>] [指定…] / clean <run> / ping / ledger …   (使い方は codex-review help)
+# 再ビルドは同期 (--async にしない): 呼び出し側は rc で判定するので、直す前のバイナリが返す rc を今のコードの結果と取り違えさせない。
+set -u
+source "${0:A:h}/lib/go_autobuild.zsh"
+# 道具と、周のプロンプトのひな形を、このラッパーと同じ checkout から引かせる
+export CODEX_REVIEW_ROOT="${0:A:h:h}"
+go_autobuild_exec "${0:A:h}/../src/codexreview" codexreview -- "$@"

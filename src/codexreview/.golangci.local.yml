@@ -1,0 +1,9 @@
+# codexreview の golangci-lint の設定の差分。共通の塊は src/.golangci.yml で、scripts/golangci_lint.sh が run のたびに合成する。
+linters:
+  settings:
+    errcheck:
+      # 使い方・進み具合・失敗の知らせを書けなくても、することが無い。台帳を書き出す所は、書けなければ rc に出す
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln

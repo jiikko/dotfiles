@@ -20,6 +20,7 @@
 | [`tmpclean`](tmpclean/README.md) | 一時領域 (Claude Code の scratchpad・`$TMPDIR`)・持ち主の消えた DerivedData・テストの plist・元のファイルが消えたキャッシュと履歴を数え、承認された古いものだけをゴミ箱へ移す CLI `bin/tmpclean` (skill `cleanup-tmp-dir` の本体) |
 | [`ja-writing`](ja-writing/README.md) | 日本語の文章の読みやすさを点検する CLI `bin/ja-writing` (lint / diff / check / hook)。本家 yomiyasu (Python) の Go の写しで、skill `ja-writing` の本体。本家の出力を正解にする記録と突き合わせる (epic 1072) |
 | [`codexevents`](codexevents/README.md) | codex exec --json の run が最後まで終わったかを判定して記録する CLI (`bin/codex-fanout` の `-J` / `-S`) |
+| [`codexreview`](codexreview/README.md) | codex のレビューを通しで回し、全部の周の出力を 1 つの台帳にまとめる CLI `bin/codex-review` (skill `codex-review` の本体) |
 | [`dupscan`](dupscan/README.md) | repo の中で本体が同じ形のメソッドを構文木で見つけて組にする CLI `bin/dupscan` (Swift と Go。epic 890) |
 | [`mp4box`](mp4box/README.md) | MP4 のトップレベルの box のうち壊れていないものの合計 (実効サイズ) を出す CLI (concat の出力サイズの診断) |
 | [`restartable`](restartable/README.md) | コマンドを前面で起動し、キーか socket から再起動できる runner |
