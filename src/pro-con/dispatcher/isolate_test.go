@@ -17,6 +17,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	ptytest.Helper(runOnTerminal)
+	if os.Getenv(lockHelperEnv) != "" { // 入れ替え (exec) と os.Exit で抜ける役なので、RunIsolated を通すと、片付けが走らず /tmp に dir が残る
+		os.Exit(m.Run())
+	}
 	widthenv.ExitIfUnsupported()
 	os.Exit(wake.RunIsolated(m.Run))
 }
