@@ -551,8 +551,8 @@ fi
 # この乖離は CI で守られない**:
 #   - Go 側の workflow (.github/workflows/src_ratelimit.yml) の paths にもこの shell を入れてあるが、
 #     paths filter は定義を変えた瞬間に黙って外れる。こちらは filter の無い経路として残す
-#   - `go test` のキャッシュキーに外部ファイル (この shell) の内容は入らないので、Go ソースが
-#     無変更なら `(cached) ok` が返る (実測 2026-09-01)
+#   - `go test` のキャッシュキーに外部ファイル (この shell) の内容は入らないので、手元では、Go ソースが
+#     無変更なら `(cached) ok` が返る (実測 2026-09-01。CI の Go の job は _go-project.yml が前の結果を捨てるので返らない)
 # よって **paths filter の無い tests.yml 側から `-count=1` つきで叩く**のがこの検査の本命の経路。
 echo "[test-statusline] glogx との pace ルールの乖離を検査"
 if command -v go >/dev/null 2>&1; then

@@ -21,7 +21,9 @@ import (
 
 var bin string // テスト用にビルドした serial-run の絶対パス
 
-// この参照を消さない。消すと、main からしか呼ばれないコードがテストのバイナリに入らず、そこを壊しても go test が前回の緑 (cached) を返す
+// この参照を消さない。消すと、main からしか呼ばれないコードがテストのバイナリに入らず、そこを壊しても go test が前回の緑 (cached) を返す。
+// seam_on.go は tag を付けたビルドにだけ入るので、この参照では入らない。TestExecBoundary が module の全部の .go を読むので make test では気づくが、
+// -run で絞ると前回の緑が返りうる
 var _ = fmt.Sprintf("%T", main)
 
 func TestMain(m *testing.M) {
