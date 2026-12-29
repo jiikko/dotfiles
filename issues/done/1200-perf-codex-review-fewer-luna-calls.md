@@ -1,7 +1,5 @@
 # 1200 (perf): codex-review の luna の呼び出しを減らし、所要を縮める (精度は保つ)
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-29〜）
-
 起票日: 2026-12-21
 
 ## 概要
@@ -187,7 +185,7 @@ codex-review は R1〜R6 と集約の run を直列に回していた (luna 7 �
   - m1 の worktree は `/private/tmp` の下に置く。`<work>` (本体の checkout の `tmp/`) の下だと、同時に走る検出の rg が写しを拾うため。`/tmp` と書くと、git が返す `/private/tmp` と食い違って toplevel の照合が外れる (2026-12-27 に実測)
   - テストが固定のポートや DB を取り合う repo では、e1 を m1 の後に起こす
   - cross-review では 4b だけが m1 を回す (2 本回すと、2026-12-10 の「同じ探し方の run を並べない」に反する)
-  - 残る制約: 途中で中断すると `/private/tmp/crm1.*` の worktree が残り、自動で片付ける道具は無い (`tmpclean worktrees` は見つけるが、未コミットの変更があるので残す側に分ける)。手で手順 6 の形で外す
+  - 残る制約: 途中で中断すると `/private/tmp/crm1.*` の worktree が残り、自動で片付ける道具は無い (`tmpclean worktrees` は見つけるが、未コミットの変更があるので残す側に分ける)。手で手順 6 の形で外す → 2026-12-29 の道具で解消 (`codex-review clean <run>` が、止まった run の worktree と一時 dir も外す)
     → 2026-12-29 の道具で解消 (作った worktree を `run.json` に控え、`codex-review clean <run>` が外す)
   - 失うもの: m1 と検出が同じテストの抜けを挙げても、e1 は重複にまとめない (Claude が報告でまとめる)
   - 整合チェックを観点を変えて 3 回 (opus の read-only サブエージェント。中の整合と失敗の経路 6 件・skill の外 6 件・使う人の目 8 件。P1 0・P2 10・P3 10)。19 件を直し、1 件 (中断したときの残骸) は上の残る制約にした。前からあった 2 件 (v1・gap が編集後の木を読みうる、cross-review の 2 本の e1 がテストを取り合いうる) も直した
@@ -268,6 +266,9 @@ codex-review は R1〜R6 と集約の run を直列に回していた (luna 7 �
       - 本文が log にだけ出た `m1` から、「当てた変異」の一覧が落ちる (`review/round.go` の `salvage`): 項目は残り、一覧が無くて項目も無ければ rc=3 で知らせる。今の codex で本文が log にだけ出るかは未確認
       - `sol` が判定の行で ID の `[ ]` を付け忘れると、前の項目の根拠に混ざる (`ledger/parse.go` の `parseVerdicts`): `e1` の判定は残る。続きの行を別の項目と読む形にすると、複数行に分けて書いた根拠を読み取れなかった行に数える
     - sandbox にネットワークを許す指定 (`-c sandbox_workspace_write.network_access=true`) を渡せば 3 つとも通るが、採らない。周が走らせるテストや変異が、利用者の手元の DB や外のサービスに届く
+- [x] master に push した (2026-12-29)。`make test` は push の前の木で、`make test-self` と `make test-lint` は、ほかの 3 commit を取り込んだ木で緑
+- 上に出てくる cross-review は、この後に消した (2026-12-29。使っていないので、ユーザーの指示)
+- 残った作業: codex の effort の指定を `--effort` へ移す → 1243
 
 ## 関連
 
