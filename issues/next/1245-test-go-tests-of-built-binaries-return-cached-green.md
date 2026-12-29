@@ -1,0 +1,1 @@
+../1245-test-go-tests-of-built-binaries-return-cached-green.md
