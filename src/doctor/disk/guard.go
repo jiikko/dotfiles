@@ -601,7 +601,10 @@ func effectiveVMRootPath(env Env, tool string) (string, error) {
 // 見るのは、root までの path が候補を通るかと、root の直下・vmRootLinkDirs の直下の symlink が候補を通るか。
 // それより深い symlink (versions/<バージョン>/bin など) は見ない: バージョンの中身まで歩くことになる。
 //
-// dir が無い・循環しているのは symlink が無いのと同じ。中を読めないときだけ error (使っていないとは言えない)。
+// dir が無い・root の中の dir が循環しているのは symlink が無いのと同じ。ほかの理由で読めないときは error (使っていないとは言えない)。
+//
+// path は字で比べるので、同じ場所の別の綴り (/System/Volumes/Data/Users/…・濁点の合成の違い) と、環境変数の値の「<symlink>/..」は
+// 見落とす。どれも手で書かないと現れない。実際の設定で現れたら、辿る途中の dir を os.SameFile で比べる形にする。
 func vmRootUses(root, cand string) (bool, error) {
 	if passesThrough(root, cand) {
 		return true, nil
@@ -609,7 +612,7 @@ func vmRootUses(root, cand string) (bool, error) {
 	for _, sub := range vmRootLinkDirs {
 		dir := filepath.Join(root, sub)
 		ents, err := os.ReadDir(dir)
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ELOOP) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || sub != "" && errors.Is(err, syscall.ELOOP) {
 			continue
 		}
 		if err != nil {
@@ -670,7 +673,7 @@ func canonicalPath(env Env, p string) (string, error) {
 	return p, nil
 }
 
-// absPath は ~ の展開と絶対化だけをする (symlink は解かない)。
+// absPath は ~ の展開と絶対化をする (symlink は解かず、.. は字の上で畳む)。
 func absPath(env Env, p string) (string, error) {
 	needsHome := strings.HasPrefix(p, "~/") || p == "~" || !filepath.IsAbs(p)
 	if needsHome && env.Home == "" {

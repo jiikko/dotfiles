@@ -32,10 +32,24 @@ glogx の doctor 画面からゴミ箱へ移すと、goenv で入れた Go (1.25
 
 ## 受け入れ条件
 
-- [ ] 実効の root の `versions` が候補の中を指す形で、候補に出ないテスト
-- [ ] `versions/` の中の 1 つのバージョンだけが、候補の中を指す symlink の形でも、候補に出ないテスト
-- [ ] 指す symlink が無い形と、実効の root や `versions/` が無い形は、今までどおり候補に出る (`src/doctor/disk/scan_test.go` の `TestVersionManagerRootUsesEffectiveRoot`)
-- [ ] この Mac で `diskdoctor` を打ち、`~/.goenv` が候補に出ない
+- [x] 実効の root の `versions` が候補の中を指す形で、候補に出ないテスト
+- [x] `versions/` の中の 1 つのバージョンだけが、候補の中を指す symlink の形でも、候補に出ないテスト
+- [x] 指す symlink が無い形と、実効の root や `versions/` が無い形は、今までどおり候補に出る (`src/doctor/disk/scan_test.go` の `TestVersionManagerRootUsesEffectiveRoot`)
+- [x] この Mac で `diskdoctor` を打ち、`~/.goenv` が候補に出ない
+
+## 進捗
+
+2026-12-29 に、受け入れ条件を全部満たした。この Mac の `diskdoctor` の出力から `~/.goenv` の行 (491.4MB) が消え、ほかの行は変わらない。
+
+- 「fix(doctor): 実効の root の中の symlink が指しているバージョンマネージャ root を、未参照に出さない」
+- 「fix(doctor): 実効の root そのものが候補の中にある・候補を通って決まる形も、使用中と数える」: 敵対的レビュー (opus) の 1 周目の直し。対応方針より広く、root の path 自身と、
+  `plugins`・`shims`・`bin` の直下の symlink も見る。path は 1 要素ずつ、開く順に辿る
+- 「fix(doctor): 実効の root そのものが循環しているときは、診断できずにする」: 2 周目の直し
+
+敵対的レビューの指摘は、1 周目が 4 件 (P1 は 0 件)、2 周目が 4 件 (P1・P2 は 0 件)。直さないもの:
+
+- `versions/<バージョン>/bin` のような深い symlink: バージョンの中身まで歩くことになる
+- 同じ場所の別の綴り (`/System/Volumes/Data/Users/…`・濁点の合成の違い) と、環境変数の値の「`<symlink>/..`」: 手で書かないと現れない。直す前からあった。実際の設定で現れたら、辿る途中の dir を `os.SameFile` で比べる形にする
 
 ## 関連
 

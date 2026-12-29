@@ -483,6 +483,25 @@ func TestVersionManagerRootFailsWhenRootUnreadable(t *testing.T) {
 	}
 }
 
+// 実効の root そのものが循環していると、どこを使っているかを言えない。
+func TestVersionManagerRootFailsWhenRootLoops(t *testing.T) {
+	env := testEnv(t)
+	env.Getenv = func(k string) string {
+		if k == "GOENV_ROOT" {
+			return "~/loop"
+		}
+		return ""
+	}
+	mkfile(t, filepath.Join(env.Home, ".goenv", "versions", "x"), 8)
+	if err := os.Symlink("loop", filepath.Join(env.Home, "loop")); err != nil {
+		t.Fatal(err)
+	}
+	e := Entry{ID: "vm", Paths: []string{filepath.Join(env.Home, ".goenv")}, Guard: GuardVMRoot}
+	if r := scanOne(t, env, &fakeRunner{}, e, okBoot); r.Status != StatusFailed || len(r.Items) != 0 {
+		t.Errorf("status=%s items=%d", r.Status, len(r.Items))
+	}
+}
+
 // <TOOL>_ROOT と anyenv 側が食い違うときは「診断できず」へ倒す。
 //
 // `_zshrc:15-31` のローダは既存の <TOOL>_ROOT を見ずに anyenv 側で上書き export するので、
