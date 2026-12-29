@@ -1,9 +1,5 @@
 # 438 (feat): 本物のモードで追加オーダー・btw・片付けを受ける
 
-> **pending (2026-11-12) の理由と再開の trigger**: 実装は済んでいて、残りは本物の pro-con を動かさないと確かめられない。pro-con は今は使っていない (`src/pro-con/README.md`)。
-> - 再開の trigger: pro-con をまた使い始めたとき
-> - 残り: 本物の PG の transcript を dispatcher が読んで haiku へ渡す通しの経路 (`pgOutputs` → `Ask`) と、`claude --bg` が `XDG_STATE_HOME` を受け継ぐかの実測 (「残り・未確認のリスク」)
-
 起票日: 2026-09-25
 
 親: [415](../415-design-claude-pm-worker-orchestration.md)
@@ -76,7 +72,8 @@
   - [x] haiku の答えの質: 本物の `HaikuAsk` + `btwPrompt` に、この PG が実際に出した出力 8 行を渡して 3 問 (1 本 7〜10 秒)。
     「あと何分?」には「材料からは分からない」と答えて推測しなかった。「確かめ終わった?」は材料にある事実とまだ分からない部分を分けた。
     「今どうなってる?」は要点は合っていたが「btw（追加オーダー）」と取り違えた (題名の並びから混ぜた。下の残り)
-  - [ ] 本物の PG の transcript を dispatcher が読んで haiku へ渡す通しの経路 (`pgOutputs` → `Ask`)。隔離した置き場で PG を起こせなかった (下の残り)。
+  - [x] 本物の PG の transcript を dispatcher が読んで haiku へ渡す通しの経路 (`pgOutputs` → `Ask`)。2026-12-22 に、隔離した置き場 (`XDG_STATE_HOME` を差し替え) で本物の claude (2.1.354・Opus 5.6) と dispatcher を動かした確認の記録を、2026-12-29 に読んだ。
+    「テストの係は何回失敗しましたか」に、「1 回…想定どおりの失敗だったため、PG は直していません」と 7 秒で答えた。PG の出力を読めなければ LLM を呼ばずに決まった形で答える (`tickBtws`) ので、読めている。
     配線 (`dispatchercmd.go` の `Ask: HaikuAsk` / `Transcript: transcriptReader`) と、偽の transcript での検査はある
 
 ## 残り・未確認のリスク
@@ -86,9 +83,8 @@
 - 方針変更でテストの係の実行中のカードを戻すと、実行を止めるのは次の Tick (tickRuns が deliverOrders より先に回る)。その間の結果は捨てる (カードの履歴には「取り下げた」が残る)
 - AskUserQuestion で止まった PG へ追記が届かないまま残る (規律違反の PG。見張りは watchdog 側の課題)
 - haiku の btw の答えが、カードの題名に並んだ語を取り違えうる (実測 1/3 問: 「btw（追加オーダー）」)。答えは記録と履歴に残るだけで操作は起こさないので、今は直さない
-- btw の答えを本物の PG の出力から作る通しの経路は未実測 (上の進捗の最後の項)。確かめるには、隔離した置き場で PG を起こす必要がある。
-  🚨 `claude --bg` の session が起動した側の環境変数 (`XDG_STATE_HOME`) を受け継ぐかは**未実測**。受け継がないなら、隔離した dispatcher が起こした PG の
-  `pro-con card review <ID>` は本番の箱に届く (隔離した置き場の ID が本番のカードと重なる)。先にこれを測る (測りかけたが、probe の session が権限の確認で止まり、打ち直しは PG の session の guard に止められた)
+- `claude --bg` の session は、起動した側の環境変数 (`XDG_STATE_HOME`) を受け継ぐ (同じ記録。PG が打った `printenv XDG_STATE_HOME` が、隔離した値を返した)。
+  隔離した dispatcher が起こした PG の `pro-con card review` は、隔離した置き場の箱に届いた
 
 ## 本番で見たこと (2026-09-27、ユーザーと話す Claude が本番の記録 `~/.local/state/pro-con/live/events.jsonl` で確かめた)
 

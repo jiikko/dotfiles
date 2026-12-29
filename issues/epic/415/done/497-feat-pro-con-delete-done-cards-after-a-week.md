@@ -1,10 +1,5 @@
 # 497 (feat): 完了から 1 週間たったカードを自動で消し、session と worktree は人が明示したときだけ消す
 
-> **pending (2026-11-12) の理由と再開の trigger**: 実装は済んでいて、残りは本物の pro-con を動かさないと確かめられない。pro-con は今は使っていない (`src/pro-con/README.md`)。
-> - 再開の trigger: pro-con をまた使い始めたとき
-> - 残り: 本物の dispatcher が新しいバージョンで `card-purge` を回し、`schedule.json` に記録が残ることの確認 (未チェックの 1 本)
-> - claim (dotfiles-04、2026-09-28〜) は外した。担当の session は動いている session の一覧に無い
-
 起票日: 2026-09-26
 
 親: [415](../415-design-claude-pm-worker-orchestration.md)
@@ -97,7 +92,8 @@
 - [x] 取り込み後、本物で `pro-con worktree clean --yes` を回して、消えた物と残った物を確かめる (550 の予定が 2026-09-27 13:39 に回した:
   「worktree 消した 66・残した 26・失敗 0 / session 消した 63 枚・失敗 0 枚 (rc=0)」。上の refresh 節)
 - [x] 1 週間の削除を予定の表の 1 行 (`card-purge`。毎日 03:30。dispatcher の中で回す) にし、独自の 1 時間タイマー (`purgeEvery`) を外す (2026-09-28)
-- [ ] 本物の dispatcher が新しいバージョンで `card-purge` を回し、`schedule.json` に記録が残る (下の「予定へ移した結果」)
+- [x] 本物の dispatcher が新しいバージョンで `card-purge` を回し、`schedule.json` に記録が残る (下の「予定へ移した結果」)。2026-12-22 に、隔離した置き場 (`XDG_STATE_HOME` を差し替え) で本物の claude (2.1.354・Opus 5.6) と dispatcher を動かした確認の記録を、2026-12-29 に読んだ:
+  `"card-purge": {…, "rc": 0, "note": "結果: 書庫から消した 0 枚 (rc=0)"}`。書庫が空だったので、実際にカードが消える所までは見ていない (消す条件はテストが見ている)
 
 ### 予定へ移した結果 (2026-09-28、dotfiles-04)
 

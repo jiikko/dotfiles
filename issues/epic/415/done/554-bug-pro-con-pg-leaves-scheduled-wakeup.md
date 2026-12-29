@@ -2,11 +2,6 @@
 
 起票日: 2026-09-27
 
-> **待ち (2026-09-28〜)**: 受け入れ条件 2 の確かめを待っている (実装は済み)。待っているもの: 指示を変えた後 (09-27 18:33) に pro-con が
-> 起動した PG が、作業を終えること。来たら「進捗」の 1 行で、その PG の session に起床の予約 (`session_cron`) が残っていないかが分かる。
-> 残っていなければ done、残っていれば指示が反映されていない (PG の transcript で ScheduleWakeup を使った理由を見る)。
-> epic の中の `waiting/` は issues viewer が対応していないので `pending/` に置いている
-
 親: [415](../415-design-claude-pm-worker-orchestration.md)
 
 ## 概要
@@ -32,7 +27,7 @@ dogfooding (2026-09-27) で分かったこと。C-089 の PG は作業の途中�
 ## 受け入れ条件
 
 - [x] PG への指示に起床の予約を使わないことが入る (`dispatcher.Prompt`)
-- [ ] 足した後に起動した PG で、ScheduleWakeup が残らないことを 1 度確かめる
+- [x] 足した後に起動した PG で、ScheduleWakeup が残らないことを 1 度確かめる
 
 ## 進捗
 
@@ -51,6 +46,9 @@ dogfooding (2026-09-27) で分かったこと。C-089 の PG は作業の途中�
     ```sh
     python3 -c 'import json,glob,os;[print(p.split("/")[-2],d.get("createdAt"),d.get("state"),(d.get("inFlight") or {}).get("kinds")) for p in glob.glob(os.path.expanduser("~/.claude/jobs/*/state.json")) for d in [json.load(open(p))] if "/pc-c-" in d.get("cwd","") and d.get("createdAt","")>"2026-09-27T09:33"]'
     ```
+
+- 2026-12-29: 受け入れ条件 2 を満たした。2026-12-22 に、隔離した置き場 (`XDG_STATE_HOME` を差し替え) で本物の claude (2.1.354・Opus 5.6) と dispatcher を動かした確認の記録を、2026-12-29 に読んだ。PG (`9cf7461a`) への指示に ScheduleWakeup の行があり、
+  終わった後の `~/.claude/jobs/9cf7461a/state.json` の `inFlight.kinds` は `[]`。1 分足らずの小さな作業での 1 回なので、長い作業で予約を使わないかまでは分からない
 
 ## 関連
 

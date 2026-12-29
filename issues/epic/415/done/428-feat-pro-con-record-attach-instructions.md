@@ -1,9 +1,5 @@
 # 428 (feat): attach 中に人間が打った指示をカードに残す
 
-> **pending (2026-11-12) の理由と再開の trigger**: 実装は済んでいて、残りは本物の pro-con を動かさないと確かめられない。pro-con は今は使っていない (`src/pro-con/README.md`)。
-> - 再開の trigger: pro-con をまた使い始めたとき
-> - 残り: 本物の `claude attach` で打った文が human の印付きで transcript に入り、カードの履歴に出るかの通しの確認 (進捗の未チェックの 1 本目)
-
 起票日: 2026-09-24
 
 親: [415](../415-design-claude-pm-worker-orchestration.md)
@@ -24,7 +20,7 @@
   (ツールの結果・他 session からのメッセージは含まない)。読み方は `src/pro-con/live/transcript.go` の `parse` がすでに持っている
   (`Transcript.Prompts`)。attach の前後の時刻で絞れば、attach 中の発言だけを取れる見込み
 - 🚨 `claude --bg` の最初の依頼 (起動の引数) には human の印が付かない (last-prompt には出る)
-- attach できるのは pro-con が起動した session だけ ([424](../done/424-feat-pro-con-readonly-real-backend.md) の範囲の変更)
+- attach できるのは pro-con が起動した session だけ ([424](424-feat-pro-con-readonly-real-backend.md) の範囲の変更)
 
 ## 関連ファイル
 
@@ -47,10 +43,11 @@
   打った時刻→適用時刻、空の指示、session id の引き違い、戻った時刻の取り違え、明け渡した時刻の欠落、通知の種類、時間帯) がすべて red。
   敵対的レビュー (read-only サブエージェント) 1 周: 上の Scanner と再開の文は再現して直した、終了の競合はコードで確かめて直した
 - 残り
-  - [ ] 実機の E2E は未実施 (本物の `claude attach` で打った文が human の印付きで transcript に入り、カードの履歴に出るか)
-  - [ ] attach の間に dispatcher が同じカードを再開して session が入れ替わると、短い id が引く transcript は新しい側だけになり、
+  - [x] 実機の E2E: 本物の `claude attach` で打った文が human の印付きで transcript に入り、カードの履歴に出る。本番の記録 (`~/.local/state/pro-con/live/`) を 2026-12-29 に読んだ。
+    C-102 の履歴に「attach で人間が指示: …」が 3 件あり、`events.1.jsonl` に 2026-09-27 11:18:41 の「箱の依頼 … (attach・画面 5d9008 持ち主) を適用した」がある
+  - 直さない (記録): attach の間に dispatcher が同じカードを再開して session が入れ替わると、短い id が引く transcript は新しい側だけになり、
     前の session で打った分を落としうる (未再現。コードを辿って見つけたもの)
-  - [ ] 履歴は 1 行で出すので、改行を含む指示は空白 1 つに詰めて残る (transcript の読みの既存の作法。原文の改行は残らない)
-  - [ ] `main.go` の終了時の待ちには検査が無い (1 行の配線)
+  - 直さない (記録): 履歴は 1 行で出すので、改行を含む指示は空白 1 つに詰めて残る (transcript の読みの既存の作法。原文の改行は残らない)
+  - 直さない (記録): `main.go` の終了時の待ちには検査が無い (1 行の配線)
 - PM (Claude) のレビューと取り込み (2026-09-25、dogfooding の 1 回目 = 440): diff を読み、master へ cherry-pick して make test 緑で push (84cfc4e3)。
   レビューで見つけた小さな点: attach の指示は打った時刻のまま履歴の末尾に足すので、履歴が時刻の順に並ばなくなりうる (未起票。差し戻す口が無く返せなかった = 446。**446 で差し戻しの口は解消**、この点は未対応)
