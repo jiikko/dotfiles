@@ -14,9 +14,16 @@ import (
 	"github.com/jiikko/dotfiles/src/testwait"
 )
 
+// realLockmanPrefix は、本物の lockman を起こすテストの名前の頭。lockman は別の module で、そちらだけを変えても go test は前回の結果を返すので、
+// Makefile の test-real-lockman がこの頭で選んで毎回回し直す。変えるなら Makefile も変える
+const realLockmanPrefix = "TestRealLockman"
+
 // buildLockman は本物の lockman (src/lockman) をテストの一時ディレクトリへ build する (偽物では lockman の契約 = 121・子のグループ・シグナルの受け渡しを確かめられない)。
 func buildLockman(t *testing.T) string {
 	t.Helper()
+	if !strings.HasPrefix(t.Name(), realLockmanPrefix) {
+		t.Fatalf("本物の lockman を起こすテストの名前は %s で始める (始めないと、lockman だけを変えたときに回し直されない)", realLockmanPrefix)
+	}
 	bin := filepath.Join(t.TempDir(), "lockman")
 	cmd := exec.Command("go", "build", "-o", bin, ".")
 	cmd.Dir = filepath.Join("..", "..", "lockman")
@@ -55,7 +62,7 @@ func outsideShell(t *testing.T, dir, script string) {
 
 // pro-con の外 (別の worktree の session・人) が repo の lock を持っている間、テストの係はコマンドを始めず「他が持っている」を返す。
 // 空いたら始め、終了コードは頼まれたコマンドのもの (121 で抜けても lock の busy と取り違えない)。
-func TestExecRunnerWaitsForOutsideHolderOfRepoLock(t *testing.T) {
+func TestRealLockmanWaitsForOutsideHolderOfRepoLock(t *testing.T) {
 	lockman := buildLockman(t)
 	repo, wt := gitRepoWithWorktree(t)
 	tok := filepath.Join(t.TempDir(), "tok")
@@ -87,7 +94,7 @@ func TestExecRunnerWaitsForOutsideHolderOfRepoLock(t *testing.T) {
 }
 
 // lock を取って走らせたときも、bash が抜けた後に残った子を止める (lockman は子を別のグループに置くので、先頭のグループを撃つだけでは届かない)。
-func TestExecRunnerLockedKillsLeftoverChild(t *testing.T) {
+func TestRealLockmanKillsLeftoverChild(t *testing.T) {
 	_, wt := gitRepoWithWorktree(t)
 	rc, err := ExecRunner{Lockman: buildLockman(t)}.Run(context.Background(), wt, `sleep 60 & echo $! > child.pid`, filepath.Join(t.TempDir(), "log"), "lk4")
 	if rc != 0 || err != nil {
@@ -98,7 +105,7 @@ func TestExecRunnerLockedKillsLeftoverChild(t *testing.T) {
 
 // lock を取って走らせたときも、取り消したら SIGTERM を無視する子まで止め、lock を解放する
 // (lockman 本体を SIGKILL すると lock が TTL まで残り、repo の次の実行が「外が使用中」で待たされる)。
-func TestExecRunnerLockedCancelKillsStubbornChild(t *testing.T) {
+func TestRealLockmanCancelKillsStubbornChild(t *testing.T) {
 	_, wt := gitRepoWithWorktree(t)
 	// 猶予は短くする (見るのは止まることと lock の解放で、猶予の長さではない)
 	r := ExecRunner{Lockman: buildLockman(t), KillGrace: 300 * time.Millisecond}
@@ -127,7 +134,7 @@ func TestExecRunnerLockmanFailureIsNotCommandResult(t *testing.T) {
 }
 
 // lock を取って走らせた実行も、前の dispatcher が残したものとして印で見つけて止められる (印は lockman の下の bash に載る)。
-func TestKillStaleFindsLockedRun(t *testing.T) {
+func TestRealLockmanKillStaleFindsLockedRun(t *testing.T) {
 	_, wt := gitRepoWithWorktree(t)
 	r := ExecRunner{Lockman: buildLockman(t)}
 	runID := fmt.Sprintf("%s-%d", t.Name(), os.Getpid()) // 並行する別の session の同じテストと撃ち合わない

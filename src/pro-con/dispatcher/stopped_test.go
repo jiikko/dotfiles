@@ -92,7 +92,7 @@ func gotTerm(t *testing.T, dir string) {
 }
 
 // lock を取って走らせたときは、lockman が動いていても (子を待っているだけ)、頼まれたコマンドのグループが止まっていれば止め直し、lock を解放する。
-func TestExecRunnerLockedRestopsStoppedGroup(t *testing.T) {
+func TestRealLockmanRestopsStoppedGroup(t *testing.T) {
 	_, wt := gitRepoWithWorktree(t)
 	r := quickStop(buildLockman(t))
 	rc, child, err := stopFromOutside(t, r, wt, "st2")
@@ -173,7 +173,7 @@ func slicesContainsText(notes []eventlog.Event, kind, text string) bool {
 }
 
 // 前の実行が残した pgid の置き場を、この実行の bash が書く前に読まない: 残った値のグループが止まっていても、この実行を止め直さず、そのグループも撃たない。
-func TestExecRunnerIgnoresLeftoverPgidFile(t *testing.T) {
+func TestRealLockmanIgnoresLeftoverPgidFile(t *testing.T) {
 	_, wt := gitRepoWithWorktree(t)
 	other := exec.Command("sleep", "60")
 	other.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

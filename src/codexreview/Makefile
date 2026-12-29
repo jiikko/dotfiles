@@ -14,8 +14,9 @@ lint:
 	../../scripts/go_module_graph.sh
 	../../scripts/golangci_lint.sh $(GOLANGCI_LINT_VERSION) run ./...
 
+# -count=1 を外さない。review のテストは、別の module (src/runtimeout) の実行ファイルをビルドして起こす。runtimeout だけを変えても go test は気づかず、前回の緑を返す
 test:
 	@v="$$(go env GOVERSION)"; case " $(RACE_BROKEN_GO) " in \
-	*" $$v "*) echo "codexreview: $$v は -race つきの fork で子が落ちるので、-race なしで回す (golang/go#79804)"; set -x; go test ./... ;; \
-	*) set -x; go test -race ./... ;; \
+	*" $$v "*) echo "codexreview: $$v は -race つきの fork で子が落ちるので、-race なしで回す (golang/go#79804)"; set -x; go test -count=1 ./... ;; \
+	*) set -x; go test -race -count=1 ./... ;; \
 	esac
