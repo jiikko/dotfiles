@@ -113,6 +113,12 @@ jobs:
           go-version-file: .github/go-version # CI の Go の版の正本 (go.mod の go 行は最小の版で、別に持つ)
           cache-dependency-path: ${{ inputs.dir }}/go.sum
 
+      # この段を外さない。setup-go が戻すキャッシュには、test の job が保存したものなら、その run のテストの結果も入っている。
+      # go test は module の外の変化 (テストがビルドして起こす別の module の実行ファイル・`..` で読むファイル) に気づかないので、
+      # それだけを変えた push では、前の run の緑をそのまま返す。手元の make test-unit は、そういう変更の検査を CI に任せている
+      - name: Discard test results of earlier runs
+        run: go clean -testcache
+
       - uses: ./.github/actions/outside-files
         with:
           when: before

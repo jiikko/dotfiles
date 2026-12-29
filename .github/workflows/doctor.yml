@@ -74,6 +74,10 @@ jobs:
             src/doctor/go.sum
             src/glogx/go.sum
 
+      # 理由は _go-project.yml の同じ段 (doctor のテストは module の外の src/glogx を読む)
+      - name: Discard test results of earlier runs
+        run: go clean -testcache
+
       # 判定の本体。module 単体の正本は src_doctor.yml だが、こちらでも回す:
       # glogx 配線だけ緑で判定が赤い状態を「doctor は緑」と読ませないため
       - name: doctor module のテスト
