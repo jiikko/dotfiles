@@ -17,7 +17,7 @@
 # issue-sync skill の `find … -name done -prune` も同じ集合を open と見るので、
 # hook だけ狭くすると skill と hook で報告が食い違う。本文の既読ヘッダーは見ない (書き換え忘れで嘘が残るため)。
 # 🚨 pending も走査する: 「保留」に置いた人間タスクの期限切れを黙らせると、期限を書いた本人
-# だけが忘れる形になる (issue-sync の Step 0 も pending を見る。片方だけ黙ると検査が食い違う)。
+# だけが忘れる形になる (issue-sync の期限の点検も pending を見る。片方だけ黙ると検査が食い違う)。
 #
 # 入力: SessionStart の hook JSON (stdin)。`.cwd` があれば使い、無ければ $PWD。
 # 出力: 報告することがあるときだけ additionalContext を emit (jq が無ければ素の stdout)。

@@ -2,7 +2,7 @@
 # human issue (`NNN-human-*.md`) が、機械から読める `期限:` を必ず持つことを検査する。
 #
 # なぜ: 期限は**人を待たせないための唯一の仕掛け**で、SessionStart hook
-# (`_claude/hooks/human-tasks-due.sh`) と `issue-sync` skill の Step 0 が
+# (`_claude/hooks/human-tasks-due.sh`) と `issue-sync` skill の期限の点検が
 # **行頭 `期限[:：]`** を grep して期限切れを報告する。書式が外れたファイルは
 # 「期限が無い issue」と区別が付かず、**黙って報告から消える**。
 #
