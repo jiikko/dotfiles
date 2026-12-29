@@ -1,7 +1,5 @@
 # 1239 (bug): diskdoctor が、使っている `~/.goenv` を「未参照のバージョンマネージャ root」に出す
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-29〜）
-
 起票日: 2026-12-29
 
 ## 概要
@@ -53,6 +51,6 @@ glogx の doctor 画面からゴミ箱へ移すと、goenv で入れた Go (1.25
 
 ## 関連
 
-- [163](done/163-audit-doctor-implementation-red-team.md): 監査で同じ実機の `~/.goenv` を見て、「孤児 = 設計どおり」と退けた。symlink の日付は 2025-11-27 なので、そのときも使用中だった。
+- [163](163-audit-doctor-implementation-red-team.md): 監査で同じ実機の `~/.goenv` を見て、「孤児 = 設計どおり」と退けた。symlink の日付は 2025-11-27 なので、そのときも使用中だった。
   比べたのは root の path だけで、root の中の symlink は見ていなかった
-- [148](done/148-feat-glogx-doctor-disk-diagnosis.md): 「実効の root との一致で判定する」と決めた。例に挙げている `~/.nodenv` のような、どこからも指されていない root は、直した後も候補に出る
+- [148](148-feat-glogx-doctor-disk-diagnosis.md): 「実効の root との一致で判定する」と決めた。例に挙げている `~/.nodenv` のような、どこからも指されていない root は、直した後も候補に出る
