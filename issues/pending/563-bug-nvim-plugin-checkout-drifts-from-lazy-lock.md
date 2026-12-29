@@ -20,6 +20,12 @@ Failed to run `config` for nvim-treesitter  /Users/koji/dotfiles/_nviminit.lua:2
 - つまりテストだけでなく、**このマシンで nvim を起動するたびに config のエラーが出ている**はず (起動して目では確かめていない)
 - `_nviminit.lua` のコメントは「branch を変えたら :Lazy update nvim-treesitter + :TSUpdate」と手順を書いているが、別のマシンでそれを打つ契機が無い
 
+## 2026-12-30 の再発
+
+別のマシンでも `tests/nvim/test_nvim.sh` が落ちる (本体の checkout でも同じ)。症状は `nvim-treesitter-endwise.lua:1: module 'nvim-treesitter.query' not found`。
+endwise の実体は `d6cbb83` (2025-04-30) で、lock は `8fe8a956`。nvim-treesitter は `main` なので、旧 master の module を読む古い endwise が動かない。
+実体が lock と違うプラグインは 35 個のうち 16 個。直していない (利用者の nvim のプラグインを入れ替えるので、承認待ち)。
+
 ## 対応方針 (案)
 
 - 直し方 (このマシン): `nvim --headless "+Lazy! restore" +qa` で lock ファイルの commit に揃え、`:TSUpdate` で parser を入れ直す
