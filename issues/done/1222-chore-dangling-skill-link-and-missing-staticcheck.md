@@ -15,10 +15,19 @@
 
 その Mac の持ち主が次を行う。
 
-- [ ] `~/dotfiles` を最新にして `./setup.sh` を打つ (壊れたリンクは setup.sh が消す)
-- [ ] `go install honnef.co/go/tools/cmd/staticcheck@v0.7.0`
+- [x] `~/dotfiles` を最新にして `./setup.sh` を打つ (壊れたリンクは setup.sh が消す)
+- [x] `go install honnef.co/go/tools/cmd/staticcheck@v0.7.0`
 - [ ] `make test` と `make test-unused-excluding-tests` が緑になる
 
 ## 関連ファイル
 
 - `tests/claude/test_dangling_symlinks.sh`・`scripts/lib/dotfiles_links.sh`・`setup.sh`
+
+## 結果 (2026-12-31、kojiM3MacBook-Pro で実測)
+
+対象はこの Mac (ユーザーに確認した)。
+
+- `review-loop` のリンクは既に無かった。同じ形で `~/.claude/skills/pro-con` (2026-12-29 に消した skill) が壊れて残っていたが、
+  ユーザーが `./setup.sh` を打って消えた。`test_dangling_symlinks.sh` は rc 0
+- `staticcheck` は v0.7.0 が入っていて、`make test-unused-excluding-tests` は rc 0
+- `make test` 全体は回していない。この issue とは別の原因 (1250 の予算検査) で赤になるため、残りは 1250 で扱う
