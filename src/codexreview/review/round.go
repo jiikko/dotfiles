@@ -112,7 +112,7 @@ func (e Env) launch(ctx context.Context, dir string, j job) (meta, error) {
 	} else {
 		args = append(args, "-s", "workspace-write", "-c", `approval_policy="never"`)
 	}
-	args = append(args, "-C", j.dir, "-m", j.model.name, "-c", fmt.Sprintf("model_reasoning_effort=%q", j.model.effort),
+	args = append(args, "-C", j.dir, "-m", j.model.name, "--effort", j.model.effort,
 		"--ephemeral", "-o", filepath.Join(dir, outFile), j.prompt)
 	cmd := subproc.CommandContext(ctx, e.tool("runtimeout"), args...)
 	cmd.Dir = j.dir

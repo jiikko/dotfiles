@@ -39,5 +39,14 @@ repo の外の、マシンごとの設定なので、この issue では変え�
 
 ## 進捗
 
-- [ ] 1 を確かめる
-- [ ] 2 で全部を替える
+- [x] 1 を確かめる (2026-12-31、codex 0.180.0、gpt-6-luna)
+  - `--effort max` だけを付けた run は、log が `reasoning effort: max` になり、非推奨の警告が消えた。`codex exec review` でも `--effort` は反映された
+  - `-c model_reasoning_effort=low` と `--effort high` を両方渡すと、どちらを先に書いても `high` になった (警告は出る)
+  - `--effort` を 2 回書くと、引数の誤りで rc=2。知らない値 (`bogus`) は API の誤りで rc=1
+- [x] 2 で全部を替える (`chore(codex): effort の指定を -c model_reasoning_effort から --effort に替える`)
+  - 手順書だけ・コードだけを `-c` の形で残しても赤くなるよう、`test_codex_drive_effort_consistency.sh` に、前の書き方が残っていたら落とす判定を足した
+  - 手順書と `round.go` を 1 か所ずつ壊した 10 通り (違う値・前の書き方・指定なし・2 回指定・値の後ろに余分な字) で、この検査が全部赤になった。
+    `bin/codex-fanout` を前の書き方に戻すと、`codex_run.bats` の 2 件と `codex_fanout.bats` の 1 件が赤になった
+  - 替えた後の `bin/codex-run` を本物の codex で 1 回通し、`reasoning effort: max` と警告が無いことを見た
+- [x] 3 ほかの `-c`: `round.go` の `-c approval_policy="never"` だけが残る。`codex exec --help` に専用の指定が無く、警告も出ず、log は `approval: never` になるので変えない
+- codex のバージョン: `--effort` は 0.180.0 から在る (足した commit は 0.179.0 の tag に入っていない)。ほかの Mac を上げる作業は 1251

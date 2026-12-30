@@ -235,7 +235,7 @@ codex に渡す文の正本は [`templates/part-adversarial.md`](templates/part-
 codex を起こすときの共通の制約の正本 (codex-lead などほかの skill も参照する)。背景で起こすのは、どの道具でも呼ぶ側がする。ほかは `codex-review run` が全部守る。`codex-run … ro` は 1〜3 と `--ephemeral -o` を守るので、上限を `-t` で渡し、`-o` が空なら案内に従って log を読む。codex を直接呼ぶときは手で守る。
 
 1. **stdin を閉じる** (`</dev/null`)。Bash ツールの stdin は EOF の来ないパイプなので、プロンプトを引数で渡しても codex が「Reading additional input from stdin...」で待ち続ける ([openai/codex#20919](https://github.com/openai/codex/issues/20919))
-2. **モデルと effort を両方とも書く**: `-m gpt-6-luna -c model_reasoning_effort="max"`。省くと `~/.codex/config.toml` の対話用の値で走る。組は codex-drive のモデル表の luna-max に揃える。luna の effort は max より下げない (精度を優先する、ユーザーの決定)。切り替え先は sol-high (`gpt-6.2-sol` + `high`) だけで、使う条件は同じ表の条件 2・3。
+2. **モデルと effort を両方とも書く**: `-m gpt-6-luna --effort max`。省くと `~/.codex/config.toml` の対話用の値で走る。組は codex-drive のモデル表の luna-max に揃える。luna の effort は max より下げない (精度を優先する、ユーザーの決定)。切り替え先は sol-high (`gpt-6.2-sol` + `high`) だけで、使う条件は同じ表の条件 2・3。
    2 つの指摘の質の差は測っていない。特定のベンチマークの優劣や API の価格を、レビューの精度や 5h 枠の話に広げない
 3. **権限を書く**: 読むだけなら `-s read-only`。`--full-auto` は使わない。書かせるのは、使い捨ての worktree の中だけ (`-s workspace-write`)
 4. **`--ephemeral -o <出力ファイル>` を付け、背景で起こして時間の上限を持たせる** (深く読ませる run は 10 分を超える)。`-o` が空なら、log の最後の応答を読む (codex が標準出力にだけ出すことがある)

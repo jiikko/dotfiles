@@ -30,7 +30,7 @@
 # codex-drive 以外の文書は写し 5 だけが見る (行の単位。起動例の sandbox の種類・</dev/null は見ない)。
 #
 # 止めるのは「既定を変えたときに写しの一部が追随しない」こと。検出しないと決めた形:
-#   - コードブロックの外の散文で、`-c ...=xhigh` (引用符なし) / `--model` など起動例と違う書き方をしたもの
+#   - コードブロックの外の散文で、`--effort=xhigh` / `--effort "xhigh"` / `--model` など起動例と違う書き方をしたもの
 #   - 起動例そのものを消すこと (本数の減少は追随漏れではない。0 本になったときだけ落とす)
 #   - ```bash / sh / zsh 以外のブロック (言語の書き忘れ・~~~・4 字下げ) と散文のインラインに書いた起動例。
 #     言語なしのブロックを対象にしないのは、[2] の工程図のように散文で codex exec を書くブロックがあるため
@@ -139,9 +139,9 @@ launches=$(awk '
   else if (opts ~ /(-s|--sandbox)[[:space:]=]+read-only/ || opts ~ /codex exec review/) kind = "read"
   model = "-"; effort = "-"
   if (match(opts, /-m gpt-[A-Za-z0-9.-]+/)) model = substr(opts, RSTART + 3, RLENGTH - 3)
-  if (match(opts, /model_reasoning_effort="[a-z]+"/)) effort = substr(opts, RSTART + 24, RLENGTH - 25)
+  if (match(opts, /--effort [A-Za-z0-9_-]+/)) effort = substr(opts, RSTART + 9, RLENGTH - 9)
   t = opts; nm = gsub(/(^|[[:space:]])(-m|--model)[[:space:]=]/, "", t)
-  t = opts; ne = gsub(/model_reasoning_effort=/, "", t)
+  t = opts; ne = gsub(/(^|[[:space:]])--effort[[:space:]=]/, "", t)
   print kind, model, effort, nm, ne, (nul ? "y" : "n")
 }' || true)
 need "$launches" "$SKILL_DIR/*.md の起動例 (bash のコードブロック内の codex exec)"
@@ -153,7 +153,7 @@ while read -r kind model effort nm ne nul; do
     fail=1; continue
   fi
   if [ "$nm" -gt 1 ] || [ "$ne" -gt 1 ]; then
-    echo "FAIL: codex-drive の *.md に -m または effort を 2 回指定した起動例がある (codex は後勝ちで、検査は先頭を読むので食い違う)" >&2
+    echo "FAIL: codex-drive の *.md に -m または effort を 2 回指定した起動例がある (codex は引数の誤りで落ちる)" >&2
     fail=1; continue
   fi
   case "$kind" in
@@ -183,7 +183,7 @@ while IFS= read -r e; do
     echo "FAIL: codex-drive の *.md に effort=$e があるが、許可は $w_effort と切り替え先 ($SWITCH_EFFORTS) だけ" >&2
     fail=1
   }
-done < <(grep -h -o 'model_reasoning_effort="[a-z]*"' "${SKILL_MDS[@]}" | sed 's/.*="\(.*\)"/\1/' | sort -u || true)
+done < <(grep -h -o -E -- '--effort [A-Za-z0-9_-]+' "${SKILL_MDS[@]}" | sed 's/^--effort //' | sort -u || true)
 
 # 写し 4: モデル表
 for pair in "$w_model:$w_effort" $SWITCH_PAIRS; do
@@ -209,7 +209,7 @@ for f in "${EXTERNAL_MDS[@]}"; do
     case "$line" in *"codex exec"*) ;; *) allowed="$allowed $SWITCH_PAIRS" runner=1 ;; esac
     for pair in $allowed; do
       m=${pair%%:*} e=${pair##*:}
-      case "$line" in *"-m $m "*"model_reasoning_effort=\"$e\""*) ok=1 ;; esac
+      case "$line" in *"-m $m "*"--effort $e" | *"-m $m "*"--effort $e"[!A-Za-z0-9_-]*) ok=1 ;; esac
       # codex-run の引数の形 (`-m <model> -e <effort>`)。codex exec は -e を受けないので、codex exec の行では組に数えない
       [ "$runner" -eq 1 ] || continue
       case "$line" in *"-m $m -e $e" | *"-m $m -e $e"[!a-z0-9-]*) ok=1 ;; esac
@@ -219,6 +219,13 @@ for f in "${EXTERNAL_MDS[@]}"; do
   [ "$n_file" -gt 0 ] || { echo "FAIL: ${f#"$ROOT_DIR"/} に -m gpt-* の行が 1 本も無い (起動例を消したなら EXTERNAL_MDS から外す)" >&2; fail=1; }
   n_ext=$((n_ext + n_file))
 done
+
+# 上の写し 2・3・5 は --effort だけを読む。-c での指定は codex で非推奨なので、値が合っていても落とす
+if old=$(grep -n 'model_reasoning_effort' "${SKILL_MDS[@]}" "${EXTERNAL_MDS[@]}" "$DRIVER" "$RUNNER" "$REVIEW_TOOL"); then
+  echo "FAIL: effort を -c model_reasoning_effort で指定している所がある。--effort <値> で書く:" >&2
+  printf '%s\n' "${old//"$ROOT_DIR"\//}" >&2
+  fail=1
+fi
 
 # 写し 6: 道具 codex-review の定数 (`luna = model{"<model>", "<effort>"}`)
 tool_pair() { sed -n 's/^[[:space:]]*'"$1"'[[:space:]]*=[[:space:]]*model{"\([^"]*\)", "\([^"]*\)"}.*/\1:\2/p' "$REVIEW_TOOL"; }

@@ -282,7 +282,7 @@ run_one() { # $1=label $2=mode $3=model $4=effort $5=part_list $6=timeout_s
     cmd+=(--output-schema "$output_schema")
   fi
   run_captured "$run_timeout" "$label" "$out" \
-    "${cmd[@]}" -m "$model" -c model_reasoning_effort="$effort" \
+    "${cmd[@]}" -m "$model" --effort "$effort" \
     --ephemeral -o "$out" "$prompt"
 }
 
@@ -431,7 +431,7 @@ if [ "$do_merge" -eq 1 ]; then
   } >"$merger_prompt"
   run_captured "$timeout_s" merger "$outdir/digest.md" \
     codex exec -s read-only -m "${CODEX_FANOUT_MERGER_MODEL:-gpt-6-luna}" \
-    -c model_reasoning_effort="${CODEX_FANOUT_MERGER_EFFORT:-max}" \
+    --effort "${CODEX_FANOUT_MERGER_EFFORT:-max}" \
     --ephemeral -o "$outdir/digest.md" "$(cat "$merger_prompt")"
   merger_rc=$?
   # 成否に関係なく台帳へ (失敗した merger の所要時間も「どこで時間を食ったか」の材料)

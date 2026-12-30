@@ -103,7 +103,7 @@ codex 往復より速いので Claude が直接やってよい (`subagent-model-
 - **1 タスク = 1 検証可能なマイルストーン**にスコープする。codex に「全部」を投げない (run の時間の上限・精度低下)。
 - **観測駆動** (`instrument-before-second-fix.md`): 修正が外れたら次の blind fix を投げず、まず観測 (ログ/実行/CI) を増やして
   事実を取り、それを codex への次の指示に翻訳する。CI でしか出ない移植/プロトコルバグはこの往復で 1 段ずつ直す。
-- **モデルはスキル側で明示する**: `-m <model> -c model_reasoning_effort=...`。省略すると
+- **モデルはスキル側で明示する**: `-m <model> --effort <effort>`。省略すると
   `~/.codex/config.toml` の値 (対話 TUI 側の都合で変わる) を拾い、実行ごとにモデルが変わってしまう。
   effort も省かない (モデルだけ指定すると effort は config.toml の値になる。config.toml の値は対話用の都合で変わるので、書く run の effort も省かずに書く)。
 - **モデルと effort は、指定が無ければ全フェーズ `gpt-6-luna` + `max`。切り替え先は 2 組だけ** (ユーザー決定 2026-12-04、dotfiles issue 1163。

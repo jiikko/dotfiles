@@ -199,7 +199,7 @@ diff -u "<...>.pre.status" "<...>.post.status"             # ← 新規ファイ
 # 起動前スナップショット (上の pre.patch / pre.status) をこの呼び出しの冒頭で採る
 ROOT="$(git rev-parse --show-toplevel)"
 out="<D>/<literal-stamp>.harden.md"; log="$out.log"
-runtimeout 2400 codex exec -s danger-full-access -C "$ROOT" -m gpt-6-luna -c model_reasoning_effort="max" \
+runtimeout 2400 codex exec -s danger-full-access -C "$ROOT" -m gpt-6-luna --effort max \
   --ephemeral -o "$out" </dev/null "$(cat <<'EOF'
 このマイルストーンの実装を「落とす」テストを書く。git 操作 (commit / pull / checkout / stash 等) はしない。
 

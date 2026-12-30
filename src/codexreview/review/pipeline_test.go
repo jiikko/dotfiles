@@ -82,7 +82,7 @@ func TestRoundsReadACopyAndExperimentsWriteTheirOwn(t *testing.T) {
 		"s1": {"read-only", tmp + "/private/"}, "s2": {"read-only", tmp + "/private/"},
 		"m1": {"workspace-write", tmp + "/lab/"}, "e1a": {"workspace-write", tmp + "/lab/"},
 	} {
-		f.contains(round+" の引数", f.called(round, "args"), "\n-s\n"+want.sandbox+"\n", "\n-m\ngpt-6-luna\n", "\nmodel_reasoning_effort=\"max\"\n", "\n--ephemeral\n")
+		f.contains(round+" の引数", f.called(round, "args"), "\n-s\n"+want.sandbox+"\n", "\n-m\ngpt-6-luna\n", "\n--effort\nmax\n", "\n--ephemeral\n")
 		if cwd := f.cwd(round); !strings.HasPrefix(cwd, want.parent) {
 			t.Errorf("%s の cwd = %s、期待は %s の下", round, cwd, want.parent)
 		}
@@ -537,7 +537,7 @@ func TestStrongerModelReadsEverythingAtTheEnd(t *testing.T) {
 		f.before("end "+r, "start sol")
 		f.contains("sol のプロンプト", f.called("sol", "prompt"), "/"+r+"/review.out.md\n")
 	}
-	f.contains("sol の引数", f.called("sol", "args"), "\n-m\ngpt-6.2-sol\n", "\nmodel_reasoning_effort=\"high\"\n")
+	f.contains("sol の引数", f.called("sol", "args"), "\n-m\ngpt-6.2-sol\n", "\n--effort\nhigh\n")
 }
 
 func TestStrongerModelThatReadNothingIsReported(t *testing.T) {

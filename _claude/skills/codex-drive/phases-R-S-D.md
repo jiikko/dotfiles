@@ -103,7 +103,7 @@ D3 敵対 1 本が「sheet 経由の対象を Delete 押下時に共有 selectio
 # 以下は fallback の per-call 形。プロンプト内容の見本としてはどちらでも同じ。
 # --- 案A (Bash 呼び出し 1・run_in_background)。案B〜案D も同形で別呼び出し・別パス ---
 out="<D>/<literal-stamp>.designA.md"; log="$out.log"
-command codex exec -s read-only -m gpt-6-luna -c model_reasoning_effort="max" \
+command codex exec -s read-only -m gpt-6-luna --effort max \
   --ephemeral -o "$out" </dev/null "$(cat <<'EOF'
 <タスク>の設計壁打ち。コードは書かない (設計検討のみ)。
 

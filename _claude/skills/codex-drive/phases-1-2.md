@@ -98,7 +98,7 @@
 ROOT="$(git rev-parse --show-toplevel)"
 last_message="<D>/<タスク>/impl.out.md"; log="<D>/<タスク>/impl.log"; mkdir -p "<D>/<タスク>"
 rm -f "$log.rc" "$last_message"   # 起こし直すとき、前の回の rc と応答を今回の完了と読まないため
-runtimeout 2400 codex exec -s danger-full-access -C "$ROOT" -m gpt-6-luna -c model_reasoning_effort="max" \
+runtimeout 2400 codex exec -s danger-full-access -C "$ROOT" -m gpt-6-luna --effort max \
   --json -o "$last_message" </dev/null "$(cat <<'EOF'
 <タスク>。git 操作 (commit / pull / checkout / stash 等) はしない (人間が検証して commit する)。作業根 (この repo root) の外には書かない。
 ファイルを書き、プロジェクト標準の build/test が green になるまで自分で反復すること。Swift プロジェクトなら swift build / swift test を使う。

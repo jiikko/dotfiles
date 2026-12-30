@@ -83,7 +83,7 @@ printf '%s\n' "$task_out" "$lead_out" "$contract_out"   # 3 つの実パスを�
 ```bash
 # `</dev/null` 必須（理由は下記「ルール」参照）。codex 本体の stdin を即 EOF にする。
 # ※ ここの `</dev/null` は codex 用。引数内の `<<'EOF'` は `cat` 用のヒアドキュメントで別物。
-runtimeout 2400 codex exec -s read-only -m gpt-6-luna -c model_reasoning_effort="max" \
+runtimeout 2400 codex exec -s read-only -m gpt-6-luna --effort max \
   --ephemeral -o "$lead_out" </dev/null \
   "$(cat <<'EOF'
 このタスクの設計・実装方針をあなたにリードしてほしい。リポジトリの現状コードを読んだ上で、どう設計・実装すべきかの方針を主導して提案して。
@@ -266,7 +266,7 @@ Pass A（設計適合）・Pass B（実装正当性）・Pass C（敵対）の�
 - 設計リードも実装レビューも codex はレビュー用途で使い、codex にコードを変更させない (例外は codex-review の e1 と m1 の使い捨ての worktree だけで、対象の tree には書かせない)（設計リードと Pass A は `-s read-only`、Pass B・C は道具 `codex-review` が起こす）
 - **`codex exec` 呼び出しの共通制約は codex-review スキルのルールが正本**（各制約の理由・実測根拠・codex issue 番号はそちら参照。ここでは再記述しない）: `command codex` プレフィックス（zsh 関数オーバーライド回避。`runtimeout` から起こす 1-2 では付けない）／全 `codex exec` 呼び出しに `</dev/null` 必須（stdin が EOF 待ちでハングするのを防ぐ）／`--full-auto` を付けず `--ephemeral -o "$lead_out"` を使う（`-s read-only` を上書きさせない）。Phase 1-2 のようにヒアドキュメントで prompt を組む場合の `</dev/null` 位置の注意は 1-2 のコメントに記載済み
 - 設計リードは差分がないため `codex exec -s read-only` を使う（selector は使わない）
-- **設計リードのモデルと effort はスキル側で明示する**: `-m gpt-6-luna -c model_reasoning_effort="max"` (codex-review と同じ組。ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、その前は luna + low だった。low には戻さない)。省略すると `~/.codex/config.toml` の値（対話 TUI 側の都合で変わる）を拾い、実行ごとにモデルが変わる。Phase 3 のレビューが codex-review に委譲される部分は codex-review スキル側のモデル指定に従う
+- **設計リードのモデルと effort はスキル側で明示する**: `-m gpt-6-luna --effort max` (codex-review と同じ組。ユーザー決定 2026-12-04、dotfiles issue 1163。2026-10-02 から 2026-12-04 までは sol で、その前は luna + low だった。low には戻さない)。省略すると `~/.codex/config.toml` の値（対話 TUI 側の都合で変わる）を拾い、実行ごとにモデルが変わる。Phase 3 のレビューが codex-review に委譲される部分は codex-review スキル側のモデル指定に従う
 - まず `-o` の出力ファイルを読み、空なら stdout / stderr を fallback として使う
 - レビュー・方針はそのままユーザーに見せる（要約しすぎない）
 - `/tmp` は使わず、出力ファイルは必ず `skill-tmpdir codex-lead` の dir に置く。報告後、各フェーズで書き出したファイルだけを `rm -f` で削除する（`$task_out` / `$lead_out` は Phase 1-6、`$contract_out` は Phase 3-5）
