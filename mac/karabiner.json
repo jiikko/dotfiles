@@ -1403,7 +1403,8 @@
                                 "conditions": [
                                     {
                                         "bundle_identifiers": [
-                                            "^com\\.apple\\.Terminal"
+                                            "^com\\.apple\\.Terminal",
+                                            "^com\\.jiikko\\.syakescreen$"
                                         ],
                                         "type": "frontmost_application_unless"
                                     }
