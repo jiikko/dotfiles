@@ -1,5 +1,7 @@
 # 1243 (chore): codex の effort の指定を、非推奨になった `-c model_reasoning_effort` から `--effort` へ移す
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-31〜）
+
 起票日: 2026-12-29
 
 - 由来: codex-review を道具にした作業 (issue 1200) の途中で、周の log に出ている警告に気づいた
