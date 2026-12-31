@@ -146,18 +146,18 @@ done
 bad_wf "組の job の 1 つにだけ新しい道具の key (値が一覧) がある workflow" '設定が揃っていない' 'e.last["brew"] = ["jq"]'
 refuses "workflow のパスが dir" 'Is a directory' "$work/suite"
 
-selftests=$(find "$ROOT_DIR/tests/selftest" -name 'test_*.sh' ! -name '*helper*' | grep -c .)
-bad_mk "rest の並列腕が自己テストを回さない Makefile" "どの job も回さないテストが $selftests 本: tests/selftest/" 's/tests \$(CI_HEAVY_PRUNE) \$(SERIAL_PRUNE)/& $(SELF_PRUNE)/'
 bad_mk "rest の入口が bats を回さない Makefile" 'bats を回す job は 1 つにする \(今は 0\)' 's/test-discovered-rest test-bats)/test-discovered-rest)/'
 bad_mk "直列腕の dir の書き方が違い、並列腕から外れない Makefile" "${twice}\\./tests/tmux/" 's|:= tests/tmux |:= ./tests/tmux |'
 
-# runner が回さないテスト (名前に helper を含む・symlink の先にある) を小さな repo に 1 本ずつ足して、漏れとして出ることを見る
+# どの job も回さないテストが、漏れとして出ることを小さな repo で見る。runner が回さないもの (名前に helper を含む・symlink の先にある) は 1 本ずつ足す
 tiny="$work/tiny"
-mkdir -p "$tiny/tests/bin" "$tiny/tests/tmux" "$tiny/tests/zshrc/av1ify"
+mkdir -p "$tiny/tests/bin" "$tiny/tests/selftest" "$tiny/tests/tmux" "$tiny/tests/zshrc/av1ify"
 ln -s "$ROOT_DIR/scripts" "$ROOT_DIR/make" "$ROOT_DIR/Makefile" "$tiny/"
 sed -E 's/^[0-9.]+(.@)/0\1/' "$ROOT_DIR/tests/ci_test_seconds.tsv" > "$tiny/tests/ci_test_seconds.tsv"
-for n in bin/test_a bin/test_b bin/test_c bin/test_d tmux/test_e zshrc/av1ify/test_f; do : > "$tiny/tests/$n.sh"; done
+for n in bin/test_a bin/test_b bin/test_c bin/test_d selftest/test_s tmux/test_e zshrc/av1ify/test_f; do : > "$tiny/tests/$n.sh"; done
 check_root=$tiny
+# 本物の repo で見ない: 自己テストを外すと残りの所要が減り、一覧の値しだいで 1 組目が空になって、漏れを数える前に落ちる
+bad_mk "rest の並列腕が自己テストを回さない Makefile" 'どの job も回さないテストが 1 本: tests/selftest/test_s\.sh' 's/tests \$(CI_HEAVY_PRUNE) \$(SERIAL_PRUNE)/& $(SELF_PRUNE)/'
 # 1/3 にしない: 小さな repo の heavy は 1 本だけで 1 組目に入り、漏れても一覧が変わらない
 MAKEFLAGS=' -- TEST_SHARD=2/3' TEST_SHARD=2/3 passes "外側の make がコマンド行で受けた TEST_SHARD を受け継いだ検査" "$wf"
 : > "$tiny/tests/bin/test_fs_helpers.sh"
