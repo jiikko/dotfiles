@@ -2,7 +2,7 @@
 
 起票日: 2026-12-31
 
-対象: [1252](1252-perf-ci-speedup-options.md) の案 1 (`make` の起動を軽くする) と案 2b (Tests を所要の一覧で 3 つの job に振る)。
+対象: [1252](waiting/1252-perf-ci-speedup-options.md) の案 1 (`make` の起動を軽くする) と案 2b (Tests を所要の一覧で 3 つの job に振る)。
 
 ## 踏んだこと・回りくどかったこと
 

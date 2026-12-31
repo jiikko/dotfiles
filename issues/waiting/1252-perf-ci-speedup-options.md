@@ -1,6 +1,7 @@
 # 1252 (perf): CI を速くする案 (runner を待つ時間と、Tests・Go の job の実行時間)
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-12-31〜）
+> **waiting**: GitHub が Mac を増やした後の、runner の待ち (1 月に増やし、1〜2 月でおおむね元に戻る見込みと答えている)。2 月末に「測り方」の節の手順で測り直す。
+> 待ちが戻っていれば、残りの案 (2c・3・5) は要らない。戻っていなければ、どれを採るかをユーザーが決める
 
 起票日: 2026-12-31
 
@@ -18,7 +19,7 @@
 2. 案 2b (Tests の組を所要で釣り合わせる)。1 と合わせると、runner がすぐ付く日は結果が平均 2 分早く出そろう (試算)
 3. job を減らす案 (2c・3) と ubuntu へ移す案 (5) は、2 月末に待ちを測り直してから決める。どれも失うものがあり、今の記録に当てはめても結果はほとんど早くならない
 
-待ちを減らす案の決定は [1225](1225-chore-ci-macos-runner-wait.md) に書く (B と D が未決)。この issue には見積もりだけを置く。
+待ちを減らす案の決定は [1225](../1225-chore-ci-macos-runner-wait.md) に書く (B と D が未決)。この issue には見積もりだけを置く。
 
 ## 実測
 
@@ -115,7 +116,7 @@ push から全部の結果が出そろうまでが何分縮むかを、2 つの�
 - 2c をこれから採るなら、今の作りでは heavy のテストも組に振って job を 1 つ減らす形になる
 - 失うもの: 所要の一覧を repo に持ち、ときどき作り直す手間がかかる。古くなると偏るが、一覧に無いテストを中央の値で振れば、テストは抜けない
 - 試算はテストごとの所要の中央 (ログ 20 本) を 3 並列に詰めたもの。今の組で検算すると、suite の実測との差は rest で 1 秒、ほかの 3 つで 6〜19%
-- [1107](done/1107-perf-ci-rest-job-near-timeout.md) は「次に rest が 15 分を超えたら検討」と残していて、今は 39 本のうち 3 本が超えた。同じ issue にある「直列腕を rest2 へ移す」だけなら約 11.1 分
+- [1107](../done/1107-perf-ci-rest-job-near-timeout.md) は「次に rest が 15 分を超えたら検討」と残していて、今は 39 本のうち 3 本が超えた。同じ issue にある「直列腕を rest2 へ移す」だけなら約 11.1 分
 
 ### 3. job をまとめる
 
@@ -160,8 +161,8 @@ ubuntu の runner はすぐ付くので、移した検査の結果は待たず�
 
 - **runner のラベルを `macos-15` か `macos-26` へ替える**: 付く率に差があるとは言えない。同じ持ち主の別の repo の job を、前後 60 分に起動した `xcode-27` の job と比べた。
   `macos-15` は 46% (24 本) で、同じ時間帯の `xcode-27` は 56%。`macos-26` は 56% (54 本) で、`xcode-27` は 55%。本数が少なく、小さな差は見分けられない
-- **1225 の D (前の run を取り消さない)**: 取り消しの許容は [1000](done/1000-chore-ci-tests-bench-never-complete-under-push-traffic.md) のユーザー判断。再提起の条件は、master の赤に気づくのが遅れて実害が出たとき
-- **runner が付かなかった job を GitHub の側から起動し直す** (`workflow_run`): [1230](done/1230-feat-ci-log-rerun-jobs-without-runner.md) が見送った。入れるならユーザーが決める
+- **1225 の D (前の run を取り消さない)**: 取り消しの許容は [1000](../done/1000-chore-ci-tests-bench-never-complete-under-push-traffic.md) のユーザー判断。再提起の条件は、master の赤に気づくのが遅れて実害が出たとき
+- **runner が付かなかった job を GitHub の側から起動し直す** (`workflow_run`): [1230](../done/1230-feat-ci-log-rerun-jobs-without-runner.md) が見送った。入れるならユーザーが決める
 - **CI の並列度をコア数より上げる**: 1107 で試し、縮まずにテストが 3 本落ちた
 - **brew で入れる道具をキャッシュする**: ダウンロードは 1 job に約 10 秒で、残りは展開と brew の起動。キャッシュで省けるのはダウンロードの分だけ
 - **Tests・Lint を `paths` で絞る / self-hosted / 大きい runner**: 1225 の結論のまま
@@ -247,6 +248,6 @@ ubuntu の runner はすぐ付くので、移した検査の結果は待たず�
 
 ## 関連
 
-- [1225](1225-chore-ci-macos-runner-wait.md): 待ちを減らす案の決定
-- [262](pending/262-perf-test-suite-speedup-plan.md): 直列腕を減らす・分ける案 (着手条件待ち) と、所要で振り分ける案の却下 (D)
+- [1225](../1225-chore-ci-macos-runner-wait.md): 待ちを減らす案の決定
+- [262](../pending/262-perf-test-suite-speedup-plan.md): 直列腕を減らす・分ける案 (着手条件待ち) と、所要で振り分ける案の却下 (D)
 - issue 133: CI は macOS だけで回す
