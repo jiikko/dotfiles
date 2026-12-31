@@ -440,16 +440,7 @@ func (a *actor) runReadyCleanup(request readyCleanupRequest) {
 	a.readyCleaningProc = proc
 	grace := a.cfg.ReadyCleanupGrace
 	go func() {
-		var cleanupErr error
-		if groupExists(proc.pid) {
-			if err := signalGroup(proc.pid, syscall.SIGTERM); err != nil {
-				cleanupErr = err
-			}
-			waitForTermBoundary([]*process{proc}, grace)
-			if err := killRemainingGroups([]*process{proc}); err != nil && cleanupErr == nil {
-				cleanupErr = err
-			}
-		}
+		cleanupErr := terminateGroup(proc, grace)
 		result := proc.wait()
 		a.post(actorEvent{kind: readyCleanupDoneEvent, proc: proc, result: result, err: cleanupErr,
 			token: request.token, generation: request.generation, outcome: request.outcome})
@@ -741,7 +732,11 @@ func (a *actor) handleEvent(ev actorEvent) {
 			a.observeChildExit()
 			a.report(reason)
 			if a.childResult != nil {
-				_, effects := a.transition(Event{Kind: StopCommandFailEvent, Reason: reason, ChildExited: true})
+				failure := Event{Kind: StopCommandFailEvent, Reason: reason, ChildExited: true}
+				if errors.Is(ev.err, errCleanExitUnconfirmed) {
+					failure.ExitStatus = a.childResult.Code
+				}
+				_, effects := a.transition(failure)
 				a.failRequests(reason)
 				a.handleEffects(effects)
 			} else {
@@ -1027,6 +1022,18 @@ func (a *actor) beginGroupStop(p *process) {
 	}()
 }
 
+var errCleanExitUnconfirmed = errors.New("clean child exit not confirmed")
+
+func terminateGroup(proc *process, grace time.Duration) error {
+	if !groupExists(proc.pid) {
+		return nil
+	}
+	procs := []*process{proc}
+	err := signalGroup(proc.pid, syscall.SIGTERM)
+	waitForTermBoundary(procs, grace)
+	return errors.Join(err, killRemainingGroups(procs))
+}
+
 func (a *actor) waitStopCommand(proc, child *process, started time.Time) error {
 	code := a.cfg.StopCommandIndeterminateCode
 	deadline := time.Now().Add(a.cfg.StopCommandTimeout)
@@ -1040,15 +1047,17 @@ func (a *actor) waitStopCommand(proc, child *process, started time.Time) error {
 	case <-ctx.Done():
 		// opt-in 時に Wait 済みなら、select が期限と完了のどちらを選んでも結果は同じ。
 		if code == 0 || !proc.finished.Load() {
-			_ = signalGroup(proc.pid, syscall.SIGTERM)
-			waitForTermBoundary([]*process{proc}, a.cfg.TermGrace)
-			_ = killRemainingGroups([]*process{proc})
+			cleanupErr := terminateGroup(proc, a.cfg.TermGrace)
 			proc.wait()
-			return errors.New("timeout")
+			return errors.Join(errors.New("timeout"), cleanupErr)
 		}
 	}
 
 	result := proc.wait()
+	// 子の終了を待ってからでは、空になった停止コマンドの PGID が再利用されうる。
+	if err := terminateGroup(proc, a.cfg.TermGrace); err != nil {
+		return fmt.Errorf("stop group cleanup: %w", err)
+	}
 	if code != 0 && !result.reapedAt.Before(deadline) {
 		return errors.New("timeout")
 	}
@@ -1070,7 +1079,7 @@ func (a *actor) waitStopCommand(proc, child *process, started time.Time) error {
 	if child.finished.Load() && child.result.Code == 0 && !child.result.reapedAt.Before(started) && child.result.reapedAt.Before(deadline) {
 		return nil
 	}
-	return fmt.Errorf("%w (clean child exit not confirmed)", failure)
+	return fmt.Errorf("%w (%w)", failure, errCleanExitUnconfirmed)
 }
 
 // waitForTermBoundary waits until every target process group is gone or the

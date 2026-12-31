@@ -7,7 +7,7 @@
 # (--build・--stop-cmd・--ready-cmd・--pull-cmd・--id-env と起動するコマンド) は呼び口が restartable の引数として渡す。
 # ここが持つのは restartable のバージョンと、入れ方 (go install して <dir>/restartable.version に印を書く) だけ。
 # 各 app の bin/dev-restart は同じ道具を status / restart で叩くので、<dir> は呼び口が決める (普段は app の tmp/bin)。
-# --version を指定した呼び出しだけ、<dir>/restartable-versions/<版>/restartable を使う。直接叩くか同じ --version を渡す。
+# --version を指定した呼び出しだけ、<dir>/restartable-versions/<大文字の前に ! を付けたバージョン>/restartable を使う。直接叩くか同じ --version を渡す。
 # 未指定は従来の <dir>/restartable を使い、どちらの版の印も他方には使わない。
 #
 # バージョンを上げるときは dotfiles に push した commit の pseudo-version に書き換える
@@ -39,14 +39,16 @@ if [ "${1:-}" = --version ]; then
     exit 2
   fi
   pinned=1
-  bin_dir="$bin_dir/restartable-versions/$version"
+  # 大小文字を区別しないボリュームでも異なるタグが同じ実行ファイルを上書きしないようにする。
+  cache_key=$(printf '%s\n' "$version" | LC_ALL=C sed 's/[A-Z]/!&/g') || exit 1
+  bin_dir="$bin_dir/restartable-versions/$cache_key"
   shift 2
 fi
 [ "${1:-}" = -- ] && shift
 restartable_bin="$bin_dir/restartable"
 version_file="$bin_dir/restartable.version"
-if [ "$pinned" -eq 1 ] && { [ -d "$restartable_bin" ] || [ -d "$version_file" ]; }; then
-  echo "$prog: 固定版の実行ファイルか版の印がディレクトリになっている: $bin_dir" >&2
+if { [ -e "$restartable_bin" ] && [ ! -f "$restartable_bin" ]; } || [ -d "$version_file" ]; then
+  echo "$prog: 実行ファイルかバージョンの印の保存先が不正: $bin_dir" >&2
   exit 1
 fi
 
@@ -96,7 +98,7 @@ install_restartable() (
   fi
 )
 
-if [ ! -f "$restartable_bin" ] || [ ! -x "$restartable_bin" ] || [ ! -f "$version_file" ] || [ "$(cat "$version_file" 2>/dev/null)" != "$version" ]; then
+if [ ! -x "$restartable_bin" ] || [ ! -f "$version_file" ] || [ "$(cat "$version_file" 2>/dev/null)" != "$version" ]; then
   install_restartable || exit 1
 fi
 exec "$restartable_bin" "$@"

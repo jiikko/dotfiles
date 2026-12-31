@@ -540,6 +540,7 @@ func TestStopCommandIndeterminateRequiresCleanExitOfSupervisedChild(t *testing.T
 		childExits, restarted                  bool
 		failure                                string
 	}{
+		{name: "ordinary success", childExits: true, restarted: true},
 		{name: "clean exit", indeterminate: 4, stopStatus: 4, childExits: true, restarted: true},
 		{name: "abnormal child exit", indeterminate: 4, stopStatus: 4, childExits: true, childStatus: 7, failure: "exit status 4"},
 		{name: "explicit refusal", indeterminate: 4, stopStatus: 1, childExits: true, failure: "exit status 1"},
@@ -562,6 +563,8 @@ func TestStopCommandIndeterminateRequiresCleanExitOfSupervisedChild(t *testing.T
 			} else {
 				limit = "500ms"
 			}
+			group := filepath.Join(dir, "stop-group")
+			stop = fmt.Sprintf("echo $$ > %s; trap '' TERM; /bin/sleep 30 & %s", runnertest.ShellQuote(group), stop)
 			r := startTestRunner(t, map[string]string{
 				"RESTARTABLE_TEST_RUN": run, "RESTARTABLE_TEST_STOP": stop,
 				"RESTARTABLE_TEST_STOP_TIMEOUT":            limit,
@@ -574,6 +577,23 @@ func TestStopCommandIndeterminateRequiresCleanExitOfSupervisedChild(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
+			pgid, err := strconv.Atoi(strings.TrimSpace(readFile(group)))
+			if err != nil || pgid <= 0 {
+				t.Fatalf("stop group: %v", err)
+			}
+			t.Cleanup(func() {
+				if groupExists(pgid) {
+					_ = signalGroup(pgid, syscall.SIGKILL)
+				}
+			})
+			if tc.childStatus != 0 {
+				testwait.Recv(t, "runner exit", r.done, testwait.Within(3*time.Second))
+				var exit *exec.ExitError
+				if !errors.As(r.waitErr, &exit) || exit.ExitCode() != tc.childStatus {
+					t.Fatalf("runner exit = %v, want %d", r.waitErr, tc.childStatus)
+				}
+			}
+			testwait.Until(t, "stop group removal", func() bool { return !groupExists(pgid) }, testwait.Within(time.Second))
 			if got.OK != tc.restarted {
 				t.Fatalf("restart result %+v, want OK=%v", got, tc.restarted)
 			}
@@ -1034,10 +1054,11 @@ func TestControlDisconnectAfterCommitContinuesRestart(t *testing.T) {
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")
 	release := filepath.Join(dir, "release")
+	armed := filepath.Join(dir, "armed")
 	build := fmt.Sprintf(`n=0; [ ! -f %s ] || n=$(cat %s); n=$((n+1)); echo "$n" > %s`, runnertest.ShellQuote(count), runnertest.ShellQuote(count), runnertest.ShellQuote(count))
 	// 子は release が置かれるまで TERM で終わらない。終わると Stopping+RestartPending の窓が一瞬で閉じ、負荷が高いと
 	// ポーリングがその窓を取り逃がして落ちていた。窓を開けたまま切断し、切断の後で release して再起動の続きを見る
-	run := fmt.Sprintf(`trap 'while [ ! -e %s ]; do /bin/sleep 0.01; done; exit 0' TERM; while :; do /bin/sleep 0.01; done`, runnertest.ShellQuote(release))
+	run := fmt.Sprintf(`trap 'while [ ! -e %s ]; do /bin/sleep 0.01; done; exit 0' TERM; echo armed > %s; while :; do /bin/sleep 0.01; done`, runnertest.ShellQuote(release), runnertest.ShellQuote(armed))
 	r := startTestRunner(t, map[string]string{
 		"RESTARTABLE_TEST_BUILD":      build,
 		"RESTARTABLE_TEST_RUN":        run,
@@ -1047,6 +1068,7 @@ func TestControlDisconnectAfterCommitContinuesRestart(t *testing.T) {
 	if initial.Generation != 1 || initial.PID == nil {
 		t.Fatalf("initial status = %+v", initial)
 	}
+	testwait.Until(t, "child TERM trap", func() bool { return readFile(armed) != "" }, testwait.Within(3*time.Second))
 	conn, err := net.Dial("unix", r.path)
 	if err != nil {
 		t.Fatal(err)
@@ -1475,14 +1497,15 @@ func TestForcedShutdownKillsStopCommandGroupAfterChildExits(t *testing.T) {
 
 func TestForcedShutdownIncludesGroupsWhoseLeadersWereReaped(t *testing.T) {
 	dir := t.TempDir()
-	stopPIDFile := filepath.Join(dir, "stop-group.pid")
-	stop := fmt.Sprintf(`echo $$ > %s; (trap '' TERM; while :; do /bin/sleep 1; done) >/dev/null 2>&1 & exit 0`, runnertest.ShellQuote(stopPIDFile))
+	buildPIDFile := filepath.Join(dir, "build-group.pid")
+	build := fmt.Sprintf(`echo $$ > %s; (trap '' TERM; while :; do /bin/sleep 1; done) >/dev/null 2>&1 & exit 0`, runnertest.ShellQuote(buildPIDFile))
 	keyDir := runnertest.ShortTempDir(t, "rkey-")
 	keyPath := filepath.Join(keyDir, "keys.sock")
 	statePath := filepath.Join(dir, "presenter.json")
 	r := startTestRunner(t, map[string]string{
 		"RESTARTABLE_TEST_RUN":             "exec /bin/sleep 30",
-		"RESTARTABLE_TEST_STOP":            stop,
+		"RESTARTABLE_TEST_BUILD":           build,
+		"RESTARTABLE_TEST_STOP":            "true",
 		"RESTARTABLE_TEST_TERM_GRACE":      "150ms",
 		"RESTARTABLE_TEST_KEY_SOCKET":      keyPath,
 		"RESTARTABLE_TEST_PRESENTER_STATE": statePath,
@@ -1498,20 +1521,20 @@ func TestForcedShutdownIncludesGroupsWhoseLeadersWereReaped(t *testing.T) {
 	waitPresenterSnapshot(t, statePath, "successful stop command", func(got presenterSnapshot) bool {
 		return got.Model.State == Stopping && got.Model.StopAccepted
 	})
-	testwait.Until(t, "stop group leader PID", func() bool { return strings.TrimSpace(readFile(stopPIDFile)) != "" }, testwait.Within(time.Second))
-	stopPID, err := strconv.Atoi(strings.TrimSpace(readFile(stopPIDFile)))
+	testwait.Until(t, "build group leader PID", func() bool { return strings.TrimSpace(readFile(buildPIDFile)) != "" }, testwait.Within(time.Second))
+	buildPID, err := strconv.Atoi(strings.TrimSpace(readFile(buildPIDFile)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = signalGroup(stopPID, syscall.SIGKILL) })
-	if !groupExists(stopPID) {
-		t.Fatal("stop command descendant group exited before forced shutdown")
+	t.Cleanup(func() { _ = signalGroup(buildPID, syscall.SIGKILL) })
+	if !groupExists(buildPID) {
+		t.Fatal("build command descendant group exited before forced shutdown")
 	}
 	if code := r.signalAndWait(t, syscall.SIGTERM); code != 143 {
 		t.Fatalf("runner exit code = %d, want 143", code)
 	}
 	_ = testwait.Recv(t, "pending restart call did not finish during forced shutdown", result, testwait.Within(time.Second))
-	testwait.Until(t, "reaped stop command group cleanup", func() bool { return !groupExists(stopPID) }, testwait.Within(time.Second))
+	testwait.Until(t, "reaped build command group cleanup", func() bool { return !groupExists(buildPID) }, testwait.Within(time.Second))
 }
 
 func TestForcedShutdownKillsGrandchildAfterLeaderExits(t *testing.T) {

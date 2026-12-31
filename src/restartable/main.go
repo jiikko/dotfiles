@@ -43,7 +43,7 @@ func realMain(args []string) int {
 			args = args[1:]
 		}
 	}
-	return runCommand(args)
+	return runCommand(args, runner.Run)
 }
 
 func controlCommand(args []string, command control.Command, defaultTimeout time.Duration) int {
@@ -89,7 +89,7 @@ func controlCommand(args []string, command control.Command, defaultTimeout time.
 	return 0
 }
 
-func runCommand(args []string) int {
+func runCommand(args []string, run func(runner.Config) (int, error)) int {
 	fs := flag.NewFlagSet("restartable", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	build := fs.String("build", "", "shell command to build before running")
@@ -155,7 +155,7 @@ func runCommand(args []string) int {
 		Stdout: os.Stdout, Stderr: os.Stderr,
 	}, term.IsTerminal(os.Stdin.Fd()), term.IsTerminal(os.Stdout.Fd()))
 	cfg = withPresenter(cfg, os.Stderr, func() runner.Presenter { return ui.New(os.Stdin, os.Stdout) })
-	code, err := runner.Run(cfg)
+	code, err := run(cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

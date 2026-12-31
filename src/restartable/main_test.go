@@ -266,12 +266,21 @@ func TestWithPresenterWarnsOnlyForTTY(t *testing.T) {
 }
 
 func TestPullCommandRequiresBuild(t *testing.T) {
-	if code := runCommand([]string{"--pull-cmd", "true", "--", "/usr/bin/true"}); code != 2 {
+	if code := runCommand([]string{"--pull-cmd", "true", "--", "/usr/bin/true"}, runner.Run); code != 2 {
 		t.Fatalf("rc = %d, want 2", code)
 	}
 }
 
 func TestStopIndeterminateCodeRequiresExplicitValidStopCommand(t *testing.T) {
+	args := []string{"--stop-cmd", "exit 4", "--stop-cmd-indeterminate-code", "4", "--", "/bin/true"}
+	if code := runCommand(args, func(cfg runner.Config) (int, error) {
+		if cfg.StopCommandIndeterminateCode != 4 || cfg.StopCommand != "exit 4" {
+			t.Fatalf("stop command = %q, code = %d", cfg.StopCommand, cfg.StopCommandIndeterminateCode)
+		}
+		return 17, nil
+	}); code != 17 {
+		t.Fatalf("runner returned %d, want 17", code)
+	}
 	for _, args := range [][]string{
 		{"--stop-cmd-indeterminate-code", "4", "--", "/bin/true"},
 		{"--stop-cmd", "true", "--stop-cmd-indeterminate-code", "-1", "--", "/bin/true"},

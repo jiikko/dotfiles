@@ -108,7 +108,7 @@ type Event struct {
 	ChildExited bool
 	ReadyCheck  bool
 	Generation  uint64
-	// ExitStatus は ChildExitedEvent の子の終了コード (シグナルは 128+番号)。
+	// ExitStatus は自然終了または停止結果が不明なときの子の終了コード (シグナルは 128+番号)。
 	ExitStatus int
 	// NoUI はキーを受けられない (UI の無い) 起動。待っても操作できないので、子の rc≠0 の終了は子の rc で、
 	// ビルドの失敗は rc 1 で、待たずに runner を終える (CI や pipe が止まったままにならないように)。
@@ -323,7 +323,9 @@ func Update(m Model, e Event) (Model, []Effect) {
 			m.Intent = IntentNone
 			m.Transition.Active = false
 			m.Transition.Busy = false
-			return finishStopping(m)
+			next, effects := finishStopping(m)
+			next.ExitCode = e.ExitStatus
+			return next, effects
 		}
 		if m.PID != 0 {
 			m.State = Running

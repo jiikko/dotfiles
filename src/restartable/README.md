@@ -77,6 +77,8 @@ restartable --build 'make build' --stop-cmd 'curl -fsS -X POST http://127.0.0.1:
 
 - `--stop-cmd '<command>'` を指定した場合、R / Q / control restart は stop command を実行します。成功後はシグナルを送らず、アプリ自身が終了するのを待ちます。終了確認をアプリ側で出す構成に使えます。
 - stop command が失敗するか `--stop-cmd-timeout` を超えた場合 (指定した保留コードで、同じ子の正常終了を確認できない場合も含む) は再起動せず、子へシグナルを送らずにエラーを表示します。子がまだ動いていれば running に戻ります。
+- 指定した保留コードを受けて子の終了を待つ間に子が異常終了した場合、runner は子の終了コードを返します。通常の停止拒否と子の終了が重なった場合は 0 を返します。
+- 停止コマンドの終了後、そのコマンドと同じプロセスグループに残ったプロセスには SIGTERM を送り、`--term-grace` 後も残れば SIGKILL を送ります。監督対象のアプリは別グループです。
 - stop command の成功後、子の終了待ち中に Esc を押すと停止を取り消します。Ctrl-C は待ちを中断し、プロセスグループへ SIGTERM、`--term-grace` 後に SIGKILL を送ります。
 - stop command の成功後にアプリ (子のプロセス) が終わっても、そのプロセスグループに残りのプロセス (アプリが起こした子) がいれば、再起動のビルドの前に SIGTERM、`--term-grace` 後に SIGKILL を送ります。残ったプロセスがポート等を握ったまま新しいアプリと並ぶのを防ぎます。
 - `--stop-cmd` がない場合は、R / Q / control restart でもプロセスグループに SIGTERM を送り、猶予後も残っていれば SIGKILL を送ります。

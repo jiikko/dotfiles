@@ -130,6 +130,20 @@ if [ "$rc" -eq 0 ] && grep -qxF "$preview:pinned-prerelease" "$FAKE_VERSION_LOG"
   ok "完全指定のプレリリース版が実行ファイルの版と合えば受理する"
 else ng "完全指定のプレリリース版 (rc=$rc): $(cat "$work/out")"; fi
 
+upper="v1.2.3-PRE.1"
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$upper" -- upper > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && grep -qxF "$upper:upper" "$FAKE_VERSION_LOG" \
+  && [ "$(cat "$cache/$preview/restartable.version")" = "$preview" ] \
+  && [ -f "$cache/v1.2.3-!P!R!E.1/restartable" ]; then ok "大文字だけ異なる指定を別の場所に保存する"
+else ng "大文字の保存先 (rc=$rc): $(cat "$work/out")"; fi
+
+mkdir -p "$work/broken/restartable" || exit 1
+printf '%s\n' "$VERSION" > "$work/broken/restartable.version"
+go_before=$(go_calls)
+PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$work/broken" -- broken > "$work/out" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && [ "$(go_calls)" -eq "$go_before" ]; then ok "実行ファイルがディレクトリならインストールせず終了する"
+else ng "壊れた保存先 (rc=$rc)"; fi
+
 wrong_version="v1.2.6"
 FAKE_GO_BUILT_VERSION="$preview" PATH="$work/fakebin:$PATH" "$TOOL" --bin-dir "$bin" --version "$wrong_version" -- wrong-module-version > "$work/out" 2>&1; rc=$?
 if [ "$rc" -eq 1 ] && [ ! -e "$cache/$wrong_version/restartable" ] && [ ! -e "$cache/$wrong_version/restartable.version" ] \
