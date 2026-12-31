@@ -49,7 +49,7 @@ README が issue ではないと書いている dir (`logs/` など) と、1 つ
 
 - **`NNN-human-*.md`**: 人がやるまで open が正しい。Step 2 の期限の報告だけを行い、完了の判定をしない
 - **`NNN-retro-*.md`**: コードとは突き合わせない。本文の残課題が全部決着 (issue 化・rule 化・却下) していれば完了、残っていれば件数を報告する。
-  規範は `~/dotfiles/_claude/issue-rules.md` の `retro` 節
+  規範は `~/dotfiles/_claude/issue-rules.d/retro-issue.md`
 - **epic の親 issue** (group 名と同じ番号): 子が全部 `done/` にあり (今回移す子は done に数える)、親の本文にも残りが無ければ完了。**今回移すはずの子が 1 件でも外れたら (選ばれない・判定の後に変わった・移動に失敗した)、親も移さない**。pending / waiting の子が残っていれば完了ではない
 - それ以外は Phase B で判定する
 

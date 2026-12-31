@@ -8,7 +8,7 @@ description: repo の root に issues/ を作り、dotfiles の issues/README.md
 
 repo の root に `issues/` を作り、`~/dotfiles/issues/README.md` をコピーする。
 `issues/` が在る repo では、dotfiles の issue 系の hook が次のセッションから適用される (手順 5 の一覧)。
-共通規約 (命名・type・状態ディレクトリ・`epic/`・`期限:`・`human`・`retro`) は `~/dotfiles/_claude/issue-rules.md` が正本で、
+共通規約 (命名・type・状態ディレクトリ・`epic/`・`期限:`・`human`・`retro`) は `~/dotfiles/_claude/issue-rules.md` と `issue-rules.d/` が正本で、
 hook が注入する。README には写さない。
 
 ## 手順

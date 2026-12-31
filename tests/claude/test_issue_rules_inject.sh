@@ -54,6 +54,7 @@ case "$got" in
   *"$want"*) ;;
   *) ng "issues/ がある repo で規約全文が注入されていない" ;;
 esac
+case "$got" in "🚨 この規約は"*) ng "issue-rules.md が注入の上限を超えている (節を issue-rules.d/ へ分けるか縮める)" ;; esac
 
 # ③ issue-rules.d/ の各ファイルを引数で渡すと全文を注入し、上限の警告は出ない
 nd=0
