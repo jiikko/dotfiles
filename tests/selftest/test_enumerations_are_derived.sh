@@ -62,7 +62,7 @@ if [ "$got" = a/x.yml ]; then ok "除いた dir (tmp など) の中を歩かな�
 
 # Makefile が導出を使っていること (列挙へ戻す変更を止める)
 # shellcheck disable=SC2016  # Makefile のリテラル `$(shell …)` を探すので展開させない
-if grep -q 'YAML_FILES := \$(shell scripts/discover_yaml_files.sh)' Makefile; then
+if grep -qE '^YAML_FILES :?= \$\(shell scripts/discover_yaml_files\.sh\)$' Makefile; then
   ok "Makefile が YAML_FILES を導出している"
 else
   bad "Makefile の YAML_FILES が手書き列挙に戻っている"

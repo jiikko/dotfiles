@@ -68,11 +68,13 @@ ZSH_SYNTAX_FILES := \
 
 # shellcheck で静的解析する shell スクリプト (sh/bash 互換) = 発見された全 shell script から
 # zsh 例外を除いた補集合。手書き列挙しない (発見された script は登録なしで自動的に lint 対象)。
-SHELLCHECK_FILES := $(filter-out $(ZSH_SYNTAX_FILES),$(shell scripts/discover_shell_scripts.sh))
+# 🚨 この変数と YAML_FILES は := にしない。:= だと、どの target でも make を起こすたびに発見の script が走る
+# (手元で約 1.2 秒、CI の 3 コアの runner で 3〜6 秒)。test-lint は target ごとに make を起こすので、その回数だけ掛かる。
+SHELLCHECK_FILES = $(filter-out $(ZSH_SYNTAX_FILES),$(shell scripts/discover_shell_scripts.sh))
 
 # 手書き列挙しない (実測で 25 本中 12 本が検査の外に出ていた)。
 # 除外は scripts/discover_yaml_files.sh に理由つきで書く。対象 0 件は失敗する。
-YAML_FILES := $(shell scripts/discover_yaml_files.sh)
+YAML_FILES = $(shell scripts/discover_yaml_files.sh)
 JSON_FILES := mac/karabiner.json _claude/settings.json _claude/keybindings.json
 # ruby -c で構文チェックする ruby ファイル (Brewfile は brew の ruby DSL)。
 # _gemrc は YAML だが yamllint default (document-start 必須等) に通らない形式のため
