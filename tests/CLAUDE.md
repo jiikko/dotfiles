@@ -6,11 +6,11 @@
 ## 発見規約 (登録不要 = 死蔵しない)
 
 - `tests/**/test_*.sh` (名前に `helper` を含まない) を置くだけで `make test`・`make test-full` と CI の対象になる。Makefile に登録しない (手動列挙は「書いたのに走らない」テストを生む)
-- **`tests/selftest/` だけは `make test`・`make test-full` から外れ、`make test-self` と CI の self の job が回す**。置くのは検査の仕組みそのもののテスト
+- **`tests/selftest/` だけは `make test`・`make test-full` から外れ、`make test-self` と CI の rest の並列腕 (rest・rest2・rest3 の job) が回す**。置くのは検査の仕組みそのもののテスト
   (lint の `check_*.sh`・Makefile の runner・CI の構成・golangci の設定・`verified_trees` などの道具の配線)。
   利用者向けの道具 (`bin/`・`scripts/` で人が打つもの) のテストと、src の規約を pin するテスト (`test_git_calls_hardened.sh` など) は `tests/scripts/` などに置く (`make test` で守るため)。
   仕組みを変えたら `make test-self` も回す (`make test-changed` は、渡したパスを名指す自己テストだけを回し、仕組みのファイルを変えていれば「`make test-self` も回すこと」と出す)
-- ヘルパーは `lib/` か `test_` で始まらない名前に置く。`.bats` も自動発見 (bats 未導入環境は skip を表示して通る)
+- ヘルパーは `lib/` か `test_` で始まらない名前に置く。`.bats` も自動発見 (bats の無い環境は skip を表示して通る。CI では落ちる)
 - lint は shebang で方言判別する: zsh shebang → `zsh -n`、それ以外 → `shellcheck -S warning`。shebang を忘れると zsh 構文のまま shellcheck に回って落ちる
 - 手元で回すのは `make test-unit PATHS="<変えたファイル>"` (下の「何をいつ回すか」)。単体実行は `make test-dir DIR=tests/<dir>`、変更に紐づく分を広く回すのは `make test-changed PATHS="..."` (何が選ばれるかは `scripts/test_scope.py --paths <パス>…` で先に読める。規則は `--help`)
 - `make test` は作業ツリーの差 (push 先との merge-base から) に関係するものだけを回す (`scripts/test_scoped.sh`。選ぶのは列を抜けた後。差が無い・選んだテストが全部 skip の run は検査の記録に書かない)。
@@ -65,10 +65,12 @@ PATH 先頭に置く)、時間はモック内の `grep` 連打による **fork �
 ### CI の heavy / rest 入口
 
 `test-discovered-heavy` (av1ify + concat を並列。**実測 35 秒**、直列なら 180 秒) と
-`test-runtime-rest` (heavy を除いた残り。並列腕 + 直列腕) の 2 つ。`make test` は
-この 2 つを合わせた集合で、差分の正本は Makefile の `CI_HEAVY_TEST_DIRS` / `CI_HEAVY_PRUNE`。
-rest の並列腕は `TEST_SHARD=k/n` で 2 job (rest・rest2) に分けている (3 コアの runner では CPU で縛られ、1 job では上限 20 分に近かった。issue 1107)。
-組は発見したテストを名前の順に交互に振るので、テストを足しても振り分けを直す必要は無い。組を足し引きするときは `tests.yml` の matrix に 1/n〜n/n を揃える (`make test-ci-test-shards` が欠けと重なりを落とす)
+`test-runtime-rest` (heavy を除いた残り。並列腕 + 直列腕) の 2 つ。`make test-full` は
+この 2 つから自己テスト (`tests/selftest/`。rest の並列腕が回す) を除いた集合で、差分の正本は Makefile の `CI_HEAVY_TEST_DIRS` / `CI_HEAVY_PRUNE`。
+rest の並列腕は `TEST_SHARD=k/n` で 3 job (rest・rest2・rest3) に分けている (3 コアの runner では CPU で縛られ、1 job では上限 20 分に近かった。issue 1107・1252)。
+各 job のテストは、3 job の所要が揃うように、CI の所要の一覧 (`tests/ci_test_seconds.tsv`) から決まる。テストを足しても一覧を直す必要は無い (一覧に無いテストは中央の値で数える)。
+**3 job の所要が 2 分以上ずれてきたら、`scripts/ci_test_shard.py refresh` で一覧を作り直して commit する** (`--help` に使い方)。
+組を足し引きするときは、`tests.yml` の matrix の 1/n〜n/n と、一覧の `@` の行を一緒に揃える (`make test-ci-test-shards` が、回らないテスト・2 回走るテスト・`@` の行の食い違いを落とす)
 
 `tests.yml` と `lint.yml` は **issues/ だけの push では起動しない** (`paths-ignore`)。その push では
 `issues.yml` が `githooks/pre-push --list-checks` の検査 (tests/issues/ の repo の状態を見るもの) だけを回す。
@@ -220,7 +222,7 @@ platform の差が消えた今も残るのが **「手元には在るが git に
 ## 並列実行と CI の分割
 
 - `run_tests_parallel` に入れられるのは tempdir 独立で共有資源に触らないテストだけ。`test-discovered` は tests/ 全体をこれで回し、共有資源 (tmux サーバ / nvim) に触る `SERIAL_TEST_DIRS` (tests/tmux / tests/nvim / tests/zshrc/tmux-session) だけを直列の `run_tests` に回す。新ディレクトリは並列側に入るので、共有資源に触るテストを書いたら `SERIAL_TEST_DIRS` へ足す
-- CI は heavy / rest / rest2 / self の 4 job (rest と rest2 は並列腕を `TEST_SHARD` で半分ずつ持つ。self は `make test-self`)。分割の整合はパッケージ依存・prune を `make test-ci-group-deps`、組の欠けを `make test-ci-test-shards` が検査する
+- CI は heavy / rest / rest2 / rest3 の 4 job (rest の 3 つは並列腕を `TEST_SHARD` で分けて持つ。直列腕・構文・bats は rest だけ)。分割の整合は、heavy のパッケージ依存を `make test-ci-group-deps`、どの job も回さないテスト・2 回走るテストを `make test-ci-test-shards` が検査する
 - **並列度は Makefile の `NPROC`** (既定 = `getconf _NPROCESSORS_ONLN`)。`run_tests_parallel` の `xargs -P` に渡る。**コマンドラインでのみ上書きできる**: `make test NPROC=4` は反映されるが `NPROC=4 make test` は反映されない (makefile の `:=` は環境変数より強い、という make の変数優先順位そのもの)
   - 🚨 **`make -j` はテストの並列度に影響しない**。あれは make の target 並列で、テストの並列度は `xargs -P` 側が持つ。2 つは独立
   - 🚨 **性能 knob としては期待外れ**。テストの大半は CPU ではなく待ち (プロセス spawn / tmux サーバ起動 / 条件ポーリング) で、`real` に対する `user+sys` は 9〜43% (実測 2026-09-05。ffmpeg を回す av1ify だけが 82〜86%)。下げても大して遅くならず、上げても速くならない。速くなるのは直列腕を減らしたとき (issue 262)

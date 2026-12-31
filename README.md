@@ -78,7 +78,7 @@ make test-runtime # aggregate runtime target (syntax + auto-discovered tests/**/
 make test        # only what the working-tree diff touches (scripts/test_scope.py picks; lint always runs; switches to everything when shared parts changed)
 make test-full   # everything, regardless of the diff
 make test-self # self-tests of the lint/test/CI machinery in tests/selftest (not part of make test; CI runs them every push)
-make test-bats   # bats tests (skips if bats is not installed)
+make test-bats   # bats tests (skips if bats is not installed; fails in CI)
 make test-unit PATHS="a b"     # only the tests that name the given files + the whole Go module of a changed file (records per-file results for bin/land; DRY_RUN=1 lists them)
 make test-changed PATHS="a b"  # the broader selection (whole test dirs, enumerating tests, dependent modules) for the given paths (DRY_RUN=1 lists them)
 make test-dir DIR=tests/<dir>  # run one tests/ directory

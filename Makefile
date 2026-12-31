@@ -210,7 +210,7 @@ endef
 
 # runner が起動する各テストへ空で渡す、runner 自身の集計先。テストの中で runner をわざと落とす make
 # (tests/selftest/test_test_fail_ledger.sh) が受け継ぐと、偽の失敗が外側の全腕合計と本物の記録に混ざる。
-# MAKEFLAGS なども空にする: 外側の make がコマンド行で受けた値 (CI の TEST_SHARD=1/2 など) は MAKEFLAGS に乗り、
+# MAKEFLAGS なども空にする: 外側の make がコマンド行で受けた値 (CI の TEST_SHARD=1/3 など) は MAKEFLAGS に乗り、
 # テストの中の make に届いて、偽の suite を組で割る (tests/selftest/test_no_failfast_entrypoints.sh が落ちた)。
 # コマンド行の値は環境変数としても子へ渡るので TEST_SHARD も空にする (本物の Makefile を読まない make や make -e が拾う)。
 TEST_CHILD_ENV := TEST_FAIL_LEDGER= TEST_FAILS_SUMMARY= TEST_SKIPS_SUMMARY= TEST_RAN_OUT= MAKEFLAGS= MFLAGS= MAKELEVEL= TEST_SHARD= PATH="$$TEST_PATH"
@@ -307,6 +307,7 @@ test-runtime:
 # 並列版は xargs が子の stdin を /dev/null にするので同じことは起きない。
 # 🚨 `mktemp -d` の失敗は**止める**。空の `td` で走らせると `${TMPDIR:-/tmp}` が未設定扱いになり、
 # 隔離が消えたまま緑が続く (fail-open)。
+# 🚨 `tests=$$(find` で始めて `fails=$$(mktemp)` までに起こすテストを決める、という書き出しを変えるなら (並列版も)、それを読む scripts/lib/recipe_tests.sh も直す。
 define run_tests
 tests=$$(find $(1) -type f -name 'test_*.sh' ! -name '*helper*' -print | sort); \
 [ -n "$$tests" ] || { echo "✗ $(1) 配下にテストが見つかりません (find 失敗 or 0 件)。本当に test_*.sh が無いディレクトリなら、テストを足すか scripts/test_scope.py の規則の振り先を直す" >&2; exit 1; }; \
@@ -354,18 +355,13 @@ endef
 # 不採用の理由は道具の所在に依らないので、判断はそのまま残す。)
 NPROC := $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 # TEST_SHARD=k/n を渡すと、並列の runner は発見したテストを n 組に振り、k 組目だけを走らせる (CI で 1 つの腕を
-# 複数の job に分けるため。組は .github/workflows/tests.yml の matrix が 1/n〜n/n を全部持つことを
-# scripts/check_ci_test_shards.sh が検査する)。振り分けは名前の順 (LC_ALL=C) で交互にする: どの job も同じ
-# 一覧から同じ組を引き、足したテストはどれかの組に必ず入る。何も渡さなければ全部を走らせる。
+# 複数の job に分けるため。job を合わせると全部のテストを回すことは scripts/check_ci_test_shards.sh が検査する)。
+# 振り分けは scripts/ci_test_shard.py が CI の所要の一覧 (TEST_SHARD_SECONDS) で決める: どの job も同じ一覧から同じ組を引き、
+# 足したテストはどれかの組に必ず入る。何も渡さなければ全部を走らせる。
 TEST_SHARD :=
+TEST_SHARD_SECONDS := tests/ci_test_seconds.tsv
 define test_shard_filter
-case "$(TEST_SHARD)" in \
-	'') ;; \
-	[123456789]/[123456789]) sk=$$(printf '%s' "$(TEST_SHARD)" | cut -d/ -f1); sn=$$(printf '%s' "$(TEST_SHARD)" | cut -d/ -f2); \
-		tests=$$(printf '%s\n' "$$tests" | LC_ALL=C sort | awk -v k="$$sk" -v n="$$sn" '(NR - 1) % n == k - 1'); \
-		[ -n "$$tests" ] || { echo "✗ TEST_SHARD=$(TEST_SHARD) の組が 0 件 (組の番号が組の数を超えているか、テストが組の数より少ない)" >&2; exit 1; } ;; \
-	*) echo "✗ TEST_SHARD は k/n (1 桁の数) で渡す: '$(TEST_SHARD)'" >&2; exit 1 ;; \
-esac
+[ -z "$(TEST_SHARD)" ] || tests=$$(printf '%s\n' "$$tests" | scripts/ci_test_shard.py pick "$(TEST_SHARD)" "$(TEST_SHARD_SECONDS)") || exit 1
 endef
 define run_tests_parallel
 tests=$$(find $(1) -type f -name 'test_*.sh' ! -name '*helper*' -print | sort); \
@@ -414,17 +410,17 @@ test-fresh:
 # 失敗をまとめる (片方が落ちてももう片方は必ず走る)。
 # 直列に据え置くのは共有資源 (tmux サーバ / nvim の状態) に触り、並列時の競合を検証していない領域。
 # 実測 2026-09-05 (14 コア): 直列 1 本で 367s → 並列腕 122s + 直列腕 89s。
-# 🚨 SERIAL_TEST_DIRS のパスを移動/改名したら直列腕の 0 件検知が fail するのでここを更新する
-#   (CI_HEAVY_TEST_DIRS と同じ契約)。並列腕へ移すときは、そのテストが独自 tempdir だけで閉じていて
+# 🚨 SERIAL_TEST_DIRS のパスを移動/改名したら、ここも更新する。忘れるとそのテストは並列腕で走り、共有資源を取り合う
+#   (直列腕の 0 件検知が落とすのは、全部のパスが無くなったときだけ)。並列腕へ移すときは、そのテストが独自 tempdir だけで閉じていて
 #   共有資源に触らないことを確かめてから。
 SERIAL_TEST_DIRS := tests/tmux tests/nvim tests/zshrc/tmux-session
 SERIAL_PRUNE := \( $(foreach d,$(SERIAL_TEST_DIRS),-path $(d) -o) -false \) -prune -o
 
 # 自己テスト (lint の検査スクリプト・テストの runner・CI の構成・golangci の設定など、検査の仕組みそのものを検査するテスト) の置き場。
-# make test (test-discovered / test-discovered-rest) からは外し、make test-self と CI の self の job (tests.yml) で回す
+# make test (test-discovered) からは外し、make test-self と CI の rest の並列腕 (test-discovered-rest-parallel) で回す
 # (make test の所要を、利用者向けの道具と設定のテストに使うため)。tests/ を走査する除外方式なので、ここに置いたテストは
 # 登録なしで test-self の対象になり、make test からは外れる。🚨 利用者向けの道具のテストと、src の規約を pin するテストはここに置かない
-# (make test で守らなくなる)。パスを動かしたら test-self の 0 件検知が落ちるのでここを直す
+# (make test で守らなくなる)。パスを動かしたら、ここも直す (忘れると make test が自己テストまで回す。CI の test_test_shard.sh が落とす)
 SELF_TEST_DIRS := tests/selftest
 SELF_PRUNE := \( $(foreach d,$(SELF_TEST_DIRS),-path $(d) -o) -false \) -prune -o
 
@@ -465,7 +461,7 @@ test-discovered-serial:
 # CI (tests.yml) の並列分割用。実行時間の大きい ffmpeg 系 (av1ify/concat) を heavy として
 # 分離し、rest は「tests/ 全体から heavy を除外」の除外方式にする。新ディレクトリは自動で
 # rest 側に入るため、グループ列挙の更新漏れによる死蔵は発生しない。heavy のパスを
-# 移動/改名した場合は run_tests の 0 件検知が heavy 側を fail させるのでここを更新する。
+# 移動/改名したら、ここも更新する (忘れると test-ci-group-deps が落とす)。
 CI_HEAVY_TEST_DIRS := tests/zshrc/av1ify tests/zshrc/concat
 CI_HEAVY_PRUNE := \( $(foreach d,$(CI_HEAVY_TEST_DIRS),-path $(d) -o) -false \) -prune -o
 
@@ -480,7 +476,7 @@ CI_HEAVY_PRUNE := \( $(foreach d,$(CI_HEAVY_TEST_DIRS),-path $(d) -o) -false \) 
 # ffmpeg (ffprobe も同じ formula) は av1ify の e2e (tests/zshrc/av1ify/test_av1ify_vfr_e2e.sh) 用。
 # 無いと e2e は exit 77 で skip し、CI では一度も走らない。
 CI_COMMANDS_HEAVY := zsh make ffmpeg python3
-CI_COMMANDS_REST  := tmux zsh make bats rg
+CI_COMMANDS_REST  := tmux zsh make bats rg python3 ruby
 # rest にはあるが heavy には無い = heavy で使うと CI が落ちるコマンド (乖離検査の対象)
 CI_COMMANDS_ONLY_REST := $(filter-out $(CI_COMMANDS_HEAVY),$(CI_COMMANDS_REST))
 
@@ -501,7 +497,7 @@ test-ci-group-deps:
 		CI_COMMANDS_HEAVY='$(CI_COMMANDS_HEAVY)' CI_COMMANDS_REST='$(CI_COMMANDS_REST)' \
 		scripts/check_ci_group_deps.sh
 
-# CI の TEST_SHARD の組 (rest の並列腕を複数の job に分ける) が tests.yml で欠けずに揃っているか検査する。
+# CI (tests.yml) の job を合わせると、tests/ のテスト・構文の検査・bats を 1 回ずつ回すかを検査する。
 test-ci-test-shards:
 	@scripts/check_ci_test_shards.sh
 
@@ -614,7 +610,7 @@ test-discovered-rest:
 	@+$(call run_test_arms,test-discovered-rest-parallel test-discovered-serial)
 
 test-discovered-rest-parallel:
-	@$(call run_tests_parallel,tests $(CI_HEAVY_PRUNE) $(SERIAL_PRUNE) $(SELF_PRUNE))
+	@$(call run_tests_parallel,tests $(CI_HEAVY_PRUNE) $(SERIAL_PRUNE))
 
 # CI の rest ジョブ入口 (test-runtime から test-discovered を rest に差し替えたもの)
 test-runtime-rest:
@@ -634,7 +630,8 @@ test-setup:
 test-zshrc:
 	@$(MAKE) test-dir DIR=tests/zshrc
 
-# .bats も同じ規約で自動発見する (発見 0 件なら何もせず成功)。bats 未インストール環境では skip。
+# .bats も同じ規約で自動発見する (発見 0 件なら何もせず成功)。bats の無い環境では skip し、CI では落とす (bats を入れない job へ移すと、
+# どの job も .bats を回さないまま緑になる)。
 # 🚨 bats の stdin は /dev/null にする (while の stdin はテストの一覧。読むと後ろの .bats が黙って走らない。run_tests の注記と同じ)
 test-bats:
 	@if command -v bats >/dev/null 2>&1; then \
@@ -646,6 +643,8 @@ test-bats:
 		$(call record_failed_tests,bats,$$fails); \
 		if [ -s "$$fails" ]; then { echo ""; echo "✗ 失敗した bats:"; sed 's/^/  /' "$$fails"; } >&2; rm -f "$$fails"; exit 1; fi; \
 		rm -f "$$fails"; \
+	elif [ -n "$${CI:-}" ]; then \
+		echo "✗ CI なのに bats が無く、.bats を 1 本も回せない。bats を入れる job (CI_COMMANDS_REST を使う job) で回す" >&2; exit 1; \
 	else \
 		echo "bats not found, skipping bats tests"; \
 	fi

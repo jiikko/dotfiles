@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 実行時間短縮のため heavy / rest / self (tests/selftest) に分割し (rest はさらに TEST_SHARD で 2 job)、各ジョブの中でも xargs -P 並列
+  # 実行時間短縮のため heavy / rest に分割し (rest はさらに TEST_SHARD で 3 job)、各ジョブの中でも xargs -P 並列
   # (Makefile の run_tests_parallel)。テスト増殖で heavy が 5.6 分に育った実測 (2026-07-20)
   # を受けての措置。
   # グループ定義 (どのディレクトリが heavy か) は Makefile 側に集約 (CI_HEAVY_TEST_DIRS)。
@@ -55,23 +55,22 @@ jobs:
             make-target: test-discovered-heavy
             needs-nvim: false
             needs-go: true   # concat の診断のテストが bin/mp4-effective-size (Go) をビルドする (issue 670)
-          # rest の並列腕は 3 コアの runner の CPU を使い切るので、TEST_SHARD で 2 台に分ける。直列腕・構文・bats は rest に残す。
-          # 🚨 組 (k/n) を足し引きするときは 1/n〜n/n を揃える (欠けた組のテストはどこでも走らない。make test-ci-test-shards が落とす)
+          # rest の並列腕 (自己テスト tests/selftest もここで回す) は 3 コアの runner の CPU を使い切るので、TEST_SHARD で 3 台に分ける。
+          # 直列腕・構文・bats は rest に残す。どのテストがどの組に入るかは所要の一覧 (tests/ci_test_seconds.tsv) で決まり、作り直すと変わる。
           - group: rest
             deps-group: rest
-            make-target: test-runtime-rest TEST_SHARD=1/2
+            make-target: test-runtime-rest TEST_SHARD=1/3
             needs-nvim: true
             needs-go: true
           - group: rest2
             deps-group: rest
-            make-target: test-discovered-rest-parallel TEST_SHARD=2/2
+            make-target: test-discovered-rest-parallel TEST_SHARD=2/3
             needs-nvim: true
             needs-go: true
-          # 自己テスト (tests/selftest。検査の仕組みそのもののテスト) は手元の make test から外してあり、ここだけが毎回回す
-          - group: self
+          - group: rest3
             deps-group: rest
-            make-target: test-self
-            needs-nvim: false
+            make-target: test-discovered-rest-parallel TEST_SHARD=3/3
+            needs-nvim: true
             needs-go: true
     name: dotfiles-tests (${{ matrix.group }})
     # 対象は macOS のみ。Linux はサポート対象外なので CI もそちらへ揃える。

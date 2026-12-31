@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # CI (tests.yml) のグループ分割が「Makefile を出典にする」契約を守れているか検査する。
 #
-# 検査は 3 本 (workflow の TEST_SHARD の組は scripts/check_ci_test_shards.sh):
+# 検査は 3 本 (job の間のテストの分け方は scripts/check_ci_test_shards.sh):
 #   1. sed 契約: workflow は make を使えない (依存解決の時点で make があるとは限らない) ため Makefile の生の行を
 #      sed で読む。つまり実際の契約は「1 行の `VAR := ...` で書くこと」で、make の意味論
 #      (`+=` / 行継続 / `$(OTHER)`) は通らない。make が見る値と sed が読む値を突き合わせ、
 #      食い違ったら落とす。これが無いと「make は正しいのに CI だけパッケージが減る」状態が
-#      無言で成立する (実測: `+=` 追記・行継続・変数参照のいずれでも 導入対象が減って rc=0。
-#      しかも欠けたのが bats だと test-bats が skip して緑になるので観測できない)
+#      無言で成立する (実測: `+=` 追記・行継続・変数参照のいずれでも 導入対象が減って rc=0)
 #   2. heavy に .bats を置かない: heavy ジョブが走らせるのは test_*.sh だけで (test-discovered-heavy)、
 #      .bats は prune の無い test-bats = rest ジョブで走る。heavy に置くと「heavy の依存として
 #      検査されるのに実行は rest」という前提のずれになるので、置かせない

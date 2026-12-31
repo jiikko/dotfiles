@@ -76,7 +76,7 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 | `check_pipefail_grep_q.sh` | pipefail 下の `… \| grep -q` (一致しても非 0 になる。issue 096) | `pipefail-grep-q: allow` |
 | `check_trigger_log_writers.sh` | 共有観測ログの書き手が `tt_trigger_log` 以外に増える (issue 079) | `trigger-log-writer: allow` |
 | `check_ci_group_deps.sh` | CI の heavy/rest 分割と Makefile の値の食い違い (issue 073 §3) | — |
-| `check_ci_test_shards.sh` | `tests.yml` の `TEST_SHARD` の組の欠け・重なり・掛けた target (issue 1107)、`test-self` の job がちょうど 1 つあるか | — |
+| `check_ci_test_shards.sh` | `tests.yml` の job を合わせても回らないテスト・2 回走るテストがある (自己テストを含む)、構文の検査と bats を回す job が 1 つずつでない、`TEST_SHARD` の組の job どうしで設定が違う、make を打つ行がほかにもある (issue 1107・1252) | — |
 | `check_skip_exit_code.sh` | 丸ごと skip なのに `exit 0` (runner が `[ok]` と数える。issue 139) | `partial-skip: allow` |
 | `check_workflow_action_pins.sh` | 同じ Action が workflow 間で違うバージョン (issue 073 §1) | `action-pin: allow` |
 | `check_go_project_lanes.sh` | 新しい Go プロジェクトが CI レーン無しで入る (`src/*/go.mod` があるのに lint/test target・`src_<name>.yml`・paths filter (replace で取り込む共有 module の `src/<dir>/` も含めて)・`go.sum` (依存が無ければ空。無いと CI のキャッシュが毎回使われない) が欠ける / lint が `go_module_graph.sh` (replace の抜け。issue 787) を呼ばない / caller が `_go-project.yml` に渡す `dir` が `src/<name>` でない / paths が make lint の呼ぶ共有の script と設定 (`scripts/golangci_lint.sh`・`scripts/golangci_config.rb`・`scripts/golangci_ruleguard_key.rb`・`src/.golangci.yml`・`scripts/go_module_graph.sh`) を含まない。issue 203 / 出典 080・087) | — |
@@ -126,6 +126,8 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
 - 日本語を含む入力を JSON.parse するスクリプトは、冒頭で `Encoding.default_external = Encoding::UTF_8` にする (golangci_config.rb は YAML を読むだけで、落ちないので付けていない)。LANG・LC_ALL が空のシェル
   (Claude Code の Bash など) では読み込みが US-ASCII になり、json 2.13.2 (rbenv の Ruby 3.2.2) は Encoding::InvalidByteSequenceError で落ちる
   (json 2.7.2 は落ちない。issue 1059)。テストに直接書く `ruby -rjson -e` も `-E UTF-8` を付ける
+- `ruby -e` の中身に日本語を書くときは `-Ku` を付ける。`-E UTF-8` は読み込む相手の文字コードしか変えないので、LANG・LC_ALL が空のシェルでは
+  `-e` の中身が構文エラーになる (3.2.2 と 2.6.10 で実測、2026-12-31)
 - 🚨 試すときは、再現のスクリプトも dotfiles の下に置く。rbenv は `ruby <スクリプトのパス>` では cwd ではなくスクリプトの置き場所から
   `.ruby-version` を探す (dotfiles には無く、global のバージョンになる)。別の repo の下に置いた再現は別の Ruby と json で走り、落ちない
 
