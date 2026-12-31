@@ -2,7 +2,9 @@
 # Markdown の避ける語 (textlint の自作の規則 ja-ai-vocabulary・ja-bold-not-rendered と、ja-writing lint の JA_LINT_JW_RULES) の指摘を、
 # 書いた行だけに絞って 1 行ずつ出す。ja-textlint-on-edit.sh と ja-textlint-on-commit.sh が呼ぶ。
 #
-# 🚨 **preset の指摘 (文の長さ・助詞の重複など) は出さない**。dotfiles の文書には何百件もあり、毎回の知らせが埋もれる。
+# 🚨 **textlint には自作の規則だけを掛ける** (ja_textlintrc.json の rules は空。自作の規則は bin/ja-textlint の --rulesdir が読ませる)。
+#   preset の指摘 (文の長さ・助詞の重複など) は dotfiles の文書に何百件もあり、毎回の知らせが埋もれる。指摘を捨てるだけにして preset を走らせると、
+#   形によっては時間が跳ね上がり (指摘の多い和文 2750 行で 17 秒。自作の規則だけなら 0.9 秒)、上限で止められて知らせが消える。
 # 🚨 **cwd の .textlintignore を読まない** (--ignore-path /dev/null)。session の cwd の ignore で知らせが消える。
 # 🚨 **依存が入っていなければ入れない** (JA_TEXTLINT_NO_INSTALL)。編集のたびに npm を走らせない。一度手で ja-textlint を打てば入る。
 # 🚨 **ja-writing lint もビルドしない** (go_autobuild_exec --no-build)。ビルドが無いか古ければ何も出さない。bin/ja-writing を打てば入る
@@ -16,7 +18,8 @@
 #   語の一覧: 起こすフォルダの repo が自分の .yomiyasu-words/ を持てばそれを使い、無ければ dotfiles の一覧 (_claude/skills/ja-writing/words/) を渡す
 #   (bin/ja-textlint と同じ決まり。ja-writing lint をそのフォルダで起こし、一覧を使ったかは --json の context.words で見る)。
 JA_LINT_JW_RULES='["bold_not_rendered", "translated_term", "calque", "metaphor_verb", "slop_vocabulary"]'
-# 行の数でも絞る: textlint の時間は大きさより行の数で伸びる (2000 行で 5 秒、1 万行・150KB で 47 秒)
+# 大きいファイルは見ない。1 万行 (どの行にも指摘が 1 件) でも textlint と ja-writing lint を合わせて 0.6 秒なので、見たいファイルが当たるなら上げてよい。
+# 上げる前に、範囲を出す jq (ja-textlint-on-edit.sh。new_string の出現の数 × 行の数で伸び、3 秒で止める) の所要を測る
 JA_LINT_MAX_BYTES=160000
 JA_LINT_MAX_LINES=3000
 
@@ -57,7 +60,8 @@ ja_lint_size_ok() {
 ja_lint_textlint() {
   local limit="$1" out="$2" rc=0 t0=$SECONDS
   shift 2
-  JA_TEXTLINT_NO_INSTALL=1 "$JA_LINT_RUNTIMEOUT" "$limit" "$JA_LINT_BIN" --ignore-path /dev/null -f json "$@" >"$out" 2>/dev/null || rc=$?
+  JA_TEXTLINT_NO_INSTALL=1 "$JA_LINT_RUNTIMEOUT" "$limit" "$JA_LINT_BIN" --config "$JA_LINT_REPO/_claude/hooks/lib/ja_textlintrc.json" \
+    --ignore-path /dev/null -f json "$@" >"$out" 2>/dev/null || rc=$?
   [ "$rc" -gt 1 ] || return 0
   [ "$rc" -ne 3 ] || return 3
   ja_lint_warn textlint "$rc" "$t0"

@@ -118,7 +118,7 @@ expect_lines "old_string の行を写して増やした行を知らせる" "$(ru
 黙って捨てる。")")" "3"
 
 # 出現の多い短い new_string (1 字の replace_all) でも上限の内に終わる (出現ごとに先頭から改行を数え直すと、出現の数の 2 乗で伸びる)。
-# 大きさは 1000 行・3000 回: 実測で hook 全体は 2〜3 秒 (ほとんどが textlint)、数え直す形の jq だけで 800 行 17 秒・1200 行 55 秒
+# 大きさは 1000 行・3000 回: 実測で hook 全体は 0.6 秒、数え直す形の jq だけで 800 行 17 秒・1200 行 55 秒
 many="$TMP_ROOT/many.md"
 { for _ in $(seq 1000); do printf 'ここにあるのはの、の、の。\n'; done; printf '最後の行で潰す。\n'; } > "$many"
 expect_lines "出現の多い 1 字の new_string でも上限の内に終わり、書いた行を知らせる" "$(run "$(edit_input "$many" "の")")" "1001"
@@ -129,17 +129,17 @@ expect_contains() { # $1=説明 $2=stdout $3=知らせに含むべき文字列
   if printf '%s' "$2" | jq -e --arg l "$3" '.hookSpecificOutput.additionalContext | contains($l)' >/dev/null 2>&1; then
     echo "✓ ${1}"; ok=$((ok+1))
   else
-    echo "✗ ${1}: 知らせに「${3}」が無い: $(printf '%s' "$2" | head -c 200)"; fail=$((fail+1))
+    echo "✗ ${1}: 知らせに「${3}」が無い: $(printf '%s' "$2" | head -c 200)"; why_silent "$2"; fail=$((fail+1))
   fi
 }
 
-# 3000 行を超えるファイルは見ない (textlint の時間は行の数で伸びる。1 万行・150KB で 47 秒)
+# 3000 行を超えるファイルは見ない
 manyl="$TMP_ROOT/manyl.md"
 { printf '黙って捨てる。\n'; for _ in $(seq 4000); do printf -- '- 項目です\n'; done; } > "$manyl"
 expect_lines "3000 行を超えるファイルは見ない" "$(run "$(write_input "$manyl")")" ""
 
 # 行の多い new_string でも上限の内に終わる (行ごとに前を数え直すと、行の数の 2 乗で伸びる)。
-# 1000 行にするのは、hook の中の textlint の上限 (10 秒) に負荷の高い日でも余裕を残すため (普段は約 2 秒)
+# 1000 行にするのは、負荷の高い日でも hook の上限に余裕を残すため (普段は hook 全体で 0.6 秒)
 biged="$TMP_ROOT/biged.md"
 { for n in $(seq 1000); do printf '行 %s で潰す。\n' "$n"; done; } > "$biged"
 expect_contains "1000 行の new_string でも上限の内に終わり、知らせる" "$(run "$(edit_input "$biged" "$(cat "$biged")")")" "ほか 980 件"
@@ -164,12 +164,6 @@ expect_lines "U+2029 を含む行より後ろの行も正しい行で知らせ�
 cr_f="$TMP_ROOT/cr.md"
 printf '一。\r二。\r黙って捨てる。\r' > "$cr_f"
 expect_lines "CR だけで改行したファイルでも正しい行で知らせる" "$(run "$(edit_input "$cr_f" "黙って捨てる。")")" "3"
-
-# textlint が遅い入力でも、hook は上限 (15 秒) の内に黙って終わる (textlint は 10 秒で止める)。
-# 入力は指摘の多い和文を空行なしで並べたもの。大きさ・行数の上限の内側 (159.5KB・2750 行) で、textlint 単独で 19 秒 (負荷の低いとき)
-slow="$TMP_ROOT/slow.md"
-{ for _ in $(seq 2750); do printf '黙って黙って黙って黙って黙って黙って。\n'; done; } > "$slow"
-expect_lines "textlint が遅い入力でも上限の内に黙って終わる" "$(run "$(write_input "$slow")")" ""
 
 # 読めないファイルでは何も出さず、stderr にも出さない
 ro="$TMP_ROOT/ro.md"
@@ -197,7 +191,7 @@ printf '*.md\n' > "$ig/.textlintignore"
 printf '黙って捨てる。\n' > "$ig/x.md"
 expect_lines "cwd の .textlintignore があっても知らせる" "$(cd "$ig" && run "$(write_input "$ig/x.md")")" "1"
 
-# 160KB を超えるファイルは見ない (textlint はファイル全体を読むので、hook の上限を超える)
+# 160KB を超えるファイルは見ない
 big="$TMP_ROOT/big.md"
 { printf '黙って捨てる。\n'; for _ in $(seq 6000); do printf 'これは三十字ほどの、指摘の出ない普通の文の行です。\n'; done; } > "$big"
 expect_lines "160KB を超えるファイルは見ない" "$(run "$(write_input "$big")")" ""
@@ -211,6 +205,38 @@ expect_lines "表示されない太字を知らせる" "$(run "$(write_input "$h
 long="$TMP_ROOT/d.md"
 { printf 'これは'; for _ in $(seq 40); do printf 'とても長い文で'; done; printf 'ある。\n'; } > "$long"
 expect_lines "preset の指摘 (文の長さ) は知らせない" "$(run "$(write_input "$long")")" ""
+
+# preset は、指摘を捨てるだけでなく走らせない (走らせると、形によっては時間の上限で止められて知らせが消える。lib/ja_lint.sh の冒頭)
+printf '\nただし**「x」**を黙って捨てる。\n' >> "$long"
+rules_of() { jq -r '[.[].messages[].ruleId] | unique | join(" ")' "$1" 2>/dev/null; }
+"$ROOT_DIR/bin/ja-textlint" -f json "$long" > "$TMP_ROOT/full.json" 2>/dev/null || true
+case "$(rules_of "$TMP_ROOT/full.json")" in
+  *ja-technical-writing/*) echo "✓ (対照) 手で打つ ja-textlint は、同じ文に preset の指摘を出す"; ok=$((ok+1)) ;;
+  *) echo "✗ (対照) 手で打つ ja-textlint に preset の指摘が無い: $(rules_of "$TMP_ROOT/full.json")"; fail=$((fail+1)) ;;
+esac
+# shellcheck source=_claude/hooks/lib/ja_lint.sh
+( . "$ROOT_DIR/_claude/hooks/lib/ja_lint.sh" && ja_lint_init "$ROOT_DIR" && ja_lint_textlint "$HOOK_TIMEOUT" "$TMP_ROOT/own.json" "$long" ) || true
+got=$(rules_of "$TMP_ROOT/own.json")
+if [ "$got" = "ja-ai-vocabulary ja-bold-not-rendered" ]; then
+  echo "✓ hook が textlint に掛けるのは自作の規則だけ"; ok=$((ok+1))
+else
+  echo "✗ hook が textlint に掛けた規則が違う: 「${got}」"; why_silent "$got"; fail=$((fail+1))
+fi
+
+# 無効化のコメントで囲んだ範囲は知らせない
+dis="$TMP_ROOT/dis.md"
+printf '黙って残す。\n\n<!-- textlint-disable ja-ai-vocabulary -->\n\n潰すの用例。\n\n<!-- textlint-enable ja-ai-vocabulary -->\n\n黙って残す。\n' > "$dis"
+expect_lines "無効化のコメントで囲んだ行は知らせない" "$(run "$(write_input "$dis")")" "1 9"
+
+# hook の設定は、rules のほかは手で打つときの設定と同じ (片方にだけ filter を足すと、知らせと手で打った結果が食い違う)
+settings_but_rules() { jq -S 'del(.rules)' "$1" 2>/dev/null; }
+full_rc=$(settings_but_rules "$ROOT_DIR/_claude/skills/ja-writing/textlint/textlintrc.json") || full_rc=""
+hook_rc=$(settings_but_rules "$ROOT_DIR/_claude/hooks/lib/ja_textlintrc.json") || hook_rc=""
+if [ -n "$full_rc" ] && [ "$full_rc" = "$hook_rc" ]; then
+  echo "✓ hook の textlint の設定は、rules のほかは textlintrc.json と同じ"; ok=$((ok+1))
+else
+  echo "✗ hook の textlint の設定 (_claude/hooks/lib/ja_textlintrc.json) が、rules のほかで textlintrc.json と違う: 「${hook_rc}」と「${full_rc}」"; fail=$((fail+1))
+fi
 
 # Markdown 以外の拡張子は見ない
 t="$TMP_ROOT/e.txt"
@@ -260,12 +286,16 @@ expect_jw "symlink のフォルダの中のファイルにも、実体の repo �
 
 # ビルドが無い・時間切れのときは ja-writing の知らせを出さず、textlint の知らせは出す。hook を写した偽の repo で起こす
 # (hook は自分の置き場の ../.. を repo とみなす。src/ja-writing は go.mod の無い空のフォルダにして、ビルドの無い状態を作る)
+# 本物を使う道具だけを名指しで link する。偽物に替える道具は link しない (link の先へ書くと本物を書き換える)
+fake_repo() { # $1=置き場 $2...=link する道具 (repo の root からのパス)
+  local d="$1" t
+  shift
+  mkdir -p "$d/_claude/hooks" "$d/bin/lib" "$d/src/ja-writing"
+  cp "$HOOK" "$d/_claude/hooks/"; cp -R "$ROOT_DIR/_claude/hooks/lib" "$d/_claude/hooks/lib"
+  for t in bin/runtimeout "$@"; do ln -s "$ROOT_DIR/$t" "$d/$t"; done
+}
 fake="$TMP_ROOT/fake"
-mkdir -p "$fake/_claude/hooks" "$fake/bin/lib" "$fake/src/ja-writing"
-cp "$HOOK" "$fake/_claude/hooks/"; cp -R "$ROOT_DIR/_claude/hooks/lib" "$fake/_claude/hooks/lib"
-ln -s "$ROOT_DIR/bin/ja-textlint" "$fake/bin/ja-textlint"
-ln -s "$ROOT_DIR/bin/runtimeout" "$fake/bin/runtimeout"
-ln -s "$ROOT_DIR/bin/lib/go_autobuild.zsh" "$fake/bin/lib/go_autobuild.zsh"
+fake_repo "$fake" bin/ja-textlint bin/lib/go_autobuild.zsh
 both="$TMP_ROOT/both.md"
 printf '# 試験\n\n新しい版では直っている。\n\n土台を作る。\n' > "$both"
 fake_run() { # $1=偽の repo $2=hook への入力の JSON → stdout (偽の repo の hook)
@@ -286,15 +316,20 @@ if [ ! -s "$JA_LINT_LOG" ]; then echo "✓ ビルドが無いだけのときは�
 # 時間切れ: 偽の repo の go_autobuild.zsh を、終わらない go_autobuild_exec にする (hook は 1 秒で止めて黙る)。
 # PATH の zsh を偽物にしない: bin/runtimeout 自身が zsh で動くので、hook の全体が止まる
 slow="$TMP_ROOT/slow"
-mkdir -p "$slow/_claude/hooks" "$slow/bin/lib" "$slow/src/ja-writing"
-cp "$HOOK" "$slow/_claude/hooks/"; cp -R "$ROOT_DIR/_claude/hooks/lib" "$slow/_claude/hooks/lib"
-ln -s "$ROOT_DIR/bin/ja-textlint" "$slow/bin/ja-textlint"
-ln -s "$ROOT_DIR/bin/runtimeout" "$slow/bin/runtimeout"
+fake_repo "$slow" bin/ja-textlint
 printf 'go_autobuild_exec() { sleep 60; } # sleep-ok: stub: hook の時間の上限に止めさせる、終わらない ja-writing の代わり\n' > "$slow/bin/lib/go_autobuild.zsh"
 out=$(fake_run "$slow" "$(write_input "$both")")
 expect_lines "ja-writing lint が時間切れでも textlint の知らせは出す" "$out" "3"
 if grep -qE '	warn	ja-writing	rc=124	[0-9]+s$' "$JA_LINT_LOG"; then echo "✓ 時間切れの理由・rc・所要を記録に残す"; ok=$((ok+1)); else echo "✗ 時間切れの記録が無い: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
 expect_jw "ja-writing lint が時間切れなら ja-writing の知らせを出さない" "$out" ""
+# 終わらない textlint: hook は 10 秒で止め、上限 (15 秒) の内に何も出さずに終わる
+stuck="$TMP_ROOT/stuck"
+fake_repo "$stuck" bin/lib/go_autobuild.zsh
+printf '#!/bin/sh\nsleep 60 # sleep-ok: stub: hook の時間の上限に止めさせる、終わらない ja-textlint の代わり\n' > "$stuck/bin/ja-textlint"
+chmod +x "$stuck/bin/ja-textlint"
+out=$(fake_run "$stuck" "$(write_input "$both")")
+expect_lines "textlint が終わらなくても、上限の内に何も出さずに終わる" "$out" ""
+if grep -qE '	warn	textlint	rc=124	[0-9]+s$' "$JA_LINT_LOG"; then echo "✓ textlint の時間切れの理由・rc・所要を記録に残す"; ok=$((ok+1)); else echo "✗ textlint の時間切れの記録が無い: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
 
 echo "ja-textlint-on-edit: ok=$ok fail=$fail"
 [ "$fail" -eq 0 ] || exit 1
