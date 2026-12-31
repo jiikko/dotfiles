@@ -7,8 +7,11 @@
   scripts/ci_test_shard.py refresh [<run の ID>…]      CI のログから所要の一覧 (tests/ci_test_seconds.tsv) を作り直す
                                                        (ID を省くと、master で最後に成功した Tests の 5 本。gh が要る)
 
-いつ作り直すか: rest・rest2・rest3 の job の所要が 2 分以上ずれてきたとき。job のログの [組 k/n] の行に、見込みと、一覧に無いテストの
-本数が出る。作り直さなくてもテストは抜けない (一覧に無いテストは中央の値で振る)。作り直したら一覧を commit する。
+いつ作り直すか: rest・rest2・rest3 の job の所要が、直近 5 本の run の中央で 2 分以上ずれてきたとき。所要は次の 1 行で並ぶ:
+  gh run list -w tests.yml -b master -s success -L 5 --json databaseId -q '.[].databaseId' | xargs -n1 gh run view | grep '(rest'
+1 本の run では決めない (runner の速さの差だけで、釣り合った 3 job でも 4 割ほどの run で 2 分以上ずれる)。一覧を作り直す前の run は数えない。
+job のログの [組 k/n] の行に、見込みと、一覧に無いテストの本数が出る。作り直さなくてもテストは抜けない (一覧に無いテストは
+中央の値で振る)。作り直したら一覧を commit する。
 組の数を変えるとき: tests.yml の matrix と一緒に、一覧の @ の行も 1〜n に揃える (足す組には、2 組目と同じ秒を書く)。refresh は組の数を
 変えない。新しい組の数で成功した run ができてから、その ID を渡して打つ (省くと、組の数が違う前の run も読んで落ちる)。
 

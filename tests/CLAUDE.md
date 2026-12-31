@@ -69,7 +69,8 @@ PATH 先頭に置く)、時間はモック内の `grep` 連打による **fork �
 この 2 つから自己テスト (`tests/selftest/`。rest の並列腕が回す) を除いた集合で、差分の正本は Makefile の `CI_HEAVY_TEST_DIRS` / `CI_HEAVY_PRUNE`。
 rest の並列腕は `TEST_SHARD=k/n` で 3 job (rest・rest2・rest3) に分けている (3 コアの runner では CPU で縛られ、1 job では上限 20 分に近かった。issue 1107・1252)。
 各 job のテストは、3 job の所要が揃うように、CI の所要の一覧 (`tests/ci_test_seconds.tsv`) から決まる。テストを足しても一覧を直す必要は無い (一覧に無いテストは中央の値で数える)。
-**3 job の所要が 2 分以上ずれてきたら、`scripts/ci_test_shard.py refresh` で一覧を作り直して commit する** (`--help` に使い方)。
+**3 job の所要が、直近 5 本の run の中央で 2 分以上ずれてきたら、`scripts/ci_test_shard.py refresh` で一覧を作り直して commit する** (所要の見方と使い方は `--help`)。
+1 本の run では決めない (runner の速さの差だけで、釣り合った 3 job でも 4 割ほどの run で 2 分以上ずれる)。一覧を作り直す前の run は数えない。
 組を足し引きするときは、`tests.yml` の matrix の 1/n〜n/n と、一覧の `@` の行を一緒に揃える (`make test-ci-test-shards` が、回らないテスト・2 回走るテスト・`@` の行の食い違いを落とす)
 
 `tests.yml` と `lint.yml` は **issues/ だけの push では起動しない** (`paths-ignore`)。その push では
