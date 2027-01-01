@@ -9,6 +9,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 1
 TOOL="$ROOT_DIR/scripts/ci_scope_miss.py"
 # shellcheck source=tests/lib/cleanup_on_exit.sh
 . "$ROOT_DIR/tests/lib/cleanup_on_exit.sh"
+# shellcheck source=tests/selftest/lib/inner_make.sh
+. "$ROOT_DIR/tests/selftest/lib/inner_make.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ci-scope-miss-test.XXXXXX")" || { echo "✗ 一時 dir を作れない"; exit 1; }
 tt_cleanup_on_exit "$WORK"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -255,18 +257,9 @@ tool --run 1
 line "bats は target" 漏れ候補 test-bats
 
 echo "本物の runner の出力を読む (Makefile の文言を変えて読めなくなったら、ここで分かる)"
-runner_repo() { # runner_repo <dir> <テストの dir>... : 本物の Makefile と道具を指す、使い捨ての repo を作る
-  local d="$1" x; shift
-  for x in "$@"; do mkdir -p "$d/$x"; done
-  for x in Makefile make scripts bin devtool; do [ ! -e "$ROOT_DIR/$x" ] || ln -s "$ROOT_DIR/$x" "$d/$x"; done
-}
-runner_make() { # runner_make <dir> <make の引数>... : わざと落とすテストを、外の make の記録に載せずに回す
-  local d="$1"; shift
-  (cd "$d" && env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS TEST_FAIL_LEDGER='' TEST_FAILS_SUMMARY='' TEST_SKIPS_SUMMARY='' make "$@")
-}
 put() { printf '#!/bin/sh\n%s\n' "$2" > "$1"; chmod +x "$1"; }
 R="$WORK/runner"
-runner_repo "$R" tests/bin tests/issues
+tt_runner_repo "$R" tests/bin tests/issues || exit 1
 put "$R/tests/bin/test_a.sh" 'exit 1'
 # shellcheck disable=SC2016 # テストの中の変数
 put "$R/tests/bin/test_b.sh" 'kill -9 "$PPID"'
@@ -274,7 +267,7 @@ put "$R/tests/bin/test_c.sh" 'exit 0'
 put "$R/tests/issues/test_i.sh" 'exit 1'
 real_log() { # real_log <id> <runner の repo> <make の引数>... : 本物の Makefile の腕を回し、出力を CI のログの形にする
   local id="$1" d="$2" l; shift 2
-  runner_make "$d" "$@" NPROC=1 > "$WORK/real" 2>&1
+  tt_runner_make "$d" "$@" NPROC=1 > "$WORK/real" 2>&1
   while IFS= read -r l; do log "$id" rest "$l"; done < "$WORK/real"
 }
 fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 "$R" test-discovered-rest SERIAL_TEST_DIRS=tests/issues; tool --run 1
@@ -289,7 +282,7 @@ line "名前を出さずに止まった腕" 不明 test-discovered-serial
 # 読み方の端の形 (行末に字が続く行・4 桁以上の秒・.sh でない名前・同じテストの 2 度目の結果) は固定していない。
 # runner が出さない形で、読み方をその 4 つの形で変えても、本物のログ 56 本から読んだ結果は変わらなかった (2027-01-01)。runner がその形を出すようになったら固定する
 R3="$WORK/runner-results"
-runner_repo "$R3" tests/bin tests/issues
+tt_runner_repo "$R3" tests/bin tests/issues || exit 1
 put "$R3/tests/bin/test_a.sh" 'exit 1'
 put "$R3/tests/bin/test_b.sh" 'exit 0'
 put "$R3/tests/issues/test_i.sh" 'exit 77'

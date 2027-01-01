@@ -7,6 +7,8 @@ set -uo pipefail
 unset CDPATH
 
 ROOT_DIR=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=tests/selftest/lib/inner_make.sh
+. "$ROOT_DIR/tests/selftest/lib/inner_make.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/test-shard.XXXXXX") || { echo "✗ mktemp -d 失敗"; exit 1; }
 trap 'rm -rf "$work"' EXIT
 work=$(cd "$work" && pwd -P) || exit 1
@@ -17,8 +19,7 @@ bad() { printf '✗ %s\n' "$1"; fails=$((fails + 1)); }
 
 # 外側の runner の集計先・記録先を外し、偽の suite の結果が本物に混ざらないようにする
 run_make() {
-  env -u CI -u MAKEFLAGS -u MAKELEVEL -u MFLAGS TEST_FAIL_LEDGER= TEST_FAILS_SUMMARY= TEST_SKIPS_SUMMARY= \
-    HOME="$work/home" XDG_CACHE_HOME="$work/xdg" make -C "$ROOT_DIR" --no-print-directory "$@"
+  tt_inner_make_env env -u CI HOME="$work/home" XDG_CACHE_HOME="$work/xdg" make -C "$ROOT_DIR" --no-print-directory "$@"
 }
 
 # 走ったテストが自分の名前を ran に書く偽の suite と、その所要の一覧 (2 組。test_e だけは載せない)

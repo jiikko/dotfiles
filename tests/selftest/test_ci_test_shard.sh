@@ -9,6 +9,8 @@ unset CDPATH
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" || exit 1
 # shellcheck source=tests/lib/cleanup_on_exit.sh
 . "$ROOT_DIR/tests/lib/cleanup_on_exit.sh"
+# shellcheck source=tests/selftest/lib/inner_make.sh
+. "$ROOT_DIR/tests/selftest/lib/inner_make.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ci-test-shard.XXXXXX")" || { echo "✗ 一時 dir を作れない"; exit 1; }
 tt_cleanup_on_exit "$WORK"
 fails=0
@@ -174,14 +176,12 @@ if [ "$rc" -eq 1 ] && grep -qF '成功した Tests の run が 1 本も無い' "
 
 echo "[refresh: 本物の runner の出力を読む (Makefile の文言を変えて読めなくなったら、ここで分かる)]"
 R="$WORK/runner"
-mkdir -p "$R/tests/bin"
-for x in Makefile make scripts bin devtool; do ln -s "$ROOT_DIR/$x" "$R/$x"; done
+tt_runner_repo "$R" tests/bin || exit 1
 printf '#!/bin/sh\nexit 0\n' > "$R/tests/bin/test_a.sh"
 printf '#!/bin/sh\nprintf "bats が無い"; exit 77\n' > "$R/tests/bin/test_b.sh"
 chmod +x "$R"/tests/bin/test_*.sh
 fixture; before 1
-(cd "$R" && env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL TEST_FAIL_LEDGER='' TEST_FAILS_SUMMARY='' TEST_SKIPS_SUMMARY='' \
-  make test-discovered-heavy CI_HEAVY_TEST_DIRS=tests/bin NPROC=3 TEST_SHARD=1/1 TEST_SHARD_SECONDS="$WORK/before.tsv") > "$WORK/real" 2>&1
+tt_runner_make "$R" test-discovered-heavy CI_HEAVY_TEST_DIRS=tests/bin NPROC=3 TEST_SHARD=1/1 TEST_SHARD_SECONDS="$WORK/before.tsv" > "$WORK/real" 2>&1
 raw_log 1 < "$WORK/real"
 jobs 71 1:50:success
 "$TOOL" refresh 71 > "$WORK/out" 2> "$WORK/err"; rc=$?
