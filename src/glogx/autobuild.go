@@ -403,7 +403,12 @@ func autobuildCheckSpawned(pid int) bool {
 	switch {
 	case err != nil:
 		// 判定が shim の exec より先に終わると、shim の zsh がその終わりを先に受け取り、ここは ECHILD になる。起こしたかは分からないまま
-		// になるが、出なくなるのは「ビルド中」と決着の知らせだけで、失敗していれば次の起動の autobuildStaleBinary が知らせる
+		// になるが、出なくなるのは「ビルド中」と決着の知らせだけで、失敗していれば次の起動の autobuildStaleBinary が知らせる。
+		//
+		// lock が在れば (autobuildLocked)「起こした」と読む、という補い方はしない。在る lock は、この起動の判定が起こしたビルドのものとは
+		// 限らない。別の起動のビルドが後始末をしている間の lock なら、この起動が起こしていないビルドを「ビルド中」と出す。持ち主が死んだ
+		// lock なら、autobuildWatchTimeout が切れるまで「ビルド中」のままになり、その間は autobuildAfterPull が pull の後の作り直しを起こさない。
+		// 見直すのは、この warn が oplog に実際に出るようになったとき (開発機で、本番と同じ起こし方を 16 本並べて 3,200 回起こし、0 回)。
 		oplog.Warn("再ビルドの判定の受け取り", err.Error(), strconv.Itoa(pid))
 		return false
 	case !ws.Exited():

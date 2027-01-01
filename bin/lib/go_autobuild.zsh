@@ -42,6 +42,9 @@
 #   exec は pid を保つので、判定の子は exec したツールの子になる。ツールはその pid を GO_AUTOBUILD_CHECK_PID で受け取り、
 #   wait して答えを読む (0 = 裏のビルドを起こした / それ以外 = 起こしていない。go_autobuild_spawn_if_stale の戻り値)。
 #   🚨 wait しないツールには付けない: ツールが終わるまでゾンビが 1 つ残る。
+#   🚨 答えは届かないことがある: 判定が exec より先に終わると、その終わりはこの zsh が受け取り、ツールの wait は ECHILD になる
+#   (ツールとのあいだに shell のスクリプトを挟むと、その shell も受け取る)。届かなかった答えを、ツールは「起こしていない」と同じに扱う
+#   (glogx の autobuildCheckSpawned。lock の有無で補わない理由もそこにある)。
 # どちらも付けなければ同期ビルド (従来どおり stderr に進捗を出す)。
 #
 # GO_AUTOBUILD_SYNC=1 で --async / --async-check を打ち消して同期ビルドにする (「今すぐ新バージョンが欲しい」用)。
