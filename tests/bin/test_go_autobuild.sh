@@ -16,9 +16,10 @@
 # 新しくなり「毎回 stale」になってテストが意味を失うため、常に過去側で差を作る。
 set -euo pipefail
 unset CDPATH
-# lock を「何分前」に置く項目は、指定しないときの timeout (1800 秒) を前提にする。外から 600 秒以下の値が来ると、正しい shim が
-# 10 分前に置いた生きている持ち主の lock を奪う (timeout を変える項目は、その起動にだけ値を渡す)
-unset GO_AUTOBUILD_LOCK_TIMEOUT
+# shim が環境から読む値 (GO_AUTOBUILD_…) が外から残っていると、正しい shim が落ちる (値を変える項目は、その起動にだけ渡す)。
+# LOCK_TIMEOUT が 600 秒以下なら、10 分前に置いた生きている持ち主の lock を奪う。SYNC=1 なら、待たないはずの起動がビルドを待つ。
+# FAILED_TTL=0 なら、失敗の記録が在っても作り直す。名前を並べて外さない (shim の読む変数が増えたときに、ここが漏れる)
+unset "${!GO_AUTOBUILD_@}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LIB="$ROOT_DIR/bin/lib/go_autobuild.zsh"
