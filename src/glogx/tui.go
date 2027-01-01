@@ -12,8 +12,6 @@ import (
 	"github.com/jiikko/dotfiles/src/tuikit/tickchain"
 	"github.com/jiikko/dotfiles/src/tuikit/toast"
 
-	"subproc"
-
 	"glogx/internal/commitview"
 	"glogx/internal/extcmd"
 	"glogx/internal/filerview"
@@ -536,19 +534,19 @@ func (m *browseModel) onWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 
 // RunBrowse は TUI を実行し、最終状態のモデルを返す。Alt Screen を使うため、
 // 終了時に表示は消える (git log の pager と同じ。ユーザー要望 2026-07-17)。
-func RunBrowse(m *browseModel) (*browseModel, error) {
+// askTerm は tmux への問い合わせの口。termcolor と termcaps が同じこと (client_termfeatures) を聞くので、1 回の答えを使い回す
+// もの (termcaps.Memo) を渡す。runLog は起動を延ばさないよう、呼ぶ前から聞き始めている。
+func RunBrowse(m *browseModel, askTerm termcaps.Runner) (*browseModel, error) {
 	// Alt Screen は View が宣言する (v2 では program オプションではない)。
 	var opts []tea.ProgramOption
 	// tmux の中でも、外側の端末が対応していれば 24bit の色をそのまま書く (treefiler の F と mac-lan-manager の L の板が 24bit の色を描く。
 	// 判定しないと 256 色に落ちて面の色が紺になる。理由は tuikit/termcolor の doc)。glogx 自身の色は 256 色・基本色なので変わらない
-	// termcolor と termcaps が同じ問い合わせ (tmux の client_termfeatures) をするので、1 回の答えを使い回す (termcaps.Memo)
-	run := termcaps.Memo(subproc.Output)
-	if termcolor.TrueColorThroughTmux(os.Getenv("TMUX"), run) {
+	if termcolor.TrueColorThroughTmux(os.Getenv("TMUX"), askTerm) {
 		opts = append(opts, tea.WithColorProfile(colorprofile.TrueColor))
 	}
 	// 外側の端末が同期出力を反映しないなら、同期出力を使わず、F の木の縦の動きを流さずに寄せ切る (tuikit/termcaps の doc)。
 	// tmux の中で使うと tmux が外側へ書く量が約 5 倍になる (理由は tuikit/termsync)
-	m.filerV.Unsynced = !termcaps.SyncedOutput(os.Getenv, run)
+	m.filerV.Unsynced = !termcaps.SyncedOutput(os.Getenv, askTerm)
 	opts = append(opts, termsync.ProgramOptions(m.filerV.Unsynced)...)
 	p := tea.NewProgram(m, opts...)
 	final, err := p.Run()

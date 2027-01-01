@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
@@ -12,6 +13,19 @@ import (
 
 	"github.com/jiikko/dotfiles/src/tuikit/sgr"
 )
+
+// 配色の写しは chroma の同梱の gruvbox とずれない (chroma を上げて配色が変わったら、ここで気づく)。
+func TestStyleMatchesBundledGruvbox(t *testing.T) {
+	bundled := styles.Get("gruvbox")
+	if bundled.Name != "gruvbox" {
+		t.Fatalf("前提: chroma に gruvbox が無い (%s)", bundled.Name)
+	}
+	for tt := range chroma.StandardTypes {
+		if got, want := hlStyle.Get(tt), bundled.Get(tt); got != want {
+			t.Errorf("%s = %v, 同梱は %v", tt, got, want)
+		}
+	}
+}
 
 func TestDiffStructure(t *testing.T) {
 	in := []string{

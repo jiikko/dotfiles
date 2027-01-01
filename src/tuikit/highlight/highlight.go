@@ -20,17 +20,52 @@ import (
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
 
 	"github.com/jiikko/dotfiles/src/tuikit/sgr"
 )
 
 // 256色主環境 (docs/theme-colors.md) なので formatter は terminal256、スタイルは
 // テーマの基調と同じ gruvbox。truecolor 端末でも 256 色出力は問題なく表示される。
-var (
-	hlFormatter = formatters.Get("terminal256")
-	hlStyle     = styles.Get("gruvbox")
-)
+var hlFormatter = formatters.Get("terminal256")
+
+// hlStyle は chroma の同梱の gruvbox と同じ配色。
+//
+// 🚨 styles.Get("gruvbox") にしない。styles は import するだけで同梱の配色 74 個の XML を全部読む (Apple M3 Max で約 3ms)。
+// tuikit を使う道具は、色付けをしない起動でも毎回それを待つ。
+var hlStyle = chroma.MustNewStyle("gruvbox", chroma.StyleEntries{
+	chroma.Background:          "noinherit #ebdbb2 bg:#282828",
+	chroma.Keyword:             "noinherit #fe8019",
+	chroma.KeywordType:         "noinherit #fabd2f",
+	chroma.Name:                "#ebdbb2",
+	chroma.NameAttribute:       "bold #b8bb26",
+	chroma.NameBuiltin:         "#fabd2f",
+	chroma.NameConstant:        "noinherit #d3869b",
+	chroma.NameEntity:          "noinherit #fabd2f",
+	chroma.NameException:       "noinherit #fb4934",
+	chroma.NameFunction:        "#fabd2f",
+	chroma.NameLabel:           "noinherit #fb4934",
+	chroma.NameTag:             "noinherit #fb4934",
+	chroma.NameNamespace:       "noinherit #b8bb26",
+	chroma.NameVariable:        "noinherit #ebdbb2",
+	chroma.LiteralString:       "noinherit #b8bb26",
+	chroma.LiteralStringSymbol: "#83a598",
+	chroma.LiteralNumber:       "noinherit #d3869b",
+	chroma.LiteralNumberFloat:  "noinherit #d3869b",
+	chroma.Operator:            "#fe8019",
+	chroma.Comment:             "italic #928374",
+	chroma.CommentPreproc:      "noinherit #8ec07c",
+	chroma.Generic:             "#ebdbb2",
+	chroma.GenericDeleted:      "noinherit #282828 bg:#fb4934",
+	chroma.GenericEmph:         "underline #83a598",
+	chroma.GenericError:        "bold bg:#fb4934",
+	chroma.GenericHeading:      "bold #b8bb26",
+	chroma.GenericInserted:     "noinherit #282828 bg:#b8bb26",
+	chroma.GenericOutput:       "noinherit #504945",
+	chroma.GenericPrompt:       "#ebdbb2",
+	chroma.GenericStrong:       "#ebdbb2",
+	chroma.GenericSubheading:   "bold #b8bb26",
+	chroma.GenericTraceback:    "bold bg:#fb4934",
+})
 
 // Diff は git show / git diff (--color=never) の出力へ diff 構造色 + シンタックス
 // ハイライトを付ける。失敗した行は素のまま返す (ハイライトは常に best-effort)。行数は変えない。

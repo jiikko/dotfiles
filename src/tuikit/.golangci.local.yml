@@ -47,6 +47,14 @@ linters:
               desc: 部品はフレームワーク非依存 (tick は使う側が回す。README の「使う側の約束」)
             - pkg: github.com/charmbracelet/bubbletea
               desc: 部品はフレームワーク非依存 (tick は使う側が回す。README の「使う側の約束」)
+        # import するだけで、使わない起動でも毎回走る重い init を持つ package (tuikit を使う道具は起動の速さが使い心地になる)
+        no-heavy-init:
+          files:
+            - "**/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: github.com/alecthomas/chroma/v2/styles
+              desc: import するだけで同梱の配色を全部読む (約 3ms)。配色は highlight の hlStyle に書く
         # 部品は「状態 → 文字列」の純粋な層。I/O・プロセス起動・非同期を持ち込むと、毎フレーム呼ばれる
         # 合成の性能とテスト容易性が壊れる (glogx の render.go に掛けていた render-pure と同じ)。
         # widthenv は環境変数を読む・editor は外部のエディタを起こす・termcaps と termcolor は端末 (tmux) に機能を聞く・foreground は端末を子へ渡すのが仕事なので対象外。

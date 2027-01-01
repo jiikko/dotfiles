@@ -25,9 +25,11 @@ import (
 	"glogx/internal/gitexec"
 
 	"github.com/jiikko/dotfiles/src/tuikit/highlight"
+	"github.com/jiikko/dotfiles/src/tuikit/termcaps"
 	"github.com/jiikko/dotfiles/src/tuikit/widthenv"
 
 	"oplog"
+	"subproc"
 )
 
 func main() {
@@ -88,22 +90,26 @@ func writeGitError(w io.Writer, err error) int {
 	return 1
 }
 
+// async は f を裏で走らせ、結果を受け取る channel を返す (受け取らなくても goroutine は残らない)。
+func async[T any](f func() T) <-chan T {
+	ch := make(chan T, 1)
+	go func() { ch <- f() }()
+	return ch
+}
+
 func runLog(opts *Options, colored, isTTY bool) int {
-	// 起動の律速は git fork の直列連鎖 (実測 1 fork ≈ 6ms、直列だと最大 9 本 ≈ 55ms)。
-	// 互いに独立な「repo 解決 + キャッシュ」「decoration 色解決」を git log と並列に
-	// 走らせ、最長チェーン (fork 2 本 ≈ 12ms) まで縮める。goroutine は read-only の
-	// git 実行のみで、エラーで先に return してもプロセス終了で無害に片付く
-	planCh := make(chan repoPlan, 1)
-	go func() { planCh <- gatherRepoPlan(opts) }()
-	// IME の現在ソースもここで先に取得し、切替は TUI 開始直前の finish() で行う。取得・切替・
-	// 終了時の復元はすべて TIS 直接呼び出しで、外部プロセスは起動しない (ime.go)。
-	// 対話ブラウズにならない経路 (非 TTY / --no-pager) では IME を触らないので開始もしない。
-	// 🚨 「1 画面に収まるので静的出力」のショートカット (下の interactive 再判定) に落ちる場合は
-	// 問い合わせが空振りするが、read-only で副作用は無い。
-	var ime *imeSwitch
-	if isTTY && !opts.NoPager {
-		ime = beginIMESwitch()
+	// 起動の律速は外部への問い合わせの直列連鎖 (git は 1 fork ≈ 6ms、直列だと最大 9 本 ≈ 55ms。tmux が 1 本、入力ソースは
+	// 初回に 23〜51ms)。互いに独立なので、どれかを待つ前に全部始めて、いちばん長い 1 本まで縮める。goroutine は read-only の
+	// 問い合わせのみで、エラーで先に return してもプロセス終了で無害に片付く
+	planCh := async(func() repoPlan { return gatherRepoPlan(opts) })
+	type loadedLog struct {
+		commits []gitdata.Commit
+		err     error
 	}
+	logCh := async(func() loadedLog {
+		commits, err := gitdata.LoadCommits(opts.LogQuery(), colored)
+		return loadedLog{commits, err}
+	})
 	// decoration の配色 (color.decorate.* + git 既定色) は自前描画のときだけ要る:
 	// renderDecoration を呼ぶのは mediumLines (verbatim 失敗時の fallback) と renderOnelineRow
 	// (--oneline) だけで、既定の verbatim medium 表示は git --color=always の焼き込み色を使い
@@ -111,30 +117,40 @@ func runLog(opts *Options, colored, isTTY bool) int {
 	// 描画になる --oneline のときだけ並列先出しし、medium は verbatim 不成立が判明してから
 	// (rare な fallback) 同期取得する。verbatim 成功時は decor=nil のまま (decorColors の
 	// nil→Default ガードが受ける)。
-	var decorCh chan gitdata.DecorColors
+	var decorCh <-chan gitdata.DecorColors
 	if colored && opts.Oneline {
-		decorCh = make(chan gitdata.DecorColors, 1)
-		go func() { decorCh <- gitdata.LoadDecorColors() }()
+		decorCh = async(gitdata.LoadDecorColors)
 	}
 
-	// 表示用の verbatim git log (medium 形式のみ)。データ解析用の LoadCommits と独立なので
-	// 並列に走らせる (直列だと fork 1 本ぶん起動が延びる)
-	var displayCh chan []string
+	// 表示用の verbatim git log (medium 形式のみ)
+	var displayCh <-chan []string
 	if !opts.Oneline {
-		displayCh = make(chan []string, 1)
-		go func() {
+		displayCh = async(func() []string {
 			raw, err := gitdata.LoadLogDisplay(opts.LogQuery(), colored)
 			if err != nil {
-				raw = nil // 失敗は自前レンダリングへ fallback (エラーにしない)
+				return nil // 失敗は自前レンダリングへ fallback (エラーにしない)
 			}
-			displayCh <- raw
-		}()
+			return raw
+		})
 	}
 
-	commits, err := gitdata.LoadCommits(opts.LogQuery(), colored)
-	if err != nil {
-		return exitGitError(err)
+	// 対話ブラウズにならない経路 (非 TTY / --no-pager) では、端末と入力ソースには聞かない。
+	// 🚨 「1 画面に収まるので静的出力」のショートカット (下の interactive 再判定) に落ちる場合は
+	// 問い合わせが空振りするが、read-only で副作用は無い。
+	askTerm := termcaps.Memo(subproc.Output)
+	var ime *imeSwitch
+	if isTTY && !opts.NoPager {
+		go termcaps.TmuxClientFeatures(os.Getenv("TMUX"), askTerm) // 答えは askTerm が覚え、RunBrowse が使う
+		// 入力ソースの取得・切替・終了時の復元はすべて TIS 直接呼び出しで、外部プロセスは起動しない (ime.go)。ここで取得だけ
+		// 済ませ、切替は TUI 開始直前の finish() で行う。🚨 この goroutine で待つので、ほかの問い合わせを全部始めた後に置く
+		ime = beginIMESwitch()
 	}
+
+	loaded := <-logCh
+	if loaded.err != nil {
+		return exitGitError(loaded.err)
+	}
+	commits := loaded.commits
 	if len(commits) == 0 {
 		if displayCh != nil {
 			<-displayCh // goroutine を看取ってから返す
@@ -212,7 +228,7 @@ func runLog(opts *Options, colored, isTTY bool) int {
 		// lastWarning にも残し、消えた後も w でコピーできるようにする。
 		browse.showWarning(imeWarn)
 	}
-	model, err := RunBrowse(browse)
+	model, err := RunBrowse(browse, askTerm)
 	if err != nil {
 		// TUI 基盤の失敗は静的経路で救済する。無言だと View の panic 等が
 		// 「なぜかブラウズが開かない」にしか見えず診断不能なので理由を出す
@@ -271,8 +287,7 @@ func restartSelf() error {
 
 func runCached(opts *Options, colored bool) int {
 	// runLog と同じく、独立な repo 解決 + キャッシュ読みを HEAD/diff の取得と並列に走らせる
-	planCh := make(chan repoPlan, 1)
-	go func() { planCh <- gatherRepoPlan(opts) }()
+	planCh := async(func() repoPlan { return gatherRepoPlan(opts) })
 	head, err := gitdata.LoadHeadCommit()
 	if err != nil {
 		return exitGitError(err)
