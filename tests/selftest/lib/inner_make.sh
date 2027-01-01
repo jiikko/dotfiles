@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# tests/selftest/lib/inner_make.sh — 自己テストが、本物の Makefile を内側の make として起こすときの手順 (bash 用)。
+# tests/selftest/lib/inner_make.sh — 自己テストが、本物の Makefile を中の make として起こすときの手順 (bash 用)。
 # 呼ぶ前に ROOT_DIR (repo の root) を用意しておく。
 #
 #   . "$ROOT_DIR/tests/selftest/lib/inner_make.sh"

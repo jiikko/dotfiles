@@ -115,7 +115,7 @@ rest の並列腕は `TEST_SHARD=k/n` で 3 job (rest・rest2・rest3) に分け
   (runner をわざと落とすテストの中の make が、本物の記録に偽の失敗を足さないため。`bin/mutate-verify` の検証コマンドと
   `make test-assert-reaches-exit` の probe にも空で渡す)。runner を外から叩くテストを書くなら、記録を見たいときだけ
   一時ファイルを `TEST_FAIL_LEDGER` に渡し、そうでなければ冒頭で `export TEST_FAIL_LEDGER=` する (`tests/selftest/test_test_fail_ledger.sh`)
-  - 自己テストが内側で make を起こすなら、`env -u MAKEFLAGS … TEST_FAIL_LEDGER= …` を手で並べず、`tests/selftest/lib/inner_make.sh` を通す。
+  - 自己テストが中で make を起こすなら、`env -u MAKEFLAGS … TEST_FAIL_LEDGER= …` を手で並べず、`tests/selftest/lib/inner_make.sh` を通す。
     `tt_inner_make_env <コマンド>…` は、外の make のフラグと、runner の集計先・記録先をまとめて落として起こす。
     偽の suite を本物の Makefile に回させるなら、`tt_runner_repo <dir> <テストの dir>…` で使い捨ての repo を作り、`tt_runner_make <dir> <make の引数>…` で起こす
 
