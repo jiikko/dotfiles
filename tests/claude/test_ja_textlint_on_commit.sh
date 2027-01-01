@@ -187,6 +187,7 @@ r=$(new_repo); printf '黙って捨てる\n' | commit_all "$r"
 stub 'exit 124'
 run "$r" "git commit -m x" PostToolUse retry
 if grep -q 'textlint	rc=124' "$JA_LINT_LOG"; then pass "時間切れを記録に残す"; else ng "時間切れが記録に無い: $(cat "$JA_LINT_LOG")"; fi
+has "textlint が時間切れでも、ja-writing lint の指摘は知らせる" "1 ja-writing metaphor_verb"
 stub "exec '$ROOT_DIR/bin/ja-textlint' \"\$@\""
 run "$r" "git commit --amend -m x" PostToolUse retry
 has "時間切れの後、同じ session でもう一度検査して知らせる" "「黙って」"

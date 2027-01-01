@@ -18,8 +18,8 @@
 #   語の一覧: 起こすフォルダの repo が自分の .yomiyasu-words/ を持てばそれを使い、無ければ dotfiles の一覧 (_claude/skills/ja-writing/words/) を渡す
 #   (bin/ja-textlint と同じ決まり。ja-writing lint をそのフォルダで起こし、一覧を使ったかは --json の context.words で見る)。
 JA_LINT_JW_RULES='["bold_not_rendered", "translated_term", "calque", "metaphor_verb", "slop_vocabulary"]'
-# 大きいファイルは見ない。1 万行 (どの行にも指摘が 1 件) でも textlint と ja-writing lint を合わせて 0.6 秒なので、見たいファイルが当たるなら上げてよい。
-# 上げる前に、範囲を出す jq (ja-textlint-on-edit.sh。new_string の出現の数 × 行の数で伸び、3 秒で止める) の所要を測る
+# 大きいファイルは見ない (hook の上限の 15 秒に収めるため)。上げるなら、上限いっぱいの大きさで、指摘の多い文書の Write と、
+# new_string が何度も出る Edit の、hook 全体の所要を測る
 JA_LINT_MAX_BYTES=160000
 JA_LINT_MAX_LINES=3000
 
@@ -102,13 +102,14 @@ ja_lint_notices() {
     ja_lint_jw "$dir" "$file" "$work/jw.json" --words "$JA_LINT_REPO/_claude/skills/ja-writing/words" || jrc=$?
   fi
   if [ "$jrc" -eq 0 ]; then
-    # textlint が知らせた行には ja-writing の知らせを重ねない (版・比喩・太字は両方が拾い、同じ行に 2 度知らせる)
-    tl_lines=$(printf '%s\n' "$tl" | sed -n 's/^\([0-9][0-9]*\):.*/\1/p' | jq -Rsc 'split("\n") | map(select(. != "") | tonumber)' 2>/dev/null) || tl_lines='[]'
-    jwn=$(jq -r --slurpfile rs "$ranges" --argjson keep "$JA_LINT_JW_RULES" --argjson tll "${tl_lines:-[]}" '
+    # textlint が知らせた行には ja-writing の知らせを重ねない (版・比喩・太字は両方が拾い、同じ行に 2 度知らせる)。
+    # 行の番号を鍵にした object で引く。配列を指摘ごとに探すと、両方の指摘が万の単位になる文書で、hook ごと上限で止められて何も出ない
+    tl_lines=$(printf '%s\n' "$tl" | sed -n 's/^\([0-9][0-9]*\):.*/\1/p' | jq -Rsc 'reduce (split("\n")[] | select(. != "")) as $l ({}; .[$l] = true)' 2>/dev/null) || tl_lines='{}'
+    jwn=$(jq -r --slurpfile rs "$ranges" --argjson keep "$JA_LINT_JW_RULES" --argjson tll "$tl_lines" '
       $rs[0] as $r
       | [.findings[] | select(.rule as $x | $keep | index($x))] | sort_by(.line) | .[]
       | select($r.all or ($r.lines[.line | tostring] // false))
-      | select(.line as $l | $tll | index($l) | not)
+      | select($tll[.line | tostring] | not)
       | "\(.line) ja-writing \(.rule): \(.message | split("。")[0])。"' "$work/jw.json" 2>/dev/null) || { ja_lint_warn ja-writing-jq "$?" "$t0"; jwn=""; done_rc=1; }
   elif [ "$jrc" -ne 2 ]; then
     done_rc=1
