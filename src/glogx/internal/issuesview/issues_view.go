@@ -4,12 +4,16 @@ package issuesview
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jiikko/dotfiles/src/termsafe"
@@ -256,8 +260,8 @@ func (v *IssuesView) Loading() bool { return v.scanning }
 // 「初回だけ」にしていた頃は N (次に採番すべき番号) が初回スキャン時点の最大番号 + 1 を返し
 // 続けていた。番号は viewer の外でも増える (別セッション・エディタ・他ブランチからの merge) ので、
 // 番号の鮮度がユーザーの「r を押したかどうか」の記憶に依存し、番号の再利用を招く (他 repo で
-// 実際に 37 件発生している事故)。スキャンは非同期かつ実測 2.5〜13.6ms なので、開くたびに
-// 取り直しても体感は変わらない: 取得中も前回の結果を出したまま差し替わる (emptyMessage)。
+// 実際に 37 件発生している事故)。スキャンは非同期で、取得中も前回の結果を出したまま差し替わる
+// (emptyMessage) ので、開くたびに取り直しても操作は待たされない。
 func (v *IssuesView) Toggle(cwd string) tea.Cmd {
 	if v.slide.Closing() {
 		v.FinishClose() // 閉じる演出の途中の i は「閉じ切ってから開き直す」(watcher を二重に張らない)
@@ -487,13 +491,13 @@ func (v *IssuesView) StopGlides() {
 	v.curGlide.Stop()
 }
 
-// scanCmd は探索・メタデータ読み込みを 1 つのゴルーチンでまとめて行う。
+// scanCmd は探索・メタデータ読み込みを 1 つの Cmd でまとめて行う。
 //
 // なぜ 1 発でメタデータまで読むか: Issue はポインタで保持するので、後追いのゴルーチンから
 // 埋めると View 側の読み取りと競合する。探索 (readdir) と本文読み (H1 / front matter /
-// チェックボックス) を同じゴルーチンで終わらせて完成品を渡せば競合が構造的に起きない。
-// コストは実測 2.5〜13.6ms (229 ファイルの repo) で、glogx の起動パスではなく i を
-// 押したときだけ通る (仕様書「本文を起動時に全件読まない」の担保)。
+// チェックボックス) を終えた完成品だけを渡せば競合が構造的に起きない (並べて読む readMetas も、全員が終わってから戻る)。
+// 所要は issue の件数で伸びるが、glogx の起動パスではなく i を押したときだけ通る
+// (仕様書「本文を起動時に全件読まない」の担保)。
 func (v *IssuesView) scanCmd(cwd string) tea.Cmd {
 	if v.scanning {
 		return nil // single-flight: i / r の連打で同じ探索のゴルーチンを積まない
@@ -550,8 +554,7 @@ func scanIssues(cwd string) IssuesScanMsg {
 // 警告にしない (見張りの次の観測で取り直す、ふつうの競合)。
 func loadAllMeta(found []*issues.Issue) []string {
 	var failed []string
-	for _, iss := range found {
-		err := iss.LoadMeta()
+	for i, err := range readMetas(found) {
 		if err == nil || errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -559,7 +562,7 @@ func loadAllMeta(found []*issues.Issue) []string {
 		if errors.As(err, &pe) {
 			err = pe.Err // パスは Rel で出す (絶対パスを重ねると幅で原因が切れる)
 		}
-		failed = append(failed, termsafe.PlainLine(iss.Rel+": "+app.FirstLine(err.Error())))
+		failed = append(failed, termsafe.PlainLine(found[i].Rel+": "+app.FirstLine(err.Error())))
 	}
 	scanIssuesStage("read")
 	switch len(failed) {
@@ -569,6 +572,41 @@ func loadAllMeta(found []*issues.Issue) []string {
 		return []string{"見出しを読めない issue があります (ファイル名で出しています): " + failed[0]}
 	default:
 		return []string{"見出しを読めない issue が " + strconv.Itoa(len(failed)) + " 件あります (ファイル名で出しています): " + failed[0]}
+	}
+}
+
+// readMetasWorkers は見出しを同時に読む本数。ファイルを開いて待つ時間が大半なので、並べると縮む。4 より増やしても
+// 所要は変わらず CPU 時間だけが増えた (1,237 件・14 コアで、1 本 22〜39ms、4 本 8〜10ms、8 本 8〜9ms。CPU 時間は 4 本の 2 倍)。
+const readMetasWorkers = 4
+
+// readMetas は全件の見出しを読み、found と同じ並びで結果を返す (警告の順を、読み終えた順でなく一覧の順に決めるため)。
+// 戻るまでに全部の読み手が終わるので、受け取った側は Issue を誰とも競合せずに読める。
+//
+// 🚨 読み手の panic は、呼び出し元の goroutine で起こし直す。bubbletea が端末を元に戻してから終わるのは Cmd の goroutine の panic だけで、
+// そこから起こした goroutine の panic は、端末を raw mode と Alt Screen のまま残してプロセスを落とす。
+func readMetas(found []*issues.Issue) []error {
+	errs := make([]error, len(found))
+	panics := make(chan string, readMetasWorkers)
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(readMetasWorkers, len(found)) {
+		wg.Go(func() {
+			defer func() {
+				if r := recover(); r != nil {
+					panics <- fmt.Sprintf("%v\n\n%s", r, debug.Stack())
+				}
+			}()
+			for i := next.Add(1) - 1; i < int64(len(found)); i = next.Add(1) - 1 {
+				errs[i] = found[i].LoadMeta()
+			}
+		})
+	}
+	wg.Wait()
+	select {
+	case p := <-panics:
+		panic(p)
+	default:
+		return errs
 	}
 }
 
@@ -588,7 +626,7 @@ var scanIssuesStage = func(string) {}
 // パス。番号も basename も一意でない)。引き直さないと、再スキャンのたびに (a) カーソルが別の
 // issue へ滑り、(b) タブが別カテゴリを指し (tabs は件数降順なので件数が変わると並びが変わる)、
 // (c) 本文モードが v.all から外れた古いポインタを掴んで状態・進捗が編集前のまま固まる。
-// 戻り値は「この結果を受けて追加で走らせる Cmd」(予約されていた取り直し。無ければ nil)。
+// 戻り値は「この結果を受けて追加で走らせる Cmd」(見張りの最初の登録と、予約されていた取り直し。どちらも無ければ nil)。
 // restore / reloadAfterEdit と同じく Cmd を返す作法に揃えている。
 func (v *IssuesView) Receive(msg IssuesScanMsg) tea.Cmd {
 	v.scanning, v.loaded = false, true
@@ -634,7 +672,7 @@ func (v *IssuesView) Receive(msg IssuesScanMsg) tea.Cmd {
 		v.pendingMoveStale = false
 	}
 	v.rebindOpen(openPath)
-	v.startWatch() // 監視対象のディレクトリはスキャン結果で決まる (issues_watch.go)
+	watch := v.startWatch() // 監視対象のディレクトリはスキャン結果で決まる (issues_watch.go)
 	if v.pending != nil {
 		// 起動時の復元予約は最初のスキャン結果へ 1 度だけ当てる (以降の r / 編集後の取り直しは
 		// 通常どおり「今見ている場所」を引き継ぐ)
@@ -644,9 +682,9 @@ func (v *IssuesView) Receive(msg IssuesScanMsg) tea.Cmd {
 	}
 	if v.rescanPending {
 		v.rescanPending = false
-		return v.scanCmd(v.cwd) // 畳んでおいた要求を 1 回だけ張り直す (ここでは scanning=false)
+		return tea.Batch(watch, v.scanCmd(v.cwd)) // 畳んでおいた要求を 1 回だけ張り直す (ここでは scanning=false)
 	}
-	return nil
+	return watch
 }
 
 // issuePath は nil 安全なパス取得 (再スキャンをまたいで位置を引き継ぐキー)。

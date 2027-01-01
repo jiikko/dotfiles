@@ -15,6 +15,7 @@ import (
 	"github.com/jiikko/dotfiles/src/termsafe"
 	"glogx/internal/app"
 	"glogx/internal/term"
+	"glogx/issues"
 	"tmpclean"
 )
 
@@ -93,18 +94,17 @@ func (v *DoctorView) tmpCmd(ctx context.Context, gen int) tea.Cmd {
 
 var runningUnderTest = strings.HasSuffix(os.Args[0], ".test")
 
-// repoTmpDir は cwd から親へたどって最初に .git (dir でも worktree のファイルでも) がある dir の tmp/。repo の外なら ""。
+// repoTmpDir は cwd を含む checkout の tmp/。repo の外か、tmp/ が (symlink でない) dir でなければ ""。
 func repoTmpDir(cwd string) string {
-	for dir := cwd; dir != "" && dir != "/"; dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			tmp := filepath.Join(dir, "tmp")
-			if fi, err := os.Lstat(tmp); err == nil && fi.IsDir() {
-				return tmp
-			}
-			return ""
-		}
+	top := issues.NearestCheckout(cwd)
+	if top == "" {
+		return ""
 	}
-	return ""
+	tmp := filepath.Join(top, "tmp")
+	if fi, err := os.Lstat(tmp); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return tmp
 }
 
 // receiveTmp は結果を受け取り、出すべき toast の文言を返す ("" = 出さない)。多いときだけ、開くたびに出す。

@@ -63,6 +63,45 @@ func TestWatcherCreationFailureIsLogged(t *testing.T) {
 	}
 }
 
+// watcher を作れなくても結果は届き (呼び出し側はポーリングへ縮退する)、次の取り直しでまた試す。
+func TestOpenCmdDeliversWithoutWatcherAndRetries(t *testing.T) {
+	logged := captureLog(t)
+	prev := fswatch.NewDirWatcher
+	fswatch.NewDirWatcher = func() (fswatch.DirWatcher, error) { return nil, errors.New("too many open files") }
+	t.Cleanup(func() { fswatch.NewDirWatcher = prev })
+	type opened struct{ w fswatch.DirWatcher }
+	arm := func() ([]string, func(fswatch.DirWatcher) tea.Msg) {
+		return []string{"/r"}, func(w fswatch.DirWatcher) tea.Msg { return opened{w} }
+	}
+	var c fswatch.Chain
+	msg, ok := c.OpenCmd(arm)().(opened)
+	if !ok || msg.w != nil || c.Adopt(msg.w) {
+		t.Fatalf("作れなかった watcher が届いた: %+v", msg)
+	}
+	if len(*logged) != 1 || !strings.Contains((*logged)[0], "too many open files") {
+		t.Fatalf("ログ = %q", *logged)
+	}
+	if c.OpenCmd(arm) == nil {
+		t.Fatal("作れなかった後、もう試さない")
+	}
+}
+
+// 作り方は頼んだ時点のものを使う (後から差し替えても、走っている Cmd には及ばない)。
+func TestOpenCmdUsesOpenerOfRequest(t *testing.T) {
+	prev := fswatch.NewDirWatcher
+	t.Cleanup(func() { fswatch.NewDirWatcher = prev })
+	want := errWatcher{addErr: syscall.ENOENT}
+	fswatch.NewDirWatcher = func() (fswatch.DirWatcher, error) { return want, nil }
+	var c fswatch.Chain
+	open := c.OpenCmd(func() ([]string, func(fswatch.DirWatcher) tea.Msg) {
+		return nil, func(w fswatch.DirWatcher) tea.Msg { return w }
+	})
+	fswatch.NewDirWatcher = func() (fswatch.DirWatcher, error) { return errWatcher{}, nil }
+	if got := open(); got != want {
+		t.Errorf("届いた watcher = %+v, want %+v", got, want)
+	}
+}
+
 func TestAddFailureIsLoggedExceptMissingDir(t *testing.T) {
 	logged := captureLog(t)
 	for _, err := range []error{nil, &fs.PathError{Op: "open", Path: "/r/refs/tags", Err: syscall.ENOENT}, &fs.PathError{Op: "lstat", Path: "/r/refs/heads/a/b", Err: syscall.ENOTDIR}, syscall.EMFILE} {

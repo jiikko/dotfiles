@@ -25,6 +25,7 @@ import (
 	"glogx/internal/fswatch"
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
+	"glogx/issues"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -116,21 +117,9 @@ func gitLogWatchDirsCmd() tea.Cmd {
 // 共有ディレクトリにあるので両方見る (実測 2026-09-01: --absolute-git-dir は
 // .git/worktrees/<name>、--git-common-dir は .git を返す)。
 func gitLogWatchDirs() []string {
-	out, err := gitexec.RunGitTimeout("rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return nil // repo の外 / git が無い: 見張らない (ポーリングも指紋が取れないので空振りする)
-	}
-	gitDir := strings.TrimSuffix(out, "\n") // 改行だけを外す (末尾が空白のパスを削らない。issues.ResolveRepoRoot と同じ)
+	gitDir, common := gitDirs()
 	if gitDir == "" {
-		return nil
-	}
-	// --path-format は git 2.31+。失敗したら共有側を諦めて worktree 側だけ見る
-	// (HEAD の動きは拾えるので無音にはならず、refs の変化は 1 分ポーリングが拾う)。
-	common := gitDir
-	if cOut, cErr := gitexec.RunGitTimeout("rev-parse", "--path-format=absolute", "--git-common-dir"); cErr == nil {
-		if p := strings.TrimSuffix(cOut, "\n"); p != "" {
-			common = p
-		}
+		return nil // repo の外 / git が無い: 見張らない (ポーリングも指紋が取れないので空振りする)
 	}
 	dirs := []string{gitDir}
 	if common != gitDir {
@@ -144,6 +133,32 @@ func gitLogWatchDirs() []string {
 		dirs = appendSubdirs(dirs, root)
 	}
 	return dirs
+}
+
+// gitDirs は worktree 専用の git dir と共有の git dir を返す (repo の外 / git が無いなら空)。
+//
+// 起動のたびに走るので、toplevel と合わせて git を 1 回だけ起こす。toplevel は issues viewer を最初に開くときに要る。
+func gitDirs() (gitDir, common string) {
+	out, err := gitexec.RunGitTimeout("rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir", "--show-toplevel")
+	if l := strings.Split(strings.TrimSuffix(out, "\n"), "\n"); err == nil && len(l) == 3 {
+		issues.RememberRepoRoot(app.CurrentDir(), l[2])
+		return l[0], l[1]
+	}
+	// まとめて聞けない: 作業ツリーが無い (--show-toplevel が失敗する)・パスが改行を含む・--path-format の無い git (2.31 より前)
+	out, err = gitexec.RunGitTimeout("rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", ""
+	}
+	gitDir = strings.TrimSuffix(out, "\n") // 改行だけを外す (末尾が空白のパスを削らない。issues.ResolveRepoRoot と同じ)
+	// --path-format が使えなければ共有側を諦めて worktree 側だけ見る
+	// (HEAD の動きは拾えるので無音にはならず、refs の変化は 1 分ポーリングが拾う)。
+	common = gitDir
+	if cOut, cErr := gitexec.RunGitTimeout("rev-parse", "--path-format=absolute", "--git-common-dir"); cErr == nil {
+		if p := strings.TrimSuffix(cOut, "\n"); p != "" {
+			common = p
+		}
+	}
+	return gitDir, common
 }
 
 // gitLogWatchMaxDirs は見張る**ディレクトリ数**の上限。溢れた分はイベントが来ないだけで、
@@ -210,12 +225,7 @@ func (m *browseModel) startGitLogWatch() {
 	}
 }
 
-// stopGitLogWatch は watcher を閉じて世代を進める (cancelAll から呼ぶ後始末)。
-//
-// 🚨 通常終了ではプロセス終了が fd を回収するが、再起動 (restartSelf の syscall.Exec) は fd
-// テーブルを引き継ぐため明示的に閉じないと漏れる (issues viewer と同じ形。理由の正本は
-// cancelAll の doc)。この見張りは起動から終了まで開き続けるので、閉じ忘れると r で再起動する
-// たびに kqueue fd が 1 本ずつ新プロセスへ継承される。
+// stopGitLogWatch は watcher を閉じて世代を進める (cancelAll から呼ぶ後始末。閉じる理由は cancelAll のコメント)。
 func (m *browseModel) stopGitLogWatch() {
 	// dirs は残す (解決し直す必要がない)。世代を進めて古いチェーンの観測を弾く。
 	m.logWatch = gitLogWatch{Chain: m.logWatch.Advance(), dirs: m.logWatch.dirs}

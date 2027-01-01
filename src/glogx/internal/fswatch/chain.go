@@ -32,30 +32,72 @@ type Chain struct {
 	// チェーンは 2 本 (イベント待ち / 保険のポーリング)。それぞれ二重に張らない (maybeTick と同じ single-flight)。
 	EvArmed   bool
 	PollArmed bool
+	// opening は OpenCmd で watcher を用意している途中か (引き取るまで 2 つ目を用意しない)。
+	opening bool
 }
 
 // EnsureWatcher は watcher が無ければ作る。作れない環境 (fd 上限・未対応 platform) では false を返し、
-// 呼び出し側はポーリングだけに縮退する。
+// 呼び出し側はポーリングだけに縮退する。対象のファイルが多い見張りは、登録ごと Update の外で行う OpenCmd を使う。
 func (c *Chain) EnsureWatcher() bool {
 	if c.W == nil {
-		w, err := NewDirWatcher()
-		if err != nil {
-			oplog.Warn("ファイルの監視", "監視を始められない (ポーリングだけで続ける): "+err.Error(), "")
-			return false
-		}
-		c.W = w
+		c.W = openWatcher(NewDirWatcher)
 	}
-	return true
+	return c.W != nil
+}
+
+// openWatcher は newWatcher (NewDirWatcher の値) で watcher を作る。作れなければログに残して nil を返す。
+func openWatcher(newWatcher func() (DirWatcher, error)) DirWatcher {
+	w, err := newWatcher()
+	if err != nil {
+		oplog.Warn("ファイルの監視", "監視を始められない (ポーリングだけで続ける): "+err.Error(), "")
+		return nil
+	}
+	return w
 }
 
 // Add は dir を見張りに加える。失敗しても続け、呼び出し側の次の取り直しで再び試す。
+func (c *Chain) Add(dir string) { addDir(c.W, dir) }
+
+// addDir は dir を w に加える。
 // 無い dir (refs/tags・消えた group・消したブランチの親の名前で作ったブランチなど) は普段から起きるので、ログに残さない。
-func (c *Chain) Add(dir string) {
-	err := c.W.Add(dir)
+func addDir(w DirWatcher, dir string) {
+	err := w.Add(dir)
 	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return
 	}
 	oplog.Warn("ファイルの監視", err.Error(), dir) // fsnotify の error はパスを含まないことがある
+}
+
+// OpenCmd は watcher を作り、対象を全部登録するまでを Update の外で行い、msg(w) を届ける (作れなければ w は nil)。
+// watcher が既にある・用意している途中なら nil。受け取った側は Adopt で引き取り、用意している間に見張りを閉じていたら w を閉じる。
+//
+// 登録を外で行うのは、所要が対象のファイル数で伸びるため (kqueue は Add(dir) のたびに中の全エントリを open する)。
+// arm は EventCmd と同じ (張るときだけ呼ぶ。msg は goroutine で呼ばれる)。
+//
+// 🚨 空の watcher を先に W へ置き、登録だけを外へ出す形にしない。登録の途中で閉じる・取り直すと、同じ watcher への
+// Add と Close、Add どうしが重なる。
+func (c *Chain) OpenCmd(arm func() (dirs []string, msg func(w DirWatcher) tea.Msg)) tea.Cmd {
+	if c.W != nil || c.opening {
+		return nil
+	}
+	c.opening = true
+	dirs, msg := arm()
+	newWatcher := NewDirWatcher // goroutine の中で読むと、テストの差し替えと競合する
+	return func() tea.Msg {
+		w := openWatcher(newWatcher)
+		if w != nil {
+			for _, dir := range dirs {
+				addDir(w, dir)
+			}
+		}
+		return msg(w)
+	}
+}
+
+// Adopt は OpenCmd が用意した watcher を引き取る。作れていなければ false を返し、呼び出し側はポーリングだけに縮退する。
+func (c *Chain) Adopt(w DirWatcher) bool {
+	c.W, c.opening = w, false
+	return w != nil
 }
 
 // EventCmd は fsnotify のイベントを 1 回待ち、debounce の静穏までバーストを畳んでから msg(false) を返す。

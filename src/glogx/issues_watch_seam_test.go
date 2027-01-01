@@ -30,22 +30,21 @@ func requireFake(t *testing.T, v *issuesview.IssuesView) *testenv.FakeWatcher {
 	return fw
 }
 
-// 回帰 (fd 漏れ) を CI でも走らせる版: restartSelf の syscall.Exec は fd テーブルを引き継ぐため、
-// cancelAll が watcher を閉じ忘れると viewer を開いたまま r 再起動するたびに fd が漏れ続ける。
+// TestCancelAllClosesIssuesWatcher の、実 fsnotify を作れない環境でも走るもの。
 func TestCancelAllClosesIssuesWatcherWithoutFsnotify(t *testing.T) {
 	testenv.FakeWatcherSeam(t)
 	root, _ := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
 	m := newTestBrowse(t, 1, nil, nil)
 	m.issuesOv.Toggle(root)
-	m.issuesOv.Receive(scanOf(t, root))
+	receiveAndWatch(t, &m.issuesOv, scanOf(t, root))
 	fw := requireFake(t, &m.issuesOv)
 
 	m.cancelAll()
 	if m.issuesOv.Fixture().Watcher() != nil {
-		t.Fatal("cancelAll 後も watcher が開いたまま (restart の exec で fd が漏れる)")
+		t.Fatal("cancelAll 後も watcher が開いたまま")
 	}
 	// スロットの nil 化だけでなく実体が Close されたことを直接固定する (Close を消して
-	// nil 代入だけにする変異 = fd 漏れの再発をすり抜けさせない)
+	// nil 代入だけにする変異をすり抜けさせない)
 	if err := fw.Add(root); !errors.Is(err, fsnotify.ErrClosed) {
 		t.Fatalf("cancelAll 後の watcher が Close されていない (Add err=%v)", err)
 	}

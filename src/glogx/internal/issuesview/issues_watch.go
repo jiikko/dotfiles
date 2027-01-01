@@ -54,6 +54,9 @@ type IssuesWatchMsg struct {
 	// goroutine が居るのに evArmed が false になり、single-flight をすり抜けて 2 本目が張られる
 	// (観測 1 回につき goroutine が 1 本ずつ積み上がる)。
 	fromEvent bool
+	// opened は発行元が最初の登録 (startWatch) か。watcher は登録を終えた watcher (作れなければ nil)。
+	opened  bool
+	watcher fswatch.DirWatcher
 	// verify は発行元が安定の確認 (verifyCmd) か。降ろす札はイベント・ポーリングのどちらでもなく verifyArmed。
 	verify bool
 	// expect は確認を予約した時点で安定待ちだった指紋 (確認の観測だけが持つ)。
@@ -97,16 +100,30 @@ func (v *IssuesView) watchCmd() tea.Cmd { return tea.Batch(v.eventCmd(), v.pollC
 // 空でも登録する。新しいサブディレクトリの作成は親のイベントとして飛び、取り直し → ここで Add されて
 // 追従する (予約外の名前は md が入ってからの取り直しで初めて Add される。spec §5)。
 // watcher を作れない環境 (fd 上限・未対応 platform) ではログに残してポーリングだけに縮退する。
-func (v *IssuesView) startWatch() {
+//
+// 最初の登録は issue のファイル数だけ open が走るので、戻り値の Cmd (Update の外) で行う。登録を終えたら指紋を測って届ける:
+// 走査が基準を取ってから登録が終わるまでの編集はイベントにならず、測らないと保険のポーリングまで気づかない。
+func (v *IssuesView) startWatch() tea.Cmd {
 	if !v.shown {
-		return
+		return nil
 	}
-	if !v.watch.EnsureWatcher() {
-		return
+	if v.watch.W != nil {
+		v.addWatchDirs()
+		return nil
 	}
+	return v.watch.OpenCmd(func() ([]string, func(fswatch.DirWatcher) tea.Msg) {
+		gen := v.watch.Gen
+		dirs, paths := v.watchTargets()
+		return dirs, func(w fswatch.DirWatcher) tea.Msg {
+			return IssuesWatchMsg{fp: issuesFingerprint(dirs, paths), opened: true, watcher: w, gen: gen}
+		}
+	})
+}
+
+// addWatchDirs は今の対象を全部 watcher へ Add する。失敗しても次の取り直しで再挑戦する (消えたディレクトリ等)。成功しても
+// 印を残さない = 消えて戻ったディレクトリが再び watch される (issuesWatch のフィールドコメント参照)。
+func (v *IssuesView) addWatchDirs() {
 	for _, dir := range v.watchDirs() {
-		// 失敗しても次の取り直しで再挑戦する (消えたディレクトリ等)。成功しても印を
-		// 残さない = 消えて戻ったディレクトリが再び watch される (上のフィールドコメント参照)。
 		v.watch.Add(dir)
 	}
 }
@@ -278,6 +295,9 @@ func issuesWatchPaths(all []*issues.Issue) []string {
 // 別の経路が pending を置いた数 ms 後に届いた観測が、間隔を空けずに安定と認める。
 func (v *IssuesView) HandleWatch(msg IssuesWatchMsg) tea.Cmd {
 	if msg.gen != v.watch.Gen {
+		if msg.watcher != nil {
+			_ = msg.watcher.Close() // 登録している間に見張りを閉じた。引き取る相手がいない
+		}
 		return nil // 閉じる前に張った古いチェーンの観測 (札も触らない)
 	}
 	if msg.closed {
@@ -291,12 +311,17 @@ func (v *IssuesView) HandleWatch(msg IssuesWatchMsg) tea.Cmd {
 		v.watch.DropDeadWatcher(false)
 		return v.watchCmd()
 	}
-	// 指紋つきの観測はイベント・ポーリング・確認の 3 経路から来る。降ろすのは届けたチェーンの札だけ
-	// (理由は fswatch.Chain.release。平常時のポーリングは 30s 周期なので、両方降ろすと viewer を
+	// 指紋つきの観測は最初の登録・イベント・ポーリング・確認の 4 経路から来る。降ろすのは届けたチェーンの札だけ
+	// (理由は fswatch.Chain.Release。平常時のポーリングは 30s 周期なので、両方降ろすと viewer を
 	// 開きっぱなしにするだけで goroutine が増え続ける)
-	if msg.verify {
+	switch {
+	case msg.opened:
+		if v.watch.Adopt(msg.watcher) {
+			v.addWatchDirs() // 登録している間に届いた取り直しで増えた対象を足す
+		}
+	case msg.verify:
 		v.watch.verifyArmed = false
-	} else {
+	default:
 		v.watch.Release(msg.fromEvent)
 	}
 	if !v.shown {

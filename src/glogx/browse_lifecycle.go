@@ -218,15 +218,13 @@ func (m *browseModel) cancelAll() {
 	m.cancel()
 	m.usageOv.Stop()  // 走行中の usage fetch subprocess を中断 (オーファン化防止)
 	m.actModal.stop() // 走行中の push/pull git subprocess を中断 (stall 中の孤児化防止)
-	// issues viewer の fsnotify watcher を閉じる。通常終了ではプロセス終了が fd を回収するが、
-	// 再起動 (restartSelf の syscall.Exec) は fd テーブルを引き継ぐため明示的に閉じないと漏れる:
-	// fsnotify (go.mod の pin は v1.10.1) の darwin backend は監視対象 fd に O_CLOEXEC を付ける一方、kqueue fd 本体
-	// (backend_kqueue.go newKqueue) には CloseOnExec を呼ばず、viewer を開いたまま r で再起動する
-	// たびに kqueue fd が新プロセスへ 1 本ずつ継承され続ける。
+	// fsnotify の watcher を閉じる。終了ではプロセスごと消え、再起動 (restartSelf の syscall.Exec) でも fd は引き継がれなかった
+	// (fsnotify v1.10.1 が開く fd は kqueue 本体も close-on-exec だった。macOS 27.0 で実測) が、kqueue の方は文書に無い
+	// 挙動なので頼らない。閉じられないのは登録している途中の issues viewer の watcher だけ (届いた先の HandleWatch が閉じる)
 	m.issuesOv.StopWatch()
-	m.stopGitLogWatch() // git log の見張りも同じ理由で閉じる (gitlog_watch.go)
-	m.doctorOv.Stop()   // doctor の走査 goroutine / 子プロセス (brew / simctl) を止める (popup の開閉で残さない)
-	m.lanV.Stop()       // mac-lan-manager の Bonjour の走査 (終わらない dns-sd) を止める
+	m.stopGitLogWatch()
+	m.doctorOv.Stop() // doctor の走査 goroutine / 子プロセス (brew / simctl) を止める (popup の開閉で残さない)
+	m.lanV.Stop()     // mac-lan-manager の Bonjour の走査 (終わらない dns-sd) を止める
 }
 
 // handleQuitKey は Ctrl-C / Ctrl-G の終了要求を捌く (走っているものによっては飲む・2 回目まで待つ)。

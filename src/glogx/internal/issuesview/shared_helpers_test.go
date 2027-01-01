@@ -64,6 +64,12 @@ func requireFake(t *testing.T, v *IssuesView) *testenv.FakeWatcher {
 	return fw
 }
 
+// receiveAndWatch は開いた viewer に最初の走査の結果を渡し、見張りの登録 (Update の外で走る Cmd) まで済ませる。
+func receiveAndWatch(t *testing.T, v *IssuesView, msg IssuesScanMsg) {
+	t.Helper()
+	v.HandleWatch(testenv.TakeMsg[IssuesWatchMsg](t, v.Receive(msg)))
+}
+
 // observe は watchCmd と同じ指紋を同期で計算する (tea.Tick を待たずにテストで駆動するため)。
 // 対象集合は production と同じ watchTargets を通す (ここで再実装すると本番とずれる)。
 func observeIssues(v *IssuesView) IssuesWatchMsg {

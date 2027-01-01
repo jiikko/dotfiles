@@ -9,17 +9,20 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"glogx/internal/app"
 	"glogx/internal/fswatch"
 	"glogx/internal/gitdata"
 	"glogx/internal/gitexec"
 	"glogx/internal/term"
 	"glogx/internal/testenv"
+	"glogx/issues"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/fsnotify/fsnotify"
@@ -381,9 +384,7 @@ func TestGitLogWatchWiredThroughUpdate(t *testing.T) {
 	}
 }
 
-// 回帰 (fd 漏れ): restartSelf の syscall.Exec は fd テーブルを引き継ぐので、cancelAll が
-// 見張りを閉じ忘れると r で再起動するたびに kqueue fd が漏れる。git log の見張りは起動から
-// 終了まで開き続けるため、issues viewer より漏れやすい。
+// cancelAll (終了と再起動の前の後始末) は git log の見張りも閉じる (理由は cancelAll のコメント)。
 func TestCancelAllClosesGitLogWatcher(t *testing.T) {
 	testenv.FakeWatcherSeam(t)
 	m := newTestBrowse(t, 1, nil, nil)
@@ -396,7 +397,7 @@ func TestCancelAllClosesGitLogWatcher(t *testing.T) {
 	}
 	m.cancelAll()
 	if m.logWatch.W != nil {
-		t.Fatal("cancelAll 後も watcher が開いたまま (restart の exec で fd が漏れる)")
+		t.Fatal("cancelAll 後も watcher が開いたまま")
 	}
 	// スロットの nil 化だけでなく実体が Close されたことを固定する (Close を消して nil 代入
 	// だけにする変異をすり抜けさせない)
@@ -573,6 +574,47 @@ func TestGitLogWatchDirsCoversNestedRefs(t *testing.T) {
 	}
 	if len(dirs) > gitLogWatchMaxDirs {
 		t.Errorf("見張るディレクトリ数の上限を超えた: %d > %d", len(dirs), gitLogWatchMaxDirs)
+	}
+}
+
+// worktree では、自分の git dir (HEAD・index) と共有の git dir (refs) の両方を見張る。toplevel も同じ git の起動で分かるので、
+// issues viewer を最初に開くときに git を起こさない。
+func TestGitLogWatchDirsInLinkedWorktree(t *testing.T) {
+	dir := testenv.NewTempRepo(t, []string{"c1"})
+	wt := filepath.Join(t.TempDir(), "wt")
+	testenv.GitInRepo(t, dir, "worktree", "add", "-q", "--detach", wt)
+	sub := filepath.Join(wt, "src")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	real := func(p string) string {
+		t.Helper()
+		r, err := filepath.EvalSymlinks(p) // macOS の TempDir は /var → /private/var の symlink 越し
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	common := filepath.Join(real(dir), ".git")
+	dirs := gitLogWatchDirs()
+	if want := []string{filepath.Join(common, "worktrees", "wt"), common}; len(dirs) < 2 || !slices.Equal(dirs[:2], want) {
+		t.Fatalf("見張る git dir = %v, 先頭 2 つは %v のはず", dirs, want)
+	}
+	t.Setenv("PATH", t.TempDir()) // git を起こせば失敗して cwd が返る
+	if got := issues.RepoRoot(app.CurrentDir()); got != real(wt) {
+		t.Errorf("toplevel を覚えていない: RepoRoot = %q, want %q", got, real(wt))
+	}
+}
+
+// 作業ツリーの無い repo (toplevel を答えられない) でも、git dir を見張る。
+func TestGitLogWatchDirsInBareRepo(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "bare.git")
+	testenv.GitInRepo(t, t.TempDir(), "init", "-q", "--bare", dir)
+	t.Chdir(dir)
+	dirs := gitLogWatchDirs()
+	if len(dirs) == 0 || filepath.Base(dirs[0]) != "bare.git" {
+		t.Fatalf("見張る dir = %v", dirs)
 	}
 }
 

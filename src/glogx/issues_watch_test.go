@@ -33,25 +33,28 @@ func scanOf(t *testing.T, root string) issuesview.IssuesScanMsg {
 	return msg
 }
 
-// cancelAll (quit / restart 前の後始末ファネル) は issues viewer の watcher も閉じる。
-// 通常終了はプロセス終了が fd を回収するが、restartSelf の syscall.Exec は fd テーブルを
-// 引き継ぐため、閉じ忘れると viewer を開いたまま r 再起動するたびに fsnotify の kqueue fd が
-// 新プロセスへ漏れ続ける (fsnotify v1.9.0 darwin は kqueue fd に CLOEXEC を付けない)。
+// receiveAndWatch は開いた viewer に最初の走査の結果を渡し、見張りの登録 (Update の外で走る Cmd) まで済ませる。
+func receiveAndWatch(t *testing.T, v *issuesview.IssuesView, msg issuesview.IssuesScanMsg) {
+	t.Helper()
+	v.HandleWatch(testenv.TakeMsg[issuesview.IssuesWatchMsg](t, v.Receive(msg)))
+}
+
+// cancelAll (quit / restart 前の後始末ファネル) は issues viewer の watcher も閉じる (理由は cancelAll のコメント)。
 func TestCancelAllClosesIssuesWatcher(t *testing.T) {
 	root, _ := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
 	m := newTestBrowse(t, 1, nil, nil)
 	m.issuesOv.Toggle(root)
-	m.issuesOv.Receive(scanOf(t, root))
+	receiveAndWatch(t, &m.issuesOv, scanOf(t, root))
 	w := m.issuesOv.Fixture().Watcher()
 	if w == nil {
 		testenv.SkipEnv(t, "この環境では fsnotify を作れない (ポーリングへ縮退する経路)")
 	}
 	m.cancelAll()
 	if m.issuesOv.Fixture().Watcher() != nil {
-		t.Fatal("cancelAll 後も fsnotify watcher が開いたまま (restart の exec で fd が漏れる)")
+		t.Fatal("cancelAll 後も fsnotify watcher が開いたまま")
 	}
 	// スロットの nil 化だけでなく実体が Close されたことを直接固定する (Close を消して
-	// nil 代入だけにする変異 = fd 漏れの再発をすり抜けさせない)
+	// nil 代入だけにする変異をすり抜けさせない)
 	if err := w.Add(root); !errors.Is(err, fsnotify.ErrClosed) {
 		t.Fatalf("cancelAll 後の watcher が Close されていない (Add err=%v)", err)
 	}

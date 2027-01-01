@@ -89,8 +89,8 @@ func (m *browseModel) onLanChanged(msg lanview.LanChangedMsg) (tea.Model, tea.Cm
 }
 
 func (m *browseModel) onIssuesScan(msg issuesview.IssuesScanMsg) (tea.Model, tea.Cmd) {
-	// 戻り値は畳まれていた取り直しの予約 (issuesview.IssuesView.Receive の doc)。捨てると
-	// 「自分がファイルを動かしたのに一覧が古いまま」が残る
+	// 戻り値は見張りの最初の登録と、畳まれていた取り直しの予約 (issuesview.IssuesView.Receive の doc)。捨てると
+	// 外部の編集に保険のポーリングでしか気づかず、「自分がファイルを動かしたのに一覧が古いまま」も残る
 	cmd := m.issuesOv.Receive(msg)
 	// receive → rebindOpen が置く notice (開いていた issue の消失) をこのフレームで配達する。
 	// 打鍵経路の takeNotice に任せると、次のキーまで「本文が無言で畳まれた」に見え、

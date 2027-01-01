@@ -3,11 +3,13 @@ field Chain.Gen
 field Chain.PollArmed
 field Chain.W
 method Chain.Add
+method Chain.Adopt
 method Chain.Advance
 method Chain.Close
 method Chain.DropDeadWatcher
 method Chain.EnsureWatcher
 method Chain.EventCmd
+method Chain.OpenCmd
 method Chain.PollCmd
 method Chain.Release
 method DirWatcher.Add

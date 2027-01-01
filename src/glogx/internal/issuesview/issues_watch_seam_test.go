@@ -1,8 +1,10 @@
 package issuesview
 
 import (
+	"errors"
 	"glogx/internal/issuesview/issuesviewtest"
 	"glogx/internal/testenv"
+	"glogx/issues"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,6 +56,88 @@ func TestIssuesWatchReAddsRecreatedDirWithoutFsnotify(t *testing.T) {
 	}
 	if !slices.Contains(fw.WatchList(), done) {
 		t.Fatalf("消えて戻った done/ が再 watch されていない: %v", fw.WatchList())
+	}
+}
+
+// scannedView は開いた viewer と、最初の走査の結果を渡したときに返る登録の Cmd (まだ走らせていない)。
+func scannedView(t *testing.T, root string) (*IssuesView, tea.Cmd) {
+	t.Helper()
+	v := newTestIssuesView()
+	v.Toggle(root)
+	open := v.Receive(scanOf(t, root))
+	if open == nil {
+		t.Fatal("走査の結果を受け取っても、見張りの登録が始まらない")
+	}
+	return &v, open
+}
+
+// 登録は issue のファイル数だけ open が走るので、画面を止める Update の中では行わない。終えたらすぐイベントを待つ。
+func TestIssuesWatchRegistersOutsideUpdate(t *testing.T) {
+	fw := testenv.FakeWatcherSeam(t)
+	root, _ := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
+	dir := filepath.Join(root, "issues")
+	v, open := scannedView(t, root)
+	if v.watch.W != nil || fw.AddCount(dir) != 0 {
+		t.Fatal("走査の結果を受け取る中で見張りを登録した")
+	}
+
+	v.HandleWatch(testenv.TakeMsg[IssuesWatchMsg](t, open))
+	if got := requireFake(t, v); !slices.Contains(got.WatchList(), dir) {
+		t.Fatalf("登録を終えたのに issue のディレクトリを見張っていない: %v", got.WatchList())
+	}
+	if !v.watch.EvArmed {
+		t.Fatal("登録を終えてもイベントを待っていない (保険のポーリングまで外部の編集に気づかない)")
+	}
+}
+
+// 走査が読んでから登録が終わるまでの編集はイベントにならない。それでもポーリング (30s) を待たずに一覧へ反映する。
+func TestIssuesWatchCatchesEditBeforeRegistration(t *testing.T) {
+	testenv.FakeWatcherSeam(t)
+	root, path := issuesviewtest.WatchTree(t, "# 001 feat: 編集前\n")
+	v, open := scannedView(t, root)
+
+	issuesviewtest.WriteIssue(t, path, "# 001 feat: 編集後\n", time.Now())
+	v.HandleWatch(testenv.TakeMsg[IssuesWatchMsg](t, open))
+	if !v.watch.verifyArmed {
+		t.Fatal("登録までの編集に気づいていない (確認を予約していない)")
+	}
+	v.Receive(drainScanMsg(t, v.HandleWatch(verified(observeIssues(v)))))
+	if got := v.rows[0].Display(); got != "feat: 編集後" {
+		t.Fatalf("登録までの編集が一覧に反映されていない: %q", got)
+	}
+}
+
+// 登録している間に viewer を閉じたら、後から届いた watcher は引き取らずに閉じる (fd を残さない)。
+func TestIssuesWatchClosesWatcherOpenedAfterClosing(t *testing.T) {
+	fw := testenv.FakeWatcherSeam(t)
+	root, _ := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
+	v, open := scannedView(t, root)
+	v.StopWatch()
+
+	if cmd := v.HandleWatch(testenv.TakeMsg[IssuesWatchMsg](t, open)); cmd != nil || v.watch.W != nil {
+		t.Fatal("閉じた後に届いた登録で見張りを始めた")
+	}
+	if err := fw.Add(root); !errors.Is(err, fsnotify.ErrClosed) {
+		t.Fatalf("引き取られなかった watcher が開いたまま (Add err=%v)", err)
+	}
+}
+
+// 登録している間に届いた取り直しは 2 つ目の登録を始めず、そこで増えたディレクトリも引き取った後に見張る。
+func TestIssuesWatchAddsDirsFoundWhileRegistering(t *testing.T) {
+	fw := testenv.FakeWatcherSeam(t)
+	root, _ := issuesviewtest.WatchTree(t, "# 001 feat: x\n")
+	v, open := scannedView(t, root)
+
+	group := filepath.Join(root, "issues", issues.EpicDirName, "new")
+	if err := os.MkdirAll(group, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if v.Receive(scanOf(t, root)) != nil {
+		t.Fatal("登録している途中に 2 つ目の登録を始めた")
+	}
+	v.HandleWatch(testenv.TakeMsg[IssuesWatchMsg](t, open))
+	if !slices.Contains(fw.WatchList(), group) {
+		t.Fatalf("登録している間に増えた group を見張っていない: %v", fw.WatchList())
 	}
 }
 
@@ -115,8 +199,7 @@ func TestIssuesWatchReflectsSingleSaveWithoutWaitingForIdlePoll(t *testing.T) {
 	v := openedWatchView(t, root, path)
 	v.StopWatch()              // 開き直し: 見張りの世代が 1 つ進む
 	testenv.FakeWatcherSeam(t) // 閉じた watcher は使い回せない
-	v.Receive(scanOf(t, root))
-	v.watchCmd()
+	receiveAndWatch(t, v, scanOf(t, root))
 	requireFake(t, v)
 	if !v.watch.PollArmed {
 		t.Fatal("前提が崩れた: 保険のポーリングが予約されていない")

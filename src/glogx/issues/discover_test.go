@@ -131,6 +131,62 @@ func TestRepoRootResolvesToplevelFromSubdir(t *testing.T) {
 	}
 }
 
+// 一度解決した cwd は、.git の在りかが変わらない間だけ git を起こさずに答える。
+func TestRepoRootAsksGitAgainOnlyWhenGitDirMoved(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir()) // git の答えは symlink を解いたパス
+	if err != nil {
+		t.Fatal(err)
+	}
+	testenv.GitInRepo(t, root, "init", "-q")
+	nested := filepath.Join(root, "src")
+	sub := filepath.Join(nested, "deep")
+	mkFiles(t, sub, "dummy.txt")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(sub, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, cwd := range []string{sub, link} {
+		if got := RepoRoot(cwd); got != root {
+			t.Fatalf("前提: RepoRoot(%q) = %q, want %q", cwd, got, root)
+		}
+	}
+	t.Run("変わっていなければ git を起こさない", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir()) // git を起こせば失敗して cwd が返る
+		for _, cwd := range []string{sub, link} {
+			if got := RepoRoot(cwd); got != root {
+				t.Errorf("RepoRoot(%q) = %q, want %q", cwd, got, root)
+			}
+		}
+		if got, ok := ResolveRepoRoot(sub); ok {
+			t.Errorf("ResolveRepoRoot が git に聞かず、覚えた %q を返した", got)
+		}
+	})
+	t.Run("間に repo ができたら、そちらを返す", func(t *testing.T) {
+		testenv.GitInRepo(t, nested, "init", "-q")
+		if got := RepoRoot(sub); got != nested {
+			t.Errorf("RepoRoot = %q, want %q", got, nested)
+		}
+	})
+	t.Run("repo が消えたら cwd に戻す", func(t *testing.T) {
+		for _, dir := range []string{nested, root} {
+			if err := os.RemoveAll(filepath.Join(dir, ".git")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := RepoRoot(sub); got != sub {
+			t.Errorf("RepoRoot = %q, want %q", got, sub)
+		}
+	})
+}
+
+// cwd が消えていると、呼び出し元は "." を渡す (app.CurrentDir)。上へ辿れないので、そこで終わる。
+func TestNearestCheckoutEndsAtRelativePath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if got := NearestCheckout("."); got != "" {
+		t.Errorf("NearestCheckout = %q, want 無し", got)
+	}
+}
+
 // repo root の名前の末尾が空白でも、そのまま返す (空白を削ると在りもしないパスを root として返し、status viewer の指紋が
 // 別のパスを stat し続ける)。
 func TestResolveRepoRootKeepsTrailingSpace(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"subproc"
+	"sync"
 )
 
 // issue ディレクトリの探索。
@@ -63,9 +64,48 @@ func ResolveRepoRoot(cwd string) (string, bool) {
 	}
 	// 改行だけを外す (TrimSpace にしない: 末尾が空白のディレクトリ名を削って、在りもしない root を返す)
 	if root := strings.TrimSuffix(string(out), "\n"); root != "" {
+		RememberRepoRoot(cwd, root)
 		return root, true
 	}
 	return "", false
+}
+
+// rootMemo は git が答えた toplevel (cwd → toplevel)。読むのは RepoRoot だけ: 走査は i を押すたび・外部の編集のたびに走り、
+// git を 1 回起こす時間 (数〜20ms) がそのまま一覧が出るまでの時間になる。ResolveRepoRoot は毎回 git に聞く
+// (status viewer は、破棄の前に中身が変わっていないかを確かめるパスの起点に使うので、覚えた値で済ませない)。
+var rootMemo sync.Map
+
+// RememberRepoRoot は git が cwd について答えた toplevel を覚える。別の用で git に聞いた呼び出し元が、同じ起動で得た答えを
+// 渡すためにも使う (git log の見張り)。
+func RememberRepoRoot(cwd, root string) { rootMemo.Store(cwd, root) }
+
+// rememberedRoot は覚えた toplevel を、今も git の答えと同じだと言えるときだけ返す。cwd から上へ辿って最初に .git があるのが
+// その toplevel でなければ (途中に init・submodule・worktree ができた、repo ごと消えた・移った)、覚えていないのと同じ。
+func rememberedRoot(cwd string) (string, bool) {
+	root, ok := rootMemo.Load(cwd)
+	if !ok {
+		return "", false
+	}
+	dir, err := filepath.EvalSymlinks(cwd) // git の答えは symlink を解いたパス
+	if err != nil {
+		return "", false
+	}
+	top := NearestCheckout(dir)
+	return top, top != "" && top == root
+}
+
+// NearestCheckout は dir から上へ辿って最初に .git (フォルダか worktree のファイル) がある dir。無ければ ""。
+//
+// 🚨 git の答えの代わりにしない: .git が壊れているか、core.worktree・safe.directory で変わるかは見ない (ResolveRepoRoot)。
+func NearestCheckout(dir string) string {
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		if d == filepath.Dir(d) {
+			return ""
+		}
+	}
 }
 
 // WorktreeRoots は root と同じ repo の全 checkout (git worktree list) を返す。root は必ず含む。
@@ -92,6 +132,9 @@ func WorktreeRoots(root string) []string {
 // RepoRoot は探索の起点を返す。git repo の toplevel を優先し、取れなければ cwd をそのまま
 // 使う (git 管理外のディレクトリでも issues/ があれば見えるように)。
 func RepoRoot(cwd string) string {
+	if root, ok := rememberedRoot(cwd); ok {
+		return root
+	}
 	if root, ok := ResolveRepoRoot(cwd); ok {
 		return root
 	}

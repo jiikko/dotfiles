@@ -1,12 +1,15 @@
 package issuesview
 
 import (
+	"errors"
 	"glogx/internal/issuesview/issuesviewtest"
 	"glogx/internal/testenv"
 	"glogx/issues"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,7 +32,7 @@ func openedWatchView(t *testing.T, root, path string) *IssuesView {
 	if cmd := v.Toggle(root); cmd == nil {
 		t.Fatal("toggle が Cmd を返さない")
 	}
-	v.Receive(scanOf(t, root))
+	receiveAndWatch(t, &v, scanOf(t, root))
 	// 最初の観測は基準取り (読み直さない)
 	if cmd := v.HandleWatch(observeIssues(&v)); cmd == nil {
 		t.Fatal("基準取りの後に次の観測が予約されない")
@@ -467,7 +470,7 @@ func TestIssuesWatchIgnoresStaleGeneration(t *testing.T) {
 
 	v.close()
 	v.shown = true
-	v.Receive(scanOf(t, root)) // 開き直し (新しい watcher)
+	receiveAndWatch(t, v, scanOf(t, root)) // 開き直し (新しい watcher)
 	if v.watch.W == nil {
 		t.Fatal("開き直しで watcher が作られていない")
 	}
@@ -652,6 +655,43 @@ func TestIssuesWatchCatchesEditDuringScan(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 見出しは並べて読むので、結果は読み終えた順ではなく一覧の並びで返る (警告が名指しする 1 件が、走査のたびに変わらない)。
+func TestReadMetasKeepsListOrder(t *testing.T) {
+	dir := t.TempDir()
+	missing := func(i int) bool { return i%3 == 1 }
+	var found []*issues.Issue
+	for i := range 90 {
+		name := strconv.Itoa(100+i) + "-feat-x.md"
+		if missing(i) {
+			found = append(found, issuesviewtest.Path2Issue(dir, name)) // 走査の後に消えた
+		} else {
+			found = append(found, issuesviewtest.WriteRealIssue(t, dir, name, "# "+name+"\n"))
+		}
+	}
+	errs := readMetas(found)
+	if len(errs) != len(found) {
+		t.Fatalf("結果が %d 件 (issue は %d 件)", len(errs), len(found))
+	}
+	for i, err := range errs {
+		if errors.Is(err, fs.ErrNotExist) != missing(i) {
+			t.Errorf("%d 件目の結果が別の issue のもの: %v", i, err)
+		}
+		if !missing(i) && found[i].Title == "" {
+			t.Errorf("%d 件目の見出しを読んでいない", i)
+		}
+	}
+}
+
+// 見出しを読む途中の panic は呼び出し元で受けられ、どこで落ちたかが残る。
+func TestReadMetasPanicReachesCaller(t *testing.T) {
+	defer func() {
+		if r, _ := recover().(string); !strings.Contains(r, "LoadMeta") {
+			t.Errorf("呼び出し元で受けた panic = %q", r)
+		}
+	}()
+	readMetas([]*issues.Issue{nil})
 }
 
 // 見出しを読めない issue は警告に出す (黙ってファイル名の表示に落とさない)。走査の後に消えたものは警告にしない。
