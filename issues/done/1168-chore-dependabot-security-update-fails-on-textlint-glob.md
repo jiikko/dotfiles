@@ -105,7 +105,8 @@ submodule の 403 と、dependabot.yml に npm が無いことも壊せなかっ
 新しい advisory が出たときは、また Dependabot の run が失敗で残る (dismiss したのは今ある 4 件だけ)。
 
 → 2027-01-01: 再開の条件が満たされ、textlint を 16.2.6 に上げた (lock は glob 14.0.9・minimatch 11.0.33)。
-閉じた 33・34・36 の影響する範囲からは外れた。その後に出た glob の alert 40・41 は [1259](../1259-human-dismiss-glob-dependabot-alerts.md) で扱う。
+閉じた 33・34・36 の影響する範囲からは外れ、push の後に 3 件とも dismissed から fixed へ変わった (37 は、その前に advisory が取り下げられていた)。
+その後に出た glob の alert 40・41 は [1259](../1259-human-dismiss-glob-dependabot-alerts.md) で扱う。
 
 ### A で分かったこと・直したこと (2026-12-06)
 

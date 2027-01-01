@@ -95,6 +95,7 @@ open のまま赤だけを止めたいなら、1168 の案 D がある (`.github
 
    期待する出力は、40・dismissed・tolerable_risk の行と、41 の同じ行。
    このコマンドは Claude からは打っていない (未実行)。項目の名前と値は、1168 で閉じた alert 33 を読んだときのキーと値に合わせた
+   (33 は 2027-01-01 に fixed へ変わり、今は `dismissed_reason` などが null になっている。見比べるなら、閉じた後の 40 か 41 を読む)
 
 3. open が 0 件になったことを見る (Claude に頼んでもよい)
 
@@ -128,7 +129,8 @@ open のまま赤だけを止めたいなら、1168 の案 D がある (`.github
   - 1168 の再開の条件 (textlint の要求が glob >= 14.0.6・minimatch >= 11.0.8) は満たされた。
     textlint 16.2.6 は `glob@^14.0.9` を要求し、glob 14.0.9 は `minimatch@^11.0.8` を要求する。
     ユーザーの指示で、2027-01-01 に 16.2.6 へ上げた (進捗の「textlint を 16.2.6 に上げた」)
-  - 1168 で閉じた 4 件のうち、alert 37 は advisory が取り下げられた (`gh api` が 410 を返す)。33・34・36 は dismissed のまま
+  - 1168 で閉じた 4 件のうち、alert 37 は advisory が取り下げられた (`gh api` が 410 を返す)。
+    33・34・36 は起票の時点では dismissed だった。textlint を 16.2.6 に上げた push の後に、3 件とも fixed へ変わった (2027-01-01 19:05)
 - `_claude/skills/ja-writing/textlint/package.json` / `package-lock.json`
 - `.github/dependabot.yml` (github-actions の更新だけを持つ。npm の security update は repo の設定から来る)
 
@@ -159,8 +161,10 @@ textlint が `includeChildMatches` を渡さず `ignore` が文字列である�
 - 変えたもの: `package.json` の textlint (16.1.4 → 16.2.6) と lock。lock で変わったのは 34 パッケージ (バージョンが変わった 32・増えた 2)。
   textlint と `@textlint/*` が 16.2.6 になり、glob は 13.0.7 → 14.0.9、minimatch は 10.2.6 → 11.0.33。
   増えたのは `@isaacs/nonrecursive-glob-match` (minimatch が要求) と `@opentelemetry/api` (MCP の server が要求)
-- 1168 で閉じた 33・34・36 は、入ったバージョンが影響する範囲の外に出た (33: minimatch < 11.0.1、34: glob <= 14.0.5、36: minimatch <= 11.0.7)
-- 40・41 は直らない (glob 14.0.9 は 2 件の影響する範囲の中)。手順 2 のコマンドの理由の文は、上げた後のバージョンに書き直した
+- 1168 で閉じた 33・34・36 は、入ったバージョンが影響する範囲の外に出た (33: minimatch < 11.0.1、34: glob <= 14.0.5、36: minimatch <= 11.0.7)。
+  push の後、GitHub の上でも 3 件とも dismissed から fixed へ変わった (`fixed_at` は 2027-01-01T10:05:25Z。push の直後)
+- 40・41 は直らない (glob 14.0.9 は 2 件の影響する範囲の中)。手順 2 のコマンドの理由の文は、上げた後のバージョンに書き直した。
+  push の後も 2 件は open のままで、open の alert はこの 2 件だけ (`gh api` の一覧で 2027-01-01 19:09 に確かめた。全体は fixed 35・open 2)
 - lint の指摘は変わらない。追跡している md のうち issues/ の外の 950 本に、上げる前と後の `ja-textlint -f json` を掛けて比べた。
   指摘はどちらも 9683 件 (21 規則) で、JSON の全体が一致した。所要は 519 秒と 521 秒。
   見本 46 本の表示 (7329 行)・標準入力の形・hook と同じ形 (自作の規則だけ。指摘 211 件) も一致した
