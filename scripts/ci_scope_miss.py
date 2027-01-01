@@ -35,6 +35,7 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "lib")]
 import ci_paths  # noqa: E402
+import test_result_line  # noqa: E402
 import test_scope  # noqa: E402
 
 SCOPE = os.path.join(HERE, "test_scope.py")
@@ -46,9 +47,6 @@ TARGET_WORKFLOWS = {wf: target for target, wf in test_scope.TARGET_WORKFLOWS.ite
 # (新しい workflow を対象外に数えると、漏れが無いように見える)
 OUTSIDE_WORKFLOWS = {"bench.yml": "make test に無い",
                      "doctor.yml": "偽の xcrun・brew での smoke は make test に無い。go test の方は src_doctor.yml と src_glogx.yml も回す"}
-# 並列の runner がテスト 1 本ごとに 1 行で出す結果。一覧と違って途中に別の行が混ざらない (直列の runner は出さない)。
-# 行の頭に限らない: 前のテストの出力が改行で終わらないと、その続きに出る
-VERDICT = re.compile(r"\[(ok|skip|FAIL)\] (tests/\S+) \(\d+s\)$")
 # 一覧の見出し。一覧は stderr、skip の一覧と所要の表は stdout に出て、CI のログでは 2 つが行ごとに混ざる。
 # 見出しと make の行のほかで一覧を閉じると、続きの名前を読み落とす
 FAIL_HEAD = re.compile(r"^✗ (?:全腕合計: )?失敗したテスト(?: \d+ 件)?:$")
@@ -96,9 +94,10 @@ class JobLog:
             self.items.append((kind, name, note))
 
     def feed(self, line):
-        m = VERDICT.search(line)
-        if m:
-            self.verdict[m.group(2)] = m.group(1)
+        # 結果の行は 1 行で完結するので、一覧と違って途中に別の行が混ざらない
+        result = test_result_line.parse(line)
+        if result:
+            self.verdict[result[1]] = result[0]
             return
         m = LISTED_NAME.match(line)
         if m:

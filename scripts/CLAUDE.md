@@ -152,3 +152,5 @@ tmux バインド (_tmux.conf) から display-popup / run-shell 経由で呼ば�
   `tt_lock_dir_older_than`・`tt_lock_sweep_stale` を通し、奪取と古さの判定を自前で書かない (消す → 作るの 2 手は、同時に来た 2 本が
   両方取る。issue 103)。戻り値 (0/1/2) の受け方と、stale の政策を呼び出し側に残す理由は `tt_lock_acquire` の冒頭。stale の政策が違う lock は
   先に bin/lockman (`with --wait --ttl`) を見る
+- lib/test_result_line.py は、Makefile の `run_tests_parallel` がテスト 1 本ごとに出す結果の行 (`[ok] tests/x.sh (3s)`) の読み方を 1 か所に持つ。
+  ログからこの行を読む道具 (`ci_test_shard.py` の refresh・`ci_scope_miss.py`) はここを import し、同じ正規表現を自分で書かない

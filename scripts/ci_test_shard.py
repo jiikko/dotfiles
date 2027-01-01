@@ -33,6 +33,9 @@ import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+import test_result_line  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECONDS_FILE = "tests/ci_test_seconds.tsv"
 RUNS = 5
@@ -40,8 +43,6 @@ SLOTS = 3  # CI の runner のコア数。Makefile の NPROC がこの数で並�
 FLOOR = 0.5  # ログの所要は秒で切り捨てなので、0 秒のテストも 0.5 秒と数える (0 のままだと、全部が 1 つの組に集まる)
 ROW = re.compile(r"(\d+(?:\.\d+)?)\t(@[1-9]|[^@\s]\S*)")
 STAMP = re.compile(r"^\ufeff?\S+Z |\x1b\[[0-9;]*m")
-# 行の頭に限らない: 丸ごと skip したテストの出力が改行で終わらないと、次の結果がその続きに出る
-RESULT = re.compile(r"\[(?:ok|skip)\] (tests/\S+) \((\d+)s\)$")
 TOTAL = re.compile(r"\[並列\] 対象 (\d+) 件 / 結果を報告 \d+ 件 \(並列度 (\d+)、組 ([1-9])/([1-9])\)")
 
 
@@ -121,8 +122,8 @@ def read_log(log, name):
     if not totals:
         return None
     count, slots, k, n = map(int, totals[0].groups())
-    results = [m for m in map(RESULT.search, lines) if m]
-    sec = {m[1]: int(m[2]) for m in results}
+    results = [r for r in map(test_result_line.parse, lines) if r and r[0] in ("ok", "skip")]
+    sec = {test: took for _, test, took in results}
     if len(totals) != 1 or not len(results) == len(sec) == count:
         raise Fail("%s のログの結果の行は %d 行 (テスト %d 本) で、[並列] の行 (%d 行) の %d 件と合わない" % (
             name, len(results), len(sec), len(totals), count))

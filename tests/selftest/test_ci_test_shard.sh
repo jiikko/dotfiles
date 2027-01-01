@@ -19,6 +19,8 @@ ng() { printf '  ✗ %s\n' "$1"; sed 's/^/      /' "$WORK/out" "$WORK/err" 2>/de
 F="$WORK/repo"
 mkdir -p "$F/scripts" "$F/tests/bin" "$F/tests/selftest"
 cp "$ROOT_DIR/scripts/ci_test_shard.py" "$F/scripts/" || exit 1
+mkdir -p "$F/scripts/lib" || exit 1
+cp "$ROOT_DIR/scripts/lib/test_result_line.py" "$F/scripts/lib/" || exit 1
 TOOL="$F/scripts/ci_test_shard.py"
 row() { printf '%s\t%s\n' "$1" "$2"; }
 pick() {  # $1=k/n $2=一覧。標準入力のテストを振り、選ばれた名前を 1 行に並べて返す
