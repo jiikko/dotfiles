@@ -18,8 +18,8 @@
 #   語の一覧: 起こすフォルダの repo が自分の .yomiyasu-words/ を持てばそれを使い、無ければ dotfiles の一覧 (_claude/skills/ja-writing/words/) を渡す
 #   (bin/ja-textlint と同じ決まり。ja-writing lint をそのフォルダで起こし、一覧を使ったかは --json の context.words で見る)。
 JA_LINT_JW_RULES='["bold_not_rendered", "translated_term", "calque", "metaphor_verb", "slop_vocabulary"]'
-# 大きいファイルは見ない (hook の上限の 15 秒に収めるため)。上げるなら、上限いっぱいの大きさで、指摘の多い文書の Write と、
-# new_string が何度も出る Edit の、hook 全体の所要を測る
+# 大きいファイルは見ない (hook の上限の 15 秒に収めるため)。上げるなら、上限いっぱいの大きさで、指摘の多い文書の Write・
+# new_string が何度も出る Edit・指摘の多い 20 本の commit の、hook 全体の所要を測る
 JA_LINT_MAX_BYTES=160000
 JA_LINT_MAX_LINES=3000
 

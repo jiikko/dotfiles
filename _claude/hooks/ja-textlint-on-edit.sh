@@ -10,18 +10,18 @@
 #   (new_string には書き換えていない前後の文脈の行も入るので、それを除く)。new_string がファイルに複数あれば全部の出現を見る。
 #   前からある指摘まで毎回出すと、同じファイルを触るたびに同じ知らせが積もって読まれなくなる。
 # 🚨 **時間は上限で止める**: textlint は 10 秒、行の範囲を出す jq は 3 秒で、子孫ごと止める (bin/runtimeout)。
-#   普通の文書なら hook 全体で 1 秒かからず、上限に達するのはマシンが混んでいるとき。同じ記号が何万字も続く行のような入力では、空いていても達する。
+#   普通の文書なら hook 全体で 1 秒かからず、上限に達するのはマシンが混んでいるとき。指摘が 6 万件を超える文書では、空いていても textlint が達する
+#   (textlint が重複した指摘を除く所は、件数の 2 乗で伸びる)。
 # 見る規則・依存とビルドの扱い・語の一覧の決まりは lib/ja_lint.sh の冒頭。全部の指摘を見たいときは ja-textlint を手で打つ (skill ja-writing)。
 #   時間は jq 3 + textlint 10 + ja-writing lint 1 + 1 で hook の上限 15 秒に収める (3000 行で 0.4 秒。一覧の無い repo では 2 回起こす)。
 #   検査を終えられずに知らせを出さないときは、理由を ~/.cache/claude-ja-lint.log に残す。
 # どの repo のファイルでもかける。走らせるのはこの hook と同じ repo の bin/ja-textlint だけで、書いた先の repo のコードは実行しない。
 #
-# 検出しない形 (silent): Bash の書き込み (sed / heredoc。commit の後に ja-textlint-on-commit.sh が見る)・NotebookEdit・Markdown 以外の拡張子・jq が無い環境・依存が未導入・
-#   ja-textlint が指摘の有無以外で終わったとき (fail-open。規則の誤りは tests/bin/test_ja_textlint.sh が見る)・160KB か 3000 行を超えるファイル・
-#   ja-writing lint のビルドが無い・古い・時間の上限で止められた・指摘の有無以外で終わったとき (textlint の知らせだけを出す)・
-#   Edit で new_string が空 (削除だけ) のとき・new_string がファイルに見つからないとき (書いた後に別の hook が書き換えた等)・
-#   old_string にあった行を同じ文字のまま別の場所へ動かしただけの行・範囲の jq が時間の上限で止められたとき・
-#   textlint が時間の上限で止められたとき (ja-writing lint の知らせだけを出す)
+# 検出しない形 (silent): Bash の書き込み (sed / heredoc。commit の後に ja-textlint-on-commit.sh が見る)・NotebookEdit・Markdown 以外の拡張子・jq が無い環境・
+#   160KB か 3000 行を超えるファイル・Edit で new_string が空 (削除だけ) のとき・new_string がファイルに見つからないとき (書いた後に別の hook が書き換えた等)・
+#   old_string にあった行を同じ文字のまま別の場所へ動かしただけの行・範囲の jq が時間の上限で止められたとき
+# 片方の知らせだけが出ない形 (もう片方は出す。規則の誤りは tests/bin/test_ja_textlint.sh が見る):
+#   textlint の依存が未導入・ja-writing lint のビルドが無いか古い・どちらかが時間の上限で止められたか、指摘の有無以外で終わった
 # 分かっていて受ける形: harness が hook の上限で process group に SIGKILL を送ると、runtimeout が別のグループに置いた textlint の node が
 #   自分で終わるまで残る。負荷の平均が 40 を超えるマシンで、大きさの上限いっぱいの入力のときに、hook 全体が 15〜17 秒かかった。
 #   範囲の jq は「new_string の出現の数 × 行の数」で伸び、同じ行を数百行並べた replace_all のような入力では 3 秒で止められて黙る

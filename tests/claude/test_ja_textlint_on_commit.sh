@@ -188,9 +188,12 @@ stub 'exit 124'
 run "$r" "git commit -m x" PostToolUse retry
 if grep -q 'textlint	rc=124' "$JA_LINT_LOG"; then pass "時間切れを記録に残す"; else ng "時間切れが記録に無い: $(cat "$JA_LINT_LOG")"; fi
 has "textlint が時間切れでも、ja-writing lint の指摘は知らせる" "1 ja-writing metaphor_verb"
+stub 'echo "[{"; exit 1'
+run "$r" "git commit --amend -m x" PostToolUse retry
+if grep -q 'textlint-split	rc=' "$JA_LINT_LOG"; then pass "textlint の結果を読めないことを記録に残す"; else ng "textlint の結果を読めないことが記録に無い: $(cat "$JA_LINT_LOG")"; fi
 stub "exec '$ROOT_DIR/bin/ja-textlint' \"\$@\""
 run "$r" "git commit --amend -m x" PostToolUse retry
-has "時間切れの後、同じ session でもう一度検査して知らせる" "「黙って」"
+has "時間切れと読めない結果の後、同じ session でもう一度検査して知らせる" "「黙って」"
 run "$r" "git commit --amend -m x" PostToolUse retry
 quiet "検査を終えた後は繰り返さない"
 rm "$fake/src/ja-writing"; mkdir -p "$fake/src/ja-writing"
@@ -219,6 +222,17 @@ for i in $(seq 30); do printf '黙って捨てる %s。\n' "$i" > "$r/m$i.md"; d
 printf '件名\n' | commit_all "$r"
 run "$r" "git commit -m x"
 has "Markdown の多い commit でも上限の内に終わり、知らせる" "m1.md"
+hasnt "Markdown が 10 本を超えても、その指摘を当たりの無いメッセージの指摘と取り違えない" "コミットメッセージ ("
+# ファイルごとに結果の全体を読み直すと、所要が本数と指摘の件数の積で伸びる。時間はマシンの混み具合で変わるので、読んだ回数を jq の代わりの script で数える
+shim="$TMP_ROOT/shim"; mkdir -p "$shim"; reads="$TMP_ROOT/reads"; : > "$reads"
+# shellcheck disable=SC2016  # 単一引用符の中は、書き出す script の変数
+printf '#!/bin/sh\ncase " $* " in *"/textlint.json "*) echo x >> "%s" ;; esac\nexec "%s" "$@"\n' "$reads" "$(type -P jq)" > "$shim/jq"; chmod +x "$shim/jq"
+r=$(new_repo)
+for i in 1 2 3; do printf '黙って捨てる %s。\n' "$i" > "$r/s$i.md"; done
+printf '件名\n' | commit_all "$r"
+PATH="$shim:$PATH" run "$r" "git commit -m x"
+has "jq を差し替えても、最後のファイルまで知らせる" "s3.md"
+if [ "$(wc -l < "$reads" | tr -d ' ')" = 1 ]; then pass "ファイルが何本あっても、textlint の結果の全体を読むのは 1 回"; else ng "textlint の結果の全体を読んだ回数が 1 でない: $(wc -l < "$reads")"; fi
 
 # --- 人の git の設定で差分の形が変わっても読める
 r=$(new_repo)

@@ -13,7 +13,8 @@
 #
 # 検出しない形 (silent): commit の呼び出しと読めない起動 (スクリプトの中の commit。scripts/issue_done.sh など)・20 KB を超えるコマンド・
 #   160KB か 3000 行を超えるファイル (合わせた大きさも同じ上限)・21 本目からの Markdown・vendor/ third_party/ testdata/ node_modules/ の下・
-#   Markdown 以外のファイル (コードのコメント)・時間切れ (記録に残る)・
+#   Markdown 以外のファイル (コードのコメント)・hook を始めてから 12 秒を過ぎた後のファイル (記録に残る)・
+#   textlint か ja-writing lint が時間切れのとき (もう片方の知らせだけを出す。記録に残る)・
 #   同じ Bash の中で commit の後に worktree を消したとき (reflog ごと無くなる)・同じ Bash の後ろの rebase が 10 本以上を積み直したとき
 # 分かっていて受ける形: Write / Edit で知らせた行を直さずに commit すると、もう 1 回出る /
 #   共有の checkout で直前 120 秒以内にほかの人が commit していると、その commit も知らせる (reflog に誰の操作かが無い) /
@@ -58,17 +59,20 @@ done
 
 tl_rc=0
 ja_lint_textlint 7 "$work/textlint.json" "${files[@]}" || { tl_rc=$?; : >"$work/textlint.json"; }
+# 結果は全部のファイルの分が 1 つの配列なので、先に 1 本を 1 行 (1 件の配列) に分ける。
+# 1 本ごとに全体を読み直すと、所要が本数と指摘の件数の積で伸び、本数の多い commit で後ろのファイルを見る前に時間が尽きる
+if [ -s "$work/textlint.json" ]; then
+  jq -c '.[] | [{filePath, messages: [.messages[] | {ruleId, line, column, message}]}]' "$work/textlint.json" >"$work/textlint.jsonl" 2>/dev/null ||
+    { ja_lint_warn textlint-split "$?" "$started"; tl_rc=1; }
+fi
 parts=""
 room=30
 seen=() # 検査を終えた中身の印
 for f in "${files[@]}"; do
   if [ $((SECONDS - started)) -ge 12 ]; then ja_lint_warn commit-budget 0 "$started"; break; fi
   base=${f%.md}
-  # textlint の結果は全部のファイルの分が 1 つの配列なので、このファイルの分だけにする
-  : >"$work/one.json"
-  if [ -s "$work/textlint.json" ]; then
-    jq --arg s "/${f##*/}" '[.[] | select(.filePath | endswith($s))]' "$work/textlint.json" >"$work/one.json" 2>/dev/null || : >"$work/one.json"
-  fi
+  # このファイルの行を取り出す。文の中の引用符は JSON では \" なので、filePath の終わりにしか当たらない
+  grep -F "/${f##*/}\",\"messages\"" "$work/textlint.jsonl" >"$work/one.json" 2>/dev/null || : >"$work/one.json"
   jrc=0
   ja_lint_notices "$f" "$(cat "$base.dir")" "$base.json" "$work/one.json" "$work" >"$work/notice" || jrc=1
   if [ "$jrc" -eq 0 ] && [ "$tl_rc" -ne 1 ]; then seen+=("$(cat "$base.key")"); fi

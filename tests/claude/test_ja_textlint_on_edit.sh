@@ -31,9 +31,12 @@ TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P) || exit 1; trap 'rm -rf "$TMP_ROOT"' EXI
 
 # 検査を終えられなかった理由の記録 (lib/ja_lint.sh の ja_lint_warn)。人の記録に混ぜず、知らせが出なかったときにここで読む
 export JA_LINT_LOG="$TMP_ROOT/ja-lint.log"
-why_silent() { # 知らせが空のときに、hook が残した理由を出す
-  [ -z "$1" ] || return 0
-  if [ -s "$JA_LINT_LOG" ]; then echo "  hook の記録:"; sed 's/^/    /' "$JA_LINT_LOG"; else echo "  hook の記録: なし (依存やビルドが無い扱いか、hook ごと殺されたかを疑う)"; fi
+why() { # $1=stdout。落ちた項目に、hook が残した理由を出す (知らせが出ていても、片方の検査だけが止められていることがある)
+  if [ -s "$JA_LINT_LOG" ]; then
+    echo "  hook の記録:"; sed 's/^/    /' "$JA_LINT_LOG"
+  elif [ -z "$1" ]; then
+    echo "  hook の記録: なし (依存やビルドが無い扱いか、hook ごと殺されたかを疑う)"
+  fi
 }
 
 # hook は依存を入れないので、先に手で 1 回打って入れておく (本番も同じ: 一度手で打てば入る)
@@ -64,16 +67,16 @@ lines_of() { # $1=stdout
     sed -n 's/^\([0-9][0-9]*\):[0-9][0-9]* .*/\1/p' | tr '\n' ' ' | sed 's/ $//'
 }
 expect_lines() { # $1=説明 $2=stdout $3=期待する行番号の並び (空なら知らせが無いこと)
-  case "$2" in HOOK-FAILED*) echo "✗ hook が rc≠0 か stderr を出した: $1: $2"; fail=$((fail+1)); return ;; esac
+  case "$2" in HOOK-FAILED*) echo "✗ hook が rc≠0 か stderr を出した: $1: $2"; why "$2"; fail=$((fail+1)); return ;; esac
   if [ -z "$3" ]; then
     if [ -z "$2" ]; then echo "✓ ${1}"; ok=$((ok+1)); else echo "✗ ${1}: 知らせが出た: $2"; fail=$((fail+1)); fi
     return
   fi
   if ! printf '%s' "$2" | jq -e '.hookSpecificOutput.hookEventName == "PostToolUse"' >/dev/null 2>&1; then
-    echo "✗ ${1}: PostToolUse の知らせになっていない: $2"; why_silent "$2"; fail=$((fail+1)); return
+    echo "✗ ${1}: PostToolUse の知らせになっていない: $2"; why "$2"; fail=$((fail+1)); return
   fi
   local got; got=$(lines_of "$2")
-  if [ "$got" = "$3" ]; then echo "✓ ${1}"; ok=$((ok+1)); else echo "✗ ${1}: 行が「${got}」(期待「${3}」)"; fail=$((fail+1)); fi
+  if [ "$got" = "$3" ]; then echo "✓ ${1}"; ok=$((ok+1)); else echo "✗ ${1}: 行が「${got}」(期待「${3}」)"; why "$2"; fail=$((fail+1)); fi
 }
 
 f="$TMP_ROOT/a.md"
@@ -125,11 +128,11 @@ expect_lines "出現の多い 1 字の new_string でも上限の内に終わり
 
 # 知らせに文字列が含まれることを見る (件数の多いケース用)
 expect_contains() { # $1=説明 $2=stdout $3=知らせに含むべき文字列
-  case "$2" in HOOK-FAILED*) echo "✗ hook が rc≠0 か stderr を出した: $1: $2"; fail=$((fail+1)); return ;; esac
+  case "$2" in HOOK-FAILED*) echo "✗ hook が rc≠0 か stderr を出した: $1: $2"; why "$2"; fail=$((fail+1)); return ;; esac
   if printf '%s' "$2" | jq -e --arg l "$3" '.hookSpecificOutput.additionalContext | contains($l)' >/dev/null 2>&1; then
     echo "✓ ${1}"; ok=$((ok+1))
   else
-    echo "✗ ${1}: 知らせに「${3}」が無い: $(printf '%s' "$2" | head -c 200)"; why_silent "$2"; fail=$((fail+1))
+    echo "✗ ${1}: 知らせに「${3}」が無い: $(printf '%s' "$2" | head -c 200)"; why "$2"; fail=$((fail+1))
   fi
 }
 
@@ -220,7 +223,7 @@ got=$(rules_of "$TMP_ROOT/own.json")
 if [ "$got" = "ja-ai-vocabulary ja-bold-not-rendered" ]; then
   echo "✓ hook が textlint に掛けるのは自作の規則だけ"; ok=$((ok+1))
 else
-  echo "✗ hook が textlint に掛けた規則が違う: 「${got}」"; why_silent "$got"; fail=$((fail+1))
+  echo "✗ hook が textlint に掛けた規則が違う: 「${got}」"; why "$got"; fail=$((fail+1))
 fi
 
 # 無効化のコメントで囲んだ範囲は知らせない
@@ -257,7 +260,7 @@ expect_lines "無いファイルは見ない" "$(run "$(write_input "$TMP_ROOT/n
 empty_cache="$TMP_ROOT/cache"
 mkdir -p "$empty_cache"
 out=$(XDG_CACHE_HOME="$empty_cache" run "$(write_input "$f")")
-expect_lines "依存が未導入なら何も出さない" "$out" ""
+expect_lines "依存が未導入なら textlint の知らせを出さない" "$out" ""
 if [ -z "$(ls -A "$empty_cache")" ]; then
   echo "✓ 依存が未導入でも入れない (キャッシュの dir は空のまま)"; ok=$((ok+1))
 else
@@ -271,9 +274,9 @@ jw_of() { # $1=stdout
     sed -n 's/^\([0-9][0-9]*\) ja-writing \([a-z_]*\): .*/\1 \2/p' | tr '\n' ' ' | sed 's/ $//'
 }
 expect_jw() { # $1=説明 $2=stdout $3=期待する「行 規則」の並び (空なら ja-writing の知らせが無いこと)
-  case "$2" in HOOK-FAILED*) echo "✗ hook が rc≠0 か stderr を出した: $1: $2"; fail=$((fail+1)); return ;; esac
+  case "$2" in HOOK-FAILED*) echo "✗ hook が rc≠0 か stderr を出した: $1: $2"; why "$2"; fail=$((fail+1)); return ;; esac
   local got; got=$(jw_of "$2")
-  if [ "$got" = "$3" ]; then echo "✓ ${1}"; ok=$((ok+1)); else echo "✗ ${1}: 「${got}」(期待「${3}」)"; fail=$((fail+1)); fi
+  if [ "$got" = "$3" ]; then echo "✓ ${1}"; ok=$((ok+1)); else echo "✗ ${1}: 「${got}」(期待「${3}」)"; why "$2"; fail=$((fail+1)); fi
 }
 # 3 行目: 定義していない組み込みの語 (土台)。5 行目: dotfiles で定義した用語 (一覧で外れる)。7 行目: 🚨 (外した規則)。9 行目: 表示されない太字 (error)
 jwf="$TMP_ROOT/jw.md"
