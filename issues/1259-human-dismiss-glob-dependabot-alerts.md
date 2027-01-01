@@ -180,3 +180,7 @@ textlint が `includeChildMatches` を渡さず `ignore` が文字列である�
 - `bin/lib/ja_textlint_targets.cjs` が読む内部のファイル 5 つは、`TextlintrcLoader.js` だけが変わった (plugin を並べる順)。関数の名前と、`cli.js` の終え方の分岐は同じ
 - pull したほかのマシンでは、依存を入れ直すまで hook の textlint の知らせが出ない → [1261](1261-human-run-ja-textlint-once-on-other-machines.md)
 - この節は、1261 と同じ反証レビュー (sonnet 1 体) に通した。Node の差と `--fix` の差は、そのレビューの指摘で足した (結果は 1261 の進捗)
+- 手元の検査 (push の前): `make test-unit` に変えた 2 ファイルを渡すと、対応するテストは 0 本で、回ったのは lint と構文の検査だけだった (rc 0)。
+  textlint を実際に動かすテスト 3 本 (`tests/bin/test_ja_textlint.sh`・`tests/claude/test_ja_textlint_on_edit.sh`・`tests/claude/test_ja_textlint_on_commit.sh`) は、
+  上げた後の依存で別に回して通した。この 2 ファイルで CI が回すテストは 59 本で、残りの 56 本は push の後の CI で見る
+- CI の runner は `xcode-27-arm64` (2026-12-16 のイメージ) で、Node は 24.24.0 (イメージの README に書いてある値。手元では 24.2.0 で動いた)
