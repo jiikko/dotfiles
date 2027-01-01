@@ -15,3 +15,5 @@ package main
 func tisCurrentSourceID() (string, bool) { return "", false }
 
 func tisSelectSourceID(string) bool { return false }
+
+func hiToolboxLastSelectedLayout() string { return "" }

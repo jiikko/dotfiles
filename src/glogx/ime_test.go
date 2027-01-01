@@ -7,13 +7,45 @@ import (
 	"oplog"
 )
 
+// stubInputSources は TIS を差し替える。最後に選ばれたレイアウトは分からないことにするので、必ず TIS に聞く。
 func stubInputSources(t *testing.T, current func() (string, bool), selectSource func(string) bool) {
 	t.Helper()
-	origCurrent, origSelect := currentInputSource, selectInputSource
-	currentInputSource, selectInputSource = current, selectSource
+	origLast, origCurrent, origSelect := lastSelectedLayout, currentInputSource, selectInputSource
+	lastSelectedLayout, currentInputSource, selectInputSource = func() string { return "" }, current, selectSource
 	t.Cleanup(func() {
-		currentInputSource, selectInputSource = origCurrent, origSelect
+		lastSelectedLayout, currentInputSource, selectInputSource = origLast, origCurrent, origSelect
 	})
+}
+
+func TestIMESwitchAsksTISUnlessASCIIWasSelectedLast(t *testing.T) {
+	for last, wantAsk := range map[string]bool{asciiLayout: false, "French": true, "": true} {
+		t.Run("最後="+last, func(t *testing.T) {
+			asked := false
+			stubInputSources(t,
+				func() (string, bool) { asked = true; return asciiInputSource, true },
+				func(string) bool { t.Error("英数なのに切り替えた"); return true },
+			)
+			lastSelectedLayout = func() string { return last }
+
+			restore, warn := beginIMESwitch().finish()
+			restore()
+			if warn != "" || asked != wantAsk {
+				t.Errorf("警告=%q TIS に聞いた=%v, want 無警告・%v", warn, asked, wantAsk)
+			}
+		})
+	}
+}
+
+// 走ったマシンの設定と TIS を読み比べる (どちらも読むだけ)。設定が英数と言うのに TIS が別の答えなら、起動時に英数へ切り替わらなくなる。
+func TestLastSelectedLayoutAgreesWithTIS(t *testing.T) {
+	before := lastSelectedLayout()
+	current, _ := currentInputSource()
+	after := lastSelectedLayout()
+	t.Logf("最後に選ばれたレイアウト=%q TIS の答え=%q", before, current)
+	// 前後で違うなら、読んでいる間に利用者が切り替えた
+	if before == asciiLayout && after == asciiLayout && current != asciiInputSource {
+		t.Errorf("設定は英数だが、TIS の答えは %q", current)
+	}
 }
 
 func TestIMESwitchFinish(t *testing.T) {

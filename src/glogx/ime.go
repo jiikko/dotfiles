@@ -9,8 +9,11 @@ import (
 	"oplog"
 )
 
-// asciiInputSource は macOS 標準の英数キーボードレイアウトの入力ソース ID。
-const asciiInputSource = "com.apple.keylayout.ABC"
+// macOS 標準の英数キーボードレイアウト。TIS は ID で、最後に選ばれた入力ソースの設定は名前で表す。
+const (
+	asciiInputSource = "com.apple.keylayout.ABC"
+	asciiLayout      = "ABC"
+)
 
 // imeSwitch は TUI 起動前に取得した入力ソースを保持する。取得は read-only なので、対話表示に
 // なる可能性がある時点で先に済ませても安全。ok=false は TIS が利用できない環境を表す。
@@ -21,12 +24,22 @@ type imeSwitch struct {
 
 // テストで実マシンの入力ソースを変更しないための差し替え点。
 var (
+	lastSelectedLayout = hiToolboxLastSelectedLayout
 	currentInputSource = tisCurrentSourceID
 	selectInputSource  = tisSelectSourceID
 )
 
-// beginIMESwitch は現在の入力ソースを TIS から取得する。
+// beginIMESwitch は現在の入力ソースを調べる。
+//
+// 最後に選ばれたのが英数なら、切り替えるものが無いので TIS を呼ばない。TIS の最初の呼び出しは、このプロセスを GUI のアプリとして
+// LaunchServices とウィンドウサーバへ登録し終わるまで戻らず、起動の問い合わせの中で一番長い。設定の答えが TIS の答えと同じになることは
+// 公開された契約ではないので、TestLastSelectedLayoutAgreesWithTIS が走ったマシンの上で見比べる。
+//
+// 🚨 TIS は複数の thread から同時に呼べない (TextInputSources.h の threading の節)。goroutine へ出すなら、切り替えと復元の前に終わりを待つ。
 func beginIMESwitch() *imeSwitch {
+	if lastSelectedLayout() == asciiLayout {
+		return &imeSwitch{prev: asciiInputSource, ok: true}
+	}
 	prev, ok := currentInputSource()
 	return &imeSwitch{prev: prev, ok: ok && prev != ""}
 }
