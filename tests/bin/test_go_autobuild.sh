@@ -16,10 +16,11 @@
 # 新しくなり「毎回 stale」になってテストが意味を失うため、常に過去側で差を作る。
 set -euo pipefail
 unset CDPATH
-# shim が環境から読む値 (GO_AUTOBUILD_…) が外から残っていると、正しい shim が落ちる (値を変える項目は、その起動にだけ渡す)。
-# LOCK_TIMEOUT が 600 秒以下なら、10 分前に置いた生きている持ち主の lock を奪う。SYNC=1 なら、待たないはずの起動がビルドを待つ。
-# FAILED_TTL=0 なら、失敗の記録が在っても作り直す。名前を並べて外さない (shim の読む変数が増えたときに、ここが漏れる)
-unset "${!GO_AUTOBUILD_@}"
+# shim が環境から読む値 (GO_AUTOBUILD_… と、source した関数が読む _GO_AUTOBUILD_…) が外から残っていると、正しい shim が落ちる
+# (値を変える項目は、その起動にだけ渡す)。LOCK_TIMEOUT が 600 秒以下なら、10 分前に置いた生きている持ち主の lock を奪う。SYNC=1 なら、
+# 待たないはずの起動がビルドを待つ。FAILED_TTL=0 なら、失敗の記録が在っても作り直す。_GO_AUTOBUILD_MOD_DIR が在ると、関数を直に呼ぶ
+# 道具 (freeze など) が別の dir の指紋を取る。名前を並べて外さない (shim の読む変数が増えたときに、ここが漏れる)
+unset "${!GO_AUTOBUILD_@}" "${!_GO_AUTOBUILD_@}"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LIB="$ROOT_DIR/bin/lib/go_autobuild.zsh"
@@ -830,19 +831,23 @@ before="$(calls "$ROOT")"
 #      見ずに奪う・新しい lock のときだけ起動が待つ) は、ここでしか見えない。
 #    - 10 分前: 断るついでに lock を新しくする退行を見る (pid が使い回された lock が、timeout に届かなくなる)。pid も成果物も変わらないので、
 #      時刻でしか見えない。0 分前の周では、動かしても同じ秒になりうる。
+#    時刻は起動のたびに置き直す。古さごとに 1 度だけ置くと、2 つ目の起動が出会う lock は、1 つ目の起動と待ちの分だけ古い。
+#    置き直しても、shim が読むまでに秒の境目をまたげば 1 秒になる (できて 1 秒未満の lock でだけ分ける退行は、またいだ回に通る)。
 # 🚨 起動には上限を付ける (TOOL_LIMIT)。lock が消えるまで上限なしに待つ起動は、lock の持ち主がこのテスト自身なので、戻らない
 #    (ビルドが起きないので、偽 go が gate を諦める上限にも当たらない)。
 launch_limit=60
 for lock_age in 0 10; do
-  mtime_at "$lock_age" "$ROOT/src/tool/.autobuild.lock"
-  lock_mtime="$(stat -f %m "$ROOT/src/tool/.autobuild.lock")"
   for mode in --async --async-check; do
     state="lock: ${lock_age} 分前 / 起動: $mode"
+    mtime_at "$lock_age" "$ROOT/src/tool/.autobuild.lock"
+    lock_mtime="$(stat -f %m "$ROOT/src/tool/.autobuild.lock")"
     rm -f "$ROOT/lock-verdict"
     TOOL_LIMIT="$launch_limit" LOCK_VERDICT="$ROOT/lock-verdict" AUTOBUILD_ARGS="$mode" gated_launch "lockheld$lock_age$mode" run_tool "$ROOT"
     gate_release "$LAUNCH_GATE"   # ビルドは起きないはず。起きたときに、偽 go を gate の中に残さない
     [[ "$LAUNCH_RC" == 0 ]] \
       || fail "lock を持たれたままの起動が失敗した (rc=${LAUNCH_RC}。124 なら、${launch_limit} 秒たっても戻らなかった。その間の刻みは $LAUNCH_ALL_POLLS 回 / got: $LAUNCH_OUT / $state)"
+    [[ "$LAUNCH_OUT" == old ]] \
+      || fail "ほかの builder が lock を持っている間の起動で、旧バイナリが動かなかった (got: $LAUNCH_OUT / $state)"
     (( LAUNCH_ALL_POLLS == 0 )) \
       || fail "ほかの builder が lock を持っている間、起動が刻みで待った ($LAUNCH_ALL_POLLS 回。回数と長さ: $(sort "$LAUNCH_GATE.polls.all" | uniq -c | tr -s ' \n' ' ')/ $state)"
     wait_for "裏の builder が lock の判断 (_go_autobuild_take_lock) を終えない ($state)" test -s "$ROOT/lock-verdict"
@@ -856,7 +861,7 @@ for lock_age in 0 10; do
       || fail "生きている builder の lock の時刻を動かした ($state)"
   done
 done
-ok "生存中の builder の lock を尊重する (多重ビルドしない。起動も待たない)"
+ok "生存中の builder の lock を尊重する (多重ビルドしない。起動は待たず、旧バイナリが動く)"
 
 # 死んだ持ち主の lock は奪う。これが効かないと旧版に永久固定される
 rm -rf "$ROOT/src/tool/.autobuild.lock"
