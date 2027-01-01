@@ -24,6 +24,7 @@ EXEMPT = {
     "_zshenv.example": "未設定のときの案内の文に出るだけ",
     "_claude/skills": "起動時に裏で link の数を数えるだけ (~/.claude が無い bench では何もしない)",
     "_claude/workflows": "同上",
+    "_claude/skills/ja-writing/textlint/package-lock.json": "起動時に裏で hash を取るだけで、中身は所要に関わらない",
     "bin/glogx": "key を押したときの popup だけが起こす",
     "bin/mp3toaac": "シェルの関数の本体。起動時には呼ばない",
     "bin/schedkeys": "予約入力の popup だけが起こす",

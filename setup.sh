@@ -157,6 +157,19 @@ elif [ -f ~/Library/LaunchAgents/"$_wired_label".plist ]; then
   fi
 fi
 
+# bin/ja-textlint の依存 (textlint) を入れ、起動できることを確かめる。確かめた lock の記録は script が書き、_zshrc が lock の変更を見て再実行を促す
+# (記録の形と、促されない形は scripts/ja_textlint_deps.sh の冒頭)。
+# 🚨 DOTFILES_SKIP_JA_TEXTLINT_DEPS=1 で skip できる: tests/setup は HOME を差し替えて setup.sh を丸ごと実行するので、
+#   これが無いとテストのたびに、差し替えた HOME の下へ npm ci で入れ直す
+# 時間の上限は付けない: 初めて入れるときの所要は回線で決まり、上限で止めると bin/ja-textlint の入れかけのフォルダ
+#   (~/.cache/ja-textlint/.staging.*) が残る。npm が返らずに setup.sh が止まった実例が出たら、入れかけを消す処理と一緒に付ける
+if [ -n "${DOTFILES_SKIP_JA_TEXTLINT_DEPS:-}" ]; then
+  echo "skip: ja-textlint の依存 (DOTFILES_SKIP_JA_TEXTLINT_DEPS)"
+else
+  ~/dotfiles/scripts/ja_textlint_deps.sh || \
+    echo "WARN: ja-textlint の依存を入れて起動を確かめられなかった (上の行を見る。scripts/ja_textlint_deps.sh を単体で再実行して確認)"
+fi
+
 # setup.sh の sha256 を state file に記録する (direnv 風の実行漏れ検出用)。
 # _zshrc が「現在の setup.sh の sha256」とこの記録を比較し、差分があれば再実行を促す。
 # 末尾まで到達した = 一通り適用済み、とみなして記録する (set -e は無いので警告があっても到達)。

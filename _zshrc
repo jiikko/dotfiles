@@ -785,10 +785,12 @@ if command -v brew > /dev/null 2>&1; then
 fi
 
 # ---- dotfiles: 適用スクリプトの実行漏れ検出 (direnv 風 / 非同期) --------------
-# 各適用スクリプト (setup.sh / restore_karabiner_config.sh) は実行時に監視対象ファイルの
+# 各適用スクリプト (setup.sh / restore_karabiner_config.sh / scripts/ja_textlint_deps.sh) は実行時に監視対象ファイルの
 # sha256 を state file に記録する。ここで現在のファイルと比較し、差分があれば再実行を促す
 # (対話シェルのみ・非ブロッキング)。まず mtime を比較し、変更時だけ重い shasum を非同期 (&!)
 # で実行、結果は次回プロンプトで一度だけ表示して自己解除する。
+# 適用スクリプトは、ここで見るのと同じ ~/dotfiles の下のファイルから sha256 を取る (自分の置き場から決めない。
+# worktree の写しを打つと別のファイルの記録になり、~/dotfiles の変更を促さなくなる)。
 # `-t 1` は実端末でのみ発火させ、テストの `zsh -i -c` パイプ出力に警告が混入しないためのガード。
 if [[ -o interactive ]] && [[ -t 1 ]]; then
   # このシェルが登録し、まだ受け取っていない result のパス。
@@ -826,7 +828,10 @@ if [[ -o interactive ]] && [[ -t 1 ]]; then
   _dotfiles_check_bg() {
     local watched="$1" state="$2" f="$3" msg="$4" owner="$5" cur out
     cur="$(shasum -a 256 "$watched" 2>/dev/null | awk '{print $1}')"
-    if [ -n "$cur" ] && [ "$cur" != "$(cat "$state" 2>/dev/null)" ]; then
+    if [ -z "$cur" ]; then
+      # 一致の枝に入れない: state を touch すると、watched がもう一度変わるまで比べなくなる
+      out="[dotfiles] ${watched/#$HOME/~} の sha256 を取れず、更新を確かめられませんでした (次のシェルでも出るなら shasum を確認してね)。"
+    elif [ "$cur" != "$(cat "$state" 2>/dev/null)" ]; then
       out="$msg"
     else
       out=""
@@ -878,6 +883,14 @@ if [[ -o interactive ]] && [[ -t 1 ]]; then
     "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/karabiner-json.sha256" \
     karabiner \
     "[dotfiles] mac/karabiner.json が更新されています。'restore_karabiner_config.sh' を実行してね。" \
+    ""
+  # state は scripts/ja_textlint_deps.sh (setup.sh が呼ぶ) が、依存を入れて起動を確かめた後に書く。
+  # state が無いときに促さない: npm の無いマシンでは state ができず、シェルを開くたびに出続ける
+  # (setup.sh を回していないマシンには、上の setup.sh の案内が出る)
+  _dotfiles_check_watch "$HOME/dotfiles/_claude/skills/ja-writing/textlint/package-lock.json" \
+    "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/ja-textlint-lock.sha256" \
+    ja-textlint \
+    "[dotfiles] ja-textlint の依存 (textlint) が更新されています。'sh ~/dotfiles/setup.sh' を再実行してね。" \
     ""
 
   # ~/.claude の per-file symlink 漏れ検出。

@@ -8,6 +8,11 @@
 #   ③ 食われた側は自己解除できない      … pending=1 のまま precmd hook が残る
 #   ④ result の公開が非原子的           … create と write の隙間に拾うと空 = 「同期済み」と誤読
 #
+# 末尾の 2 節は別の失敗を見る:
+#   節 8 … textlint の lock の監視の登録と、記録を書く scripts/ja_textlint_deps.sh とで state の名前か置き場がずれる
+#           (lock が変わっても促さない。登録の文を _zshrc から抜き出し、本物の script と組で動かす)
+#   節 9 … sha256 を取れなかったときを一致と扱う (state が新しくなり、監視ファイルがもう一度変わるまで比べない)
+#
 # 変異検証の都合で、検査対象の _zshrc は ZSHRC_UNDER_TEST で差し替えられる。
 # 🚨 共有 working tree の _zshrc を書き換えずに変異を当てるための seam
 # (_claude/rules/mutation-verify-new-tests.md「共有 working tree で変異を当てない」)。
@@ -260,6 +265,125 @@ if [[ ! -e "$target" && -f "$target.partial" ]]; then
   ok "bg は .partial に書き切ってから rename する (公開は原子的)"
 else
   bad "最終パスへ直接書いている (result=$([[ -e $target ]] && print あり || print なし) partial=$([[ -e $target.partial ]] && print あり || print なし))"
+fi
+
+# --- 8. textlint の lock の監視は、scripts/ja_textlint_deps.sh の記録と対で動く ---------------
+# 検査対象の _zshrc の登録の文をそのまま起こす (state の名前か lock のパスが script とずれると、促さないか、促し続ける)。
+# 本物の bin/ja-textlint は起こさない (依存が無いと npm ci が走る)。差し替えた HOME の dotfiles に、起動できたと答える偽物を置く
+LOCK_REL="_claude/skills/ja-writing/textlint/package-lock.json"
+LOCK_WATCH=$(awk -v p="_dotfiles_check_watch \"\$HOME/dotfiles/$LOCK_REL\"" \
+  'index($0, p) { on = 1 } on { print } on && !/\\$/ { exit }' "$ZSHRC")
+if [[ -z "$LOCK_WATCH" ]]; then
+  bad "$ZSHRC に textlint の lock の監視の登録が無い"
+else
+  reset_cache
+  DEPS_ROOT="$TD/home/dotfiles"
+  lock_file="$DEPS_ROOT/$LOCK_REL"
+  lock_state="$XDG_STATE_HOME/dotfiles/ja-textlint-lock.sha256"
+  mkdir -p "$DEPS_ROOT/bin" "${lock_file:h}"
+  print -r -- $'#!/bin/sh\necho v0.0.0' > "$DEPS_ROOT/bin/ja-textlint"
+  chmod +x "$DEPS_ROOT/bin/ja-textlint"
+  print '{"lock":1}' > "$lock_file"
+  # 登録の文を起こし、登録した件数と、出た案内を返す
+  lock_watch() {
+    runshell "
+      $LOCK_WATCH
+      print \"REGISTERED=\${#_dotfiles_check_files}\"
+      for f in \"\${_dotfiles_check_files[@]}\"; do waitfor \"\$f\" || { print 'HARNESS: bg が result を書かない'; exit 1 } done
+      _dotfiles_check_notify
+    "
+  }
+  record_deps() { HOME="$TD/home" "$ROOT_DIR/scripts/ja_textlint_deps.sh" >/dev/null 2>"$TD/deps.err" }
+
+  out=$(lock_watch) || :
+  if [[ "$out" == "REGISTERED=0" ]]; then
+    ok "記録が無いマシン (npm が無い・setup.sh をまだ回していない) では促さない"
+  else
+    bad "記録が無いのに監視を始めた: $out"
+  fi
+
+  if record_deps && [[ -s "$lock_state" ]]; then
+    out=$(lock_watch) || :
+    if [[ "$out" == "REGISTERED=0" ]]; then
+      ok "script が記録した直後は促さない"
+    else
+      bad "記録した直後に促した: $out"
+    fi
+  else
+    bad "script が記録を書けない (テストの前提): $(<"$TD/deps.err")"
+  fi
+
+  # pull が lock を書き換えた (中身が変わり、記録より新しい)
+  print '{"lock":2}' > "$lock_file"
+  touch -t 200001010000 "$lock_state"
+  out=$(lock_watch) || :
+  if [[ "$out" == *"REGISTERED=1"* && "$out" == *"ja-textlint の依存"* && "$out" == *"setup.sh"* ]]; then
+    ok "lock が変わると setup.sh の再実行を促す"
+  else
+    bad "lock が変わったのに促さない: $out"
+  fi
+
+  if record_deps; then
+    out=$(lock_watch) || :
+    if [[ "$out" == "REGISTERED=0" ]]; then
+      ok "script を回し直すと促さなくなる"
+    else
+      bad "回し直した後も促す: $out"
+    fi
+  else
+    bad "script を回し直せない (テストの前提): $(<"$TD/deps.err")"
+  fi
+
+  # pull が同じ中身で書き直した (記録より新しいだけ)
+  touch -t 200001010000 "$lock_state"
+  out=$(lock_watch) || :
+  if [[ "$out" == "REGISTERED=1" ]]; then
+    ok "lock の時刻だけが新しいときは、中身を比べて促さない"
+  else
+    bad "中身が同じなのに促した (か、比べていない): $out"
+  fi
+
+  # XDG_STATE_HOME を設定していないマシン (ここまでは、差し替えた XDG_STATE_HOME の枝だけを通っている)。
+  # script と登録が、同じ $HOME/.local/state を読み書きすることを見る
+  home_state="$TD/home/.local/state/dotfiles/ja-textlint-lock.sha256"
+  if (unset XDG_STATE_HOME; record_deps) && [[ -s "$home_state" ]]; then
+    print '{"lock":3}' > "$lock_file"
+    touch -t 200001010000 "$home_state"
+    out=$(unset XDG_STATE_HOME; lock_watch) || :
+    if [[ "$out" == *"REGISTERED=1"* && "$out" == *"ja-textlint の依存"* ]]; then
+      ok "XDG_STATE_HOME が無いとき (本番の形) も、script の記録を監視が読む"
+    else
+      bad "XDG_STATE_HOME が無いと、script の記録と監視の state がずれる: $out"
+    fi
+  else
+    bad "XDG_STATE_HOME が無いとき、script が \$HOME/.local/state に記録しない: $(<"$TD/deps.err")"
+  fi
+fi
+
+# --- 9. sha256 を取れなかったら、一致と同じ扱いにしない -----------------------------------
+# 一致の枝は state を touch する。取れなかったときにも touch すると、監視ファイルがもう一度変わるまで比べなくなる
+reset_cache
+mkdir -p "$TD/nosha"
+print -r -- $'#!/bin/sh\nexit 1' > "$TD/nosha/shasum"
+chmod +x "$TD/nosha/shasum"
+print deadbeef > "$XDG_STATE_HOME/dotfiles/setup-sh.sha256"
+touch -t 200001010000 "$XDG_STATE_HOME/dotfiles/setup-sh.sha256"
+out=$(runshell '
+  path=("'"$TD/nosha"'" $path)
+  w setup.sh setup-sh.sha256 setup
+  waitfor "${_dotfiles_check_files[1]}" || { print "HARNESS: bg が result を書かない"; exit 1 }
+  _dotfiles_check_notify
+  if [[ "$HOME/dotfiles/setup.sh" -nt "$XDG_STATE_HOME/dotfiles/setup-sh.sha256" ]]; then print "STATE=old"; else print "STATE=touched"; fi
+') || :
+if [[ "$out" == *"STATE=old"* ]]; then
+  ok "sha256 を取れなかったら state を新しくしない (次のシェルで比べ直す)"
+else
+  bad "sha256 を取れないのに state を新しくした (以後は比べなくなる): $out"
+fi
+if [[ "$out" == *"sha256 を取れず"* && "$out" != *"MSG-setup"* ]]; then
+  ok "sha256 を取れなかったことを、更新の案内とは別の文で知らせる"
+else
+  bad "sha256 を取れないのに、知らせないか、更新の案内を出した: $out"
 fi
 
 if (( fails > 0 )); then

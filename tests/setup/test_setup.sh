@@ -30,6 +30,9 @@ export DOTFILES_SKIP_TERMINAL_PROFILE=1
 # anyenv の `*env global` も HOME の隔離が効かない (GOENV_ROOT などの下に書く)。実ユーザーの version ファイルを書き換え、
 # 並列に回すと書き込みが競合して壊す (goenv の version が 2 行になり go が起動しなくなった実例がある) ので skip する
 export DOTFILES_SKIP_ANYENV_GLOBAL=1
+# bin/ja-textlint の依存を入れる段も skip する: HOME を差し替えているので、走らせると毎回 npm ci で入れ直す (ネットワークと時間が要る)。
+# 段の中身 (scripts/ja_textlint_deps.sh) は tests/scripts/test_ja_textlint_deps.sh が見る
+export DOTFILES_SKIP_JA_TEXTLINT_DEPS=1
 mkdir -p "$HOME"
 ln -s "$ROOT_DIR" "$HOME/dotfiles"
 
@@ -55,6 +58,12 @@ chmod 0640 "$HOME/.codex/AGENTS.md"
 
 print "[test-setup:zsh] running setup.sh with HOME=$HOME"
 HOME="$HOME" "$ROOT_DIR/setup.sh" | tee "$TEST_TMPDIR/setup.out"
+
+# skip の変数が setup.sh に届いている (名前が setup.sh とずれると、このテストが毎回 npm ci を走らせる)
+if ! grep -qF 'skip: ja-textlint の依存 (DOTFILES_SKIP_JA_TEXTLINT_DEPS)' "$TEST_TMPDIR/setup.out"; then
+  print -u2 "setup.sh が ja-textlint の依存の段を skip していない (DOTFILES_SKIP_JA_TEXTLINT_DEPS が setup.sh の名前と違う?)"
+  exit 1
+fi
 
 # setup.sh は mac-lan-manager の LaunchAgent のラベルを Go の const の行から読む。行の形が変わって読めなくなったら落とす
 # (探す文言が setup.sh から消えると、この検査は何も見ずに通るので、先に在ることを確かめる)

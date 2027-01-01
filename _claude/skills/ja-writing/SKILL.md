@@ -194,7 +194,7 @@ description: 人が読む日本語の文 (アプリの UI の文言・App Store 
      commit した後にも、別の hook (`_claude/hooks/ja-textlint-on-commit.sh`) がコミットメッセージと、その commit が足した Markdown の行に同じ検査を掛けて知らせる
      (Bash で書いた Markdown もここで見る)。見る規則と、外した規則の理由は `_claude/hooks/lib/ja_lint.sh` の冒頭。
      preset の指摘 (文の長さなど)・ほかの `ja-writing lint` の規則・前からある行の指摘は知らせないので、書き上げた後の全体の検査は手で打つ。
-     依存が未導入か `ja-writing` のビルドが無いと、その分の知らせは出ない (一度手で `ja-textlint` を打てば入る)。時間切れなどで検査を終えられなかったときは、理由が `~/.cache/claude-ja-lint.log` に残る
+     依存が未導入か、`ja-writing` のビルドが無いか古いと、その分の知らせは出ない (手で `ja-textlint` を打てば入る)。時間切れなどで検査を終えられなかったときは、理由が `~/.cache/claude-ja-lint.log` に残る (依存の不足や、ビルドが無いか古いことは残らない)
    - 手で打ったときの textlint の出力は、避ける語と表示されない太字が先に並ぶ。文の長さの指摘は、その後ろに件数と行だけが出る (1 件ずつ見るには `-f stylish`)
    - error と warning は直す。直さないなら、理由を報告に書く (例: 引用した原文・固有名詞)。info の候補は読んで決め、残した理由の報告は要らない
    - 常体の文書では、「である」で終わる本文に「"ですます"調でなければなりません」の error が出る (「だ」と動詞の終止形には出ない)。常体で書くと決めた文書なら直さず、報告も要らない
@@ -232,7 +232,17 @@ description: 人が読む日本語の文 (アプリの UI の文言・App Store 
   コードと読まれる深さの字下げに置いたコメントは無視される。形は `<!-- textlint-disable <規則> -->` と `<!-- textlint-enable <規則> -->` (`textlint-filter-rule-comments`)
 - 依存は初回の起動で `~/.cache/ja-textlint/<lock の hash>/` に `npm ci` で入れる (node と npm が要る)。バージョンを上げるときは
   `textlint/package.json` を書き換えてから、そのディレクトリで `npm install --package-lock-only --ignore-scripts` を打って lock を作り直す
-  (lock が変わると別の hash のディレクトリに入れ直す。古いディレクトリは消さずに残るので、`~/.cache/ja-textlint/` の中の古いものは手で消す)
+  (lock が変わると別の hash のディレクトリに入れ直す。古いディレクトリは消さずに残るので、`~/.cache/ja-textlint/` の中の古いものは手で消す)。
+  `ja-textlint` は、自分が置かれている checkout (本体か worktree) の lock を使う。worktree で作り直した lock を commit の前に確かめるなら、その worktree の `bin/ja-textlint` を打つ (PATH の `ja-textlint` は `~/dotfiles` の lock を使う)
+- lock を変えた commit を pull しただけのマシンには、新しい lock の依存が無い。hook は依存を入れないので、入れるまで textlint の分の知らせが出ない。
+  dotfiles の `setup.sh` は `~/dotfiles/scripts/ja_textlint_deps.sh` を呼ぶ (単体でも打てる)。
+  この script は `~/dotfiles` の lock の依存を入れ、`ja-textlint --version` が通ることを確かめてから、その lock の sha256 を記録する。
+  記録のあるマシンでは、その後に lock が変わると、端末で新しいシェルを開いたときに `setup.sh` の再実行を促す文が出る (`_zshrc` の「適用スクリプトの実行漏れ検出」の節)。
+  そのため、バージョンを上げるときに、ほかのマシンで打つ手順の issue は起こさなくてよい。
+  促す文は、この script が成功するまで出る (記録するのはこの script だけなので、手で `ja-textlint` を打って依存を入れても消えない)。
+  この script が失敗すると、`setup.sh` は WARN を出して先へ進む。WARN より上の行に出た原因を直して、この script を打ち直す。
+  記録の無いマシン (この script が一度も成功していない。npm が無いなど) には、促す文は出ない (成功すると記録され、次に lock が変わったときから出る)。
+  結果の読み方と、促す文が実際とずれる形は、この script の `--help` に出る
 - 見ないもの: 主語・目的語の抜け (規範 1)、語が機能を利用者の動作で言い表しているか (規範 2)、状態・区分のラベルの選び方 (規範 5)、一覧の外の語の選び方。
   道具の擬人化 (規範 9) は決まった言い回しのほかは拾わない。語の一覧に無い直訳や、文の組み立ての硬さも見ない (「まず避ける 3 つの失敗」の 2 つの文は、どちらも rc 0 で通った)
 
