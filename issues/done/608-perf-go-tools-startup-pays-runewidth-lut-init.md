@@ -34,6 +34,7 @@ init の 2 位以下は glogx / pro-con の chroma (`styles` 約 3.5 ms・`lexer
 - tuikit / restartable / schedkeys は v0.0.24 のままで init が軽いので触らない (版を揃えるだけの変更はしない)
 - chroma の init (約 6.5 ms) は全 lexer / style の登録で、パッケージの作りに由来する。今回は触らない
   (遅らせるには chroma を使う側を別 package に分けて遅延 import するしかなく、Go には遅延 import が無い。再評価の trigger: popup の起動時間を詰める作業が来たとき)
+  → 1253 で再評価した: 使う配色だけを `src/tuikit/highlight` に持ち、同梱の配色 (約 3 ms) を読まない形にした。lexer の登録 (約 3.3 ms) は残る
 
 ## 受け入れ条件
 
