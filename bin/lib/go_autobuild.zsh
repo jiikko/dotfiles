@@ -3,7 +3,7 @@
 # bin/glogx などの src/ の Go ツールのラッパーが source する。
 #
 # 再ビルドするかは「ビルド入力の指紋」で決める (_go_autobuild_fingerprint / _go_autobuild_stale)。
-# 前回ビルドした指紋を .autobuild.built に残し、起動のたびに今の指紋と比べるだけ (実測 0.66ms)。
+# 前回ビルドした指紋を .autobuild.built に残し、起動のたびに今の指紋と比べる (費用は入力のファイル数に比例する)。
 # 🚨 「ソースの mtime > バイナリの mtime か」という順序比較には戻さない。順序で見ると、ビルド中に
 # 着地した編集を拾うために「成果物の mtime にソースの状態を代表させる」必要が生じ、目印ファイル・
 # touch -r・参照先不在時の -nt の挙動という壊れやすい仕掛けが芋づるで要る (2026-08-01 にそこから
@@ -14,7 +14,7 @@
 #
 # 使い方:
 #   source "${0:A:h}/lib/go_autobuild.zsh"
-#   go_autobuild_exec [--async] [--no-build] [--pkg <rel>] <src_dir> <name> -- "$@"
+#   go_autobuild_exec [--async | --async-check] [--no-build] [--pkg <rel>] <src_dir> <name> -- "$@"
 #
 # --pkg <rel>: 1 つの module に複数の main を置く形 (src/doctor/cmd/svcdoctor 等) 用。
 #   指紋と go build は module root (<src_dir>) で取り、成果物と作業ファイルは <src_dir>/<rel> に
@@ -37,9 +37,14 @@
 # --async: 既存バイナリで即 exec し、再ビルドはバックグラウンドで走らせる (次回起動から反映)。
 #   tmux popup から起動するツール (glogx) 向け。ビルド出力を人に見せないため。
 #   出力を人/スクリプトが消費するツールでは使わない (古い結果を新コードの結果と誤認させる)。
-# --async なしは同期ビルド (従来どおり stderr に進捗を出す)。
+# --async-check: --async に加えて、再ビルドが要るかの判定 (指紋) も裏の子で行い、終わりを待たずに exec する。
+#   判定は入力のファイル数に比例し、glogx (約 1,000 ファイル) では起動のたびの待ちになる。
+#   exec は pid を保つので、判定の子は exec したツールの子になる。ツールはその pid を GO_AUTOBUILD_CHECK_PID で受け取り、
+#   wait して答えを読む (0 = 裏のビルドを起こした / それ以外 = 起こしていない。go_autobuild_spawn_if_stale の戻り値)。
+#   🚨 wait しないツールには付けない: ツールが終わるまでゾンビが 1 つ残る。
+# どちらも付けなければ同期ビルド (従来どおり stderr に進捗を出す)。
 #
-# GO_AUTOBUILD_SYNC=1 で --async を打ち消して同期ビルドにする (「今すぐ新版が欲しい」用)。
+# GO_AUTOBUILD_SYNC=1 で --async / --async-check を打ち消して同期ビルドにする (「今すぐ新バージョンが欲しい」用)。
 # GO_AUTOBUILD_LOCK_TIMEOUT (秒, 未設定なら 1800) を超えた lock は死んでいるものとして奪う。
 # GO_AUTOBUILD_FAILED_TTL (秒, 未設定なら 600) を超えた失敗記録は無視して再挑戦する (下記)。
 # SDKROOT が未設定なら、go build の間だけ選択中の開発ディレクトリの macOS SDK を渡す
@@ -129,7 +134,8 @@ _go_autobuild_inputs() {  # $1=src_dir
   _go_autobuild_replace_dirs "$reply[1]"; roots+=("${reply[@]}")
   files=()
   for root in "${roots[@]}"; do
-    files+=("$root"/**/*.go(N) "$root"/go.mod(N) "$root"/go.sum(N))
+    # oN = glob に並べさせない。指紋の並びは _go_autobuild_sort_bytewise が決め直すので、照合順の並べ替えは捨てる仕事になる
+    files+=("$root"/**/*.go(NoN) "$root"/go.mod(N) "$root"/go.sum(N))
   done
   files=(${files:#*_test.go})   # go build の入力ではない (テスト編集で再ビルドを起こさない)
   _go_autobuild_embed_files "$1"
@@ -227,10 +233,8 @@ _go_autobuild_go_glob() {  # $1=Go の pattern
 # ビルドの前に //go:embed の pattern を記録する (_go_autobuild_embed_files が読む)。module の外 (標準ライブラリ・module cache) の
 # package は捨てる (版は go.sum が持つ)。go list が落ちたら 1 を返す (呼び出し側はビルドの失敗として扱う。記録の無いまま
 # ビルドを通すと「記録が無い」で指紋が落ち着き、embed したファイルだけの変更を以後見逃す)。
-# 🚨 go list をコマンド置換 $(...) に入れない。zsh はそこで trap '' HUP を落とすので、popup を閉じたときの HUP で go list だけが
-# 死ぬ (.claude/rules/zsh-trap-not-inherited.md)。trap を張ったシェルの foreground で一時ファイルへ出す。
-# 一時ファイルは .autobuild.list.<pid> (途中で死んだ残りは _go_autobuild_spawn の掃除が拾う)。.autobuild.new.* にしない: テストは
-# その出現を「go build が始まった = 指紋を取り終えた」の目印にしている。
+# go list の出力は一時ファイル .autobuild.list.<pid> で受ける (途中で死んだ残りは _go_autobuild_spawn の掃除が拾う)。
+# .autobuild.new.* にしない: テストはその出現を「go build が始まった = 指紋を取り終えた」の目印にしている。
 # 🚨 go list が落ちても前の記録は消さない。消すと失敗記録 (.autobuild.failed) の指紋から embed したファイルが外れ、
 # 一時的に欠けたファイル (checkout の途中など) を戻しても指紋が変わらず、TTL まで再挑戦しない。
 # 記録の中身が変わらなければ書き直さない (mtime も指紋の入力。並行したビルドが毎回 mtime を変えると、互いに「作り直した直後なのに stale」を残す)。
@@ -327,7 +331,8 @@ _go_autobuild_lock_owner() {  # $1=lock dir
 }
 
 # 引数を C の照合順 (バイト順) で並べて reply へ返す。指紋のファイルの並びを locale から切り離す。
-# 🚨 glob の並び (_go_autobuild_inputs) のまま指紋にしない。glob は照合順で並び、LANG と LC_COLLATE が空の zsh 5.9 では
+# 🚨 集めた順 (_go_autobuild_inputs) のまま指紋にしない。.go はディレクトリが返す順で、その順に約束は無い。
+# glob に並べさせても揃わない。glob は照合順で並べ、LANG と LC_COLLATE が空の zsh 5.9 では、
 # 関数の中の local LC_ALL=en_US.UTF-8 (_go_autobuild_embed_files・_go_autobuild_go_glob) が戻った後も照合順を残す。
 # ビルドの経路は stale の判定で先に展開を通るので UTF-8 の並びで記録し、--no-build は新しいプロセスで C の並びで取るので、
 # ビルドした直後でも食い違う。呼び出し側が LANG を持つ (端末・CI) と並びは揃うので、そこでは気づけない。
@@ -347,7 +352,7 @@ _go_autobuild_sort_bytewise() {
 # 仕掛けが丸ごと不要になる。
 # 🚨 指紋は mtime を信じている点は順序比較と同じ (rsync -a 等で mtime ごと巻き戻されると
 # 騙される)。そこは glogx 側の stale 判定 (src/glogx/autobuild.go) が受け持つ。
-# zstat は +<field> を 1 つしか取れないので 2 回に分ける。どちらも全ファイル一括 (実測 0.75ms)。
+# zstat は +<field> を 1 つしか取れないので 2 回に分ける。どちらも全ファイル一括。
 _go_autobuild_fingerprint() {  # $1=src_dir (入力集合は _go_autobuild_inputs: module root + replace 先)
   local i
   local -a files mt sz
@@ -488,9 +493,6 @@ _go_autobuild_toolchain_sdk() {
   REPLY=
   [[ "$OSTYPE" == darwin* ]] || return 1
   xcode-select -p >/dev/null 2>&1 || return 1
-  # `$(...)` の中なので _go_autobuild_spawn の HUP 無視は届かない (popup を閉じた瞬間に当たると
-  # SDKROOT 無しでビルドして失敗記録が残る)。xcrun は実測 0.00s で窓はほぼ無く、上の `go env` も
-  # 同じ条件で走っているので現状より悪化はしない。ここが実害になったら go build と同じく foreground へ。
   REPLY=$(xcrun --sdk macosx --show-sdk-path 2>/dev/null) || { REPLY=; return 1 }
   [[ -n "$REPLY" && -d "$REPLY" ]] || { REPLY=; return 1 }
 }
@@ -562,14 +564,7 @@ _go_autobuild_build() {  # $1=src_dir $2=name $3=quiet(0/1) $4=lock dir $5=自�
   fi
   (( embeds_rc == 2 )) && built_fp+=$'\n'"embeds: changed ${EPOCHREALTIME-$RANDOM}"
   local rc=0
-  # 🚨 この go build を「サブシェルの中」や「バックグラウンドジョブ」にしない。zsh は fork した
-  # サブシェル `( ... )` と `&` のジョブで trap をリセットするので、_go_autobuild_spawn が張った
-  # `trap '' HUP TERM INT` の ignore がそこで失われる (bash は POSIX どおり ignore を継承するため
-  # この罠は zsh 固有)。失われると、popup を閉じた瞬間に process group へ飛ぶ HUP で go build が
-  # exit 129 (=128+SIGHUP) で死に、失敗記録が残って TTL が切れるまで旧版に固定される
-  # (= 「古い版で動いています」が出続けてビルドされない)。ignore が届くのは、trap を張ったシェル
-  # 自身が exec する foreground コマンドだけ。詳細と実測表: .claude/rules/zsh-trap-not-inherited.md
-  # -C なら cd 用の fork が要らないのでこの条件を満たす (go 1.20 以降・かつ最初の引数)。
+  # -C は最初の引数にする (go 1.20 以降)。
   # --pkg のときは module root で `go build ./<rel>` (成果物 $tmp は絶対パスなので置き場は変わらない)
   go build -C "$mod_dir" -o "$tmp" "$pkg" || rc=$?
   if (( rc )); then
@@ -685,23 +680,29 @@ _go_autobuild_record_rev() {  # $1=src_dir (記録先)。tree hash と dirty は
   return 0
 }
 
+# 裏で走らせるサブシェルの先頭で呼ぶ。popup を閉じると process group へ HUP が飛ぶ。無視にしたシグナルは exec を越えて継承されるので、
+# ここから起こす go build なども死なない。死ぬと (exit 129 = 128+SIGHUP) 失敗記録が残り、TTL が切れるまで旧版に固定される。
+#
+# 🚨 posix_traps を外さない。外すと zsh はサブシェル・$(...)・& の中で無視をやめるので、そこで起こしたコマンドだけが HUP で死ぬ
+# (go のバージョンを聞いている最中なら「go が無い」と読む)。`emulate -L zsh` の関数と、そこから呼ぶ関数の中では外れるので、$(...) から
+# コマンドを起こさない (.claude/rules/zsh-trap-not-inherited.md)。
+# 🚨 手前で待つビルドでは呼ばない。Ctrl-C で止めても、起こしたコマンドが残る。
+# 🚨 守れるのは HUP と INT だけで、TERM は守れない。Go ランタイムは継承した SIG_IGN を
+# HUP / INT については尊重するが、TERM には自前ハンドラを張り直すため、trap を張っていても
+# go build は exit 143 (=128+SIGTERM) で死ぬ (実測 2026-08-01)。TERM を並べているのは
+# builder シェル自身と、Go でない子 (awk・git など) を守るため。
+# 🚨 ここに TERM 対策を足さない: popup / pane を閉じる経路が送るのは pty 切断による HUP で、
+# TERM を送る主体は現状いない。居ない相手向けの防御コードは、効くかどうかも確かめられない。
+_go_autobuild_ignore_hangup() {
+  setopt posix_traps
+  trap '' HUP TERM INT
+}
+
 _go_autobuild_spawn() {  # $1=src_dir $2=name
   local src_dir="$1" name="$2"
   local lock="$src_dir/.autobuild.lock" log="$src_dir/.autobuild.log"
   (
-    # ignore された disposition は fork/exec を越えて go build にも継承される。popup を閉じた
-    # ときに process group へ飛ぶ HUP で巻き添えにされないため (これが実際に起きていた経路)。
-    #
-    # 🚨 守れるのは HUP と INT だけで、TERM は守れない。Go ランタイムは継承した SIG_IGN を
-    # HUP / INT については尊重するが、TERM には自前ハンドラを張り直すため、trap を張っていても
-    # go build は exit 143 (=128+SIGTERM) で死ぬ (実測 2026-08-01)。TERM を並べているのは
-    # builder シェル自身と、Go でない子 (将来足すかもしれない) を守るため。
-    # 🚨 ここに TERM 対策を足さない: popup / pane を閉じる経路が送るのは pty 切断による HUP で、
-    # TERM を送る主体は現状いない。居ない相手向けの防御コードは、効くかどうかも確かめられない。
-    #
-    # 🚨 zsh はサブシェルとバックグラウンドジョブで trap を外した状態 (シグナルの通常の動作) へ戻すので、この下でどちらかを
-    # 掘ると ignore がそこで切れる (.claude/rules/zsh-trap-not-inherited.md)。
-    trap '' HUP TERM INT
+    _go_autobuild_ignore_hangup
     _go_autobuild_self_pid
     local pid=$REPLY
     _go_autobuild_take_lock "$lock" "$pid" || exit 0
@@ -730,6 +731,11 @@ _go_autobuild_spawn() {  # $1=src_dir $2=name
       print -rn -- "$REPLY" >| "$src_dir/.autobuild.failed" 2>/dev/null
     fi
   ) >>"$log" 2>&1 </dev/null &!
+  # 🚨 lock ができるか、builder が終わるまで戻らない。起こしたと聞いた glogx は、lock が無ければ「作っている側が居なくなった」と読む
+  # (autobuild.go の observe)。先に戻ると、これから始まるビルドをそう読む。
+  local builder=$!
+  until [[ -d "$lock" ]] || ! kill -0 "$builder" 2>/dev/null; do command sleep 0.002; done
+  return 0
 }
 
 # go_autobuild_spawn_if_stale <src_dir> <name>
@@ -755,10 +761,12 @@ go_autobuild_spawn_if_stale() {
 }
 
 go_autobuild_exec() {
-  local async=0 no_build=0 pkg=""
+  local async=0 async_check=0 no_build=0 pkg=""
+  unset GO_AUTOBUILD_CHECK_PID   # 呼び出し元の環境から引き継いだ値を、このツールの子だと読ませない
   while (( $# )); do
     case "$1" in
       --async) async=1; shift ;;
+      --async-check) async=1 async_check=1; shift ;;
       --no-build) no_build=1; shift ;;
       --pkg)
         # 🚨 値が無いと zsh の shift 2 は何も shift せず、この while が --pkg を永久に見る (無限ループ +
@@ -799,27 +807,37 @@ go_autobuild_exec() {
     fi
     exec "$bin" "$@"
   fi
-  [[ -n "${GO_AUTOBUILD_SYNC-}" ]] && async=0
+  [[ -n "${GO_AUTOBUILD_SYNC-}" ]] && async=0 async_check=0
 
   if [[ ! -x "$bin" ]]; then
     # 走らせるものが無い初回だけは同期でビルドする (async にできない)
     _go_autobuild_build "$src_dir" "$name" 0 || { _go_autobuild_hold_if_tty; exit 1 }
+  elif (( async_check )); then
+    # 起動するツールへ、裏でビルドを起こしたかを伝える。旧バイナリで exec するため、伝えないとツール側からは新しいバイナリの完成も
+    # ビルド失敗も観測できない (失敗すると気づかないまま旧バイナリに固定される)。glogx がこれを見て決着をトーストで知らせる
+    # (src/glogx/autobuild.go)。変数の名前を変えるなら読む側も直すこと。
+    # 起こさなかった理由 (最新 / 前回の失敗が backoff で効いている) は渡さない。ツール側は「.autobuild.failed が
+    # 自バイナリより新しいか」で同じ結論に達せる (glogx の autobuildStaleBinary)。
+    #
+    # 🚨 出力をログへ向ける。元のまま残すと、`glogx --no-pager | cat` の読み手が、判定の子が閉じるまで終わらない。
+    # 🚨 HUP の無視は子の中で立てる (判定ごと死ぬと、ビルドが始まらない)。ここで立てると、exec したツールまで HUP で終わらなくなる。
+    #
+    # ログを開けない所 (書き込みを禁じた sandbox など) ではビルドもできないので、判定を起こさない (ソースの mtime がバイナリより新しければ、
+    # glogx が自分で見て知らせる)。先に開いてみるのは、子の中で失敗させると、その 1 行が起動のたびに端末へ出るため。
+    local log="$src_dir/.autobuild.log"
+    if { : >>"$log" } 2>/dev/null; then
+      (
+        _go_autobuild_ignore_hangup
+        go_autobuild_spawn_if_stale "$src_dir" "$name"
+      ) >>"$log" 2>&1 </dev/null &
+      export GO_AUTOBUILD_CHECK_PID=$!
+    fi
   elif (( async )); then
     # 判定と spawn は go_autobuild_spawn_if_stale が持つ (走行中のツールからも同じ入口を使う)。
-    if go_autobuild_spawn_if_stale "$src_dir" "$name"; then
-      # 起動するツールへ「裏でビルド中」を伝える。旧版で exec するため、ツール側からは
-      # 新版の完成もビルド失敗も観測できず無言だった (失敗すると気づかないまま旧版に固定
-      # される)。読む側は任意で、今は glogx がこれを見て決着をトースト通知する
-      # (src/glogx/autobuild.go)。名前を変えるなら読む側も直すこと。
-      export GO_AUTOBUILD_PENDING=1
-    fi
-    # 起動しなかった場合 (最新 / 前回の失敗が backoff で効いている) は何も渡さない。ツール側は
-    # 「.autobuild.failed が自バイナリより新しいか」で同じ結論に達せるため (glogx の
-    # autobuildStaleBinary)。env で伝えるとこの分岐を通った瞬間しか伝わらず、TTL 超過での
-    # 再挑戦・shim を経ない起動・別セッションの失敗を取りこぼす。
+    go_autobuild_spawn_if_stale "$src_dir" "$name" || true   # 1 は「起こさなかった」(最新か見送り) で、失敗ではない
   else
-    # 🚨 指紋はこの分岐でしか読まれない。外側で取ると --async (オプションを付けないときの経路) と初回ビルドでも
-    # 毎起動 3.83ms 払い、そのまま捨てることになる (go_autobuild_spawn_if_stale と
+    # 🚨 指紋はこの分岐でしか読まれない。外側で取ると --async / --async-check と初回ビルドでも
+    # 起動のたびに走査を待ち、そのまま捨てることになる (go_autobuild_spawn_if_stale と
     # _go_autobuild_build はどちらも自分で取り直す。前者は判定の正本、後者は go build の直前の鮮度)。
     # ここに閉じ込めるのは節約だけが理由ではない: 外側に置くと「取れなかった空の指紋」が
     # 全分岐に見える変数として残り、_go_autobuild_stale の縮退経路 (mtime の順序比較) を

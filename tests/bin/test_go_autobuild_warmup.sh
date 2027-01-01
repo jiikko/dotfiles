@@ -42,7 +42,7 @@ else
   ok "判定器の自己検査: 終わらないコマンドを検出する"
 fi
 
-# 対象 = go_autobuild_exec を呼ぶラッパー。行の形: go_autobuild_exec [--async] [--pkg P] <src_dir> <name> -- "$@"
+# 対象 = go_autobuild_exec を呼ぶラッパー。行の形: go_autobuild_exec [--async | --async-check] [--pkg P] <src_dir> <name> -- "$@"
 found=0
 while IFS= read -r wrapper; do
   line="$(grep -E '^\s*go_autobuild_exec ' "$wrapper" | tail -1)" || continue
@@ -51,7 +51,7 @@ while IFS= read -r wrapper; do
   set -- $line; shift # go_autobuild_exec
   while [ $# -gt 0 ]; do
     case "$1" in
-      --async) shift ;;
+      --async | --async-check) shift ;;
       --pkg) pkg="$2"; shift 2 ;;
       --) break ;;
       *) if [ -z "$src" ]; then src="$1"; else name="$1"; fi; shift ;;

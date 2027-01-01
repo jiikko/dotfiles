@@ -37,6 +37,7 @@
 - `open_workspace.go` — `e` で nvim を repo root で起動
 - `internal/linecache/` — diff / job / status が共有する行キャッシュと取得の単発化 (`linecache.Cache`。他に依存しない道具なので独立のパッケージ)
 - `issues/` — 独立パッケージ。issue markdown の探索・分類・parse・本文整形 (glogx 本体に非依存)
+- `third_party/colorprofile/` — 依存の写し (`go.mod` の `replace` で使う)。起動のたびに `tmux info` を待たないために 1 か所だけ変えてある。中身を直す・消す前に同じ dir の README.md を読む
 - `gorules/` — ruleguard のカスタム lint 規則 (`make lint` が `go vet -tags ruleguard` で型検査)
 - `tools/` — 表示のサンプルレンダラ (`border-preview.sh` / `dial-preview` / `width-probe`)。本体へ入れる前にここで見た目を固める
 
@@ -68,6 +69,6 @@ render.go (main と `internal/term` の両方) の純粋描画層・幅計算の
 
 ## ビルド・テスト
 
-- 起動は `bin/glogx` (autobuild `--async`: 旧バージョンで即起動し、新バージョンは次回から。今すぐ欲しければ `GO_AUTOBUILD_SYNC=1 glogx`)。`.autobuild.*` は autobuild の作業ファイル (gitignore 済み)
+- 起動は `bin/glogx` (autobuild `--async-check`: 旧バージョンで即起動し、再ビルドの判定とビルドは裏で行う。新バージョンは次回から。今すぐ欲しければ `GO_AUTOBUILD_SYNC=1 glogx`)。`.autobuild.*` は autobuild の作業ファイル (gitignore 済み)
 - `make -C src/glogx test` は `-race` 付き。描画の確保回数は `frame_alloc_test.go`、bench の配管と予算は `tests/glogx/` (`bench_budgets.ci`)
 - 幅・描画のテストは LANG 非依存が前提 (issue 027 で runewidth を排除)。ロケールで結果が変わったら幅の出典が二重化している疑い (issue 112 の系)

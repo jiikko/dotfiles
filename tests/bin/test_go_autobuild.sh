@@ -8,6 +8,7 @@
 #   - 失敗後はソースが変わるまで再挑戦しない (毎起動ごとにビルドを撒く CPU リークの防止)
 #   - lock の持ち主が死んでいたら奪う (kill された builder の lock で旧版に永久固定されない)
 #   - --async は旧版で即 exec し、ビルド完了は次回起動から反映される
+#   - --async-check は判定の終わりも待たずに exec し、答えを exec したツールの子の終了コードで渡す
 #   - install 成功後に新バイナリを 1 回起こす (macOS の署名検証キャッシュの先払い)。
 #     失敗したビルドでは起こさない
 #
@@ -59,7 +60,12 @@ mkdir -p "$TMP_DIR/bin"
 # sleep-ok: tick: 偽 go の gate 待ちの刻み (上限つき)
 cat > "$TMP_DIR/bin/go" <<'EOS'
 #!/bin/sh
-if [ "$1" = "env" ]; then printf '%s\n' "${FAKE_GO_VERSION:-go1.99.0}"; exit 0; fi
+# FAKE_ASK_SELF_KILL は、ビルドの前後で聞かれるコマンド (go env・xcrun・git) が、答える前に受けるシグナル (popup を閉じたときの HUP・
+# 端末の Ctrl-C の INT)。継承した SIG_IGN があれば無視され、無ければ死ぬ
+if [ "$1" = "env" ]; then
+  for _s in ${FAKE_ASK_SELF_KILL:-}; do kill -"$_s" $$; done
+  printf '%s\n' "${FAKE_GO_VERSION:-go1.99.0}"; exit 0
+fi
 # go list (//go:embed の pattern の記録) は build に数えない。出すのは FAKE_GO_EMBEDS のファイルの中身 (本物の
 # `{{.Dir}}<TAB>pattern...` の形)。FAKE_GO_LIST_FAIL で落とす
 if [ "$1" = "list" ]; then
@@ -135,6 +141,7 @@ cat > "$TMP_DIR/bin/xcrun" <<'EOS'
 #!/bin/sh
 [ -n "${FAKE_XCRUN_CALLS:-}" ] && printf '%s\n' "$*" >> "$FAKE_XCRUN_CALLS"
 [ "$*" = "--sdk macosx --show-sdk-path" ] || exit 64
+for _s in ${FAKE_ASK_SELF_KILL:-}; do kill -"$_s" $$; done
 [ -n "${FAKE_SDK_DIR:-}" ] || exit 1
 printf '%s\n' "$FAKE_SDK_DIR"
 EOS
@@ -337,34 +344,159 @@ wait_for "builder が終わらない" builder_done "$ROOT"
   || fail "ビルド失敗なのに温めが走った (旧バイナリを無駄に起こしている): $(cat "$WARM_LOG")"
 ok "install しなかったビルドでは温めない"
 
-printf '\n## --async: 裏でビルド中であることを env で下流へ伝える\n'
-# 旧バイナリで exec するため、起動したツールからは新版の完成もビルド失敗も観測できない。
-# GO_AUTOBUILD_PENDING はその「裏で走っている」ことを伝える唯一の手がかりで、glogx が
-# これを見て決着をトースト通知する (src/glogx/autobuild.go)。
-ROOT="$(new_project asyncenv)"
-# exec される側 (= 既存バイナリ) が env を読めるよう、実行時展開の probe を焼き込む
-# (偽 go は mark をそのまま `echo <mark>` として書くので、単引用符で展開を遅らせる)
-PROBE='pending=${GO_AUTOBUILD_PENDING-}'
-FAKE_GO_MARK="$PROBE" run_tool "$ROOT" >/dev/null
+printf '\n## --async-check: 判定も裏で行い、答えを exec したツールの子の終了コードで渡す\n'
+# 旧バイナリで exec するため、起動したツールからは新しいバイナリの完成もビルド失敗も観測できない。判定の子の答えはその
+# 「裏で走っている」ことを伝える唯一の手がかりで、glogx がこれを見て決着をトースト通知する (src/glogx/autobuild.go)。
+#
+# 起動されるツール (= 既存バイナリ) の代わり。受け取った pid を自分の子として待ち、答えを出す
+CHECK_PROBE="$TMP_DIR/check-probe"
+cat > "$CHECK_PROBE" <<'EOS'
+#!/usr/bin/perl
+my $pid = $ENV{GO_AUTOBUILD_CHECK_PID};
+my $answer = !defined $pid ? "none" : waitpid($pid, 0) != $pid ? "not-my-child" : $? & 127 ? "signal" : $? >> 8;
+print "check=$answer $ARGV[0]\n";
+EOS
+chmod +x "$CHECK_PROBE"
+# 偽 go は mark を `echo <mark>` として書くので、echo を捨てて probe に代わらせる。最後の語 old は binary_mark が読む
+PROBE_OLD=">/dev/null; exec $CHECK_PROBE old"
+
+ROOT="$(new_project asynccheck)"
+FAKE_GO_MARK="$PROBE_OLD" run_tool "$ROOT" >/dev/null
 freeze "$ROOT"
-out="$(AUTOBUILD_ARGS=--async run_tool "$ROOT")"
-[[ "$out" == "pending=" ]] || fail "再ビルド不要な起動で GO_AUTOBUILD_PENDING が立っている (got: $out)"
-ok "再ビルド不要な起動では GO_AUTOBUILD_PENDING を立てない"
+out="$(AUTOBUILD_ARGS=--async-check run_tool "$ROOT")"
+[[ "$out" == "check=1 old" ]] || fail "再ビルド不要な起動で、答えが「起こしていない」にならない (got: $out)"
+ok "再ビルド不要な起動では、判定の子が 1 で終わる"
+
+for args in --async ''; do
+  out="$(AUTOBUILD_ARGS="$args" GO_AUTOBUILD_CHECK_PID=$$ run_tool "$ROOT")"
+  [[ "$out" == "check=none old" ]] || fail "判定の子を起こさない起動 ('$args') で、環境から引き継いだ pid をツールへ渡した (got: $out)"
+done
+out="$(AUTOBUILD_ARGS=--async-check GO_AUTOBUILD_SYNC=1 GO_AUTOBUILD_CHECK_PID=$$ run_tool "$ROOT")"
+[[ "$out" == "check=none old" ]] || fail "GO_AUTOBUILD_SYNC=1 が --async-check を打ち消していない (got: $out)"
+ok "判定の子を起こさない起動では、ツールへ pid を渡さない"
+
+# 書き込みを禁じた sandbox の中など。ビルドもできないので判定を起こさず、起動のたびに端末へ何かを出すこともしない
+chmod 444 "$ROOT/src/tool/.autobuild.log"
+: > "$ROOT/stderr"
+out="$(AUTOBUILD_ARGS=--async-check run_tool "$ROOT")"
+chmod 644 "$ROOT/src/tool/.autobuild.log"
+[[ "$out" == "check=none old" && ! -s "$ROOT/stderr" ]] || fail "ログを開けない起動 (got: $out / stderr: $(cat "$ROOT/stderr"))"
+ok "ログを開けない所では、何も出さずに旧バイナリで起動する"
 
 bump "$ROOT/src/tool/main.go"
-out="$(AUTOBUILD_ARGS=--async FAKE_GO_MARK="$PROBE" run_tool "$ROOT")"
-[[ "$out" == "pending=1" ]] || fail "async 再ビルド時に GO_AUTOBUILD_PENDING が立たない (got: $out)"
-ok "async 再ビルドを spawn した起動では GO_AUTOBUILD_PENDING=1 を渡す"
+out="$(AUTOBUILD_ARGS=--async-check FAKE_GO_MARK=new run_tool "$ROOT")"
+[[ "$out" == "check=0 old" ]] || fail "stale な起動で、旧バイナリが動いて答えが「起こした」にならない (got: $out)"
+wait_for "判定の子が起こしたビルドが完了しない" binary_is "$ROOT" new
+wait_for "builder が lock を解放しない" builder_done "$ROOT"
+ok "stale なら旧バイナリで即 exec し、判定の子は 0 で終わり、次回から新しいバイナリが動く"
+
+# 起こしたと聞いた glogx は、lock が無ければ「作っている側が居なくなった」と読む (autobuild.go の observe)。
+# ツールにも HUP の無視が掛かると、popup を閉じても終わらなくなる
+STATE_PROBE="$TMP_DIR/state-probe"
+cat > "$STATE_PROBE" <<'EOS'
+#!/usr/bin/perl
+my $hup = $SIG{HUP} // "default";
+my $pid = $ENV{GO_AUTOBUILD_CHECK_PID};
+waitpid($pid, 0) if defined $pid;
+print "check=", (defined $pid ? $? >> 8 : "none"), " lock=", (-d $ARGV[0] ? "yes" : "no"), " hup=$hup\n";
+EOS
+mkdir -p "$TMP_DIR/slowlock"
+# sleep-ok: window: lock を取るのが遅い builder
+cat > "$TMP_DIR/slowlock/mkdir" <<'EOS'
+#!/bin/sh
+sleep 0.3
+exec /bin/mkdir "$@"
+EOS
+chmod +x "$STATE_PROBE" "$TMP_DIR/slowlock/mkdir"
+for args in --async-check --async; do
+  ROOT="$(new_project "lockfirst$args")"
+  FAKE_GO_MARK=">/dev/null; exec $STATE_PROBE $ROOT/src/tool/.autobuild.lock" run_tool "$ROOT" >/dev/null
+  freeze "$ROOT"
+  bump "$ROOT/src/tool/main.go"
+  gate_new "lockfirst$args"; GATE="$REPLY"
+  out="$(PATH="$TMP_DIR/slowlock:$PATH" AUTOBUILD_ARGS="$args" FAKE_GO_GATE="$GATE" FAKE_GO_MARK=new run_tool "$ROOT")"
+  gate_release "$GATE"
+  case "$args" in --async-check) answer=0 ;; *) answer=none ;; esac
+  [[ "$out" == "check=$answer lock=yes "* ]] || fail "$args: lock ができる前に「起こした」と答えた (動いているビルドを、居なくなったと読む。got: $out)"
+  ok "$args: 「起こした」という答えは、lock ができてから届く"
+  [[ "$out" == *" hup=default" ]] || fail "$args: 起動したツールが HUP を無視する (got: $out)"
+  ok "$args: 起動したツールは HUP で終わるまま"
+  wait_for "遅く始まったビルドが完了しない" binary_is "$ROOT" new
+  wait_for "builder が lock を解放しない" builder_done "$ROOT"
+done
+
+# ログにだけ書ける所 (sandbox など)。builder は lock を取れずに終わるので、lock だけを待つと、ツールが起動しない
+freeze "$ROOT"
+bump "$ROOT/src/tool/main.go"
+chmod 555 "$ROOT/src/tool"
+rc=0
+out="$(PATH="$TMP_DIR/bin:$PATH" AUTOBUILD_ARGS=--async FAKE_GO_CALLS="$ROOT/calls" FAKE_GO_MARK=x "$RUNTIMEOUT" 10 "$ROOT/bin/tool" 2>&1)" || rc=$?
+chmod 755 "$ROOT/src/tool"
+[[ "$rc" == 0 && "$out" == new ]] || fail "lock を取れない所で、ツールが起動しない (rc=$rc / got: $out)"
+ok "lock を取れない所でも、ツールは起動する"
+
+zsh -c 'source "$1"; [[ ! -o posix_traps ]]' zsh "$LIB" || fail "source しただけで、呼び出し側の trap の意味が変わる"
+ok "source した側の trap の意味を変えない"
+
+printf '\n## --async-check: 起動は判定を待たず、判定は popup を閉じても終わらない\n'
+# 判定 (指紋) が gate の開くまで終わらないラッパー
+gated_check_wrapper() {  # $1=root $2=gate
+  cat > "$1/bin/tool" <<EOS
+#!/usr/bin/env zsh
+set -u
+source "\${0:A:h}/lib/go_autobuild.zsh"
+functions -c _go_autobuild_fingerprint __fp_real
+_go_autobuild_fingerprint() {
+  local i=0
+  print -r -- entered >> "$2.entered"
+  while [[ ! -e "$2.release" ]] && (( i++ < 400 )); do sleep 0.05; done  # sleep-ok: tick: gate 待ちの刻み (上限つき)
+  : > "$2.left"
+  __fp_real "\$@"
+}
+go_autobuild_exec \${AUTOBUILD_ARGS:-} "\${0:A:h}/../src/tool" tool -- "\$@"
+EOS
+  chmod +x "$1/bin/tool"
+}
+ROOT="$(new_project checkgate)"
+FAKE_GO_MARK='$GO_AUTOBUILD_CHECK_PID' run_tool "$ROOT" >/dev/null
+freeze "$ROOT"
+bump "$ROOT/src/tool/main.go"
+gate_new check; GATE="$REPLY"
+gated_check_wrapper "$ROOT" "$GATE"
+# 出力をコマンド置換で受ける。判定の子がツールの stdout を持ったままだと、子が上限まで待って gate を抜けるまで戻らない。
+# 🚨 子が生きているか (kill -0) では見分けない。置換は子が fd を閉じた時点で戻るので、終わる途中の子を「生きている」と数える
+check_pid="$(AUTOBUILD_ARGS=--async-check FAKE_GO_MARK=new run_tool "$ROOT")"
+[[ "$check_pid" == [0-9]* ]] || fail "ツールが判定の子の pid を受け取っていない (got: $check_pid)"
+[[ ! -e "$GATE.left" ]] || fail "判定が終わるまで、起動かツールの出力が待たされている"
+ok "判定の途中でも、ツールは起動して出力を渡し終える"
+wait_for "判定の子が指紋を取り始めない" gate_entered "$GATE"
+kill -HUP "$check_pid" || fail "判定の子へ HUP を撃てない (既に終わっている?)"
+gate_release "$GATE"
+wait_for "判定の途中で popup を閉じると、ビルドが始まらない" binary_is "$ROOT" new
+wait_for "builder が lock を解放しない" builder_done "$ROOT"
+ok "判定の子は HUP を無視して、ビルドを起こす"
+
+# 待たないツールに付けるとゾンビが残り、待つツールに付け忘れると裏のビルドを知らせなくなる
+senders="$(sed -nE 's|^[[:space:]]*go_autobuild_exec .*--async-check.*/\.\./src/([^/"]+)".*|\1|p' "$ROOT_DIR"/bin/* 2>/dev/null | sort -u)"
+[[ "$senders" == glogx ]] \
+  || fail "--async-check で起こすツールが glogx だけでない (${senders:-なし})。足すなら、判定の子を待つ実装 (src/glogx/autobuild.go の autobuildCheckSpawned) をそのツールにも置いてから、ここに並べる"
+grep -q '"GO_AUTOBUILD_CHECK_PID"' "$ROOT_DIR/src/glogx/autobuild.go" || fail "glogx が判定の子の pid を読まない"
+ok "--async-check は、判定の子を待つツール ($senders) にだけ付いている"
+# glogx が見るファイルの名前 (lock・失敗記録・ビルド元の記録)。片方だけ変えると、動いているビルドを「居なくなった」と読む
+names="$(sed -nE 's|^[[:space:]]*autobuild[A-Za-z]+ = "(\.autobuild\.[a-z]+)"$|\1|p' "$ROOT_DIR/src/glogx/autobuild.go")"
+[[ "$(wc -w <<< "$names" | tr -d ' ')" == 3 ]] || fail "glogx が見るファイルの名前を 3 つ拾えない (got: $names)"
+for n in $names; do
+  grep -qF "\"\$src_dir/$n\"" "$LIB" || fail "glogx が見る $n を、go_autobuild.zsh が使っていない"
+done
+ok "glogx が見るファイルの名前が、go_autobuild.zsh と揃っている"
 
 printf '\n## 古い失敗記録は無視して再挑戦する (一時的な失敗で永久に止まらない)\n'
 # 🚨 backoff の条件は「ソースが失敗記録より新しいか」だが、失敗記録は pull の後に書かれるので
 # その条件は二度と成立しない = 一度の一時的な失敗 (toolchain 取得の失敗等) で再ビルドが永久に
 # 止まる。実証 (2026-07-31): pull 相当の状態で 1 回失敗させると、要因を解消した後の 3 回の起動で
 # go build が 0 回しか呼ばれず古いバイナリに固定された。TTL で救済する。
-# 「再挑戦しない」は shim が exec の前に同期で決める (_go_autobuild_should_retry)。起こさなければ
-# GO_AUTOBUILD_PENDING が立たないので、それをバイナリに読ませれば待たずに判定できる。
-# mark の最後の語を old に保つ (binary_mark は最後の語を読む)
-PROBE_OLD='pending=${GO_AUTOBUILD_PENDING-} old'
+# 「再挑戦しない」は判定の子が決める (_go_autobuild_should_retry)。答えをバイナリの代わり (CHECK_PROBE) に読ませれば、
+# 裏の go が呼ばれないことを時間で待たずに判定できる。
 ROOT="$(new_project failttl)"
 FAKE_GO_MARK="$PROBE_OLD" run_tool "$ROOT" >/dev/null
 freeze "$ROOT"
@@ -373,9 +505,9 @@ AUTOBUILD_ARGS=--async FAKE_GO_FAIL=1 run_tool "$ROOT" >/dev/null
 wait_for "失敗記録が作られない" test -f "$ROOT/src/tool/.autobuild.failed"
 before="$(calls "$ROOT")"
 # TTL 内 (失敗記録は今) はソース未変更でも再挑戦しない = 従来の backoff
-out="$(AUTOBUILD_ARGS=--async FAKE_GO_MARK=fixed run_tool "$ROOT")"
-[[ "$out" == "pending= old" ]] || fail "TTL 内なのに再挑戦した (落ちるビルドを撒く。起動の出力: $out)"
-# 🚨 上の判定は「shim が起こすと決めたか」しか見ない。合図 (GO_AUTOBUILD_PENDING) なしに裏で起こす退行は、裏の go が
+out="$(AUTOBUILD_ARGS=--async-check FAKE_GO_MARK=fixed run_tool "$ROOT")"
+[[ "$out" == "check=1 old" ]] || fail "TTL 内なのに再挑戦した (落ちるビルドを撒く。起動の出力: $out)"
+# 🚨 上の判定は「起こすと決めたか」しか見ない。答えと食い違って裏で起こす退行は、裏の go が
 #    呼ばれるまで見えないので、ここは否定の確認として待つ (成立条件が無い)
 sleep 0.5  # sleep-ok: negative: 起きないことの確認 (直前のコメント参照)
 [[ "$(calls "$ROOT")" == "$before" ]] || fail "TTL 内なのに go を呼んだ"
@@ -409,14 +541,13 @@ printf '\n## backoff 中の失敗の残り方 (ツール側が stale を判定�
 # 判定する (glogx の autobuildStaleBinary)。ここで固定するのは shim 側の 2 つの前提 —
 # 記録が残り続けること・再挑戦していないのに「ビルド中」を名乗らないこと。
 ROOT="$(new_project failedstamp)"
-PROBE2='pending=${GO_AUTOBUILD_PENDING-}'
-FAKE_GO_MARK="$PROBE2" run_tool "$ROOT" >/dev/null   # 初回の同期ビルドで probe を焼き込む
+FAKE_GO_MARK="$PROBE_OLD" run_tool "$ROOT" >/dev/null   # 初回の同期ビルドで probe を焼き込む
 freeze "$ROOT"
 bump "$ROOT/src/tool/main.go"
 AUTOBUILD_ARGS=--async FAKE_GO_FAIL=1 run_tool "$ROOT" >/dev/null
 wait_for "失敗記録が作られない" test -f "$ROOT/src/tool/.autobuild.failed"
-out="$(AUTOBUILD_ARGS=--async run_tool "$ROOT")"
-[[ "$out" == "pending=" ]] || fail "再挑戦していないのに PENDING が立った (got: $out)"
+out="$(AUTOBUILD_ARGS=--async-check run_tool "$ROOT")"
+[[ "$out" == "check=1 old" ]] || fail "再挑戦していないのに、答えが「起こした」になった (got: $out)"
 ok "再挑戦しない間は「ビルド中」を名乗らない"
 [[ "$ROOT/src/tool/.autobuild.failed" -nt "$ROOT/src/tool/tool" ]] \
   || fail "失敗記録が自バイナリより新しくない (ツール側が stale を判定できない)"
@@ -430,8 +561,8 @@ ROOT="$(new_project asyncfail)"
 FAKE_GO_MARK="$PROBE_OLD" run_tool "$ROOT" >/dev/null
 freeze "$ROOT"
 bump "$ROOT/src/tool/main.go"
-out="$(AUTOBUILD_ARGS=--async FAKE_GO_FAIL=1 run_tool "$ROOT")"
-[[ "$out" == "pending=1 old" ]] || fail "async ビルド失敗で起動が壊れた (fail-open していない / 裏のビルドを起こしていない: $out)"
+out="$(AUTOBUILD_ARGS=--async-check FAKE_GO_FAIL=1 run_tool "$ROOT")"
+[[ "$out" == "check=0 old" ]] || fail "async ビルド失敗で起動が壊れた (fail-open していない / 裏のビルドを起こしていない: $out)"
 ok "async ビルド失敗でも旧版で動き続ける (fail-open)"
 
 wait_for "失敗記録 (.autobuild.failed) が作られない" \
@@ -441,10 +572,10 @@ ok "ビルド失敗で既存バイナリは壊れない (一時ファイル → 
 
 before="$(calls "$ROOT")"
 for _ in 1 2 3; do
-  out="$(AUTOBUILD_ARGS=--async FAKE_GO_FAIL=1 run_tool "$ROOT")"
-  [[ "$out" == "pending= old" ]] || fail "失敗後もソース未変更で再ビルドを撒いている (起動ごとの CPU リーク。起動の出力: $out)"
+  out="$(AUTOBUILD_ARGS=--async-check FAKE_GO_FAIL=1 run_tool "$ROOT")"
+  [[ "$out" == "check=1 old" ]] || fail "失敗後もソース未変更で再ビルドを撒いている (起動ごとの CPU リーク。起動の出力: $out)"
 done
-sleep 0.5   # 合図なしに裏で起こす退行を見る否定の確認 (上の TTL 内と同じ理由)  # sleep-ok: negative: 起きないことの確認
+sleep 0.5   # 答えと食い違って裏で起こす退行を見る否定の確認 (上の TTL 内と同じ理由)  # sleep-ok: negative: 起きないことの確認
 [[ "$(calls "$ROOT")" == "$before" ]] || fail "失敗後もソース未変更で go を呼んだ"
 ok "失敗後はソースが変わるまで再挑戦しない (backoff)"
 
@@ -850,9 +981,7 @@ printf '\n## spawn したビルドは popup を閉じたときの HUP で死な�
 # go build が exit 129 (=128+SIGHUP) で死ぬ。失敗記録が残るので以後は TTL が切れるまで旧版に
 # 固定され、「古い版で動いています」が出続けてビルドされない状態になった。
 #
-# _go_autobuild_spawn は `trap '' HUP TERM INT` を張っているが、_go_autobuild_build が内側で
-# サブシェルを掘るとそこで ignore が失われる (zsh は fork したサブシェルで trap を既定へ戻す)。
-# ここで pin するのは「ignore が実際にビルドプロセスまで届いていること」。
+# ここで pin するのは「裏のシェルが立てた無視 (_go_autobuild_ignore_hangup) が、ビルドプロセスまで届いていること」。
 ROOT="$(new_project hup)"
 FAKE_GO_MARK=old run_tool "$ROOT" >/dev/null
 freeze "$ROOT"
@@ -864,10 +993,11 @@ AUTOBUILD_ARGS=--async FAKE_GO_GATE="$GATE" FAKE_GO_MARK=survived FAKE_GO_PIDFIL
 wait_for "ビルドプロセスが起動しない" test -s "$PIDFILE"
 wait_for "ビルドプロセスがゲートに入らない" gate_entered "$GATE"   # HUP は走行中に撃つ
 kill -HUP "$(cat "$PIDFILE")" 2>/dev/null || fail "ビルドプロセスへ HUP を撃てない (既に死んでいる?)"
+kill -TERM "$(cat "$ROOT/src/tool/.autobuild.lock/pid")" || fail "builder のシェルへ TERM を撃てない (既に死んでいる?)"
 gate_release "$GATE"
 wait_for "HUP でビルドが死んだ (popup を閉じるたびに再ビルドが失敗する)" \
   binary_is "$ROOT" survived
-ok "走行中のビルドは HUP を無視して完走する"
+ok "走行中のビルドは、go への HUP と builder のシェルへの TERM を無視して完走する"
 [[ -f "$ROOT/src/tool/.autobuild.failed" ]] && fail "HUP 死の失敗記録が残っている (TTL まで旧版に固定される)"
 ok "HUP で失敗記録を残さない"
 
@@ -1047,7 +1177,7 @@ EOS
 fp_trace() { cat "$1/fp-trace" 2>/dev/null; }
 
 ROOT="$(new_project fpcount)"
-run_tool "$ROOT" >/dev/null      # 初回の同期ビルドでバイナリを作る
+FAKE_GO_MARK="$PROBE_OLD" run_tool "$ROOT" >/dev/null   # 初回の同期ビルドで、--async-check の判定を待つ probe を作る
 traced_wrapper "$ROOT"
 freeze "$ROOT"                   # stale でない = 何も spawn しない
 # 🚨 前提の pin: バイナリが実行可能でないと exec は「初回ビルド」の分岐へ落ち、下の 2 ケースは
@@ -1059,6 +1189,12 @@ AUTOBUILD_ARGS=--async run_tool "$ROOT" >/dev/null
 [[ "$(fp_trace "$ROOT")" == "FI" ]] || \
   fail "--async の起動で指紋を 1 回より多く取っている (期待 FI / 実測 $(fp_trace "$ROOT"))"
 ok "--async の起動でビルド入力を走査するのは 1 回だけ"
+
+: > "$ROOT/fp-trace"
+AUTOBUILD_ARGS=--async-check run_tool "$ROOT" >/dev/null
+[[ "$(fp_trace "$ROOT")" == "FI" ]] || \
+  fail "--async-check の起動で指紋を 1 回より多く取っている (期待 FI / 実測 $(fp_trace "$ROOT"))"
+ok "--async-check の起動でも、ビルド入力を走査するのは判定の子の 1 回だけ"
 
 : > "$ROOT/fp-trace"
 AUTOBUILD_ARGS=--async GO_AUTOBUILD_SYNC=1 run_tool "$ROOT" >/dev/null
@@ -1139,6 +1275,44 @@ sdk_async_done() { [[ "$(wc -l < "$SDK_ROOT_DIR/sdklog" | tr -d ' ')" == 2 ]] &&
 wait_for "--async の裏のビルドが終わらない" sdk_async_done
 [[ "$(tail -1 "$SDK_ROOT_DIR/sdklog")" == "$SDK_DIR" ]] || fail "--async の裏のビルドに SDK が渡されない (got: $(tail -1 "$SDK_ROOT_DIR/sdklog"))"
 ok "--async の裏のビルドにも SDK を渡す"
+
+# popup を開いてすぐ閉じると、go のバージョンや SDK を聞いている最中に HUP が来る。死ぬと「go が無い」「SDK が無い」と読んで失敗記録が残り、
+# TTL まで再ビルドが止まる。ビルドの後に git が死ぬと、どこから作ったかの記録が欠ける
+ROOT="$(new_project hupasking)"
+mkdir -p "$TMP_DIR/hupgit"
+real_git="$(command -v git)"
+[[ "$real_git" == /* ]] || fail "git の実体を絶対パスで引けない (got: $real_git)"
+cat > "$TMP_DIR/hupgit/git" <<EOS
+#!/bin/sh
+for _s in \${FAKE_ASK_SELF_KILL:-}; do kill -"\$_s" \$\$; done
+exec "$real_git" "\$@"
+EOS
+chmod +x "$TMP_DIR/hupgit/git"
+FAKE_GO_MARK=old run_tool "$ROOT" >/dev/null
+( cd "$ROOT" && git init -q && git add src/tool/main.go src/tool/go.mod src/tool/go.sum src/tool/sub \
+  && git -c user.email=t@t -c user.name=t commit -qm init ) >/dev/null 2>&1
+want="$(cd "$ROOT" && git rev-parse HEAD:src/tool) +dirty"
+printf '// touched\n' >> "$ROOT/src/tool/main.go"
+(
+  unset SDKROOT FAKE_NO_DEVTOOLS
+  export FAKE_SDK_DIR="$SDK_DIR" FAKE_GO_SDKLOG="$ROOT/sdklog"
+  PATH="$TMP_DIR/hupgit:$PATH" AUTOBUILD_ARGS=--async FAKE_ASK_SELF_KILL="HUP INT" FAKE_GO_MARK=asked run_tool "$ROOT" >/dev/null
+)
+asked_settled() { [[ -f "$ROOT/src/tool/.autobuild.failed" ]] || binary_is "$ROOT" asked; }
+wait_for "HUP を受けた裏のビルドが終わらない" asked_settled
+binary_is "$ROOT" asked || fail "go のバージョンを聞いている最中のシグナルでビルドが止まった: $(tail -3 "$ROOT/src/tool/.autobuild.log")"
+[[ "$(tail -1 "$ROOT/sdklog")" == "$SDK_DIR" ]] || fail "SDK を聞いている最中のシグナルで、SDK を渡さずにビルドした (got: $(tail -1 "$ROOT/sdklog"))"
+wait_for "builder が lock を解放しない" builder_done "$ROOT"
+[[ "$(cat "$ROOT/src/tool/.autobuild.rev" 2>/dev/null)" == "$want" ]] \
+  || fail "git に聞いている最中のシグナルで、ビルド元の記録が欠けた (got: $(cat "$ROOT/src/tool/.autobuild.rev" 2>/dev/null) / want: $want)"
+ok "裏のビルドは、go・SDK・git に聞いている最中の HUP と INT も無視する"
+
+# 手前で待つビルドは、止めたら起こしたコマンドも止まる (裏と同じ無視を立てると、Ctrl-C の後に go だけが残る)
+ROOT="$(new_project intasking)"
+if FAKE_ASK_SELF_KILL=INT FAKE_GO_MARK=v1 run_tool "$ROOT" >/dev/null; then
+  fail "手前で待つビルドで起こした go が INT を無視した (Ctrl-C で止めても残る)"
+fi
+ok "手前で待つビルドで起こした go は INT で止まる"
 
 printf '\n## //go:embed のファイル (go list が出す pattern を記録して指紋に足す)\n'
 ROOT="$(new_project embed)"
@@ -1376,6 +1550,7 @@ printf '\n## 指紋のファイルの並びは locale に依らない (issue 119
 LOC_ROOT="$(new_project locale-order)"
 printf 'package main\n' > "$LOC_ROOT/src/tool/x.go"
 printf 'package main\n' > "$LOC_ROOT/src/tool/x_y.go"
+for f in a b c d e f; do printf 'package main\n' > "$LOC_ROOT/src/tool/$f.go"; done
 no_locale() { env -u LANG -u LC_ALL -u LC_COLLATE -u LC_CTYPE "$@"; }
 glob_order() {  # $1=呼び出し側で先に打つコマンド → src/tool の x*.go の並び
   no_locale zsh -c 'eval "$2"; cd "$1" && print -n -- x*.go' zsh "$LOC_ROOT/src/tool" "$1"
@@ -1390,8 +1565,13 @@ loc_fp() {  # $1=呼び出し側で先に打つコマンド → 指紋
 }
 loc_fp_plain="$(loc_fp '')"
 [[ "$loc_fp_plain" == *"/x.go "* && "$loc_fp_plain" == *"/x_y.go "* ]] || fail "指紋に fixture の x.go と x_y.go が入っていない: $loc_fp_plain"
-# バイト順であることも見る: 並べ直しが漏れた後の locale で走ると、どの呼び方でも同じ (UTF-8 の) 並びになり、下の一致だけでは区別できない
-[[ "$loc_fp_plain" == *"/x.go "*"/x_y.go "* ]] || fail "指紋の並びがバイト順でない (x.go が x_y.go より後): $loc_fp_plain"
+# バイト順であることも見る: 並べ直しが無い指紋はディレクトリが返す順に、漏れた後の locale で並べ直した指紋は UTF-8 の順になり、
+# どの呼び方でも同じなので、下の一致だけでは区別できない
+dir_order="$(no_locale zsh -c 'cd "$1" && print -l -- *.go(oN)' zsh "$LOC_ROOT/src/tool")"
+[[ "$dir_order" != "$(LC_ALL=C sort <<<"$dir_order")" ]] \
+  || fail "前提: ディレクトリが返す順がバイト順と同じ。下の検査は並べ直しの有無を見分けない。fixture のファイルを足す"
+loc_files="$(grep -F '/src/tool/' <<<"$loc_fp_plain")"
+[[ "$loc_files" == "$(LC_ALL=C sort <<<"$loc_files")" ]] || fail "指紋の並びがバイト順でない: $loc_fp_plain"
 [[ "$(loc_fp 'leak() { local LC_ALL=en_US.UTF-8; :; }; leak')" == "$loc_fp_plain" ]] \
   || fail "照合順を漏らす関数を先に呼ぶと指紋が変わる"
 [[ "$(loc_fp 'export LC_ALL=en_US.UTF-8')" == "$loc_fp_plain" ]] \

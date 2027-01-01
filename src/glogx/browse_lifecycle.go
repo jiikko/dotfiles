@@ -63,43 +63,48 @@ func (m *browseModel) showClaudeUpdate(latest string) tea.Cmd {
 	return m.maybeTick()
 }
 
+// onAutobuild は裏のビルドの観測を受け、決着していれば知らせる。していなければ監視を続ける。
 func (m *browseModel) onAutobuild(msg autobuildMsg) (tea.Model, tea.Cmd) {
-	// 裏のビルドが決着したらトーストで知らせる。
-	//
-	// 🚨 notify と keep は同時に立つ (handle は「開始を伝えた後も失敗を拾うため監視を続ける」を
-	// この組み合わせで表す)。通知したときに tickCmd を張り直さないと監視チェーンが切れ、
-	// その後のビルド失敗が二度と通知されない (監視は失敗を検出する唯一の経路)。
-	res, notify, keep := m.autobuild.handle(msg.result, app.TimeNow())
-	var watch tea.Cmd
-	if keep {
-		watch = m.autobuild.tickCmd()
-	}
-	if notify && res == autobuildInstalled {
-		// 完成はその場で再起動できる合図なので、消えるトーストでなくダイアログで出す。
+	switch settled := m.autobuild.handle(msg.result, app.TimeNow()); {
+	case !settled:
+		return m, m.autobuild.tickCmd()
+	case msg.result == autobuildInstalled:
+		// 完成はその場で再起動できる合図なので、消えるトーストでなくダイアログで出す (トーストだと、目を離している間に
+		// 行動の機会だけが消える)。
 		// 🚨 ここでは「出したい」を立てるだけ。実際に出るのは中断できない処理 (claude update /
 		// push / pull) が走っていないときで、判断は restartPromptVisible() が持つ
 		m.restartPending = true
-		return m, tea.Batch(m.maybeTick(), watch)
+	case msg.result == autobuildVanished:
+		// 待つものが無いので「ビルド中」を引っ込める。古いまま残ったなら、起動時と同じ警告で伝える
+		exe := m.autobuild.exePath
+		return m, tea.Batch(func() tea.Msg { return autobuildStaleNotice(exe) }, m.maybeTick())
+	default:
+		m.showAutobuildToast(msg.result)
 	}
-	if notify {
-		m.showAutobuildToast(res)
-		return m, tea.Batch(m.maybeTick(), watch) // トーストのスライドは tick で進む
-	}
-	return m, watch
+	return m, m.maybeTick()
 }
 
+// onAutobuildSpawn は裏のビルドが始まったと知らされたら (起動時の判定・pull 後の問い合わせ)、「ビルド中」を出して決着を監視する。
+//
+// 🚨 「ビルド中」は始まったと分かった時点で出す (ユーザー要望 2026-07-31)。完成を待つと数十秒遅れ、その間ユーザーは
+// 自分が旧バイナリを触っていることを知らない。
 func (m *browseModel) onAutobuildSpawn(msg autobuildSpawnMsg) (tea.Model, tea.Cmd) {
-	// pull 後の裏ビルドが始まった。🚨 起動時とまったく同じ形で監視を張る (newAutobuildWatch →
-	// handle で「ビルド中」を即出す → tickCmd)。完成すれば通常の autobuildMsg 経路が
-	// 再起動ダイアログを出すので、ここで完成側の面倒を見る必要はない。
 	if !msg.spawned || m.autobuild.active {
 		return m, nil
 	}
-	m.autobuild = newAutobuildWatch(selfExePath(), true, app.TimeNow())
-	if res, notify, _ := m.autobuild.handle(autobuildRunning, app.TimeNow()); notify {
-		m.showAutobuildToast(res)
+	m.autobuild = newAutobuildWatch(selfExePath(), msg.before, app.TimeNow())
+	if !m.autobuild.active {
+		return m, nil // 決着を監視できないので「ビルド中」も出さない (出すと消す機会が来ない)
 	}
+	m.showAutobuildToast(autobuildStarted)
 	return m, tea.Batch(m.autobuild.tickCmd(), m.maybeTick())
+}
+
+// onAutobuildStale は、自バイナリが古いまま誰も作り直していないことを知らせる。「ビルド中」と違って自然には解消しないので、
+// 消えた後も w でコピーできる警告で出す。
+func (m *browseModel) onAutobuildStale(msg autobuildStaleMsg) (tea.Model, tea.Cmd) {
+	m.showWarning(msg.text)
+	return m, m.maybeTick()
 }
 
 // showAutobuildToast は裏ビルドの知らせをトーストに出す。「ビルド中」だけは Hold で引っ込めず、
@@ -119,7 +124,7 @@ func (m *browseModel) showAutobuildToast(res autobuildResult) {
 // 解放を出来事ごとに書くと外れる経路を取りこぼす。
 //
 //   - 監視が終わり、再起動ダイアログが出た: ダイアログへ引き継ぐ (ここが本来の終わり)
-//   - 監視が終わり、出すダイアログも無い: 失敗 (失敗のトーストが出る)・期限切れ・ダイアログに「後で」と答えた
+//   - 監視が終わり、出すダイアログも無い: 失敗 (失敗のトーストが出る)・作っている側が居なくなった・期限切れ・ダイアログに「後で」と答えた
 //
 // 🚨 監視中はダイアログが出ていても留める。pull 中に 1 本目が完成し、pull の後に 2 本目のビルドが始まると、
 // 1 本目のダイアログが出ている間に 2 本目の「ビルド中」を積むことになり、ダイアログで判定すると 1 フレームも描かれずに消える。

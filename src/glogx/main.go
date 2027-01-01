@@ -98,8 +98,8 @@ func async[T any](f func() T) <-chan T {
 }
 
 func runLog(opts *Options, colored, isTTY bool) int {
-	// 起動の律速は外部への問い合わせの直列連鎖 (git は 1 fork ≈ 6ms、直列だと最大 9 本 ≈ 55ms。tmux が 1 本、入力ソースは
-	// 初回に 23〜51ms)。互いに独立なので、どれかを待つ前に全部始めて、いちばん長い 1 本まで縮める。goroutine は read-only の
+	// 起動の律速は外部への問い合わせの直列連鎖 (git は 1 fork ≈ 6ms、直列だと最大 9 本 ≈ 55ms。tmux が 1 本、入力ソースの
+	// 最初の問い合わせは数十 ms)。互いに独立なので、どれかを待つ前に全部始めて、いちばん長い 1 本まで縮める。goroutine は read-only の
 	// 問い合わせのみで、エラーで先に return してもプロセス終了で無害に片付く
 	planCh := async(func() repoPlan { return gatherRepoPlan(opts) })
 	type loadedLog struct {
@@ -267,22 +267,12 @@ func runLog(opts *Options, colored, isTTY bool) int {
 // spawn + 親の終了にしないのは端末の持ち主が変わらないようにするため: glogx は tmux popup の
 // 中で動いており、親が終わると popup ごと閉じて子だけが行き場を失う。exec なら pid も端末も
 // そのまま引き継がれる。
-//
-// 🚨 GO_AUTOBUILD_PENDING は落とす。shim が「裏でビルドを spawn した」印として立てるもので、
-// 完成後の再起動へ引き継ぐと、新しいプロセスが終わったビルドを待ち続けて「ビルド中」を出す。
 func restartSelf() error {
 	exe := selfExePath()
 	if exe == "" {
 		return errors.New("自バイナリのパスが取れない")
 	}
-	env := os.Environ()
-	kept := env[:0]
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, autobuildPendingEnv+"=") {
-			kept = append(kept, kv)
-		}
-	}
-	return syscall.Exec(exe, os.Args, kept)
+	return syscall.Exec(exe, os.Args, os.Environ())
 }
 
 func runCached(opts *Options, colored bool) int {

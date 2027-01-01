@@ -152,8 +152,8 @@ type browseModel struct {
 	// internal/term/scroll_glide.go の共有型で、diff pager / issues viewer も同じ型を持つ (手触りを揃える)。
 	glide anim.ScrollGlide
 
-	// バックグラウンド再ビルド (bin/lib/go_autobuild.zsh --async) の決着監視。zero value は
-	// 「監視しない」で、shim が GO_AUTOBUILD_PENDING を立てた起動でだけ動く (autobuild.go)。
+	// バックグラウンド再ビルド (bin/lib/go_autobuild.zsh) の決着監視。zero value は
+	// 「監視しない」で、裏でビルドを起こしたと分かったときだけ動く (autobuild.go)。
 	autobuild autobuildWatch
 
 	// 別プロセス (別ターミナルの commit / rebase・Claude Code・pull) による git log の変化の
@@ -261,7 +261,6 @@ func newBrowseModel(commits []gitdata.Commit, statuses map[string]gitdata.CIStat
 		issuesOv:       issuesview.NewIssuesView(),
 		zoom:           newAppZoom(),
 		statusOv:       statusview.NewStatusView(),
-		autobuild:      newAutobuildWatch(selfExePath(), os.Getenv(autobuildPendingEnv) != "", app.TimeNow()),
 	}
 	// 🚨 ここは「取得中か」ではなく **「これから取得を始めるか」** の判定なので、
 	// fetching() (= pendingFetches > 0) を使ってはいけない。pendingFetches はこの下の
@@ -315,28 +314,12 @@ func (m *browseModel) Init() tea.Cmd {
 	if text := doctorview.StartupToast(app.TimeNow()); text != "" {
 		m.toast.ShowInfo(text)
 	}
-	// バックグラウンド再ビルドの監視 (autobuild.go)。shim が GO_AUTOBUILD_PENDING を
-	// 立てていない通常起動では nil = tick が増えない。
-	//
-	// 「ビルド中」はここで即出す: 完成を待つと数十秒遅れ、その間ユーザーは自分が旧版を触って
-	// いることを知らない (ユーザー要望 2026-07-31)。
-	if res, notify, _ := m.autobuild.handle(autobuildRunning, app.TimeNow()); notify {
-		m.showAutobuildToast(res)
-	} else if autobuildStaleBinary(selfExePath()) {
-		// ビルド中でもないのに失敗記録が残っている = 旧版に固定された状態。「ビルド中」と違って
-		// 自然には解消しないので、コピー可能な警告 (w) として出す。
-		//
-		// ビルド中を優先する理由: 再挑戦が走っているなら、その決着 (成功/失敗) はこのセッションの
-		// 監視が伝える。両方出すと 1 つの出来事に 2 枚のトーストが積まれる。
-		text, _ := autobuildToast(autobuildStale)
-		m.showWarning(text)
-	}
 	// 🚨 起動時の開く演出は出さない (ユーザー判断 2026-09-05)。popup で開くたびに
 	// appZoomDuration 待たされる方が体感を損ねる、という判断。**終了の演出は残す**
 	// (閉じる方は「押した結果が見える」ので待ちに感じにくい)。
 	// 開く演出そのものの実装は zoom.go に残してある (戻すならこの行を復活させるだけ)。
 	// m.zoom.start(app.TimeNow()) // 画面を中央から開く (zoom.go)
-	ab := m.autobuild.tickCmd()
+	ab := startupAutobuildCmd()
 	restore := m.restoreScreensCmd(app.TimeNow())
 	// 🚨 起動時にも追従チェーンを張る: ディスクキャッシュに pending が残っていると初回 fetch が
 	// 走らず (m.fetching() == false)、ciResultMsg 起点の開始点をどれも踏まないまま
@@ -456,6 +439,8 @@ func (m *browseModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAutobuild(msg)
 	case autobuildSpawnMsg:
 		return m.onAutobuildSpawn(msg)
+	case autobuildStaleMsg:
+		return m.onAutobuildStale(msg)
 	case toast.Msg:
 		m.toast.StartLeaving(msg) // 静止明け: 退場アニメへ (世代一致時のみ)。maybeTick で tick 再開
 		return m, m.maybeTick()

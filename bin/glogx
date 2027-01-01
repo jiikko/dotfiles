@@ -1,11 +1,13 @@
-#!/usr/bin/env zsh
+#!/bin/zsh
+# 🚨 shebang は macOS 同梱の /bin/zsh に固定する。`env zsh` は PATH を引いて Homebrew の zsh を起こし、popup が開くまでの時間が
+# その分延びる (起動が律速)。
 # glogx — glog (read-only) に push 機能 (b) を足した派生版。Go implementation at:
 #   ~/dotfiles/src/glogx/
-# tmux popup (C-g) から起動するため再ビルドは --async: 旧版で即起動し、新版は次回起動から
-# 反映する (ビルド待ちを popup 内に見せない)。今すぐ新版が欲しいときは
+# tmux popup (C-g) から起動するため再ビルドは --async-check: 旧バージョンで即起動し、新バージョンは次回起動から
+# 反映する (ビルドが要るかの判定もビルドも popup の中で待たせない)。今すぐ新バージョンが欲しいときは
 # GO_AUTOBUILD_SYNC=1 glogx。機構は bin/lib/go_autobuild.zsh。
 
 set -u
 
 source "${0:A:h}/lib/go_autobuild.zsh"
-go_autobuild_exec --async "${0:A:h}/../src/glogx" glogx -- "$@"
+go_autobuild_exec --async-check "${0:A:h}/../src/glogx" glogx -- "$@"

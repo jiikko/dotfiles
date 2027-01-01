@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"glogx/internal/testenv"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"glogx/internal/app"
 	"glogx/internal/gitdata"
 	"glogx/internal/term"
+	"oplog"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -20,49 +24,37 @@ func TestClassifyAutobuild(t *testing.T) {
 	base := time.Date(2026, 7, 31, 12, 0, 0, 0, time.Local)
 	later := base.Add(time.Minute)
 	cases := []struct {
-		name                                     string
-		startBin, curBin, startFailed, curFailed time.Time
-		want                                     autobuildResult
+		name        string
+		before, now autobuildTimes
+		want        autobuildResult
 	}{
-		{"変化なし = 未決着", base, base, time.Time{}, time.Time{}, autobuildRunning},
-		{"バイナリが新しくなった = 導入済み", base, later, time.Time{}, time.Time{}, autobuildInstalled},
-		{"失敗記録が現れた = 失敗", base, base, time.Time{}, later, autobuildFailed},
-		{"失敗記録が更新された = 失敗", base, base, base, later, autobuildFailed},
+		{"変化なし = 未決着", autobuildTimes{bin: base}, autobuildTimes{bin: base}, autobuildRunning},
+		{"バイナリが新しくなった = 導入済み", autobuildTimes{bin: base}, autobuildTimes{bin: later}, autobuildInstalled},
+		{"失敗記録が現れた = 失敗", autobuildTimes{bin: base}, autobuildTimes{bin: base, failed: later}, autobuildFailed},
+		{"失敗記録が更新された = 失敗", autobuildTimes{bin: base, failed: base}, autobuildTimes{bin: base, failed: later}, autobuildFailed},
 		// 成功時 go_autobuild.zsh は失敗記録を消す (= zero へ後退) ので失敗と誤判定しない。
-		{"失敗記録が消えてバイナリ更新 = 導入済み", base, later, base, time.Time{}, autobuildInstalled},
+		{"失敗記録が消えてバイナリ更新 = 導入済み", autobuildTimes{bin: base, failed: base}, autobuildTimes{bin: later}, autobuildInstalled},
 		// 古い失敗記録が残っているだけでは失敗と言わない (前回起動より前の失敗)。
-		{"失敗記録が据え置き = 未決着", base, base, base, base, autobuildRunning},
+		{"失敗記録が据え置き = 未決着", autobuildTimes{bin: base, failed: base}, autobuildTimes{bin: base, failed: base}, autobuildRunning},
 	}
 	for _, c := range cases {
-		if got := classifyAutobuild(c.startBin, c.curBin, c.startFailed, c.curFailed); got != c.want {
+		if got := classifyAutobuild(c.before, c.now); got != c.want {
 			t.Errorf("%s: classifyAutobuild = %v, want %v", c.name, got, c.want)
 		}
 	}
 }
 
-// 監視しない条件 (env なし / exe パス不明) では tick を 1 本も増やさない。
+// 自バイナリのパスが取れなければ監視せず、tick を 1 本も増やさない。
 func TestNewAutobuildWatchInactive(t *testing.T) {
-	now := time.Now()
-	for _, c := range []struct {
-		name    string
-		exe     string
-		pending bool
-	}{
-		{"env なし", "/some/bin/glogx", false},
-		{"exe 不明", "", true},
-		{"両方なし", "", false},
-	} {
-		w := newAutobuildWatch(c.exe, c.pending, now)
-		if w.active {
-			t.Errorf("%s: active=true (監視すべきでない)", c.name)
-		}
-		if w.tickCmd() != nil {
-			t.Errorf("%s: tickCmd が非 nil (tick を増やしている)", c.name)
-		}
+	w := newAutobuildWatch("", autobuildTimes{}, time.Now())
+	if w.active {
+		t.Error("active=true (監視すべきでない)")
+	}
+	if w.tickCmd() != nil {
+		t.Error("tickCmd が非 nil (tick を増やしている)")
 	}
 }
 
-// newAutobuildWatch は監視開始時の mtime を捉え、tickCmd の観測でバイナリ差し替えを検出する。
 // go_autobuild.zsh は一時ファイルへビルドして mv で置き換えるので、パスの mtime が進む。
 func TestAutobuildWatchDetectsInstall(t *testing.T) {
 	dir := t.TempDir()
@@ -74,135 +66,84 @@ func TestAutobuildWatchDetectsInstall(t *testing.T) {
 	if err := os.Chtimes(bin, old, old); err != nil {
 		t.Fatal(err)
 	}
-	w := newAutobuildWatch(bin, true, time.Now())
+	w := newAutobuildWatch(bin, readAutobuildTimes(bin), time.Now())
 	if !w.active {
 		t.Fatal("active=false (監視すべき)")
 	}
+	mkdir(t, filepath.Join(dir, autobuildLockDir))
 	// 差し替え前は未決着。
-	if got := classifyAutobuild(w.binMtime, fileMtime(bin), w.failedMtime, fileMtime(w.failedPath)); got != autobuildRunning {
+	if got := w.observe().result; got != autobuildRunning {
 		t.Errorf("差し替え前 = %v, want autobuildRunning", got)
 	}
 	// mv 相当 (新しい mtime で置き換え) → 導入済みになる。
 	if err := os.WriteFile(bin, []byte("new"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := classifyAutobuild(w.binMtime, fileMtime(bin), w.failedMtime, fileMtime(w.failedPath)); got != autobuildInstalled {
+	if got := w.observe().result; got != autobuildInstalled {
 		t.Errorf("差し替え後 = %v, want autobuildInstalled", got)
 	}
 }
 
-// 失敗記録は監視開始時のバイナリと同じディレクトリから探す (go_autobuild.zsh の置き場)。
+// 失敗記録はバイナリと同じディレクトリから探す (go_autobuild.zsh の置き場)。
 func TestAutobuildWatchDetectsFailure(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "glogx")
 	if err := os.WriteFile(bin, []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	w := newAutobuildWatch(bin, true, time.Now())
-	if w.failedPath != filepath.Join(dir, autobuildFailedStamp) {
-		t.Fatalf("failedPath = %q, want %q", w.failedPath, filepath.Join(dir, autobuildFailedStamp))
-	}
-	if err := os.WriteFile(w.failedPath, nil, 0o644); err != nil {
+	w := newAutobuildWatch(bin, readAutobuildTimes(bin), time.Now())
+	if err := os.WriteFile(filepath.Join(dir, autobuildFailedStamp), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := classifyAutobuild(w.binMtime, fileMtime(bin), w.failedMtime, fileMtime(w.failedPath)); got != autobuildFailed {
+	if got := w.observe().result; got != autobuildFailed {
 		t.Errorf("失敗記録あり = %v, want autobuildFailed", got)
+	}
+}
+
+// 決着しないまま lock が無くなったら、待つ相手が居ない。見ている最中に入ったビルドは、居なくなったと読まない。
+func TestAutobuildWatchDetectsVanishedBuilder(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "glogx")
+	writeStamp(t, bin, time.Now().Add(-time.Hour))
+	w := newAutobuildWatch(bin, readAutobuildTimes(bin), time.Now())
+	if got := w.observe().result; got != autobuildVanished {
+		t.Errorf("誰もビルドしていない = %v, want autobuildVanished", got)
+	}
+	testenv.Restore(t, &autobuildLocked)
+	autobuildLocked = func(exe string) bool { // lock を見る直前に、バイナリが入って lock が消えた
+		writeStamp(t, exe, time.Now())
+		return false
+	}
+	if got := w.observe().result; got != autobuildInstalled {
+		t.Errorf("見ている最中に入った = %v, want autobuildInstalled", got)
 	}
 }
 
 func TestAutobuildWatchHandle(t *testing.T) {
 	now := time.Date(2026, 7, 31, 12, 0, 0, 0, time.Local)
-	newWatch := func() autobuildWatch {
-		return autobuildWatch{active: true, until: now.Add(autobuildWatchTimeout)}
+	for _, c := range []struct {
+		name              string
+		idle              bool // 監視していない (zero value)
+		res               autobuildResult
+		at                time.Time
+		settled, watching bool
+	}{
+		{name: "未決着なら監視を続ける", res: autobuildRunning, at: now, watching: true},
+		{name: "完成は知らせて監視を終える", res: autobuildInstalled, at: now, settled: true},
+		{name: "失敗は知らせて監視を終える", res: autobuildFailed, at: now, settled: true},
+		{name: "作っている側が居なくなったら監視を終える", res: autobuildVanished, at: now, settled: true},
+		{name: "期限が来たら無言で監視を終える", res: autobuildRunning, at: now.Add(autobuildWatchTimeout)},
+		{name: "監視していなければ何もしない", idle: true, res: autobuildInstalled, at: now},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := autobuildWatch{active: !c.idle, until: now.Add(autobuildWatchTimeout)}
+			if got := w.handle(c.res, c.at); got != c.settled {
+				t.Errorf("settled = %v, want %v", got, c.settled)
+			}
+			if watching := w.tickCmd() != nil; watching != c.watching {
+				t.Errorf("次の観測の予約 = %v, want %v", watching, c.watching)
+			}
+		})
 	}
-
-	t.Run("未決着なら監視継続・通知なし", func(t *testing.T) {
-		w := newWatch()
-		_, notify, keep := w.handle(autobuildRunning, now)
-		if notify || !keep {
-			t.Errorf("notify=%v keep=%v, want false/true", notify, keep)
-		}
-	})
-
-	// 完成は伝えて監視終了。🚨 無言にしない — 開始時に
-	// 「次回起動で反映」と伝えているが、その場で再起動できるように
-	// なったので意味が変わった: 完成は「行動できる」合図で、呼び出し側が再起動ダイアログを出す。
-	t.Run("完成は通知して監視終了", func(t *testing.T) {
-		w := newWatch()
-		res, notify, keep := w.handle(autobuildInstalled, now)
-		if res != autobuildInstalled || !notify || keep {
-			t.Errorf("res=%v notify=%v keep=%v, want installed/true/false", res, notify, keep)
-		}
-		if w.active {
-			t.Error("完成後も active=true (tick が残る)")
-		}
-	})
-
-	t.Run("失敗は通知して監視終了", func(t *testing.T) {
-		w := newWatch()
-		res, notify, keep := w.handle(autobuildFailed, now)
-		if res != autobuildFailed || !notify || keep {
-			t.Errorf("res=%v notify=%v keep=%v, want failed/true/false", res, notify, keep)
-		}
-	})
-
-	t.Run("開始は通知した後も監視を続ける (失敗を拾うため)", func(t *testing.T) {
-		w := newWatch()
-		w.pending = autobuildStarted
-		res, notify, keep := w.handle(autobuildRunning, now)
-		if res != autobuildStarted || !notify || !keep {
-			t.Errorf("res=%v notify=%v keep=%v, want started/true/true", res, notify, keep)
-		}
-		if !w.active {
-			t.Error("開始を伝えただけで監視を止めた (失敗を拾えない)")
-		}
-		// 続けて失敗したら、そちらも出す
-		res, notify, keep = w.handle(autobuildFailed, now)
-		if res != autobuildFailed || !notify || keep {
-			t.Errorf("開始通知後の失敗: res=%v notify=%v keep=%v", res, notify, keep)
-		}
-	})
-
-	t.Run("開始を出す前に失敗したら失敗を優先する", func(t *testing.T) {
-		// 「ビルド中」を出せていないうちに落ちたら、出すべきは失敗の方
-		w := newWatch()
-		w.pending = autobuildStarted
-		res, notify, _ := w.handle(autobuildFailed, now)
-		if res != autobuildFailed || !notify {
-			t.Errorf("res=%v notify=%v, want failed/true", res, notify)
-		}
-	})
-
-	t.Run("期限切れは無言で監視終了", func(t *testing.T) {
-		w := newWatch()
-		res, notify, keep := w.handle(autobuildRunning, now.Add(autobuildWatchTimeout))
-		if notify || keep || res != autobuildRunning {
-			t.Errorf("res=%v notify=%v keep=%v, want running/false/false", res, notify, keep)
-		}
-		if w.active {
-			t.Error("期限切れ後も active=true (tick が永久に残る)")
-		}
-	})
-
-	t.Run("決着しないまま期限が来たら打ち切る", func(t *testing.T) {
-		// ビルダーがシグナルで死ぬと新バイナリも失敗記録も現れない = 決着しない。
-		// tick が永久に残らないよう期限で諦める。
-		w := newWatch()
-		w.pending = autobuildRunning
-		if _, notify, keep := w.handle(autobuildRunning, now.Add(autobuildWatchTimeout)); notify || keep {
-			t.Errorf("notify=%v keep=%v, want false/false", notify, keep)
-		}
-		if w.active {
-			t.Error("期限後も active=true")
-		}
-	})
-
-	t.Run("監視していない zero value は何もしない", func(t *testing.T) {
-		var w autobuildWatch
-		if _, notify, keep := w.handle(autobuildInstalled, now); notify || keep {
-			t.Errorf("notify=%v keep=%v, want false/false", notify, keep)
-		}
-	})
 }
 
 func TestAutobuildToast(t *testing.T) {
@@ -371,34 +312,27 @@ func TestRestartPromptKeys(t *testing.T) {
 	})
 }
 
-// notify と keep が同時に立ったとき、監視の再アームを落とさない。
-//
-// handle は「開始を伝えた後も失敗を拾うため監視を続ける」をこの組み合わせで表す。通知した側で
-// tickCmd を捨てると監視チェーンが切れ、その後のビルド失敗が二度と通知されない (監視は失敗を
-// 検出する唯一の経路)。Batch の要素数で「通知の tick と監視の tick が両方束ねられている」を見る。
-func TestAutobuildMsgKeepsWatchingWhileNotifying(t *testing.T) {
+// 「ビルド中」を伝えたときに、決着の観測を予約し忘れない。予約を落とすと、その後のビルド失敗が二度と知らされない
+// (監視は失敗を検出する唯一の経路)。
+func TestAutobuildSpawnNotifiesAndWatches(t *testing.T) {
+	stubSelfExe(t, filepath.Join(t.TempDir(), "glogx"))
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
 	m.toast.Clear()
 	clearTick(m) // single-flight で maybeTick が nil を返すと Batch の要素が減る
-	m.autobuild = autobuildWatch{
-		binPath: "/x/glogx", failedPath: "/x/" + autobuildFailedStamp,
-		active: true, until: app.TimeNow().Add(autobuildWatchTimeout), pending: autobuildStarted,
-	}
-	_, cmd := m.Update(autobuildMsg{result: autobuildRunning})
+	_, cmd := m.Update(autobuildSpawnMsg{spawned: true})
 	if !strings.Contains(m.toast.Text(), "ビルド中") {
 		t.Fatalf("開始の通知が出ていない: %q", m.toast.Text())
 	}
 	if !m.autobuild.active {
-		t.Fatal("開始を伝えただけで監視が止まった (失敗を拾えない)")
+		t.Fatal("開始を伝えただけで監視していない (失敗を拾えない)")
 	}
-	// maybeTick は 1 本なので、2 本以上あれば監視の再アームも入っている (Batch は nil を捨てる)
+	// maybeTick は 1 本なので、2 本以上あれば観測の予約も入っている (Batch は nil を捨てる)
 	batch, ok := cmd().(tea.BatchMsg)
 	if !ok || len(batch) < 2 {
-		t.Fatalf("通知の tick と監視の再アームが両方束ねられていない: ok=%v len=%d", ok, len(batch))
+		t.Fatalf("通知の tick と観測の予約が両方束ねられていない: ok=%v len=%d", ok, len(batch))
 	}
 }
 
-// 起動直後 (Init) に「ビルド中」を出す。完成を待たない (ユーザー要望 2026-07-31)。
 // pull で自分のソースが更新されたら、その場で裏ビルドを始めて完成したら再起動を案内する
 // (ユーザー要望 2026-08-05: glogx を手で起動し直す手間をなくす)。
 //
@@ -442,6 +376,37 @@ func TestPullStartsAutobuildAndOffersRestart(t *testing.T) {
 	}
 }
 
+// pull で起こしたビルドの決着は、起こす直前からの変化で見分ける。すぐ終わっても見落とさず、起動した後に入っていた
+// 別のビルドを、このビルドの完成と読まない。
+func TestPullAutobuildSettlement(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		build func(exe string)
+		want  autobuildResult
+	}{
+		{"すぐ入った", func(exe string) { writeStamp(t, exe, time.Now().Add(time.Hour)) }, autobuildInstalled},
+		{"まだ終わらない", func(exe string) { mkdir(t, filepath.Join(filepath.Dir(exe), autobuildLockDir)) }, autobuildRunning},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			exe := filepath.Join(t.TempDir(), "glogx")
+			writeStamp(t, exe, time.Now().Add(-2*time.Hour))
+			stubSelfExe(t, exe)
+			writeStamp(t, exe, time.Now().Add(-time.Hour)) // 起動した後に入った別のビルド
+			testenv.Restore(t, &spawnAutobuild)
+			spawnAutobuild = func(exe string) bool { c.build(exe); return true }
+
+			m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+			m.Update(spawnAutobuildCmd()())
+			if !m.autobuild.active {
+				t.Fatal("前提: 監視していない")
+			}
+			if got := m.autobuild.observe().result; got != c.want {
+				t.Errorf("決着 = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // ビルドが不要 (最新) なら何も起きない。shim が「起動しなかった」と答えた場合、監視も
 // トーストも増やさない (無関係な repo を pull したときにここへ来る)。
 func TestPullWithoutSourceChangeIsQuiet(t *testing.T) {
@@ -463,30 +428,244 @@ func TestPullWithoutSourceChangeIsQuiet(t *testing.T) {
 // (shim の lock で二重ビルドは起きないが、トーストが重複する)。
 func TestPullDoesNotStackAutobuildWatch(t *testing.T) {
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-	m.autobuild = newAutobuildWatch("/some/dir/glogx", true, app.TimeNow())
+	m.autobuild = newAutobuildWatch("/some/dir/glogx", autobuildTimes{}, app.TimeNow())
 	if cmd := m.autobuildAfterPull(); cmd != nil {
 		t.Error("監視中なのに 2 本目の問い合わせを出した")
 	}
 }
 
-func TestAutobuildNotifiesAtStartup(t *testing.T) {
+// stubAutobuildCheck は、shim が裏で走らせる判定の代わりに、rc で終わる子を渡す (rc 0 = 裏のビルドを起こした)。
+func stubAutobuildCheck(t *testing.T, rc int) {
+	t.Helper()
+	startAutobuildCheck(t, "exit "+strconv.Itoa(rc))
+}
+
+// startAutobuildCheck は script を判定の代わりの子として起こし、その pid を shim と同じ形で渡す (args は $1 から)。
+func startAutobuildCheck(t *testing.T, script string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("/bin/sh", append([]string{"-c", script, "sh"}, args...)...)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(autobuildCheckEnv, strconv.Itoa(cmd.Process.Pid))
+}
+
+// startupAutobuildNotice は、起動時の判定の答えだけを受け取った画面を返す。
+func startupAutobuildNotice(t *testing.T) *browseModel {
+	t.Helper()
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
 	m.toast.Clear()
-	m.autobuild = newAutobuildWatch("/some/dir/glogx", true, app.TimeNow())
-	m.Init()
-	if !m.toast.Visible() {
-		t.Fatal("起動直後に「ビルド中」トーストが出ていない")
-	}
-	// 🚨 「次回起動で反映」とは書かない: 完成したら再起動ダイアログを出すので、その場で反映できる。
-	// ビルド中であることと、完成後に行動できることの両方が伝わっているか。
-	if !strings.Contains(m.toast.Text(), "ビルド中") || !strings.Contains(m.toast.Text(), "再起動") {
-		t.Errorf("文面が想定と違う: %q", m.toast.Text())
-	}
-	if !m.autobuild.active {
-		t.Error("開始を伝えただけで監視を止めた (失敗を拾えない)")
+	m.Update(startupAutobuildCmd()())
+	return m
+}
+
+// 裏のビルドが始まっていれば、CI の取得の有無によらず、起動時に「ビルド中」を出して決着を監視する。
+func TestAutobuildNotifiesAtStartup(t *testing.T) {
+	for _, fetching := range []bool{false, true} {
+		t.Run(fmt.Sprintf("CI の取得中=%v", fetching), func(t *testing.T) {
+			stubStartupCommands(t)
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
+			stubSelfExe(t, filepath.Join(t.TempDir(), "glogx"))
+			stubAutobuildCheck(t, 0)
+			m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
+			m.toast.Clear()
+			if fetching {
+				m.fetch = func() tea.Msg { return nil }
+				m.pendingFetches = 1
+			}
+			var spawned tea.Msg
+			if !findMsg(m.Init(), func(msg tea.Msg) bool {
+				_, ok := msg.(autobuildSpawnMsg)
+				spawned = msg
+				return ok
+			}) {
+				t.Fatal("裏のビルドが始まったのに、起動した画面へ届かない")
+			}
+			m.Update(spawned)
+			// 🚨 「次回起動で反映」とは書かない: 完成したら再起動ダイアログを出すので、その場で反映できる。
+			// ビルド中であることと、完成後に行動できることの両方が伝わっているか。
+			testenv.ContainsAll(t, "文面", m.toast.Text(), "ビルド中", "再起動")
+			if !m.autobuild.active {
+				t.Error("開始を伝えただけで監視していない (失敗を拾えない)")
+			}
+		})
 	}
 }
 
+// 起動時の知らせは多くても 1 枚。裏のビルドが始まっていれば、前の失敗記録が残っていても「ビルド中」だけを出す
+// (その決着は監視が伝える)。始まっていなくて古ければ警告し、どちらでもなければ何も出さない。
+func TestAutobuildStartupNotice(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		rc       int
+		stale    bool
+		failed   bool   // 起動した後に、別の起動のビルドが失敗した
+		want     string // 文面に入る語。"" は何も出さない
+		watching bool
+	}{
+		{"始まった", 0, false, false, "ビルド中", true},
+		{"始まった (前の失敗記録が残っている)", 0, true, false, "ビルド中", true},
+		{"始まっていない・古い", 1, true, false, "古い版", false},
+		{"始まっていない・別の起動のビルドが失敗した", 1, false, true, "古い版", false},
+		{"始まっていない・新しい", 1, false, false, "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			exe := staleWorkdir(t, c.stale)
+			stubSelfExe(t, exe)
+			if c.failed {
+				writeStamp(t, filepath.Join(filepath.Dir(exe), autobuildFailedStamp), time.Now().Add(time.Hour))
+			}
+			stubAutobuildCheck(t, c.rc)
+			m := startupAutobuildNotice(t)
+			if m.toast.Visible() != (c.want != "") || !strings.Contains(m.toast.Text(), c.want) {
+				t.Errorf("トースト = %q, want %q を含む", m.toast.Text(), c.want)
+			}
+			if n := len(m.toast.Entries()); n > 1 {
+				t.Errorf("1 つの出来事に %d 枚積まれた: %+v", n, m.toast.Entries())
+			}
+			if m.autobuild.active != c.watching {
+				t.Errorf("監視 = %v, want %v", m.autobuild.active, c.watching)
+			}
+		})
+	}
+}
+
+// 裏のビルドが、始まったという知らせより先に決着しても見落とさない。別の起動のビルドが入れ違いに入ったときは、判定は新しいバイナリを
+// 見て「起こしていない」と答えるが、動いているのは古い方なので同じように知らせる。
+func TestAutobuildSettledBeforeStartupNotice(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		rc      int
+		settled string // 起動した後に書き換わったファイル
+		want    autobuildResult
+	}{
+		{"起こしたビルドが入った", 0, "glogx", autobuildInstalled},
+		{"起こしたビルドが失敗した", 0, autobuildFailedStamp, autobuildFailed},
+		{"別の起動のビルドが入った", 1, "glogx", autobuildInstalled},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			exe := staleWorkdir(t, false)
+			stubSelfExe(t, exe)
+			writeStamp(t, filepath.Join(filepath.Dir(exe), c.settled), time.Now().Add(time.Hour))
+			stubAutobuildCheck(t, c.rc)
+			m := startupAutobuildNotice(t)
+			if !m.autobuild.active {
+				t.Fatal("決着を見に行かない (古いバイナリで動いていることが伝わらない)")
+			}
+			if got := m.autobuild.observe().result; got != c.want {
+				t.Errorf("決着 = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// 判定の答えを待っている間に別の起動のビルドが入っても、見落とさない。
+func TestAutobuildInstalledWhileWaitingForCheck(t *testing.T) {
+	exe := staleWorkdir(t, false)
+	writeStamp(t, exe, time.Now().Add(-time.Hour))
+	stubSelfExe(t, exe)
+	// sleep-ok: window: 判定が走っている時間 (この間に差し替わる)
+	startAutobuildCheck(t, `sleep 0.1; touch "$1"; exit 1`, exe)
+	if m := startupAutobuildNotice(t); !m.autobuild.active {
+		t.Error("待っている間に入ったビルドを見落とした (古いバイナリで動いていることが伝わらない)")
+	}
+}
+
+// startedAtInit は、テストが差し替える前の startedTimes。
+var startedAtInit = startedTimes
+
+// 比べる元は起動したときに読む。読んでいないと、裏のビルドが無くても、起動のたびに差し替わったと読む。
+func TestStartedTimesAreReadAtStart(t *testing.T) {
+	if want := readAutobuildTimes(selfExePath()); want.bin.IsZero() || !startedAtInit.bin.Equal(want.bin) {
+		t.Errorf("起動したときの値 = %v, want %v", startedAtInit.bin, want.bin)
+	}
+}
+
+// 決着しないまま作っている側が居なくなったら、「ビルド中」を引っ込めて監視を終える。古いバイナリのまま残ったなら、それを伝える。
+func TestAutobuildVanishedBuilderEndsWatch(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		stale bool
+		want  string // 文面に入る語。"" は何も出さない
+	}{
+		{"古いまま", true, "古い版"},
+		{"新しい", false, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stubSelfExe(t, staleWorkdir(t, c.stale))
+			stubAutobuildCheck(t, 0)
+			m := startupAutobuildNotice(t)
+			if !m.autobuild.active || !autobuildToastShown(m) {
+				t.Fatal("前提: 「ビルド中」を出して監視していない")
+			}
+			_, cmd := m.Update(m.autobuild.observe())
+			deliverMsgs(m, cmd(), func(msg tea.Msg) bool { _, ok := msg.(autobuildStaleMsg); return ok })
+			if m.autobuild.active {
+				t.Error("居ない相手を待ち続けている")
+			}
+			if (m.lastWarning != "") != (c.want != "") || !strings.Contains(m.lastWarning, c.want) {
+				t.Errorf("警告 = %q, want %q を含む", m.lastWarning, c.want)
+			}
+			settleToasts(m)
+			if autobuildToastShown(m) {
+				t.Error("誰もビルドしていないのに「ビルド中」が残っている")
+			}
+		})
+	}
+}
+
+// 判定の途中で死んだ子は「ビルドを起こした」に数えず、警告を残す。
+func TestAutobuildCheckKilledIsNotSpawned(t *testing.T) {
+	var warned []string
+	oplog.StartTo(func(line string) { warned = append(warned, line) })
+	t.Cleanup(func() { oplog.StartTo(nil) })
+	cmd := exec.Command("/bin/sh", "-c", "kill -KILL $$")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if autobuildCheckSpawned(cmd.Process.Pid) {
+		t.Error("シグナルで死んだ判定を、ビルドを起こしたと読んだ")
+	}
+	if len(warned) != 1 || !strings.Contains(warned[0], "killed") {
+		t.Errorf("警告 = %q", warned)
+	}
+}
+
+// shim が渡したものでない値では、ほかの処理が待つ子を横取りせず、警告を残して何も起こしていない扱いにする。
+func TestAutobuildCheckIgnoresForeignPid(t *testing.T) {
+	for _, v := range []string{"-1", "0", "x", "", strconv.Itoa(os.Getppid())} {
+		t.Run(v, func(t *testing.T) {
+			var warned []string
+			oplog.StartTo(func(line string) { warned = append(warned, line) })
+			t.Cleanup(func() { oplog.StartTo(nil) })
+			other := exec.Command("/bin/sh", "-c", "exit 0")
+			if err := other.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(autobuildCheckEnv, v)
+			if autobuildCheckSpawned(takeAutobuildCheck()) {
+				t.Error("ビルドを起こしたと読んだ")
+			}
+			if err := other.Wait(); err != nil {
+				t.Errorf("ほかの子の終了を横取りした: %v", err)
+			}
+			if len(warned) != 1 {
+				t.Errorf("警告 = %q, want 1 行", warned)
+			}
+		})
+	}
+}
+
+// 受け取った合図は環境に残さない。残すと、再起動 (exec) の後の自分が、もう居ない子を待ちにいく。
+func TestAutobuildCheckIsTakenOnce(t *testing.T) {
+	stubAutobuildCheck(t, 0)
+	if !autobuildCheckSpawned(takeAutobuildCheck()) {
+		t.Fatal("前提: 判定の答えを受け取れていない")
+	}
+	if v, ok := os.LookupEnv(autobuildCheckEnv); ok {
+		t.Errorf("合図が環境に残っている: %q", v)
+	}
+}
 func TestAutobuildMsgShowsFailureToast(t *testing.T) {
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
 	m.toast.Clear()
@@ -501,28 +680,13 @@ func TestAutobuildMsgShowsFailureToast(t *testing.T) {
 	}
 }
 
-// env が無い通常起動では監視しない = tick を 1 本も増やさない (恒久 wakeup を足さない)。
-func TestAutobuildNotWatchedWithoutEnv(t *testing.T) {
-	t.Setenv(autobuildPendingEnv, "")
-	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-	if m.autobuild.active {
-		t.Error("env 無しで監視が有効になっている")
-	}
-	if m.autobuild.tickCmd() != nil {
-		t.Error("env 無しで autobuild の tick が張られている")
-	}
-}
-
 // 前回のビルドが失敗したまま再挑戦も止まっている状態は、起動時に警告として出す。
 //
-// 🚨 この経路が無いと完全に無言になる: backoff が効いているので GO_AUTOBUILD_PENDING は
-// 立たず、ビルドも走らないので監視も何も検出しない。「新しいコードを書いたのに旧版が
-// 動き続ける」ことに誰も気づけない (実例 2026-07-31: 13 分間 stale なバイナリで操作していた)。
+// 🚨 この経路が無いと完全に無言になる: backoff が効いているので裏のビルドは始まらず、監視も何も検出しない。
+// 「新しいコードを書いたのに旧バイナリが動き続ける」ことに誰も気づけない (実例 2026-07-31: 13 分間 stale なバイナリで操作していた)。
 func TestAutobuildStaleWarnsAtStartup(t *testing.T) {
 	stubSelfExe(t, staleWorkdir(t, true))
-	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-	m.toast.Clear()
-	m.Init()
+	m := startupAutobuildNotice(t)
 	if !m.toast.Visible() {
 		t.Fatal("失敗が残っているのに起動時の警告が出ない")
 	}
@@ -541,51 +705,18 @@ func TestAutobuildStaleWarnsAtStartup(t *testing.T) {
 // 失敗記録が無い / 記録より新しいバイナリが動いている場合は何も出さない (通常起動にノイズを
 // 足さない)。後者は「失敗の後に手動 build で反映済み」の状態で、警告すると嘘になる。
 func TestAutobuildStaleSilentWhenNotStale(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		stale bool
-	}{
-		{"失敗記録が無い", false},
-		{"失敗記録より新しいバイナリが動いている", true},
+	fresh := filepath.Join(t.TempDir(), "glogx")
+	writeStamp(t, fresh, time.Now())
+	for _, c := range []struct{ name, exe string }{
+		{"失敗記録が無い", fresh},
+		{"失敗記録より新しいバイナリが動いている", staleWorkdir(t, false)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			exe := filepath.Join(dir, "glogx")
-			if c.stale {
-				writeStamp(t, filepath.Join(dir, autobuildFailedStamp), time.Now().Add(-time.Hour))
-			}
-			writeStamp(t, exe, time.Now())
-			stubSelfExe(t, exe)
-
-			m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-			m.toast.Clear()
-			m.autobuild = autobuildWatch{} // 監視もしていない通常起動
-			m.Init()
-			if m.toast.Visible() {
+			stubSelfExe(t, c.exe)
+			if m := startupAutobuildNotice(t); m.toast.Visible() {
 				t.Errorf("通常起動で警告が出た: %q", m.toast.Text())
 			}
 		})
-	}
-}
-
-// ビルド中は「ビルド中」だけを出す (失敗記録が残っていても重ねない)。再挑戦の決着はこの
-// セッションの監視が伝えるので、1 つの出来事に 2 枚積まない。
-func TestAutobuildRunningWinsOverStaleStamp(t *testing.T) {
-	dir := t.TempDir()
-	exe := filepath.Join(dir, "glogx")
-	writeStamp(t, exe, time.Now().Add(-time.Hour))
-	writeStamp(t, filepath.Join(dir, autobuildFailedStamp), time.Now()) // 前回失敗が残っている
-	stubSelfExe(t, exe)
-
-	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
-	m.toast.Clear()
-	m.autobuild = newAutobuildWatch(exe, true, app.TimeNow()) // 再挑戦が走っている
-	m.Init()
-	if !strings.Contains(m.toast.Text(), "ビルド中") {
-		t.Fatalf("ビルド中が出ていない: %q", m.toast.Text())
-	}
-	if (len(m.toast.Entries()) - 1) != 0 {
-		t.Errorf("失敗の警告が重ねて積まれた: %+v", m.toast.Entries())
 	}
 }
 
@@ -618,11 +749,13 @@ func writeStamp(t *testing.T, path string, mtime time.Time) {
 	}
 }
 
-// stubSelfExe は selfExePath を差し替える (自バイナリの位置を偽装して失敗記録を読ませる)。
+// stubSelfExe は selfExePath を差し替える (自バイナリの位置を偽装して失敗記録を読ませる)。起動したのは今ということにする。
 func stubSelfExe(t *testing.T, exe string) {
 	t.Helper()
 	testenv.Restore(t, &selfExePath)
 	selfExePath = func() string { return exe }
+	testenv.Restore(t, &startedTimes)
+	startedTimes = readAutobuildTimes(exe)
 }
 
 // autobuildStaleBinary は失敗記録と自バイナリの前後関係だけで判定する (env に依存しない)。
@@ -828,10 +961,10 @@ func autobuildToastShown(m *browseModel) bool {
 
 func startAutobuildForToast(t *testing.T) *browseModel {
 	t.Helper()
+	stubSelfExe(t, filepath.Join(t.TempDir(), "glogx"))
 	m := newTestBrowse(t, 1, map[string]gitdata.CIState{}, nil)
 	m.toast.Clear()
-	m.autobuild = newAutobuildWatch("/some/dir/glogx", true, app.TimeNow())
-	m.Init()
+	m.Update(autobuildSpawnMsg{spawned: true})
 	settleToasts(m)
 	if !autobuildToastShown(m) {
 		t.Fatal("「ビルド中」トーストが Hold で引っ込んだ (再起動ダイアログまで間が空く)")

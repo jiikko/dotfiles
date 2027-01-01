@@ -527,29 +527,33 @@ func findMsg(cmd tea.Cmd, want func(tea.Msg) bool) bool {
 func isCLIHealthMsg(msg tea.Msg) bool { _, ok := msg.(cliHealthMsg); return ok }
 func isUsageMsg(msg tea.Msg) bool     { _, ok := msg.(usageview.UsageMsg); return ok }
 
-// 起動時の CI 取得がある間は、usage・バージョン・ログイン検査 (node の claude / codex を起こす) を
-// 預け、取得が終わってから投げる。放すのは「取得中でなくなった」状態で見るので、
-// 最後のチャンクの結果でも、結果を経ずに取得をやめる経路 (pull の後の pendingFetches = 0) でも放す。
-// 閉じる演出の間 (done が立つ前) に届いた結果では放さない。usage のディスクキャッシュが当たれば預けずにすぐ出す。
-func TestBrowseStartupChecksWaitForCIFetch(t *testing.T) {
-	origLookPath, origRunner := extcmd.LookPath, cliHealthRunner
-	origLatestClaude, origLatestCodex := fetchLatestClaudeVersion, fetchLatestCodexVersion
-	origTmuxPrefix := loadTmuxPrefix
-	t.Cleanup(func() {
-		extcmd.LookPath, cliHealthRunner = origLookPath, origRunner
-		fetchLatestClaudeVersion, fetchLatestCodexVersion = origLatestClaude, origLatestCodex
-		loadTmuxPrefix = origTmuxPrefix
-	})
-	extcmd.LookPath = func(name string) (string, error) { return "", exec.ErrNotFound }
+// stubStartupCommands は、Init の Cmd が使う通信と外部コマンドを、すぐ終わる形に差し替える
+// (Init の Cmd を実際に走らせて、何を投げたかを見るテスト用)。
+func stubStartupCommands(t *testing.T) {
+	t.Helper()
+	testenv.Restore(t, &extcmd.LookPath)
+	extcmd.LookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	testenv.Restore(t, &cliHealthRunner)
 	cliHealthRunner = func(context.Context, string, ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	testenv.Restore(t, &fetchLatestClaudeVersion)
 	fetchLatestClaudeVersion = func(context.Context) string { return "" }
+	testenv.Restore(t, &fetchLatestCodexVersion)
 	fetchLatestCodexVersion = func(context.Context) string { return "" }
+	testenv.Restore(t, &loadTmuxPrefix)
 	loadTmuxPrefix = func() string { return "" }
 	testenv.Restore(t, &loadScratchClient) // 本物は tmux のオプションを読んで消す
 	loadScratchClient = func() (string, error) { return "", nil }
 	// usage の取得とインストール済みの版は本物の claude / codex を起こす経路なので、PATH を空にして
 	// 見つからない = すぐ失敗して usageMsg を返す形にする (本物を起こさずに「投げたか」を見る)
 	t.Setenv("PATH", t.TempDir())
+}
+
+// 起動時の CI 取得がある間は、usage・バージョン・ログイン検査 (node の claude / codex を起こす) を
+// 預け、取得が終わってから投げる。放すのは「取得中でなくなった」状態で見るので、
+// 最後のチャンクの結果でも、結果を経ずに取得をやめる経路 (pull の後の pendingFetches = 0) でも放す。
+// 閉じる演出の間 (done が立つ前) に届いた結果では放さない。usage のディスクキャッシュが当たれば預けずにすぐ出す。
+func TestBrowseStartupChecksWaitForCIFetch(t *testing.T) {
+	stubStartupCommands(t)
 
 	shaA, shaB := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	start := func(t *testing.T) (*browseModel, tea.Cmd) {
