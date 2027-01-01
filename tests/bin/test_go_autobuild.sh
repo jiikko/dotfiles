@@ -324,6 +324,8 @@ gated_launch() {  # $1=gate の名前 $2=run_tool|run_check $3=root
 # 見えるのは PATH の sleep で回す待ちだけ。別の待ち方 (zselect・read -t など) をする退行は見えない。
 # 刻みと同じ長さの待ちのうち、lock ができた後に 1 回だけ足すものは、上の 1 回と区別できず、見えないことがある。
 # lock ができる前に足すものは、ここでは見えない (--async-check の起動については、判定を gate で止める項目が、起動が 1 度も刻まないことを見る)。
+# ほかの builder の lock が先に在るときにだけ待つ起動も、ここでは見えない (ここで起こすのは、lock が無い状態からの起動)。
+# 「生存中の builder の lock を尊重する」の項目が、lock を持たれたままの起動が 1 度も刻まないことを見る。
 launch_before_build() {  # $1=gate の名前 $2=run_tool|run_check $3=root
   local odd
   gated_launch "$@"
@@ -583,7 +585,9 @@ ok "source した側の trap の意味を変えない"
 printf '\n## 旧バイナリでの起動を見る項目が、起動の待ちを数えられている\n'
 # launch_before_build が待ちを数えられていること。数える仕組み (PATH に置いた刻み・lock の場所) が外れると、数は 0 のままになり、
 # 上限つきで待つ退行を通す。lock ができた後も builder の終わりを待つように書き換えた shim で、数が増えることを見る。
-# lock を問わない控え (.polls.all) も、同じ起動で見る。控えが空であることを見る項目 (判定を gate で止める起動) は、同じ gated_launch で起こす。
+# lock を問わない控え (.polls.all) は 2 つの形で見る。控えが空であることを見る項目 (判定を gate で止める起動・lock を持たれたままの起動) が、これに頼る。
+# - 同じ起動で、lock が在る間の数より少なくない (gated_launch が読む名前と、stub が書く名前が合っている)。
+# - stub を直に呼ぶと、lock が無くても載る (起動の刻みは lock が在る間のものなので、上だけでは、lock が在るときだけ書く stub が通る)。
 # 🚨 書き換えは shim の待ちの行の形に頼る。shim の待ち方を変えたら、ここと launch_before_build の数え方を一緒に直す。
 # 🚨 「答えは lock ができてから届く」の項目より後ろに置く。待ちを外す退行で、書き換えられないことを先に知らせると、何が壊れたかが伝わらない
 ROOT="$(new_project pollcount)"
@@ -599,6 +603,10 @@ AUTOBUILD_ARGS=--async FAKE_GO_MARK=new gated_launch pollcount run_tool "$ROOT"
 gate_release "$LAUNCH_GATE"
 (( LAUNCH_POLLS > 1 )) || fail "lock ができた後も待つ shim なのに、待ちの刻みを数えられていない ($LAUNCH_POLLS 回 / rc=$LAUNCH_RC / got: $LAUNCH_OUT)"
 (( LAUNCH_ALL_POLLS >= LAUNCH_POLLS )) || fail "lock ができた後も待つ shim なのに、lock を問わない控えに刻みが載っていない ($LAUNCH_ALL_POLLS 回 / lock が在る間は $LAUNCH_POLLS 回)"
+rm -f "$TMP_DIR/stubcheck" "$TMP_DIR/stubcheck.all"
+SPAWN_POLLS="$TMP_DIR/stubcheck" SPAWN_POLLS_LOCK="$TMP_DIR/stubcheck.nolock" "$TMP_DIR/countbin/sleep" 0  # sleep-ok: stub: 控える stub を直に呼ぶ (長さ 0)
+[[ "$(cat "$TMP_DIR/stubcheck.all" 2>/dev/null)" == 0 && ! -e "$TMP_DIR/stubcheck" ]] \
+  || fail "待ちを控える stub が、lock が無いときの待ちを「lock を問わない控え」にだけ載せていない (lock を問わない控え: $(cat "$TMP_DIR/stubcheck.all" 2>/dev/null || echo 無し) / lock が在る間の控え: $(cat "$TMP_DIR/stubcheck" 2>/dev/null || echo 無し)。期待は 0 と 無し)"
 wait_built "$ROOT" new "数える見本のビルドが完了しない"
 ok "launch_before_build は、lock ができた後も待つ起動を数えられる"
 
@@ -800,22 +808,38 @@ bump "$ROOT/src/tool/main.go"
 # 生きている builder の lock は尊重する (自分の pid を持ち主に据える = 確実に生存)
 mkdir -p "$ROOT/src/tool/.autobuild.lock"
 printf '%s\n' "$$" > "$ROOT/src/tool/.autobuild.lock/pid"
+# lock の時刻を 10 分前に置く (pid を書いた後。書くと dir の時刻が動く)。timeout の手前なので、奪われない。断るついでに lock を新しくする
+# 退行は、pid が使い回された lock を timeout に届かなくする。pid も成果物も変わらないので、時刻でしか見えない
+mtime_at 10 "$ROOT/src/tool/.autobuild.lock"
+lock_mtime="$(stat -f %m "$ROOT/src/tool/.autobuild.lock")"
 before="$(calls "$ROOT")"
-LOCK_VERDICT="$ROOT/lock-verdict" AUTOBUILD_ARGS=--async run_tool "$ROOT" >/dev/null
 # lock を尊重するかは、shim ではなく裏で起こした builder が決める (_go_autobuild_spawn の _go_autobuild_take_lock)。builder は lock を
 # 取れないと何も書かずに抜けるので、ラッパーが包んだ _go_autobuild_take_lock に、判断 (rc) と builder の pid を書かせて待つ。
 # 🚨 固定の時間で待たない。判断の前に待ちが切れると、「go を呼んでいない」は何も見ていない。そのうえ、次の項目が lock を死んだ
 #    持ち主のものに作り直した後で、この builder がそれを奪って v1 を作る。その間に着いた次の項目の builder は lock を取れずに終わり、
 #    taken が入らない (混んだマシンでだけ落ちる)。
 # 🚨 shim が lock の判断をこの名前で呼ばなくなると、印は来ない (下の待ちが落ちる)。
-wait_for "裏の builder が lock の判断 (_go_autobuild_take_lock) を終えない" test -s "$ROOT/lock-verdict"
-read -r verdict builder_pid < "$ROOT/lock-verdict"
-[[ "$verdict" == 1 ]] || fail "生きている builder の lock を取った (lock の判断の rc=$verdict)"
-wait_for "lock を取れなかった builder が終わらない" builder_gone "$builder_pid"
-[[ "$(calls "$ROOT")" == "$before" ]] || fail "生きている builder がいるのに二重ビルドした"
-[[ "$(cat "$ROOT/src/tool/.autobuild.lock/pid" 2>/dev/null)" == "$$" ]] \
-  || fail "生きている builder の lock を壊した (lock の pid: $(cat "$ROOT/src/tool/.autobuild.lock/pid" 2>/dev/null || echo 無し) / 元の持ち主: $$)"
-ok "生存中の builder の lock を尊重する (多重ビルドしない)"
+# 🚨 起動の待ちも控える (gated_launch)。正しい待ち (_go_autobuild_spawn) は lock が在れば回らないので、lock を持たれたままの起動は
+#    1 度も刻まない。控えつきのほかの起動は lock が無い状態から始まるので、「ほかの builder の lock が在る間は待つ」起動
+#    (ビルド中に開いた 2 つ目の popup が、ビルドが終わるまで出ない) は、ここでしか見えない。判定を待たない起動 (--async-check) も同じ状態で起こす
+for mode in --async --async-check; do
+  rm -f "$ROOT/lock-verdict"
+  LOCK_VERDICT="$ROOT/lock-verdict" AUTOBUILD_ARGS="$mode" gated_launch "lockheld$mode" run_tool "$ROOT"
+  gate_release "$LAUNCH_GATE"   # ビルドは起きないはず。起きたときに、偽 go を gate の中に残さない
+  [[ "$LAUNCH_RC" == 0 ]] || fail "lock を持たれたままの起動が失敗した (rc=$LAUNCH_RC / got: $LAUNCH_OUT / 起動: $mode)"
+  (( LAUNCH_ALL_POLLS == 0 )) \
+    || fail "ほかの builder が lock を持っている間、起動が刻みで待った ($LAUNCH_ALL_POLLS 回。回数と長さ: $(sort "$LAUNCH_GATE.polls.all" | uniq -c | tr -s ' \n' ' ')/ 起動: $mode)"
+  wait_for "裏の builder が lock の判断 (_go_autobuild_take_lock) を終えない (起動: $mode)" test -s "$ROOT/lock-verdict"
+  read -r verdict builder_pid < "$ROOT/lock-verdict"
+  [[ "$verdict" == 1 ]] || fail "生きている builder の lock を取った (lock の判断の rc=$verdict / 起動: $mode)"
+  wait_for "lock を取れなかった builder が終わらない (起動: $mode)" builder_gone "$builder_pid"
+  [[ "$(calls "$ROOT")" == "$before" ]] || fail "生きている builder がいるのに二重ビルドした (起動: $mode)"
+  [[ "$(cat "$ROOT/src/tool/.autobuild.lock/pid" 2>/dev/null)" == "$$" ]] \
+    || fail "生きている builder の lock を壊した (lock の pid: $(cat "$ROOT/src/tool/.autobuild.lock/pid" 2>/dev/null || echo 無し) / 元の持ち主: $$ / 起動: $mode)"
+  [[ "$(stat -f %m "$ROOT/src/tool/.autobuild.lock" 2>/dev/null)" == "$lock_mtime" ]] \
+    || fail "生きている builder の lock の時刻を動かした (起動: $mode)"
+done
+ok "生存中の builder の lock を尊重する (多重ビルドしない。起動も待たない)"
 
 # 死んだ持ち主の lock は奪う。これが効かないと旧版に永久固定される
 rm -rf "$ROOT/src/tool/.autobuild.lock"
@@ -840,14 +864,21 @@ ok "timeout を超えた lock は持ち主が生きて見えても奪う"
 
 # age が取れない環境 (zstat 不在) で「不明なら奪う」にすると生存 builder の lock を毎回
 # 奪って多重ビルドになる。age 判定を潰して pid 判定に落ちることを pin する。
-# 🚨 終了コードが 1 であることを見る。0 でないことだけを見ると、判定まで届かない形 (source の失敗・関数名の変更 = 127) も通る
-rc=0
-zsh -c 'source "'"$LIB"'"
-  _go_autobuild_age() { REPLY=; return 1 }
-  d=$(mktemp -d); mkdir "$d/.autobuild.lock"; print -r -- $$ > "$d/.autobuild.lock/pid"
-  _go_autobuild_take_lock "$d/.autobuild.lock" 99999; rc=$?; rm -rf $d; exit $rc' 2>/dev/null || rc=$?
-[[ "$rc" == 1 ]] || fail "age 不明 (zstat 不在) のとき、生存 builder の lock を pid の判定で断らない (rc=${rc}。0 = 奪った = 多重ビルドになる / ほかの値 = 判定まで届いていない)"
-ok "age が取れない環境でも生存 builder の lock は pid 判定で尊重する"
+# 🚨 3 つを並べて見る (差し替えた age が呼ばれた・生きている持ち主への答え・死んだ持ち主への答え = 1 1 0)。
+# - 生きている持ち主への答えは、0 でないことではなく 1 であることを見る。判定まで届かない形 (source の失敗・関数名の変更 = 127) も 0 ではない
+# - 1 つ目が無いと、差し替えが外れても通る (本物の age は、作った直後の lock に 0 秒と答えて pid の判定へ進む。age が取れない場面を 1 度も作らない)
+# - 3 つ目が無いと、「age が取れなければ、pid を見ずに断る」でも通る (死んだ builder の lock を誰も奪えず、旧バイナリに固定される)
+out="$(zsh -c 'source "'"$LIB"'"
+  aged=0
+  _go_autobuild_age() { aged=1; REPLY=; return 1 }
+  d=$(mktemp -d); mkdir "$d/.autobuild.lock"; print -r -- $$ >| "$d/.autobuild.lock/pid"
+  _go_autobuild_take_lock "$d/.autobuild.lock" 99999; live=$?
+  : & gone=$!; wait $gone
+  print -r -- $gone >| "$d/.autobuild.lock/pid"
+  _go_autobuild_take_lock "$d/.autobuild.lock" 99999; dead=$?
+  rm -rf $d; print -r -- "$aged $live $dead"' 2>/dev/null)" || true
+[[ "$out" == "1 1 0" ]] || fail "age 不明 (zstat 不在) のとき、lock を pid で判定していない (age の差し替えが呼ばれた・生きている持ち主への答え・死んだ持ち主への答え = ${out:-出力なし}。期待は 1 1 0。2 つ目が 0 = 奪った = 多重ビルドになる / 3 つ目が 1 = 死んだ持ち主の lock を奪えない)"
+ok "age が取れない環境でも、lock は pid で判定する (生きている持ち主は尊重し、死んだ持ち主からは奪う)"
 
 printf '\n## ビルド中に lock を奪われたら install しない\n'
 # 奪った側は自分より新しいソースでビルドしている。古い成果物を後から被せると
