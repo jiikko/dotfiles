@@ -152,6 +152,8 @@ fixture; jobs 72 4:40:success 5:30:failure 6:9:success
 refused "成功していない job がある" '全部の job が成功した run を渡す'
 fixture; log 4 '対象 3 件 / 結果を報告 3 件 (並列度 3、組 1/2)' '[ok] tests/bin/test_a.sh (15s)'
 refused "ログから読めた本数が [並列] の行と違う" '結果の行は 1 行 (テスト 1 本) で、[並列] の行 (1 行) の 3 件と合わない'
+fixture; log 4 '対象 2 件 / 結果を報告 2 件 (並列度 3、組 1/2)' '[ok] tests/bin/test_a.sh (15s)' '[FAIL] tests/bin/test_b.sh (6s)'
+refused "落ちたテストの結果の行は所要に数えない" '結果の行は 1 行 (テスト 1 本) で、[並列] の行 (1 行) の 2 件と合わない'
 fixture; log 5 '対象 1 件 / 結果を報告 1 件 (並列度 3、組 2/2)' '[skip] tests/selftest/test_c.sh (0s)' '前の記録は [ok] tests/selftest/test_c.sh (900s)'
 refused "skip したテストの出力に、結果の行と同じ形の行がある" '結果の行は 2 行 (テスト 1 本) で'
 fixture; log 4 '対象 1 件 / 結果を報告 1 件 (並列度 4、組 1/2)' '[ok] tests/bin/test_a.sh (15s)'

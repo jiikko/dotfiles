@@ -254,17 +254,25 @@ tool --run 1
 line "bats は target" 漏れ候補 test-bats
 
 echo "本物の runner の出力を読む (Makefile の文言を変えて読めなくなったら、ここで分かる)"
+runner_repo() { # runner_repo <dir> <テストの dir>... : 本物の Makefile と道具を指す、使い捨ての repo を作る
+  local d="$1" x; shift
+  for x in "$@"; do mkdir -p "$d/$x"; done
+  for x in Makefile make scripts bin devtool; do [ ! -e "$ROOT_DIR/$x" ] || ln -s "$ROOT_DIR/$x" "$d/$x"; done
+}
+runner_make() { # runner_make <dir> <make の引数>... : わざと落とすテストを、外の make の記録に載せずに回す
+  local d="$1"; shift
+  (cd "$d" && env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS TEST_FAIL_LEDGER='' TEST_FAILS_SUMMARY='' TEST_SKIPS_SUMMARY='' make "$@")
+}
+put() { printf '#!/bin/sh\n%s\n' "$2" > "$1"; chmod +x "$1"; }
 R="$WORK/runner"
-mkdir -p "$R/tests/bin" "$R/tests/issues"
-for x in Makefile make scripts bin devtool; do [ ! -e "$ROOT_DIR/$x" ] || ln -s "$ROOT_DIR/$x" "$R/$x"; done
-put() { printf '#!/bin/sh\n%s\n' "$2" > "$R/$1"; chmod +x "$R/$1"; }
-put tests/bin/test_a.sh 'exit 1'
+runner_repo "$R" tests/bin tests/issues
+put "$R/tests/bin/test_a.sh" 'exit 1'
 # shellcheck disable=SC2016 # テストの中の変数
-put tests/bin/test_b.sh 'kill -9 "$PPID"'
-put tests/bin/test_c.sh 'exit 0'
-put tests/issues/test_i.sh 'exit 1'
+put "$R/tests/bin/test_b.sh" 'kill -9 "$PPID"'
+put "$R/tests/bin/test_c.sh" 'exit 0'
+put "$R/tests/issues/test_i.sh" 'exit 1'
 real_log() { # real_log <id> <serial の dir> : 本物の Makefile の rest の腕を回し、出力を CI のログの形にする
-  (cd "$R" && env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS TEST_FAIL_LEDGER='' make test-discovered-rest NPROC=1 SERIAL_TEST_DIRS="$2") > "$WORK/real" 2>&1
+  runner_make "$R" test-discovered-rest NPROC=1 SERIAL_TEST_DIRS="$2" > "$WORK/real" 2>&1
   while IFS= read -r l; do log "$1" rest "$l"; done < "$WORK/real"
 }
 fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 tests/issues; tool --run 1
@@ -275,6 +283,26 @@ noline "件数が合う" "件しか名前を読めない"
 noline "名前を出した腕は不明にしない" "test-discovered"
 fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 tests/none; tool --run 1
 line "名前を出さずに止まった腕" 不明 test-discovered-serial
+R3="$WORK/runner-results"
+runner_repo "$R3" tests/bin
+put "$R3/tests/bin/test_ok.sh" 'exit 0'
+put "$R3/tests/bin/test_skip.sh" 'exit 77'
+put "$R3/tests/bin/test_ng.sh" 'exit 1'
+runner_make "$R3" test-discovered-rest-parallel NPROC=1 > "$WORK/results" 2>&1
+out=$(python3 -B -c 'import os, sys
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+import test_result_line
+for result, test, _ in sorted(filter(None, map(test_result_line.parse, sys.stdin.read().split("\n")))):
+    print(result, test)' "$ROOT_DIR/scripts/lib/test_result_line.py" < "$WORK/results")
+if [ "$out" = "FAIL tests/bin/test_ng.sh
+ok tests/bin/test_ok.sh
+skip tests/bin/test_skip.sh" ]; then
+  ok "結果の行は ok・skip・FAIL のどれも読める"
+else
+  out="読めた行: $out
+$(cat "$WORK/results")"
+  ng "本物の runner の結果の行を読めない"
+fi
 
 echo "読めない形を漏れなしに数えない"
 fresh; tests_run 1 "$B" tests/bin/test_a.sh; jobs_of 1 "rest:failure:failure" "heavy:failure:failure"; log 1 heavy "boom"; tool --run 1
