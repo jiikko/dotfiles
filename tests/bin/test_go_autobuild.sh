@@ -30,10 +30,16 @@ GATES=()
 # 🚨 失敗経路でも必ず release する。テストが途中で落ちると、ゲートで待っている偽 go が
 # 上限の 60s まで生き残り、TMP_DIR も消せない。
 # 🚨 release だけには頼れない: 偽 go が見に来る前に、下の rm が release ごと消すことがある。偽 go は、自分の .entered が消えても待つのをやめる。
+# 🚨 rm は 1 回で済ませない: 途中で落ちた直後は、裏の builder と偽 go がまだ書いている (失敗の記録・作業ファイル・gate に入った印)。
+# rm が中身を読んだ後に書かれると dir が残り、gate に入った印を書いた偽 go は、release が消えているので上限まで待つ。
+# 書き手は release か印の消滅ですぐに終わるので、消えるまで打ち直す。
 cleanup() {
-  local g
+  local g i=0
   for g in "${GATES[@]:-}"; do [[ -n "$g" ]] && : > "$g.release" 2>/dev/null || true; done
-  rm -rf "$TMP_DIR"
+  until rm -rf "$TMP_DIR" 2>/dev/null && [[ ! -e "$TMP_DIR" ]]; do
+    (( i++ < 40 )) || { printf 'test_go_autobuild: 一時 dir を消し切れなかった: %s\n' "$TMP_DIR" >&2; break; }
+    sleep 0.05  # sleep-ok: tick: 書き手が終わるのを待つ刻み (上限つき)
+  done
 }
 trap cleanup EXIT
 
@@ -197,6 +203,16 @@ if [[ -n ${CHECK_HOLD-} ]]; then   # run_check
     return $rc
   }
 fi
+if [[ -n ${LOCK_VERDICT-} ]]; then   # 裏の builder が lock を取れたか (rc) と、その builder の pid を、テストへ渡す
+  functions -c _go_autobuild_take_lock __take_lock_real
+  _go_autobuild_take_lock() {
+    local rc=0
+    __take_lock_real "$@" || rc=$?
+    # 書き終えてから名前を付ける (テストが、書く途中の空を読まない)
+    print -r -- "$rc $2" >| "$LOCK_VERDICT.new" && command mv -f "$LOCK_VERDICT.new" "$LOCK_VERDICT"
+    return $rc
+  }
+fi
 go_autobuild_exec ${AUTOBUILD_ARGS:-} "${0:A:h}/../src/tool" tool -- "$@"
 EOS
   chmod +x "$root/bin/tool"
@@ -274,6 +290,8 @@ if [ -n "\${SPAWN_POLLS:-}" ] && [ -d "\$SPAWN_POLLS_LOCK" ]; then echo "\$*" >>
 exec "$REAL_SLEEP" "\$@"
 EOS
 chmod +x "$TMP_DIR/countbin/sleep"  # sleep-ok: stub: 上の stub
+# shim の待ちの刻みの長さ (_go_autobuild_spawn)。shim の刻みを変えたら、ここと、shim の待ちの行を書き換える項目 (pollcount) を一緒に直す
+SHIM_TICK=0.002
 
 # 裏のビルドを gate で止めたまま起動する (起動に渡す環境変数は、呼び出しの前に並べる)。gate は $LAUNCH_GATE、起動の出力は $LAUNCH_OUT、
 # 終了コードは $LAUNCH_RC、lock が在る間に shim が待ちの刻みを呼んだ回数は $LAUNCH_POLLS に入る (刻みの長さは 1 回 1 行で $LAUNCH_GATE.polls に残る)。
@@ -296,11 +314,14 @@ gated_launch() {  # $1=gate の名前 $2=run_tool|run_check $3=root
 # - 上限つきで待つ起動は、lock ができた後も刻みを呼び続ける。正しい待ち (_go_autobuild_spawn) は lock を見たら抜けるので、
 #   lock が在る間の刻みは多くて 1 回 (lock を見た直後に lock ができたとき)。
 #   数えられるのは PATH の sleep で回す待ちだけ。別の待ち方 (zselect・read -t など) をする退行は見えない。
-#   刻みを 1 回だけ足す退行も、上の 1 回と区別できず、見えないことがある。
+#   同じ長さの刻みを 1 回だけ足す退行は、上の 1 回と区別できず、見えないことがある。長さが違う待ちは、1 回でも落とす。
 launch_before_build() {  # $1=gate の名前 $2=run_tool|run_check $3=root
+  local odd
   gated_launch "$@"
   [[ ! -e "$LAUNCH_GATE.left" ]] || fail "$1: 起動が、裏のビルドの終わりを待った (rc=$LAUNCH_RC / got: $LAUNCH_OUT)"
   (( LAUNCH_POLLS <= 1 )) || fail "$1: 起動が、lock ができた後も待った (待ちの刻みが $LAUNCH_POLLS 回。回数と長さ: $(sort "$LAUNCH_GATE.polls" | uniq -c | tr -s ' \n' ' ')/ got: $LAUNCH_OUT)"
+  odd="$(grep -vxF -- "$SHIM_TICK" "$LAUNCH_GATE.polls" 2>/dev/null | sort -u | tr '\n' ' ' || true)"
+  [[ -z "$odd" ]] || fail "$1: 起動が、lock ができた後に、待ちの刻み ($SHIM_TICK) と違う長さで待った (長さ: ${odd}/ got: $LAUNCH_OUT)"
   gate_release "$LAUNCH_GATE"
   [[ "$LAUNCH_RC" == 0 ]] || fail "$1: 起動が失敗した (rc=$LAUNCH_RC / got: $LAUNCH_OUT)"
   REPLY="$LAUNCH_OUT"
@@ -761,11 +782,17 @@ bump "$ROOT/src/tool/main.go"
 mkdir -p "$ROOT/src/tool/.autobuild.lock"
 printf '%s\n' "$$" > "$ROOT/src/tool/.autobuild.lock/pid"
 before="$(calls "$ROOT")"
-AUTOBUILD_ARGS=--async run_tool "$ROOT" >/dev/null
-# 🚨 この待ちは消さない: lock を尊重するかは shim ではなく裏で起こした builder が決める (_go_autobuild_spawn の
-#    _go_autobuild_take_lock)。builder は lock を取れないと何も書かずに抜けるので、待つべき成立条件が無い
-#    (起きないことの確認)。0.5 秒は「二重ビルドが go を呼ぶだけの時間」
-sleep 0.5  # sleep-ok: negative: 起きないことの確認 (直前のコメント参照)
+LOCK_VERDICT="$ROOT/lock-verdict" AUTOBUILD_ARGS=--async run_tool "$ROOT" >/dev/null
+# lock を尊重するかは、shim ではなく裏で起こした builder が決める (_go_autobuild_spawn の _go_autobuild_take_lock)。builder は lock を
+# 取れないと何も書かずに抜けるので、ラッパーが包んだ _go_autobuild_take_lock に、判断 (rc) と builder の pid を書かせて待つ。
+# 🚨 固定の時間で待たない。判断の前に待ちが切れると、「go を呼んでいない」は何も見ていない。そのうえ、次の項目が lock を死んだ
+#    持ち主のものに作り直した後で、この builder がそれを奪って v1 を作る。その間に着いた次の項目の builder は lock を取れずに終わり、
+#    taken が入らない (混んだマシンでだけ落ちる)。
+# 🚨 shim が lock の判断をこの名前で呼ばなくなると、印は来ない (下の待ちが落ちる)。
+wait_for "裏の builder が lock の判断 (_go_autobuild_take_lock) を終えない" test -s "$ROOT/lock-verdict"
+read -r verdict builder_pid < "$ROOT/lock-verdict"
+[[ "$verdict" == 1 ]] || fail "生きている builder の lock を取った (lock の判断の rc=$verdict)"
+wait_for "lock を取れなかった builder が終わらない" builder_gone "$builder_pid"
 [[ "$(calls "$ROOT")" == "$before" ]] || fail "生きている builder がいるのに二重ビルドした"
 ok "生存中の builder の lock を尊重する (多重ビルドしない)"
 
@@ -809,7 +836,7 @@ freeze "$ROOT"
 bump "$ROOT/src/tool/main.go"
 gate_new stolen_mid; GATE="$REPLY"
 AUTOBUILD_ARGS=--async FAKE_GO_GATE="$GATE" FAKE_GO_MARK=slow run_tool "$ROOT" >/dev/null
-wait_for "builder が lock を取らない" test -f "$ROOT/src/tool/.autobuild.lock/pid"
+wait_for "builder が lock を取らない" test -s "$ROOT/src/tool/.autobuild.lock/pid"   # -s: 作った直後の空を読むと、下の builder_gone が何も待たない
 builder_pid="$(cat "$ROOT/src/tool/.autobuild.lock/pid")"
 printf '%s\n' "$$" > "$ROOT/src/tool/.autobuild.lock/pid"  # 別の builder に奪われた状態にする
 gate_release "$GATE"   # 奪われた状態のまま完走させる
@@ -929,7 +956,7 @@ freeze "$ROOT"
 bump "$ROOT/src/tool/main.go"
 gate_new lockown; GATE="$REPLY"
 AUTOBUILD_ARGS=--async FAKE_GO_GATE="$GATE" FAKE_GO_MARK=slow run_tool "$ROOT" >/dev/null
-wait_for "builder が lock を取らない" test -f "$ROOT/src/tool/.autobuild.lock/pid"
+wait_for "builder が lock を取らない" test -s "$ROOT/src/tool/.autobuild.lock/pid"   # -s: 作った直後の空を読むと、下の builder_gone が何も待たない
 builder_pid="$(cat "$ROOT/src/tool/.autobuild.lock/pid")"
 printf '%s\n' "$$" > "$ROOT/src/tool/.autobuild.lock/pid"  # 別の builder に奪われた状態にする
 gate_release "$GATE"
