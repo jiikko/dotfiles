@@ -102,7 +102,7 @@ v1 では pty スモークで実測した回帰 (`TestBrowseBatchedRunesKeyMsg`)
 
 ## Go ツールチェーンは 1.26 へ上げない（一度上げて戻した）
 
-`src/glogx/go.mod` の `go` ディレクティブは **1.25.0**。`src/` の Go プロジェクト 6 本すべてが 1.25.0 で揃っている。
+`src/glogx/go.mod` の `go` ディレクティブは **1.25.0**。`src/` のほかの module も、1.26.0 の `src/dupscan` を除いて 1.25 のまま。
 
 2026-07-25 に glogx だけ 1.26.0 へ上げたが、6 日後に戻した（`0bc7eb0b`）。**戻した理由は
 toolchain の自動取得への依存**: 手元 go が 1.25.4 の環境では `GOTOOLCHAIN=auto` が 1.26.0
@@ -126,7 +126,9 @@ goroutine と `context` の cancel 取りこぼしを機械的に検証できる
 3. `make -C src/glogx lint` / `make -C src/glogx test` (CI の 2 job と同一コマンド)
 4. tmux 上で実 TUI を起動し、最外周フレーム・usage オーバーレイ・`j/k/G/Enter/Esc/q`・Alt Screen 復帰を目視
 5. `PasteMsg` の扱いが変わっていないか (貼り付けがキー実行に戻っていないか)
-6. `src/tuikit/framebench` が再現している flush の手順 (前のコマとの比較 → Clear → Draw → Render → Flush) が、新しいバージョンの `cursed_renderer.go` の `flush` と食い違っていないかを読み、
+6. `src/glogx/third_party/colorprofile` の写しを見直す。`go.mod` の `replace` は、依存が求めるバージョンに関係なくこの写しを使わせる。
+   新しい bubbletea / lipgloss が求める colorprofile が写しより新しければ写し直し、要らなくなっていれば消す (手順は同じ dir の README.md)
+7. `src/tuikit/framebench` が再現している flush の手順 (前のコマとの比較 → Clear → Draw → Render → Flush) が、新しいバージョンの `cursed_renderer.go` の `flush` と食い違っていないかを読み、
    glogx の `BenchmarkCursorMoveViewJARendered` を上げる前後で比べる (issue 607)
 
 ## 他の Go プロジェクト

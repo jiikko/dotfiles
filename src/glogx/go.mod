@@ -78,4 +78,6 @@ replace github.com/jiikko/dotfiles/src/ctxwait => ../ctxwait
 
 replace oplog => ../oplog
 
+replace github.com/charmbracelet/colorprofile => ./third_party/colorprofile
+
 require oplog v0.0.0

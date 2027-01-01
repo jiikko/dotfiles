@@ -1,3 +1,4 @@
 {"version": 1, "exclude": [
-  {"paths": ["src/ja-writing/third_party/regexp2/**"], "kind": "intentional", "reason": "上流の regexp2 を写したもの (src/ja-writing/third_party/regexp2/README.md)。上流と同じ形を保つので寄せない"}
+  {"paths": ["src/ja-writing/third_party/regexp2/**"], "kind": "intentional", "reason": "上流の regexp2 を写したもの (src/ja-writing/third_party/regexp2/README.md)。上流と同じ形を保つので寄せない"},
+  {"paths": ["src/glogx/third_party/colorprofile/**"], "kind": "intentional", "reason": "上流の colorprofile を写したもの (src/glogx/third_party/colorprofile/README.md)。上流と同じ形を保つので寄せない"}
 ]}

@@ -45,17 +45,18 @@ func walkOwnSources(t *testing.T, fn fs.WalkDirFunc) error {
 	return nil
 }
 
-// ownSourceExcluded は go.mod で replace しているが、表示の不変条件の走査に**入れない** module と
+// ownSourceExcluded は go.mod で replace しているが、表示の不変条件の走査の根に**加えない** module と
 // その理由。ここにも ownSourceRoots にも無い replace は TestOwnSourceRootsCoverLocalReplaces が落とす。
 var ownSourceExcluded = map[string]string{
-	"../termsafe":   "VS16 の除去処理の実装そのもの (VS16 のリテラルを正当に含む)",
-	"../subproc":    "外部プロセス起動の安全弁だけで、画面に出す文字列を持たない",
-	"../atomicfile": "ファイルの atomic な置き換えだけで、画面に出す文字列を持たない",
-	"../userdirs":   "設定の置き場の解決と引っ越しだけで、画面に出す文字列を持たない",
-	"../oplog":      "ログのファイルへ書くだけで、画面に出す文字列を持たない",
-	"../testwait":   "テストの待ちの helper だけで、画面に出す文字列を持たない (テストからだけ使う)",
-	"../ctxwait":    "取り消しで抜けられる待ち (sleep と flock) だけで、画面に出す文字列を持たない",
-	"../proctree":   "ps と lsof の出力の読み取りとプロセスの停止だけで、画面に出す文字列を持たない (doctor の依存)",
+	"../termsafe":              "VS16 の除去処理の実装そのもの (VS16 のリテラルを正当に含む)",
+	"../subproc":               "外部プロセス起動の安全弁だけで、画面に出す文字列を持たない",
+	"../atomicfile":            "ファイルの atomic な置き換えだけで、画面に出す文字列を持たない",
+	"../userdirs":              "設定の置き場の解決と引っ越しだけで、画面に出す文字列を持たない",
+	"../oplog":                 "ログのファイルへ書くだけで、画面に出す文字列を持たない",
+	"../testwait":              "テストの待ちの helper だけで、画面に出す文字列を持たない (テストからだけ使う)",
+	"../ctxwait":               "取り消しで抜けられる待ち (sleep と flock) だけで、画面に出す文字列を持たない",
+	"../proctree":              "ps と lsof の出力の読み取りとプロセスの停止だけで、画面に出す文字列を持たない (doctor の依存)",
+	"third_party/colorprofile": "glogx の木の中にあり、\".\" の走査が通る",
 }
 
 // ownSourceRoots の正本は go.mod の replace (ローカルの module を取り込んだら、その module は
