@@ -66,7 +66,8 @@ dotfiles を使うマシンごとに、pull の後で `ja-textlint -v` を 1 回
   `_claude/settings.json` だけなら、Claude Code が `/model` などの選択を書き込んだ差。人が `make pull` を打つ
   (その選択を `~/.claude/settings.local.json` へ移してから pull する道具。移すと、そこにある前の選択は上書きされる)。
   ほかのファイルが変わっていたら、`git reset` はせず、進捗に書いて Claude へ知らせる。
-  上げたマシンでも、2027-01-01 にこの形で止まった (別のセッションで `/model` の選択を保存した後だった)
+  上げたマシンでも、2027-01-01 にこの形で止まった (別のセッションで `/model` の選択を保存した後だった)。
+  取り込む差分に関係の無い変更で止まらないようにする変更は、[1248](1248-feat-pull-main-checkout-tries-fast-forward-first.md) にある (未着手)
 - `v16.1.4` と出たら、dotfiles が古い。手順 1 からやり直す。
   `git -C ~/dotfiles log --oneline -3 -- _claude/skills/ja-writing/textlint/package.json` で、textlint を 16.2.6 に上げた commit が入っているかを見る
 - `ja_textlint_targets: (0 , t.tracingChannel) is not a function` の行と長いコードの行が出て、`rc=3` になったら、Node が古い。

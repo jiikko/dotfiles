@@ -55,3 +55,10 @@
 ## 関連
 
 - [1216](done/1216-bug-pull-main-checkout-fetch-head-race.md): `pull --rebase` をやめて、fetch と rebase に分けた。早送りも remote-tracking の ref を読むので、直した競合は戻らない (分岐した状態から 20 回で 0 回。反証レビュー)。このスクリプトの lock を通らない pull との同時実行は、試していない
+
+## 進捗
+
+- 未着手 (2027-01-01 の時点で、`scripts/pull_main_checkout.sh` は fetch の後に `git rebase` だけを打つ)
+- 2027-01-01: また同じ形で止まった。textlint を上げた統合 (`bin/land`) の段 6 が rc=1 で止まり、land は rc=4 で worktree を残した。
+  未 commit の変更は `_claude/settings.json` だけで (別のセッションで保存した `/model` の選択)、取り込む 5 ファイルに触れていなかった。
+  同じ lock を取った `git merge --ff-only @{upstream}` で追従した。設定のファイルの中身と更新時刻は、前後で同じだった
