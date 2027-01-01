@@ -31,25 +31,25 @@ open はこの 2 件だけ (ほかは dismissed 3・fixed 32)。
 
 ### 上げて直す道が無いこと
 
-- lock の中: textlint 16.1.4・glob 13.0.7
-- Dependabot の log (run 53088498488): `security_update_not_possible`。解決できる最新が 13.0.7 で、直った最低が 15.0.14。理由は `textlint@16.1.4 requires glob@^13.0.7`
-- npm の今の値 (`npm view`): textlint の最新は 16.2.6 で、要求は `glob@^14.0.9`。glob は 13 系の最新が 13.0.7、14 系の最新が 14.0.9、全体の最新が 15.0.21
-- textlint を 16.2.6 に上げても、glob は 14.0.9 までしか上がらない。2 件とも影響する範囲に残る
+- lock の中: textlint 16.2.6・glob 14.0.9。起票の時点では 16.1.4・13.0.7 で、同じ日に上げた (進捗の「textlint を 16.2.6 に上げた」)
+- npm の値 (`npm view`): textlint の最新は 16.2.6 で、要求は `glob@^14.0.9`。glob は 14 系の最新が 14.0.9、全体の最新が 15.0.21
+- textlint を最新にしても、glob は 14.0.9 までしか上がらない。2 件とも影響する範囲に残る
+- 上げる前の Dependabot の log (run 53088498488): `security_update_not_possible`。解決できる最新が 13.0.7 で、直った最低が 15.0.14。理由は `textlint@16.1.4 requires glob@^13.0.7`
 - `package.json` の `overrides` で glob 15 を強制する案は、1168 で採らないと決めた (1168 の案 C。textlint が想定しない major で動かすことになる)
 - 下げる道はある。textlint 14.0.5 の要求は `glob@^7.2.3` で、glob 7 は 2 件の影響する範囲の外 (Dependabot の log もこの経路を出す)。
-  この案は推さない。1168 で 15.8.0 から 16.1.4 へ上げた textlint を、2 つ前の major へ戻すことになる。
+  この案は推さない。16.2.6 まで上げた textlint を、2 つ前の major へ戻すことになる。
   14 で自作の規則と hook が動くか、glob 7 に別の advisory が無いかは確かめていない
 
 ### 影響の見立て
 
 - advisory 40: `includeChildMatches: false` を渡したときに glob が作る無視のパターンに、dir の名前がそのまま入る。名前に `[`・`{`・`!(` を含む dir があると、その子が結果に出るか、隣の dir が結果から消える
-  - textlint 16.1.4 が glob を呼ぶのは `lib/src/util/find-util.js` の `globSync` の 2 か所。渡すのは `cwd`・`absolute`・`nodir`・`dot`・`ignore` で、`includeChildMatches` は渡さない
-  - 入っている glob 13.0.7 は、この値を渡されなければ子も結果に含める (`dist/commonjs/walker.js` の `opts.includeChildMatches !== false`)。advisory の条件に当たらない
+  - textlint 16.2.6 が glob を呼ぶのは `lib/src/util/find-util.js` の `globSync` の 2 か所 (このファイルの中身は 16.1.4 と同じ)。渡すのは `cwd`・`absolute`・`nodir`・`dot`・`ignore` で、`includeChildMatches` は渡さない
+  - 入っている glob 14.0.9 は、この値を渡されなければ子も結果に含める (`dist/commonjs/walker.js` の `opts.includeChildMatches !== false`。13.0.7 も同じ行を持つ)。advisory の条件に当たらない
 - advisory 41: `ignore` に `childrenIgnored()` を持つ自作のオブジェクトを渡したとき、固定の文字列で始まるパターン (`secret/*` など) が除外を通り抜ける。文字列の `ignore` では、無視した dir も読みに行くだけだと advisory は書いている
   - textlint が渡す `ignore` は文字列の配列 (`**/.git/**`・`**/node_modules/**` と、ignore のファイルの行)。起きるのは余計な読み取り (遅さ)
 - 1168 の見立て (起きうるのは手元の検査の誤りか遅さ) の範囲に収まると見ている
 - 未確認
-  - advisory の再現コードを glob 13.0.7 で動かしてはいない (advisory が確かめたのは 15.0.3 と 15.0.12)
+  - advisory の再現コードを、入っている glob (14.0.9。上げる前は 13.0.7) で動かしてはいない (advisory が確かめたのは 15.0.3 と 15.0.12)
   - 入っている依存の `.js`・`.mjs`・`.cjs` を `require("glob")`・`from "glob"` の形で探し、glob の外で当たったのは find-util.js の 1 つだった。この形に当たらない呼び方は見ていない
 
 ### 失敗の run (`gh run list --workflow 'Dependabot Updates' -L 60`)
@@ -90,7 +90,7 @@ open のまま赤だけを止めたいなら、1168 の案 D がある (`.github
    理由は「危険を許容できる」に当たるものを選ぶ (API の値は `tolerable_risk`。1168 と同じ)
 
    ```sh
-   for n in 40 41; do gh api -X PATCH "repos/jiikko/dotfiles/dependabot/alerts/$n" -f state=dismissed -f dismissed_reason=tolerable_risk -f dismissed_comment='textlint 16.1.4 が glob ^13.0.7 を要求し上げられない。textlint は includeChildMatches を渡さず、ignore は文字列だけ (dotfiles issue 1259)' --jq '[.number, .state, .dismissed_reason] | @tsv'; done
+   for n in 40 41; do gh api -X PATCH "repos/jiikko/dotfiles/dependabot/alerts/$n" -f state=dismissed -f dismissed_reason=tolerable_risk -f dismissed_comment='textlint の最新 16.2.6 が glob ^14.0.9 を要求し、直った 15 系へ上げられない。textlint は includeChildMatches を渡さず、ignore は文字列だけ (dotfiles issue 1259)' --jq '[.number, .state, .dismissed_reason] | @tsv'; done
    ```
 
    期待する出力は、40・dismissed・tolerable_risk の行と、41 の同じ行。
@@ -127,7 +127,7 @@ open のまま赤だけを止めたいなら、1168 の案 D がある (`.github
 - [1168](done/1168-chore-dependabot-security-update-fails-on-textlint-glob.md): 前回の同じ形。textlint を 16.1.4 に上げ、残る alert を閉じた
   - 1168 の再開の条件 (textlint の要求が glob >= 14.0.6・minimatch >= 11.0.8) は満たされた。
     textlint 16.2.6 は `glob@^14.0.9` を要求し、glob 14.0.9 は `minimatch@^11.0.8` を要求する。
-    textlint を上げる作業は、この issue では扱わない (2027-01-01 の時点で、その issue は無い)
+    ユーザーの指示で、2027-01-01 に 16.2.6 へ上げた (進捗の「textlint を 16.2.6 に上げた」)
   - 1168 で閉じた 4 件のうち、alert 37 は advisory が取り下げられた (`gh api` が 410 を返す)。33・34・36 は dismissed のまま
 - `_claude/skills/ja-writing/textlint/package.json` / `package-lock.json`
 - `.github/dependabot.yml` (github-actions の更新だけを持つ。npm の security update は repo の設定から来る)
@@ -146,7 +146,37 @@ open のまま赤だけを止めたいなら、1168 の案 D がある (`.github
 - 直した: 「直す道が無い」と書いていた。下げる道 (textlint 14.0.5) があるので「上げて直す道が無い」に直し、下げる案を推さない理由を書いた
 - 直した: 選択肢 2 に「lock が変わるたびに失敗する」と書いていた。2 本目の run は、lock の変更が無いときに起きていた
 - 足した: open のまま赤だけを止める手段として、1168 の案 D を選択肢の下に書いた
-- ユーザーに聞いた (2027-01-01。答えはまだ): 1168 の再開の条件が満たされたので、textlint を 16.2.6 に上げる issue を起こすか
+- ユーザーに聞いた (2027-01-01): 1168 の再開の条件が満たされたので、textlint を 16.2.6 に上げる issue を起こすか。
+  答えは「今 16.2.6 に上げて」で、issue を起こさずに上げた
 
 壊せなかったもの: alert 40・41 の値と件数・npm の値・失敗の run の時刻と本数・手順 1 と 3 のコマンドの出力・alert 37 の 410。
 textlint が `includeChildMatches` を渡さず `ignore` が文字列であることと、glob を import するのが find-util.js だけであることも壊せなかった。
+
+### textlint を 16.2.6 に上げた (2027-01-01)
+
+ユーザーの指示で上げた。この issue の結論は変わらない。alert 40・41 は open のままで、閉じるかどうかもまだ決まっていない。
+
+- 変えたもの: `package.json` の textlint (16.1.4 → 16.2.6) と lock。lock で変わったのは 34 パッケージ (バージョンが変わった 32・増えた 2)。
+  textlint と `@textlint/*` が 16.2.6 になり、glob は 13.0.7 → 14.0.9、minimatch は 10.2.6 → 11.0.33。
+  増えたのは `@isaacs/nonrecursive-glob-match` (minimatch が要求) と `@opentelemetry/api` (MCP の server が要求)
+- 1168 で閉じた 33・34・36 は、入ったバージョンが影響する範囲の外に出た (33: minimatch < 11.0.1、34: glob <= 14.0.5、36: minimatch <= 11.0.7)
+- 40・41 は直らない (glob 14.0.9 は 2 件の影響する範囲の中)。手順 2 のコマンドの理由の文は、上げた後のバージョンに書き直した
+- lint の指摘は変わらない。追跡している md のうち issues/ の外の 950 本に、上げる前と後の `ja-textlint -f json` を掛けて比べた。
+  指摘はどちらも 9683 件 (21 規則) で、JSON の全体が一致した。所要は 519 秒と 521 秒。
+  見本 46 本の表示 (7329 行)・標準入力の形・hook と同じ形 (自作の規則だけ。指摘 211 件) も一致した
+- 変わった動きは 2 つ見つけた (どちらも、上げる前と後を同じ入力で動かして比べた)
+  - 古い Node で起動しなくなった。このマシンに入っている Node 11 個で `ja-textlint -v` を打つと、16.16.0・16.20.2・18.16.0・18.17.1・19.3.0 の 5 個は rc 3 で終わる。
+    16.1.4 は 11 個とも動いていた。glob 14.0.9 が `node:diagnostics_channel` の `tracingChannel` を呼び、この 5 個には無い。
+    21.2.0・22.11.0・22.14.0・22.23.2・22.23.4・24.2.0 の 6 個は動く。20 系は入っていないので確かめていない。
+    textlint が宣言する下限 (22.12.0) は、16.1.4 から変わっていない
+  - `--stdin --stdin-filename x.md --fix` が、cwd の `x.md` を書き換えなくなった (16.1.4 は、直した文で上書きしていた)
+- 古い Node を指す repo の中で Claude が Markdown を書くと、hook の textlint の知らせが記録なしで止まる (node は nodenv が cwd の `.node-version` で選ぶ)。
+  Node 18.17.1 で hook を起こすと、知らせは上げる前が 4 件、上げた後が 1 件 (ja-writing lint の分) だった。依存が無いときと同じ出方になる。
+  このマシンの `.node-version` (home から深さ 5 まで。9 個) に、起動しなくなる Node を指すものは無い
+- 動かしていない差: textlint 本体で中身が変わったのは 4 ファイル (`cli.js`・`createLinter.js`・`fixer/textlint-fixer.js`・`loader/TextlintrcLoader.js`)。
+  上の `--fix` の差のほかに、コードの差分から読めるのは 3 つ。直す所が無いファイルを `--fix` が書き戻さない。
+  cache の扱いが変わる (`--fix` は cache を使わず、`--quiet` の結果は別の鍵で持つ)。設定した plugin を、組み込みの plugin より先に並べる。
+  `ja-textlint` は、cache の指定も plugin の設定も渡さない
+- `bin/lib/ja_textlint_targets.cjs` が読む内部のファイル 5 つは、`TextlintrcLoader.js` だけが変わった (plugin を並べる順)。関数の名前と、`cli.js` の終え方の分岐は同じ
+- pull したほかのマシンでは、依存を入れ直すまで hook の textlint の知らせが出ない → [1261](1261-human-run-ja-textlint-once-on-other-machines.md)
+- この節は、1261 と同じ反証レビュー (sonnet 1 体) に通した。Node の差と `--fix` の差は、そのレビューの指摘で足した (結果は 1261 の進捗)

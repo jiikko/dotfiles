@@ -104,6 +104,9 @@ submodule の 403 と、dependabot.yml に npm が無いことも壊せなかっ
 再開の条件: textlint の要求が glob >= 14.0.6・minimatch >= 11.0.8 に上がったら、textlint を上げて lock を作り直す。
 新しい advisory が出たときは、また Dependabot の run が失敗で残る (dismiss したのは今ある 4 件だけ)。
 
+→ 2027-01-01: 再開の条件が満たされ、textlint を 16.2.6 に上げた (lock は glob 14.0.9・minimatch 11.0.33)。
+閉じた 33・34・36 の影響する範囲からは外れた。その後に出た glob の alert 40・41 は [1259](../1259-human-dismiss-glob-dependabot-alerts.md) で扱う。
+
 ### A で分かったこと・直したこと (2026-12-06)
 
 - textlint 16 は行を LF・CR・CRLF だけで数え、U+2028・U+2029 で分けない。`一行目。\n二行目。\n前置き<U+2028>後ろで潰す。` の指摘は 15.8.0 で 4 行目、16.1.4 で 3 行目。
