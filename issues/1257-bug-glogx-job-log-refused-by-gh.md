@@ -63,7 +63,7 @@ GitHub Actions のログは色の制御文字を含むので、この取得は�
 
 `src/glogx/internal/gitdata/github_test.go` の偽の runner は、`actions/jobs/7/logs` を含む呼び出しに素の文字列を返す。本物の gh が断る挙動を模していないので、フラグの無い打ち方のままテストは緑になる。
 同じ拒否は、CI のログを読む `scripts/ci_test_shard.py` でも起きた。
-そちらは `--allow-escape-sequences` を足して直してある (retro [1254](1254-retro-ci-speedup-2026-12-31.md) の「踏んだこと」の 4)。
+そちらは `--allow-escape-sequences` を足して直してある (retro [1254](done/1254-retro-ci-speedup-2026-12-31.md) の「踏んだこと」の 4)。
 repo の中で job のログを `gh api` で取るのは、この 2 か所だけ (2027-01-01 に `actions/jobs/…/logs` を grep)。
 
 ## 対応方針 (候補。この issue では直していない)

@@ -2,7 +2,7 @@
 
 起票日: 2026-12-31
 
-対象: [1252](waiting/1252-perf-ci-speedup-options.md) の案 1 (`make` の起動を軽くする) と案 2b (Tests を所要の一覧で 3 つの job に振る)。
+対象: [1252](../waiting/1252-perf-ci-speedup-options.md) の案 1 (`make` の起動を軽くする) と案 2b (Tests を所要の一覧で 3 つの job に振る)。
 
 ## 踏んだこと・回りくどかったこと
 
@@ -32,7 +32,7 @@
 2. **既にある検査に条件を足すときも、§0-B の問い (その答えを既に出している経路はないか) を先に立てる** (1 から)。
    今回この checklist を読んだのは、条件を足した後、2 回目のレビューで抜けが見つかってからだった。rule の発動点が「新設した瞬間」なので、既にある検査を直すときには読まなかった。
    切り出し先: 同じ checklist の §0-B の最後の項「守り・pin・検査を足すときはこちらで問う」に「既にある検査に条件を足すときも」と足す。機械で止められるか: 文
-3. **`mutate-verify-list` が、同じ `defaults` の baseline を 1 回だけ測って使い回す** (5 から)。[580](done/580-feat-mutate-verify-run-a-list-of-mutants.md) が「別の判断にする」と残した案で、
+3. **`mutate-verify-list` が、同じ `defaults` の baseline を 1 回だけ測って使い回す** (5 から)。[580](580-feat-mutate-verify-run-a-list-of-mutants.md) が「別の判断にする」と残した案で、
    最後の 50 本なら 19.6 分のうち約 8 分が減る (見積もり)。切り出し先: 新規 issue。機械で止められるか: 道具
 4. **並べ方 (順番・割り当て・並列度) を変えるときは、所要の合計のほかに、時間の上限を持つものが何と同時に走るようになるかを、変える前と後で並べて見る** (9 から)。
    重なる相手が重くなるなら、上限までの余裕を測ってから入れる。所要だけを比べると良くなったように見え、時間切れは何本か後の run で出る。
@@ -54,7 +54,7 @@
 2. 提案 2 → 同じ checklist の §0-B の最後の項に「既にある検査に条件を足すときも問う」を足した。
    rule (`_claude/rules/adversarial-review-own-safeguards.md`) が並べる checklist の節の一覧の 0-B の行にも、同じ句を足した (rule の発動点は「新設した瞬間」のままなので、checklist だけでは読まれない。
    一覧の括弧書きに気づけるかに頼る形は残る)
-3. 提案 3 → [1258](1258-perf-mutate-verify-list-reuse-baseline.md) を起こした。
+3. 提案 3 → [1258](../1258-perf-mutate-verify-list-reuse-baseline.md) を起こした。
    調べる中で、checklist (`_claude/rules-checklists/mutation-verify-new-tests.md`) の「`mutate-verify-list` は一覧で 1 回測る」が実装と違うと分かり、「変異ごとに測り直す」に直した。
    上の 5 と提案 3 の数は、1258 で数え直した: 50 本の起動は 19.6 分ではなく 20.1 分 (1206 秒)、減るのは約 8 分ではなく 7〜8 分 (鍵が 3 つに分かれるので、省ける baseline は 34 回ではなく 30 回)
 4. 提案 4 → `_claude/rules/avoid-wall-clock-assertions.md` の「例外」の、安全網の timeout の項に 1 項を足した。実例は同名の rationale に置いた。

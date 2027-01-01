@@ -8,7 +8,7 @@
 同じ検証コマンドの変異を何十本も並べると、所要の半分近くが、同じ木・同じコマンドの baseline の繰り返しになる。
 1 回の起動の中では、同じ木・同じ検証コマンドの baseline を使い回して、この繰り返しを減らす。
 
-retro [1254](1254-retro-ci-speedup-2026-12-31.md) の提案 3 の切り出し。[580](done/580-feat-mutate-verify-run-a-list-of-mutants.md) が「別の判断にする」と残した案にあたる。
+retro [1254](done/1254-retro-ci-speedup-2026-12-31.md) の提案 3 の切り出し。[580](done/580-feat-mutate-verify-run-a-list-of-mutants.md) が「別の判断にする」と残した案にあたる。
 
 ## 詳細
 
