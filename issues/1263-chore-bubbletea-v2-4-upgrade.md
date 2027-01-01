@@ -1,5 +1,7 @@
 # 1263 (chore): bubbletea を v2.4.2 へ上げる (bubbletea を使う 7 module。go 行は 1.26.0 になる)
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-01〜）
+
 起票日: 2027-01-01
 
 ## 概要
