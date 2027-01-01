@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci_scope_miss.py (CI の赤のうち、手元の make test が選ばなかったものを知らせる) の判定を、使い捨ての repo と偽の gh で固定する。
 # 選び方は本物の scripts/test_scope.py を通す。
+# test-scope: reads scripts/lib/test_result_line.py
 set -uo pipefail
 unset CDPATH
 
@@ -271,38 +272,36 @@ put "$R/tests/bin/test_a.sh" 'exit 1'
 put "$R/tests/bin/test_b.sh" 'kill -9 "$PPID"'
 put "$R/tests/bin/test_c.sh" 'exit 0'
 put "$R/tests/issues/test_i.sh" 'exit 1'
-real_log() { # real_log <id> <serial の dir> : 本物の Makefile の rest の腕を回し、出力を CI のログの形にする
-  runner_make "$R" test-discovered-rest NPROC=1 SERIAL_TEST_DIRS="$2" > "$WORK/real" 2>&1
-  while IFS= read -r l; do log "$1" rest "$l"; done < "$WORK/real"
+real_log() { # real_log <id> <runner の repo> <make の引数>... : 本物の Makefile の腕を回し、出力を CI のログの形にする
+  local id="$1" d="$2" l; shift 2
+  runner_make "$d" "$@" NPROC=1 > "$WORK/real" 2>&1
+  while IFS= read -r l; do log "$id" rest "$l"; done < "$WORK/real"
 }
-fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 tests/issues; tool --run 1
+fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 "$R" test-discovered-rest SERIAL_TEST_DIRS=tests/issues; tool --run 1
 line "並列の腕で落ちたテスト" 選択済み tests/bin/test_a.sh
 line "直列の腕で落ちたテスト" 漏れ候補 tests/issues/test_i.sh
 line "結果を報告しなかったテスト" 不明 tests/ "報告しなかったテストが 2 件"
 noline "件数が合う" "件しか名前を読めない"
 noline "名前を出した腕は不明にしない" "test-discovered"
-fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 tests/none; tool --run 1
+fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 "$R" test-discovered-rest SERIAL_TEST_DIRS=tests/none; tool --run 1
 line "名前を出さずに止まった腕" 不明 test-discovered-serial
+# テストの名前は、赤い commit の木に在るものにする (道具は、木に無い名前の結果を数えない)。
+# 読み方の端の形 (行末に字が続く行・4 桁以上の秒・.sh でない名前・同じテストの 2 度目の結果) は固定していない。
+# runner が出さない形で、読み方をその 4 つの形で変えても、本物のログ 56 本から読んだ結果は変わらなかった (2027-01-01)。runner がその形を出すようになったら固定する
 R3="$WORK/runner-results"
-runner_repo "$R3" tests/bin
-put "$R3/tests/bin/test_ok.sh" 'exit 0'
-put "$R3/tests/bin/test_skip.sh" 'exit 77'
-put "$R3/tests/bin/test_ng.sh" 'exit 1'
-runner_make "$R3" test-discovered-rest-parallel NPROC=1 > "$WORK/results" 2>&1
-out=$(python3 -B -c 'import os, sys
-sys.path.insert(0, os.path.dirname(sys.argv[1]))
-import test_result_line
-for result, test, _ in sorted(filter(None, map(test_result_line.parse, sys.stdin.read().split("\n")))):
-    print(result, test)' "$ROOT_DIR/scripts/lib/test_result_line.py" < "$WORK/results")
-if [ "$out" = "FAIL tests/bin/test_ng.sh
-ok tests/bin/test_ok.sh
-skip tests/bin/test_skip.sh" ]; then
-  ok "結果の行は ok・skip・FAIL のどれも読める"
-else
-  out="読めた行: $out
-$(cat "$WORK/results")"
-  ng "本物の runner の結果の行を読めない"
-fi
+runner_repo "$R3" tests/bin tests/issues
+put "$R3/tests/bin/test_a.sh" 'exit 1'
+put "$R3/tests/bin/test_b.sh" 'exit 0'
+put "$R3/tests/issues/test_i.sh" 'exit 77'
+fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"; real_log 1 "$R3" test-discovered-rest-parallel; tool --run 1
+line "結果の行から、落ちたテストを読む" 選択済み tests/bin/test_a.sh
+noline "FAIL・ok・skip の結果の行を、報告された数に数える" "件しか結果を読めない"
+noline "skip したテストを、落ちたテストに数えない" "tests/issues/test_i.sh"
+# 対照: 上の「数に数える」は、runner の [並列] の行を読めなくなっても通る。同じ出力から ok の結果の行だけを抜き、数が合わないと言うことを見る
+fresh; run 1 tests.yml "$A"; jobs_of 1 "rest:failure:failure"
+grep -vF 'tests/bin/test_b.sh (' "$WORK/real" | while IFS= read -r l; do log 1 rest "$l"; done
+tool --run 1
+line "結果の行が 1 つ欠けると、報告された数と合わないと言う" 不明 tests/ "3 件のうち 2 件しか結果を"
 
 echo "読めない形を漏れなしに数えない"
 fresh; tests_run 1 "$B" tests/bin/test_a.sh; jobs_of 1 "rest:failure:failure" "heavy:failure:failure"; log 1 heavy "boom"; tool --run 1

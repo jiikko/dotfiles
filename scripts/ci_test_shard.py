@@ -123,7 +123,7 @@ def read_log(log, name):
         return None
     count, slots, k, n = map(int, totals[0].groups())
     results = [r for r in map(test_result_line.parse, lines) if r and r[0] in ("ok", "skip")]
-    sec = {test: took for _, test, took in results}
+    sec = {test: int(took) for _, test, took in results}
     if len(totals) != 1 or not len(results) == len(sec) == count:
         raise Fail("%s のログの結果の行は %d 行 (テスト %d 本) で、[並列] の行 (%d 行) の %d 件と合わない" % (
             name, len(results), len(sec), len(totals), count))
