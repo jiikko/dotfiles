@@ -47,7 +47,7 @@ trap cleanup EXIT
 # (同時に 2 本走らせるテストがあるので共有しない)。
 gate_new() {  # $1=名前 → $REPLY にゲートのパス
   REPLY="$TMP_DIR/gate.$1"
-  rm -f "$REPLY.entered" "$REPLY.release" "$REPLY.left" "$REPLY.polls"
+  rm -f "$REPLY.entered" "$REPLY.release" "$REPLY.left" "$REPLY.polls" "$REPLY.polls.all"
   GATES+=("$REPLY")
 }
 gate_entered() { [[ -s "$1.entered" ]]; }   # 偽 go がゲートに入った = ビルド走行中
@@ -277,16 +277,21 @@ run_check() {  # $1=root, 残り=tool 引数
   return "$rc"
 }
 
-# lock が在る間に呼ばれた回数を数える sleep。gated_launch が PATH の前に置く。実体は、PATH を変える前に絶対パスで決める
-# 🚨 数えるのは shim の待ちだけ。SPAWN_POLLS は起動から先の全部のプロセスへ受け継がれるので、テストの道具のうち刻みで待つもの
-# (偽 go・偽 go が書くバイナリ・判定を止めるラッパー) は、自分の刻みの前に SPAWN_POLLS を外す。外し忘れると、混んだマシンでだけ数が増える。
-REAL_SLEEP="$(command -v sleep)"  # sleep-ok: stub: 数える stub が最後に呼ぶ実体
+# 呼ばれた長さを控える sleep。gated_launch が PATH の前に置く。実体は、PATH を変える前に絶対パスで決める。
+# 控える先は 2 つ。lock が在る間に始まった待ちは $SPAWN_POLLS (回数を見る)。lock を問わない全部は $SPAWN_POLLS.all (長さと、1 度も待たないことを見る)。
+# 🚨 控えるのは shim の待ちだけ。SPAWN_POLLS は起動から先の全部のプロセスへ受け継がれるので、テストの道具のうち sleep を呼ぶもの
+# (偽 go・偽 go が書くバイナリ・判定を止めるラッパー 2 つ・lock を取るのを遅らせる mkdir) は、自分の sleep の前に SPAWN_POLLS を外す。
+# 外し忘れると、正しい shim が落ちる (lock が在る間の数は、混んだマシンでだけ増える)。
+REAL_SLEEP="$(command -v sleep)"  # sleep-ok: stub: 控える stub が最後に呼ぶ実体
 [[ "$REAL_SLEEP" == /* && "$REAL_SLEEP" != "$TMP_DIR"/* ]] || fail "待ちの刻みの実体を決められない (got: $REAL_SLEEP)"
 mkdir -p "$TMP_DIR/countbin"
-# sleep-ok: stub: lock が在る間の呼び出しを数えてから、実体を呼ぶ
+# sleep-ok: stub: 呼ばれた長さを控えてから、実体を呼ぶ
 cat > "$TMP_DIR/countbin/sleep" <<EOS
 #!/bin/sh
-if [ -n "\${SPAWN_POLLS:-}" ] && [ -d "\$SPAWN_POLLS_LOCK" ]; then echo "\$*" >> "\$SPAWN_POLLS"; fi
+if [ -n "\${SPAWN_POLLS:-}" ]; then
+  echo "\$*" >> "\$SPAWN_POLLS.all"
+  if [ -d "\$SPAWN_POLLS_LOCK" ]; then echo "\$*" >> "\$SPAWN_POLLS"; fi
+fi
 exec "$REAL_SLEEP" "\$@"
 EOS
 chmod +x "$TMP_DIR/countbin/sleep"  # sleep-ok: stub: 上の stub
@@ -295,13 +300,15 @@ SHIM_TICK=0.002
 
 # 裏のビルドを gate で止めたまま起動する (起動に渡す環境変数は、呼び出しの前に並べる)。gate は $LAUNCH_GATE、起動の出力は $LAUNCH_OUT、
 # 終了コードは $LAUNCH_RC、lock が在る間に shim が待ちの刻みを呼んだ回数は $LAUNCH_POLLS に入る (刻みの長さは 1 回 1 行で $LAUNCH_GATE.polls に残る)。
+# lock を問わない全部の待ちの回数は $LAUNCH_ALL_POLLS に入る (長さは 1 回 1 行で $LAUNCH_GATE.polls.all に残る)。
 # gate は呼び出し側が開ける。
 gated_launch() {  # $1=gate の名前 $2=run_tool|run_check $3=root
-  LAUNCH_RC=0 LAUNCH_POLLS=0
+  LAUNCH_RC=0 LAUNCH_POLLS=0 LAUNCH_ALL_POLLS=0
   gate_new "$1"; LAUNCH_GATE="$REPLY"
   LAUNCH_OUT="$(FAKE_GO_GATE="$LAUNCH_GATE" SPAWN_POLLS="$LAUNCH_GATE.polls" SPAWN_POLLS_LOCK="$3/src/tool/.autobuild.lock" \
     PATH="$TMP_DIR/countbin:$PATH" "$2" "$3")" || LAUNCH_RC=$?
   [[ ! -e "$LAUNCH_GATE.polls" ]] || LAUNCH_POLLS="$(wc -l < "$LAUNCH_GATE.polls" | tr -d ' ')"
+  [[ ! -e "$LAUNCH_GATE.polls.all" ]] || LAUNCH_ALL_POLLS="$(wc -l < "$LAUNCH_GATE.polls.all" | tr -d ' ')"
 }
 
 # 裏のビルドを gate で止めたまま起動し、起動の出力を $REPLY に入れる。
@@ -309,19 +316,21 @@ gated_launch() {  # $1=gate の名前 $2=run_tool|run_check $3=root
 # 🚨 旧バイナリが起動することを見る項目は、これで起こす。止めないと、exec が遅れた起動 (混んだマシン) をビルドが追い越し、
 # 新しいバイナリが起動する。
 #
-# 🚨 止めたままだと、起動がビルドの終わりを待つ退行でも旧バイナリが起動する。待ったことは 2 つの形で見る。
+# 🚨 止めたままだと、起動がビルドの終わりを待つ退行でも旧バイナリが起動する。待ったことは 3 つの形で見る。
 # - 上限なしに待つ起動は、偽 go が gate を諦めて出る (.left) まで戻らない。
 # - 上限つきで待つ起動は、lock ができた後も刻みを呼び続ける。正しい待ち (_go_autobuild_spawn) は lock を見たら抜けるので、
-#   lock が在る間の刻みは多くて 1 回 (lock を見た直後に lock ができたとき)。
-#   数えられるのは PATH の sleep で回す待ちだけ。別の待ち方 (zselect・read -t など) をする退行は見えない。
-#   同じ長さの刻みを 1 回だけ足す退行は、上の 1 回と区別できず、見えないことがある。長さが違う待ちは、1 回でも落とす。
+#   lock が在る間に始まった刻みは多くて 1 回 (lock を見た直後に lock ができたとき)。
+# - 刻み ($SHIM_TICK) と違う長さの待ちは、始まったのが lock の前でも後でも、1 回で落とす。
+# 見えるのは PATH の sleep で回す待ちだけ。別の待ち方 (zselect・read -t など) をする退行は見えない。
+# 刻みと同じ長さの待ちのうち、lock ができた後に 1 回だけ足すものは、上の 1 回と区別できず、見えないことがある。
+# lock ができる前に足すものは、ここでは見えない (--async-check の起動については、判定を gate で止める項目が、起動が 1 度も刻まないことを見る)。
 launch_before_build() {  # $1=gate の名前 $2=run_tool|run_check $3=root
   local odd
   gated_launch "$@"
   [[ ! -e "$LAUNCH_GATE.left" ]] || fail "$1: 起動が、裏のビルドの終わりを待った (rc=$LAUNCH_RC / got: $LAUNCH_OUT)"
   (( LAUNCH_POLLS <= 1 )) || fail "$1: 起動が、lock ができた後も待った (待ちの刻みが $LAUNCH_POLLS 回。回数と長さ: $(sort "$LAUNCH_GATE.polls" | uniq -c | tr -s ' \n' ' ')/ got: $LAUNCH_OUT)"
-  odd="$(grep -vxF -- "$SHIM_TICK" "$LAUNCH_GATE.polls" 2>/dev/null | sort -u | tr '\n' ' ' || true)"
-  [[ -z "$odd" ]] || fail "$1: 起動が、lock ができた後に、待ちの刻み ($SHIM_TICK) と違う長さで待った (長さ: ${odd}/ got: $LAUNCH_OUT)"
+  odd="$(grep -vxF -- "$SHIM_TICK" "$LAUNCH_GATE.polls.all" 2>/dev/null | sort -u | tr '\n' ' ' || true)"
+  [[ -z "$odd" ]] || fail "$1: 起動が、待ちの刻み ($SHIM_TICK) と違う長さで待った (長さ: ${odd}/ got: $LAUNCH_OUT)"
   gate_release "$LAUNCH_GATE"
   [[ "$LAUNCH_RC" == 0 ]] || fail "$1: 起動が失敗した (rc=$LAUNCH_RC / got: $LAUNCH_OUT)"
   REPLY="$LAUNCH_OUT"
@@ -538,6 +547,8 @@ mkdir -p "$TMP_DIR/slowlock"
 # sleep-ok: window: lock を取るのが遅い builder
 cat > "$TMP_DIR/slowlock/mkdir" <<'EOS'
 #!/bin/sh
+# launch_before_build が控えるのは shim の待ちだけ。この下の待ちを入れない
+unset SPAWN_POLLS
 sleep 0.3
 exec /bin/mkdir "$@"
 EOS
@@ -572,6 +583,7 @@ ok "source した側の trap の意味を変えない"
 printf '\n## 旧バイナリでの起動を見る項目が、起動の待ちを数えられている\n'
 # launch_before_build が待ちを数えられていること。数える仕組み (PATH に置いた刻み・lock の場所) が外れると、数は 0 のままになり、
 # 上限つきで待つ退行を通す。lock ができた後も builder の終わりを待つように書き換えた shim で、数が増えることを見る。
+# lock を問わない控え (.polls.all) も、同じ起動で見る。控えが空であることを見る項目 (判定を gate で止める起動) は、同じ gated_launch で起こす。
 # 🚨 書き換えは shim の待ちの行の形に頼る。shim の待ち方を変えたら、ここと launch_before_build の数え方を一緒に直す。
 # 🚨 「答えは lock ができてから届く」の項目より後ろに置く。待ちを外す退行で、書き換えられないことを先に知らせると、何が壊れたかが伝わらない
 ROOT="$(new_project pollcount)"
@@ -586,6 +598,7 @@ bump "$ROOT/src/tool/main.go"
 AUTOBUILD_ARGS=--async FAKE_GO_MARK=new gated_launch pollcount run_tool "$ROOT"
 gate_release "$LAUNCH_GATE"
 (( LAUNCH_POLLS > 1 )) || fail "lock ができた後も待つ shim なのに、待ちの刻みを数えられていない ($LAUNCH_POLLS 回 / rc=$LAUNCH_RC / got: $LAUNCH_OUT)"
+(( LAUNCH_ALL_POLLS >= LAUNCH_POLLS )) || fail "lock ができた後も待つ shim なのに、lock を問わない控えに刻みが載っていない ($LAUNCH_ALL_POLLS 回 / lock が在る間は $LAUNCH_POLLS 回)"
 wait_built "$ROOT" new "数える見本のビルドが完了しない"
 ok "launch_before_build は、lock ができた後も待つ起動を数えられる"
 
@@ -599,6 +612,7 @@ source "\${0:A:h}/lib/go_autobuild.zsh"
 functions -c _go_autobuild_fingerprint __fp_real
 _go_autobuild_fingerprint() {
   local i=0
+  unset SPAWN_POLLS   # 起動の待ちを控えるのは shim の待ちだけ。この下の刻みを入れない
   print -r -- entered >> "$2.entered"
   while [[ ! -e "$2.release" && -e "$2.entered" ]] && (( i++ < 400 )); do sleep 0.05; done  # sleep-ok: tick: gate 待ちの刻み (上限つき)
   [[ -e "$2.entered" ]] || exit 70   # 片付けの途中 (偽 go の gate と同じ)
@@ -615,12 +629,17 @@ freeze "$ROOT"
 bump "$ROOT/src/tool/main.go"
 gate_new check; GATE="$REPLY"
 gated_check_wrapper "$ROOT" "$GATE"
-# 出力をコマンド置換で受ける。判定の子がツールの stdout を持ったままだと、子が上限まで待って gate を抜けるまで戻らない。
+# 出力をコマンド置換で受ける (gated_launch)。判定の子がツールの stdout を持ったままだと、子が上限まで待って gate を抜けるまで戻らない。
 # 🚨 子が生きているか (kill -0) では見分けない。置換は子が fd を閉じた時点で戻るので、終わる途中の子を「生きている」と数える
-check_pid="$(AUTOBUILD_ARGS=--async-check FAKE_GO_MARK=new run_tool "$ROOT")"
-[[ "$check_pid" == [0-9]* ]] || fail "ツールが判定の子の pid を受け取っていない (got: $check_pid)"
+# 🚨 起動の待ちも控える (gated_launch)。判定が gate の中に居る間は、lock ができず、判定の子も待ちに入らない。判定を待たない起動は、
+#    1 度も刻まずにツールを起こす。旧バイナリが起動することだけを見ると、上限つきで待つ起動 (決まった時間・lock ができるまで N 回) が通る
+AUTOBUILD_ARGS=--async-check FAKE_GO_MARK=new gated_launch checkbuild run_tool "$ROOT"; check_pid="$LAUNCH_OUT"
+gate_release "$LAUNCH_GATE"   # この項目が止めるのは判定だけ。ビルドは止めない
+[[ "$LAUNCH_RC" == 0 && "$check_pid" == [0-9]* ]] || fail "ツールが判定の子の pid を受け取っていない (rc=$LAUNCH_RC / got: $check_pid)"
 [[ ! -e "$GATE.left" ]] || fail "判定が終わるまで、起動かツールの出力が待たされている"
-ok "判定の途中でも、ツールは起動して出力を渡し終える"
+(( LAUNCH_ALL_POLLS == 0 )) \
+  || fail "判定の途中なのに、起動が刻みで待った ($LAUNCH_ALL_POLLS 回。回数と長さ: $(sort "$LAUNCH_GATE.polls.all" | uniq -c | tr -s ' \n' ' '))"
+ok "判定の途中でも、ツールは待たずに起動して出力を渡し終える"
 wait_for "判定の子が指紋を取り始めない" gate_entered "$GATE"
 kill -HUP "$check_pid" || fail "判定の子へ HUP を撃てない (既に終わっている?)"
 gate_release "$GATE"
@@ -733,7 +752,7 @@ bump "$ROOT/src/tool/main.go"
 AUTOBUILD_ARGS=--async FAKE_GO_MARK=fixed run_tool "$ROOT" >/dev/null
 wait_for "ソース更新後も backoff が解除されない (再挑戦しない)" \
   binary_is "$ROOT" fixed
-# 失敗記録の削除は install (mv) の後 (_go_autobuild_build_install の末尾)。バイナリの更新を
+# 失敗記録の削除は install (mv) の後 (_go_autobuild_build の末尾)。バイナリの更新を
 # 見てから即時に不在を assert すると、その隙間を踏んで空振りする (CI で実際に踏んだ flake)
 wait_for "成功後も失敗記録が残っている" test '!' -f "$ROOT/src/tool/.autobuild.failed"
 ok "ソースが更新されれば再挑戦し、成功で失敗記録が消える"
@@ -794,6 +813,8 @@ read -r verdict builder_pid < "$ROOT/lock-verdict"
 [[ "$verdict" == 1 ]] || fail "生きている builder の lock を取った (lock の判断の rc=$verdict)"
 wait_for "lock を取れなかった builder が終わらない" builder_gone "$builder_pid"
 [[ "$(calls "$ROOT")" == "$before" ]] || fail "生きている builder がいるのに二重ビルドした"
+[[ "$(cat "$ROOT/src/tool/.autobuild.lock/pid" 2>/dev/null)" == "$$" ]] \
+  || fail "生きている builder の lock を壊した (lock の pid: $(cat "$ROOT/src/tool/.autobuild.lock/pid" 2>/dev/null || echo 無し) / 元の持ち主: $$)"
 ok "生存中の builder の lock を尊重する (多重ビルドしない)"
 
 # 死んだ持ち主の lock は奪う。これが効かないと旧版に永久固定される
@@ -819,12 +840,13 @@ ok "timeout を超えた lock は持ち主が生きて見えても奪う"
 
 # age が取れない環境 (zstat 不在) で「不明なら奪う」にすると生存 builder の lock を毎回
 # 奪って多重ビルドになる。age 判定を潰して pid 判定に落ちることを pin する。
-if zsh -c 'source "'"$LIB"'"
+# 🚨 終了コードが 1 であることを見る。0 でないことだけを見ると、判定まで届かない形 (source の失敗・関数名の変更 = 127) も通る
+rc=0
+zsh -c 'source "'"$LIB"'"
   _go_autobuild_age() { REPLY=; return 1 }
   d=$(mktemp -d); mkdir "$d/.autobuild.lock"; print -r -- $$ > "$d/.autobuild.lock/pid"
-  _go_autobuild_take_lock "$d/.autobuild.lock" 99999; rc=$?; rm -rf $d; exit $rc' 2>/dev/null; then
-  fail "age 不明 (zstat 不在) のとき生存 builder の lock を奪った (多重ビルドになる)"
-fi
+  _go_autobuild_take_lock "$d/.autobuild.lock" 99999; rc=$?; rm -rf $d; exit $rc' 2>/dev/null || rc=$?
+[[ "$rc" == 1 ]] || fail "age 不明 (zstat 不在) のとき、生存 builder の lock を pid の判定で断らない (rc=${rc}。0 = 奪った = 多重ビルドになる / ほかの値 = 判定まで届いていない)"
 ok "age が取れない環境でも生存 builder の lock は pid 判定で尊重する"
 
 printf '\n## ビルド中に lock を奪われたら install しない\n'
@@ -1041,8 +1063,10 @@ wait_for "後発の同期ビルドがゲートに入らない" gate_entered "$GA
 #    即座に exit するので、$A_PID は**とっくに死んでいる**。ここで B を開けると 2 本が
 #    同時に走り出し、A が最後に install した回だけ `got: A` で落ちる (実測: 12 回に 1 回)。
 #    待つべきは「A の成果物が入ったこと」そのもの。
+# 🚨 成果物だけも待たない。A が記録 (.autobuild.built) を書く前に B を開けると、B は「記録は書き換わっていない」と読んで、順序を
+#    比べずに install する (順序の比較を外す退行が通る)。A が lock を放すまで待つ (B は同期で、lock を取らない)。
 gate_release "$GATE_A"   # 先に始まった A を先に install させる
-wait_for "先行ビルド A が install されない" binary_is "$ROOT" A
+wait_built "$ROOT" A "先行ビルド A が install されない"
 wait "$A_PID" 2>/dev/null || true
 gate_release "$GATE_B"
 wait "$B_PID" 2>/dev/null || true
