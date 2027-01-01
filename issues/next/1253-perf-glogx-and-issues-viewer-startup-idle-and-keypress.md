@@ -1,1 +1,0 @@
-../1253-perf-glogx-and-issues-viewer-startup-idle-and-keypress.md
