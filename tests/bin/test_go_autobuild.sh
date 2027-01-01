@@ -641,7 +641,7 @@ ok "最新なら起動しない (rc=1)"
 # pull でソースが降ってきた状況 = 指紋が変わる
 bump "$ROOT/src/tool/main.go"
 FAKE_GO_MARK=pulled spawn_if_stale "$ROOT" || fail "stale なのにビルドを起動しない"
-# 🚨 builder_done (lock 不在) を完了の合図にしない: spawn は即戻るので lock 作成前に真になる。
+# 🚨 builder_done (lock 不在) だけを完了の合図にしない: ビルドが始まらなかったとき・失敗したときにも真になる。
 # 成果物の差し替えを待ってから、lock の解放を待つ (既存の async テストと同じ順序)。
 wait_for "起動したビルドの成果物が設置されない" binary_is "$ROOT" pulled
 wait_for "builder が lock を解放しない" builder_done "$ROOT"
@@ -1141,7 +1141,7 @@ ok "外部呼び出しでも module root の指紋で判定する (同じ入力�
 printf 'package sub\n// changed\n' > "$ROOT/src/tool/sub/sub.go"
 PATH="$TMP_DIR/bin:$PATH" FAKE_GO_CALLS="$ROOT/calls" FAKE_GO_MARK=s2 zsh -c "source '$LIB'; go_autobuild_spawn_if_stale '$ROOT/src/tool/cmd/a' a" 2>>"$ROOT/stderr" \
   || fail "module root 配下 (sub/) の変更を外部呼び出しが拾わない"
-# 🚨 lock の不在を完了の合図にしない: spawn は fork 後に lock を作るので、作る前に見ると「完了」に見える。
+# 🚨 lock の不在だけを完了の合図にしない: ビルドが始まらなかったとき・失敗したときにも真になる。
 # 成果物の中身 (mark) が変わるのを待つ
 wait_for "外部呼び出しの build が module root で走らなかった (mark が s2 にならない)" mark_at_is "$ROOT/src/tool/cmd/a/a" s2
 wait_for "外部呼び出しの spawn が完走しない" builder_done_at "$ROOT/src/tool/cmd/a"
