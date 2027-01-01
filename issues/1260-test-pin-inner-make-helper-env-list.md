@@ -48,7 +48,7 @@ helper が落とし忘れても、外の値がもう空なので、中の make �
    - `TEST_FAILS_SUMMARY`・`TEST_SKIPS_SUMMARY` だけを抜いた形
    - `TEST_RAN_OUT`・`TEST_SHARD` が外に立っているときの、中の make の動き
    - runner 経由 (`make test-self`) で、一覧から抜いた形。runner が空で渡すので緑のままと見ているが、回していない
-   - 2 の比較の、重い腕 `test-discovered-heavy` (所要の一覧を渡さなかったので、どの形でも同じ所で止まり、比べられなかった)
+   - 2 の比較の、重い腕 `test-discovered-heavy`。所要の一覧を渡さなかったので、落とす形はどれも同じ所で止まり (rc 2)、比べられなかった
 
 実験の出力は `tmp/` に置いたので、commit されない。上の値が記録の全部。
 
@@ -69,16 +69,17 @@ helper の一覧を固定する・しないを決めた記録は見つけてい�
 
 | 案 | 何を見るか | 見ないもの |
 |---|---|---|
-| A. Makefile の `TEST_CHILD_ENV` の行から変数の名前を取り出し、全部に目印の値を立てて `tt_inner_make_env env` を起こす。出力に目印が残っていないことを見る | helper の一覧の抜けと、runner が変数を足したときのずれ | 中の make が実際に書かないこと (make を起こさない) |
+| A. Makefile の `TEST_CHILD_ENV` が空にしている変数の名前を取り出し (`PATH` は除く)、全部に目印の値を立てて `tt_inner_make_env env` を起こす。出力に目印が残っていないことを見る | helper の一覧の抜けと、runner が変数を足したときのずれ | 中の make が実際に書かないこと (make を起こさない) |
 | B. helper の 6 個を、テストに書いた一覧で見る | helper の一覧の抜け | runner とのずれ (テストの一覧も古いまま残る) |
 | C. 偽の suite を実際に回し、使い捨ての記録に載らないことを見る (実測 1 を自己テストにする) | 記録先が中の runner に届かないこと | 集計先と make のフラグ。偽の suite を回す時間がかかる |
 | D. 足さない | — | 今と同じ |
 
 推奨は A。runner が変数を足すと、helper に足すまでテストが落ちる。
-A を採るなら、`TEST_RAN_OUT` と `TEST_SHARD` を helper に足すか、足さない理由をテストの除外に書くかを先に決める。決める前に次を確かめる。
+`PATH` を除くのは、runner が値を決めているだけの変数で、helper は触らないため (目印を立てると、`env` そのものを探せなくなる)。
+A を採るなら、`TEST_RAN_OUT` と `TEST_SHARD` を helper に足すか、足さない理由をテストの除外に書くかを先に決める。決める材料は次のとおり。
 
 - `TEST_RAN_OUT`: `scripts/test_scoped.sh` が渡す追記先。中の make に届くと、偽の suite の結果が「rc 名前」の行で足される (Makefile の、`TEST_RAN_OUT` へ追記する recipe)。
-  届く経路 (`test_scoped.sh` の下で、runner を通さずにテストを起こす所) があるかは見ていない
+  届く経路は見つけていない。`test_scoped.sh` が `TEST_RAN_OUT` を立てている間に起こすのは make の target だけで (`test-listed`・`test-go` など)、テストのファイルを直接は起こさない。target の下では runner が空で渡す
 - `TEST_SHARD`: Makefile のコメントによると、本物の Makefile を読む make は環境の値を拾わない (拾うのは、本物の Makefile を読まない make と `make -e`)。
   `test_ci_test_shard.sh` は、中の make に `TEST_SHARD=1/1` を引数で渡している。`scripts/lib/recipe_tests.sh` は `-u TEST_SHARD` も付けている
 
@@ -95,3 +96,14 @@ A を採るなら、`TEST_RAN_OUT` と `TEST_SHARD` を helper に足すか、�
 ## 進捗
 
 - [ ] 案を決める
+
+### 起票時の反証レビュー (2027-01-01、sonnet 1 体)
+
+指摘は 3 件で、3 件とも本文に入れた。
+
+- 直した: 案 A は `TEST_CHILD_ENV` の全部に目印を立てると書いていた。行には `PATH` も入るので、除くと明記した
+- 直した: 重い腕は「どの形でも同じ所で止まった」と書いていた。何も落とさない形に `MAKEFLAGS=n` を足した 1 通りだけは rc 0 だった
+- 確かめた: `TEST_RAN_OUT` が中の make に届く経路を「見ていない」と書いていた。`scripts/test_scoped.sh` を読み、make の target だけを起こすことを確かめた
+
+壊せなかったもの: 変数の一覧の表・helper を呼ぶ 3 本・実測 1 の rc 6 と 4 行・実測 2 の追記の値・自己テスト 7 本の数。
+runner の 3 か所 (直列・並列・bats) が `TEST_CHILD_ENV` を渡すことと、873・1054 のほかに決定が無いことも壊せなかった。
