@@ -62,7 +62,7 @@ ja_lint_size_ok "$file" || exit 0
 #   短い new_string の replace_all で出現の数の 2 乗で遅くなる)。split の要素数で数えない (空の文字列の split は 0 要素で、先頭が 0 行目になる)
 # - old_string にある行は書いた行に数えない。同じ行を old_string より多く書いたら (写し)、増えた分は書いた行に数える。
 #   行ごとの数は 1 回の走査で数える (new_string の行ごとに前を数え直すと、行の数の 2 乗で遅くなる)
-# - 鍵にした object にするのは重複を除くため (出現の数 × 行の数の配列にすると、知らせを組む段が指摘の数 × その数で遅くなる)
+# - 鍵にした object にするのは重複を除くため (出現の数 × 行の数の配列にすると、知らせを組む jq が指摘の数 × その数で遅くなる)
 t0=$SECONDS
 # shellcheck disable=SC2016  # 単一引用符の中は jq のプログラム ($c は jq の変数)。runtimeout を前に置くと shellcheck が jq と見分けない
 ranges=$(printf '%s' "$input" | "$JA_LINT_RUNTIMEOUT" 3 jq -c --rawfile c "$file" '

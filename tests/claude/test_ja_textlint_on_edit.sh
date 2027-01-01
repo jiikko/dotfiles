@@ -322,7 +322,7 @@ out=$(fake_run "$fake" "$(write_input "$both")")
 expect_lines "ja-writing lint のビルドが無いときも textlint の知らせは出す" "$out" "3"
 expect_jw "ja-writing lint のビルドが無いときは ja-writing の知らせを出さない" "$out" ""
 if [ ! -s "$JA_LINT_LOG" ]; then echo "✓ ビルドが無いだけのときは記録しない"; ok=$((ok+1)); else echo "✗ ビルドが無いだけで記録した: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
-# 時間切れ: 偽の repo の go_autobuild.zsh を、終わらない go_autobuild_exec にする (hook は 1 秒で止めて黙る)。
+# 時間切れ: 偽の repo の go_autobuild.zsh を、終わらない go_autobuild_exec にする (hook は 1 秒で止め、textlint の知らせだけを出す)。
 # PATH の zsh を偽物にしない: bin/runtimeout 自身が zsh で動くので、hook の全体が止まる
 slow="$TMP_ROOT/slow"
 fake_repo "$slow" bin/ja-textlint
@@ -340,7 +340,7 @@ out=$(fake_run "$stuck" "$(write_input "$both")")
 expect_jw "textlint が時間切れでも、上限の内に ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
 if grep -qE '	warn	textlint	rc=124	[0-9]+s$' "$JA_LINT_LOG"; then echo "✓ textlint の時間切れの理由・rc・所要を記録に残す"; ok=$((ok+1)); else echo "✗ textlint の時間切れの記録が無い: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
 
-# 両方の道具の指摘が多くても上限の内に終わり、知らせる (知らせを組む所が指摘の件数の積で伸びると、hook ごと上限で止められて何も出ない)。
+# 両方の道具の指摘が多くても上限の内に終わり、知らせる (知らせを組む jq の所要が指摘の件数の積で伸びると、hook ごと上限で止められて何も出ない)。
 # 道具は決まった出力を返す偽物にする。4 万件ずつ: 実測で hook 全体は 1 秒、件数の積で伸びる形は 1 万件ずつで 4 秒・2 万件ずつで 16 秒。
 # ja-writing の指摘は 2001 行目の 1 件のほかは textlint と同じ行なので、知らせは 40001 件
 dense="$TMP_ROOT/dense"
