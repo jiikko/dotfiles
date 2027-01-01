@@ -142,6 +142,7 @@ sonnet の read-only 調査を main が抜き取りで検閲)。2026-09-05 の�
     `pending=${GO_AUTOBUILD_PENDING-} old` を焼いて起動の出力で読む (最後の語を old に保ち `binary_is` を壊さない)
   - 473 (生きている builder の lock を尊重): 判定は裏で起こした builder の中 (`_go_autobuild_take_lock`) で、取れないと何も書かずに抜ける。
     待つべき成立条件が無いので待ちを残し、理由をコメントに書いた
+    → 1253 で解消 (テストのラッパーが `_go_autobuild_take_lock` を包んで判断を書き、テストはその判断と builder の終わりを条件で待つ)
   - 20 s → 12〜13 s (3 回連続 green、75 件。負荷の揺れを含む)
   - 変異: `_go_autobuild_should_retry` を常に 0 → 「TTL 内なのに再挑戦した (起動の出力: pending=1 old)」で red
   - 残す: `tests/scripts/test_golangci_lint_pinned.sh:40` の `FAKE_SLEEP=0.3` (6 本の並列起動で install を重ねる窓)。ヘルパーは lock で
