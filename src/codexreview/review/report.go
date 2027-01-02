@@ -119,7 +119,11 @@ func (r *runner) header(results []result, missing []string) string {
 	fmt.Fprintf(&b, "# codex-review: %s\n", t.Label)
 	fmt.Fprintf(&b, "%s・検出 %d 本・%s・所要 %s\n", r.work.Options.Mode, detected, t.size(), minutes(r.env.now().Sub(r.began)))
 	writeList(&b, "欠けたもの", missing)
-	writeList(&b, "補足", r.notes)
+	notes := r.notes
+	if line := t.skippedLine(); line != "" {
+		notes = append([]string{line}, notes...)
+	}
+	writeList(&b, "補足", notes)
 	b.WriteString("\n")
 	return b.String()
 }
@@ -171,6 +175,9 @@ func (r *runner) reportLight() (int, error) {
 			text = "🚨 「文言だけ: はい / いいえ」の行が無い。最後まで見ていない恐れがある\n\n" + text
 		}
 	}
+	if line := r.work.Target.skippedLine(); line != "" {
+		text += "\n\n" + line
+	}
 	return r.finish([]result{res}, rc, fmt.Sprintf("# codex-review: %s (簡易・1 本)\n\n%s\n\n周: %s\n%s",
 		r.work.Target.Label, text, spent(res.meta), r.work.trailer()))
 }
@@ -214,7 +221,7 @@ func (r *runner) record(results []result, rc int) {
 		Items    int    `json:"items"`
 		Verdicts int    `json:"verdicts"`
 	}
-	files, lines := r.work.Target.liveSize()
+	files, lines := r.work.Target.extent()
 	rec := struct {
 		Started time.Time `json:"started"`
 		Seconds int       `json:"seconds"`

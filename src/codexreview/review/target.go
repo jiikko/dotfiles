@@ -14,11 +14,10 @@ import (
 	"subproc"
 )
 
-// File は変更したファイル 1 つ。
+// File は変更した製品コードのファイル 1 つ。
 type File struct {
 	Path  string `json:"path"`
-	Lines int    `json:"lines"` // 追加と削除の合計。バイナリは 0
-	Live  bool   `json:"live"`  // 動くコード (テスト・文書・バイナリではない)
+	Lines int    `json:"lines"` // 追加と削除の合計
 }
 
 // Target はレビューする変更。未コミットの変更も写しの commit にするので、どの対象も 2 つの commit の差で表せる。
@@ -30,11 +29,16 @@ type Target struct {
 	From    string `json:"from"`              // この回に見る差分の始まり。直した差分に絞った回だけ Base と違う
 	To      string `json:"to"`                // 見た木
 	Commits string `json:"commits,omitempty"` // commit message を読むコマンド
-	Files   []File `json:"files"`
+	Files   []File `json:"files"`             // レビューする製品コード
+	// Skipped は、差分にあるがレビューしないファイル (テスト・文書・バイナリ)。判定を誤ると見落としになるので、報告に出す
+	Skipped []string `json:"skipped,omitempty"`
 }
 
 // ErrNoChange は、対象の差分が空のときの誤り。
 var ErrNoChange = errors.New("対象の差分が空")
+
+// ErrNoProduct は、差分はあるが製品コードが 1 つも変わっていないときの誤り。
+var ErrNoProduct = errors.New("製品コードの変更が無い")
 
 // ResolveTarget は指定から、見る差分を決める。
 func (e Env) ResolveTarget(ctx context.Context, o Options) (Target, error) {
@@ -55,15 +59,22 @@ func (e Env) ResolveTarget(ctx context.Context, o Options) (Target, error) {
 			return t, err
 		}
 	}
-	if t.Files, err = changedFiles(ctx, tree, t.From, t.To); err != nil {
+	if t.Files, t.Skipped, err = changedFiles(ctx, tree, t.From, t.To); err != nil {
 		return t, err
 	}
 	if len(t.Files) == 0 {
-		return t, fmt.Errorf("%w (%s)", ErrNoChange, t.Label)
+		if len(t.Skipped) == 0 {
+			return t, fmt.Errorf("%w (%s)", ErrNoChange, t.Label)
+		}
+		hint := ""
+		if o.Round > 0 {
+			hint = "。テストの不足を直した回なら、--only-fixes を外すか、対象を前の回に見た製品コードから始まる範囲にすると、変異を当て直す"
+		}
+		return t, fmt.Errorf("%w (%s)%s。%s", ErrNoProduct, t.Label, hint, t.skippedLine())
 	}
 	if o.OnlyFixes {
-		if files, lines := t.liveSize(); files > maxFixFiles || lines > maxFixLines {
-			return t, fmt.Errorf("直した差分に絞れない: 動くコードが %d 行・%d ファイルある (%d 行・%d ファイルまで)。--only-fixes を外すと、前の回に見た変更からの全体を見る",
+		if files, lines := t.extent(); files > maxFixFiles || lines > maxFixLines {
+			return t, fmt.Errorf("直した差分に絞れない: 製品コードが %d 行・%d ファイルある (%d 行・%d ファイルまで)。--only-fixes を外すと、前の回に見た変更からの全体を見る",
 				lines, files, maxFixLines, maxFixFiles)
 		}
 	}
@@ -268,11 +279,11 @@ func usePrevious(ctx context.Context, t *Target, o Options) error {
 		}
 	}
 	t.Base, t.From = first, first
-	fixes, err := changedFiles(ctx, t.Tree, seen, t.To)
+	fixes, skipped, err := changedFiles(ctx, t.Tree, seen, t.To)
 	if err != nil {
 		return err
 	}
-	unchanged := len(fixes) == 0
+	unchanged := len(fixes)+len(skipped) == 0
 	switch {
 	case o.OnlyFixes && unchanged:
 		return fmt.Errorf("%w: 対象の終わりが、前の回に見た木と同じ (直しが未コミットなら対象を書かない。commit したなら、直しの commit を終わりにする)", ErrNoChange)
@@ -288,73 +299,95 @@ func usePrevious(ctx context.Context, t *Target, o Options) error {
 	return nil
 }
 
-// changedFiles は 2 つの木の差のファイル。改名は新しい名前の 1 つに数える。
-func changedFiles(ctx context.Context, tree, from, to string) ([]File, error) {
+// changedFiles は 2 つの木の差のファイルを、製品コードと、それ以外に分ける。改名は新しい名前の 1 つに数える。
+func changedFiles(ctx context.Context, tree, from, to string) (files []File, skipped []string, err error) {
 	out, err := git(ctx, tree, "diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", from, to)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var files []File
 	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	for i := 0; i < len(fields) && fields[i] != ""; i++ {
 		stat := strings.SplitN(fields[i], "\t", 3)
 		if len(stat) != 3 {
-			return nil, fmt.Errorf("git diff --numstat の行を読めない: %q", fields[i])
+			return nil, nil, fmt.Errorf("git diff --numstat の行を読めない: %q", fields[i])
 		}
-		p := stat[2]
+		p, product := stat[2], false
 		if p == "" { // 改名: 「増\t減\t」の後に、古い名前と新しい名前が続く
 			if i+2 >= len(fields) {
-				return nil, fmt.Errorf("git diff --numstat の改名の行を読めない: %q", fields[i])
+				return nil, nil, fmt.Errorf("git diff --numstat の改名の行を読めない: %q", fields[i])
 			}
-			p = fields[i+2]
+			p, product = fields[i+2], isProduct(fields[i+1]) // テストや文書の名前へ移した製品コードは、消えたことを見る
 			i += 2
 		}
 		added, errA := strconv.Atoi(stat[0])
 		deleted, errD := strconv.Atoi(stat[1])
 		binary := errA != nil || errD != nil // 「-\t-」
-		files = append(files, File{Path: p, Lines: added + deleted, Live: !binary && isLive(p)})
+		if binary || !product && !isProduct(p) {
+			skipped = append(skipped, p)
+			continue
+		}
+		files = append(files, File{Path: p, Lines: added + deleted})
 	}
-	return files, nil
+	return files, skipped, nil
 }
 
 var (
-	testRe = regexp.MustCompile(`(?i)(^|/)(tests?|spec|__tests__|testdata|fixtures?|e2e)/|[._]test\.[a-z]+$|_spec\.[a-z]+$|\.spec\.[a-z]+$|(^|/)test_[^/]*$|\.bats$|\.snap$`)
+	testDirRe  = regexp.MustCompile(`(?i)(^|/)(tests?|spec|__tests__|testdata|fixtures?|e2e)/`)
+	testFileRe = regexp.MustCompile(`(?i)[._]test\.[a-z]+$|_spec\.[a-z]+$|\.spec\.[a-z]+$|(^|/)test_[^/]*$|\.bats$|\.snap$`)
 	// Swift / Java などの FooTests.swift。大文字の T に限る (latest.go を拾わない)
 	testNameRe = regexp.MustCompile(`Tests?\.(swift|java|kt|cs|m|mm)$|(^|/)[^/]*Tests/`)
-	docRe      = regexp.MustCompile(`(?i)\.(md|mdx|markdown|rst|adoc|txt)$|(^|/)(LICENSE|CHANGELOG|README)[^/]*$`)
-	// 文書の拡張子でも、道具や人がそのとおりに動く手順書は、動くコードに数える
-	proseCodeRe = regexp.MustCompile(`(^|/)(skills|agents|commands|rules)/|(^|/)(SKILL|CLAUDE|AGENTS)\.md$`)
+	// scripts/ と bin/ の test_* は、テストを回す道具の本体
+	testToolRe = regexp.MustCompile(`(^|/)(scripts|bin)/([^/]+/)*test_[^/]*$`)
+	// 🚨 外したファイルは誰も見ないので、迷うものは文書に数えない。.txt は、埋め込む語の一覧・設定・依存の定義にも使われるので、
+	// docs/ の下と、決まった名前だけを文書とみなす
+	docRe = regexp.MustCompile(`(?i)\.(md|mdx|markdown|rst|adoc)$|(^|/)docs?/.*\.txt$|(^|/)(LICENSE|CHANGELOG|README|NOTICE)(-[^/.]*)?(\.txt)?$`)
+	// 文書の拡張子でも、道具や人がそのとおりに動く手順書は、製品コードに数える
+	docCodeRe = regexp.MustCompile(`(^|/)(skills|agents|commands|rules|rules-checklists|[^/]*-rules\.d|references|_common)/|(^|/)(SKILL|CLAUDE|AGENTS?|[^/]*-rules)\.md$`)
 )
 
-func isTest(p string) bool { return testRe.MatchString(p) || testNameRe.MatchString(p) }
+func isTest(p string) bool {
+	return testDirRe.MatchString(p) || testNameRe.MatchString(p) || testFileRe.MatchString(p) && !testToolRe.MatchString(p)
+}
 
-func isLive(p string) bool {
+// isProduct は製品コード (テスト・文書ではない) か。
+//
+// dupscan の IsTestPath・scripts/test_scope.py の is_test・_claude/hooks/lib の TEST_PATH とは 1 つに寄せない。
+// あちらは写しの報告・回すテストの選択・知らせの絞り込みに使い、それぞれの都合で範囲が変わる。ここが外したファイルは
+// 誰もレビューしないので、あちらに合わせて範囲が広がると見落としになる。外したファイルを別の手段でも見るようになったら見直す
+func isProduct(p string) bool {
 	if isTest(p) {
 		return false
 	}
-	return !docRe.MatchString(p) || proseCodeRe.MatchString(p)
+	return !docRe.MatchString(p) || docCodeRe.MatchString(p)
 }
 
-// 差分の大きさの区切り (動くコードだけを数える)。🚨 どれも計測で決めた値ではないので、精度や所要の根拠に使わない。
+// 差分の大きさの区切り。🚨 どれも計測で決めた値ではないので、精度や所要の根拠に使わない。
 const (
 	maxFixLines, maxFixFiles = 600, 15 // 直した差分に絞れる上限
 	largeLines, largeFiles   = 600, 15 // これを超えたら検出を 3 本にする
 	smallLines, smallFiles   = 40, 2   // これ以下で、危険な領域に触れないなら 1 本
 )
 
-func (t Target) liveSize() (files, lines int) {
+// extent はレビューする製品コードの大きさ。
+func (t Target) extent() (files, lines int) {
 	for _, f := range t.Files {
-		if f.Live {
-			files++
-			lines += f.Lines
-		}
+		lines += f.Lines
 	}
-	return files, lines
+	return len(t.Files), lines
 }
 
 func (t Target) size() string {
-	files, lines := t.liveSize()
-	return fmt.Sprintf("変更 %d ファイル (動くコード %d ファイル %d 行)", len(t.Files), files, lines)
+	files, lines := t.extent()
+	return fmt.Sprintf("製品コード %d ファイル %d 行", files, lines)
+}
+
+// skippedLine は、レビューしないファイルの一覧の 1 行。無ければ空。件数で切らない: 判定の誤りに人が気づけるのは、この行だけ。
+func (t Target) skippedLine() string {
+	n := len(t.Skipped)
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("対象外 (テスト・文書・バイナリ) %d ファイル: %s", n, strings.Join(t.Skipped, "・"))
 }
 
 // log は変更の全体に入っている commit。未コミットの変更なら、その写しだけが出る。
@@ -378,19 +411,9 @@ func (t Target) paths() []string {
 	return out
 }
 
-func (t Target) livePaths() []string {
-	var out []string
-	for _, f := range t.Files {
-		if f.Live {
-			out = append(out, f.Path)
-		}
-	}
-	return out
-}
-
 // detectCount は検出の周の本数。
 func detectCount(o Options, t Target) int {
-	files, lines := t.liveSize()
+	files, lines := t.extent()
 	switch {
 	case o.Detect > 0:
 		return o.Detect

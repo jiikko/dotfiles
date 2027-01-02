@@ -63,6 +63,9 @@ func TestEveryPromptRenders(t *testing.T) {
 				if !strings.Contains(got, "`git diff FROM TO`") || !strings.Contains(got, "\n  - dir/b.go\n") {
 					t.Errorf("%s に対象の差分とファイルが無い", name)
 				}
+				if !strings.Contains(got, "指摘の対象にしない") {
+					t.Errorf("%s が、テストや文書への指摘を止めていない", name)
+				}
 				if name != "light" && !strings.Contains(got, "`/checkout/tmp/`・`/main/tmp/`・`/hold/codex-review*`・`/lab/codex-review*` と、ほかの worktree は読まない") {
 					t.Errorf("%s が、ほかのレビューの出力を読むのを止めていない", name)
 				}

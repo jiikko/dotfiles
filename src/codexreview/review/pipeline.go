@@ -303,7 +303,7 @@ func (r *runner) replaced(name string) {
 	r.results = slices.DeleteFunc(r.results, func(res result) bool { return res.name == name })
 }
 
-// pickUp は、どの検出も読んだと書いていない動くコードのファイルを、もう 1 本に読ませる。
+// pickUp は、どの検出も読んだと書いていないファイルを、もう 1 本に読ませる。
 func (r *runner) pickUp(ctx context.Context, found []result) {
 	if len(found) == 0 {
 		return
@@ -313,7 +313,7 @@ func (r *runner) pickUp(ctx context.Context, found []result) {
 		outs[i] = f.out
 	}
 	var unread []string
-	for _, c := range ledger.CoverageOf(r.work.Target.livePaths(), outs, nil) {
+	for _, c := range ledger.CoverageOf(r.work.Target.paths(), outs, nil) {
 		if len(c.ReadBy) == 0 {
 			unread = append(unread, c.Path)
 		}
@@ -328,12 +328,7 @@ func (r *runner) pickUp(ctx context.Context, found []result) {
 
 // mutate は、変更した関数をわざと壊して、既存のテストが気づくかを見る周を回す。
 func (r *runner) mutate(ctx context.Context) {
-	why := r.work.Options.NoMutate
-	// 前の回のテストの不足を直した回は、直しがテストだけでも回す (同じ変異を当て直す)
-	if why == "" && len(r.work.Target.livePaths()) == 0 && r.work.Options.Notes == "" {
-		why = "動くコードの変更が無い"
-	}
-	if why != "" {
+	if why := r.work.Options.NoMutate; why != "" {
 		r.note("変異の検査は回していない: %s", why)
 		return
 	}
@@ -360,8 +355,7 @@ func (r *runner) verify(ctx context.Context, found []result) {
 		return
 	}
 	outputs := r.outputs(found)
-	liveFiles, _ := r.work.Target.liveSize()
-	groups := assign(items, len(found) > 1 && liveFiles > 1 && !r.work.Options.SharedTests)
+	groups := assign(items, len(found) > 1 && len(r.work.Target.Files) > 1 && !r.work.Options.SharedTests)
 	parallel(len(groups), func(i int) struct{} {
 		suffix := ""
 		if len(groups) > 1 {

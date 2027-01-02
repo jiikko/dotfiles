@@ -231,7 +231,7 @@ codex-run -C <対象の tree の絶対パス> -o <その dir>/pass-a.<stamp> -l 
 
 ### 3-3. Pass B: 実装正当性レビュー
 
-`~/.claude/skills/codex-review/SKILL.md` を Read し、その手順（指定を決める → `codex-review run` → 採否 → 片付け）で実装差分を line-level でレビューする（バグ・リグレッション・仕様逸脱・テスト不足）。
+`~/.claude/skills/codex-review/SKILL.md` を Read し、その手順（指定を決める → `codex-review run` → 採否 → 片付け）で実装差分を line-level でレビューする（バグ・リグレッション・仕様逸脱・テスト不足）。見るのは製品コードだけなので、足した・変えたテストは自分で読む。
 
 - 通常モードで回す。codex-lead の手順の一部なので、簡易（`--label-only`）にはしない
 - 報告と、直すかの判断は 3-5 でまとめて行う（codex-review の手順 3 の「修正するかをユーザーに確認する」は、ここではしない）

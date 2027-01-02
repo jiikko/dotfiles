@@ -8,6 +8,8 @@ skill [`codex-review`](../../_claude/skills/codex-review/SKILL.md) の本体で�
 
 ## 流れ
 
+見るのは、差分のうち製品コードだけ。製品コードかどうかは `review/target.go` の `isProduct` が決め、外したファイルは `Target.Skipped` に控えて報告に出す (判定を誤ると、そのファイルは誰も見ない)。
+
 対象は、いつも 2 つの commit の差に揃える。未コミットの変更も、どの branch からも参照されない commit に写す (元の checkout の index とファイルは変えない)。
 
 | 順 | 周 | 起こし方 |

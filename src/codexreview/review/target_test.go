@@ -101,7 +101,7 @@ func TestCommitIsComparedWithItsFirstParent(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	first := f.git("rev-parse", "HEAD")
-	wantPaths(t, f.target(Options{Target: first}), "a.go", "b.go", "a_test.go", "README.md", ".gitignore")
+	wantPaths(t, f.target(Options{Target: first}), "a.go", "b.go", ".gitignore")
 
 	second := f.commit("a.go", "package x // 2\n")
 	f.commit("b.go", "package x // 3\n")
@@ -192,7 +192,7 @@ func TestSecondRoundAfterTheFirstCommit(t *testing.T) {
 	prev := first.Base + ".." + first.To
 	wantPaths(t, f.target(Options{Round: 2, Prev: prev, OnlyFixes: true}), "b.go")
 	whole := f.target(Options{Round: 2, Prev: prev})
-	wantPaths(t, whole, "a.go", "b.go", "a_test.go", "README.md", ".gitignore")
+	wantPaths(t, whole, "a.go", "b.go", ".gitignore")
 	if want := "git log --reverse " + whole.To; whole.Commits != want {
 		t.Errorf("commit message の読み方 = %q、期待 = %q", whole.Commits, want)
 	}
@@ -263,9 +263,8 @@ func TestChangedFilesAreClassified(t *testing.T) {
 	f.write("a.go", "package x\n")
 	got := f.target(Options{})
 	want := map[string]File{
-		"renamed.go": {Path: "renamed.go", Live: true},
-		"bin.dat":    {Path: "bin.dat"},
-		"a.go":       {Path: "a.go", Lines: 2, Live: true},
+		"renamed.go": {Path: "renamed.go"},
+		"a.go":       {Path: "a.go", Lines: 2},
 	}
 	if len(got.Files) != len(want) {
 		t.Errorf("変更したファイル = %+v", got.Files)
@@ -275,19 +274,61 @@ func TestChangedFilesAreClassified(t *testing.T) {
 			t.Errorf("%+v、期待 = %+v", g, want[g.Path])
 		}
 	}
+	if !slices.Equal(got.Skipped, []string{"bin.dat"}) {
+		t.Errorf("対象外 = %v", got.Skipped)
+	}
 }
 
-func TestIsLive(t *testing.T) {
+func TestOnlyProductCodeIsReviewed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	first := f.git("rev-parse", "HEAD")
+	f.write("a_test.go", "package x // 境界の assert\n")
+	f.write("README.md", "y\n")
+	f.refuses(Options{}, "製品コードの変更が無い (未コミットの変更)。対象外 (テスト・文書・バイナリ) 2 ファイル: README.md・a_test.go")
+
+	seen := f.commit("a.go", "package x // 見た\n")
+	got := f.target(Options{Target: "HEAD"})
+	wantPaths(t, got, "a.go")
+	if !slices.Equal(got.Skipped, []string{"README.md", "a_test.go"}) {
+		t.Errorf("対象外 = %v", got.Skipped)
+	}
+
+	// 前の回のテストの不足を直しただけの回
+	f.write("a_test.go", "package x // 落ちるようにした\n")
+	prev := first + ".." + seen
+	f.refuses(Options{Round: 2, Prev: prev, OnlyFixes: true}, "--only-fixes を外すか")
+	f.refuses(Options{Round: 2, Notes: "x"}, "前の回に見た製品コードから始まる範囲")
+	whole := f.target(Options{Round: 2, Prev: prev})
+	wantPaths(t, whole, "a.go")
+	if strings.Contains(whole.Label, "入っていない") {
+		t.Errorf("テストだけを直した回の対象の名前 = %q", whole.Label)
+	}
+}
+
+func TestProductCodeRenamedToATestIsReviewed(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.commit("limiter.go", strings.Repeat("package x // 同じ中身\n", 20))
+	f.git("mv", "limiter.go", "limiter_test.go")
+	wantPaths(t, f.target(Options{}), "limiter_test.go")
+}
+
+func TestIsProduct(t *testing.T) {
 	t.Parallel()
 	for p, want := range map[string]bool{
 		"src/a.go": true, "bin/tool": true, "Makefile": true, "latest.go": true, "contest.py": true, "attestation/x.rb": true,
+		"readme_parser.go": true, "src/license.ts": true, "changelog.py": true,
+		"CMakeLists.txt": true, "requirements.txt": true, "requirements-dev.txt": true, "requirements/base.txt": true,
 		"_claude/skills/x/SKILL.md": true, "_claude/rules/x.md": true, "CLAUDE.md": true,
 		"src/a_test.go": false, "tests/x.sh": false, "spec/models/user_spec.rb": false, "app/x.test.ts": false, "app/x.spec.ts": false,
 		"App/FooTests.swift": false, "AppTests/Helper.swift": false, "test_x.py": false, "x/testdata/skills/a.md": false, "x.snap": false,
-		"README.md": false, "docs/x.md": false, "LICENSE": false, "notes.txt": false,
+		"README.md": false, "README": false, "LICENSE-MIT": false, "docs/x.md": false, "LICENSE": false, "LICENSE.txt": false, "docs/notes.txt": false, "scripts/foo_test.go": false,
+		"data/words.txt": true, "robots.txt": true, "scripts/test_scope.py": true, "scripts/lib/test_result_line.py": true, "tests/scripts/test_x.sh": false,
+		"_claude/issue-rules.md": true, "_claude/issue-rules.d/x.md": true, "_claude/rules-checklists/x.md": true, "_codex/AGENT.md": true, "_claude/rules-rationale/x.md": false,
 	} {
-		if got := isLive(p); got != want {
-			t.Errorf("isLive(%q) = %v、期待 = %v", p, got, want)
+		if got := isProduct(p); got != want {
+			t.Errorf("isProduct(%q) = %v、期待 = %v", p, got, want)
 		}
 	}
 }
@@ -297,9 +338,8 @@ func TestDetectCount(t *testing.T) {
 	files := func(n, lines int) Target {
 		var tg Target
 		for range n {
-			tg.Files = append(tg.Files, File{Path: "a.go", Lines: lines / n, Live: true})
+			tg.Files = append(tg.Files, File{Path: "a.go", Lines: lines / n})
 		}
-		tg.Files = append(tg.Files, File{Path: "docs/x.md", Lines: 9000}, File{Path: "a_test.go", Lines: 9000})
 		return tg
 	}
 	for name, tt := range map[string]struct {

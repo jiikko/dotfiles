@@ -56,7 +56,7 @@ func Run(ctx context.Context, e Env, args []string) int {
 
 // refused は、対象か置き場を決められずに終わるときの終了コード。
 func (e Env) refused(err error) int {
-	if errors.Is(err, ErrNoChange) {
+	if errors.Is(err, ErrNoChange) || errors.Is(err, ErrNoProduct) {
 		fmt.Fprintf(e.Stderr, "codex-review run: 周を起こさずに止めた。%v\n", err)
 		return RCNotStarted
 	}
@@ -78,8 +78,12 @@ func (e Env) dryRun(ctx context.Context, o Options) int {
 	if o.LabelOnly {
 		rounds = "簡易・1 本"
 	}
+	size := t.size()
+	if line := t.skippedLine(); line != "" {
+		size += "\n" + line
+	}
 	fmt.Fprintf(e.Stdout, "対象: %s (%s・%s)\n%s\n差分: git -C %s diff %s %s\n変更の全体に入る commit:\n%s\n",
-		t.Label, o.Mode, rounds, t.size(), t.Tree, t.From, t.To, commits)
+		t.Label, o.Mode, rounds, size, t.Tree, t.From, t.To, commits)
 	return RCOK
 }
 

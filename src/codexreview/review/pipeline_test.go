@@ -107,11 +107,14 @@ func TestNoExperimentWithoutFindings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.standard()
-	f.write("README.md", "y\n") // 読まれていない文書のために、もう 1 本は起こさない
+	f.write("README.md", "y\n")
 	f.says("s1", body(nil, nil, seenAll))
 	f.says("s2", body(nil, nil, seenAll))
-	f.review(RCOK, nil, "検出の項目が 0 件")
+	f.review(RCOK, nil, "検出の項目が 0 件", "対象外 (テスト・文書・バイナリ) 1 ファイル: README.md")
 	f.ran("s1", "s2", "m1")
+	for _, name := range []string{"s1", "m1"} {
+		f.lacks(name+" のプロンプト", f.called(name, "prompt"), "  - README.md")
+	}
 }
 
 func TestOneFileIsVerifiedByOneRound(t *testing.T) {
@@ -458,6 +461,11 @@ func TestNoChange(t *testing.T) {
 	f.review(RCNotStarted, nil)
 	f.ran()
 	f.contains("標準エラー", f.err.String(), "対象の差分が空")
+
+	f.write("README.md", "y\n")
+	f.review(RCNotStarted, nil)
+	f.ran()
+	f.contains("標準エラー", f.err.String(), "製品コードの変更が無い")
 }
 
 func TestDryRunShowsTheDiffWithoutCodex(t *testing.T) {
@@ -465,7 +473,7 @@ func TestDryRunShowsTheDiffWithoutCodex(t *testing.T) {
 	f := newFixture(t)
 	f.change()
 	f.tool(f.env.tool("ratelimit"), "exit 1") // 枠を使わないので、枠を超えていても出せる
-	f.review(RCOK, []string{"--dry-run"}, "対象: 未コミットの変更 (通常・検出 2 本)\n変更 2 ファイル (動くコード 2 ファイル 4 行)\n", "codex-review: 未コミットの変更の写し\n")
+	f.review(RCOK, []string{"--dry-run"}, "対象: 未コミットの変更 (通常・検出 2 本)\n製品コード 2 ファイル 4 行\n差分: ", "codex-review: 未コミットの変更の写し\n")
 	f.ran()
 	if dirs, _ := filepath.Glob(filepath.Join(filepath.Dir(f.repo), "out")); len(dirs) > 0 {
 		t.Errorf("run の置き場を作った: %v", dirs)
@@ -483,18 +491,6 @@ func TestDryRunShowsTheDiffWithoutCodex(t *testing.T) {
 
 func TestMutationIsSkippedOnlyForAReason(t *testing.T) {
 	t.Parallel()
-	docs := func(f *fixture) {
-		f.write("README.md", "y\n")
-		f.says("s1", body(nil, nil, []string{"- README.md: 候補なし"}))
-		f.says("s2", body(nil, nil, []string{"- README.md: 候補なし"}))
-	}
-	t.Run("文書だけ", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		docs(f)
-		f.review(RCOK, nil, "変異の検査は回していない: 動くコードの変更が無い")
-		f.ran("s1", "s2")
-	})
 	t.Run("呼び出し側が理由を渡した", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -502,16 +498,18 @@ func TestMutationIsSkippedOnlyForAReason(t *testing.T) {
 		f.review(RCOK, []string{"--no-mutate", "実機が無いと走らない"}, "変異の検査は回していない: 実機が無いと走らない")
 		f.ran("s1", "s2", "e1a", "e1b")
 	})
-	t.Run("前の回のテストの不足を直した回はテストだけでも回す", func(t *testing.T) {
+	t.Run("前の回のテストの不足を直した回も、製品コードに変異を当て直す", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
-		docs(f)
-		f.says("k2s1", body(nil, nil, []string{"- README.md: 候補なし"}))
-		f.says("k2s2", body(nil, nil, []string{"- README.md: 候補なし"}))
+		first := f.git("rev-parse", "HEAD")
+		prev := first + ".." + f.commit("a.go", "package x // 見た\n")
+		f.write("a_test.go", "package x // 境界の assert\n")
+		f.says("k2s1", body(nil, nil, []string{"- a.go: 候補なし"}))
+		f.says("k2s2", body(nil, nil, []string{"- a.go: 候補なし"}))
 		f.says("k2m1", quietMutation())
 		notes := filepath.Join(filepath.Dir(f.repo), "notes")
 		must(t, os.WriteFile(notes, []byte("- [m1-1] 直した: a_test.go に境界の assert を足した"), 0o600))
-		f.review(RCOK, []string{"--round", "2", "--notes", notes})
+		f.review(RCOK, []string{"--round", "2", "--prev", prev, "--notes", notes})
 		f.ran("k2s1", "k2s2", "k2m1")
 		f.contains("k2m1 のプロンプト", f.called("k2m1", "prompt"), "a_test.go に境界の assert を足した")
 	})
