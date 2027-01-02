@@ -43,6 +43,8 @@ esac
 # ~/dotfiles の lock の依存が無いままでも促さなくなる
 dotfiles="$HOME/dotfiles"
 lock="$dotfiles/_claude/skills/ja-writing/textlint/package-lock.json"
+# 記録の置き場と sha256 の取り方は setup.sh・bin/backup_karabiner_config.sh・bin/restore_karabiner_config.sh にも同じ形で在るが、関数に寄せない。
+# 重なるのは 1 行の式 2 つで、失敗の扱いが書き手ごとに違う。読み手の _zshrc も、起動のたびに通るので関数を読み込まない。ここと _zshrc のずれは tests/zshrc/test_dotfiles_check_result_ownership.sh が落とす
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 state="$state_dir/ja-textlint-lock.sha256"
 
