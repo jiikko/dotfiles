@@ -1,5 +1,7 @@
 # 1276 (feat): commit-followup-check が、統合で消えた worktree の commit も数える (「検出しないもの」の見直し)
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-02〜）
+
 起票日: 2027-01-02
 
 ## 概要

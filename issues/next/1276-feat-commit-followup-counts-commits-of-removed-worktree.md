@@ -1,0 +1,1 @@
+../1276-feat-commit-followup-counts-commits-of-removed-worktree.md
