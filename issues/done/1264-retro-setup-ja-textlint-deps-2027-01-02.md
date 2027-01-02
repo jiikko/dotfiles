@@ -4,7 +4,7 @@
 
 ## 概要
 
-textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human issue ([1261](done/1261-human-run-ja-textlint-once-on-other-machines.md)) にした。
+textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human issue ([1261](1261-human-run-ja-textlint-once-on-other-machines.md)) にした。
 ユーザーに「`setup.sh` でカバーできないのか」と聞かれ、手順を `setup.sh` の段とシェルの案内に置き換えた (script 1 本・テスト 3 本・skill の 1 項)。
 1261 は、統合の後の確認が済んだ 2027-01-02 に done へ移した。
 回りくどかった所と、ほかの作業でも使える形を書く。
@@ -25,6 +25,7 @@ textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human
 7. soft reset を止める hook は、行き先と repo の dir を、変数でなく字面 (ref の名前か hash・絶対パス) で求める。変数で渡して 2 回止められた。字面で打ち直した
 8. textlint を上げた後で、古い Node (16・18・19 系) では起動しなくなると分かった (textlint が宣言する下限は変わっていない。1259 の進捗)。
    上げる手順に、入っている Node ごとの起動の確認は無い。この作業では直していない
+   - → hook が、この形を記録なしで通すことは [1267](../1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md) に起こした (2027-01-02)
 
 ## 提案 (ほかの作業にも当てはまる形)
 
@@ -91,6 +92,19 @@ textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human
 
 ## 残課題
 
-- [ ] A: checklist の項を広げるか (ユーザーの判断待ち)
-- [ ] B: checklist の項へ追記するか (ユーザーの判断待ち)
-- [ ] C: `human-issue.md` に例外の 1 行を足すか (ユーザーの判断待ち)
+- [x] A: 反映した (2027-01-02。反映するとユーザーが決めた)。`_claude/rules-checklists/mutation-verify-new-tests.md` の「fixture と前提」で、「テストの helper が本番のモード…」の項を広げた
+- [x] B: 反映した (同じ日)。同じ checklist の「実装の二重化・配線」で、「計算ヘルパーの純関数テストだけで…」の項の下に足した
+- [x] C: 反映した (同じ日)。`_claude/issue-rules.d/human-issue.md` の「自分の変更が他の機械・アカウントでの操作…」の項に、例外の 1 行を足した
+
+3 件は、commit「docs(claude): retro 1264 の提案 A・B・C を、checklist と human issue の規約に反映する」に入れた。残課題が無くなったので done へ移す。
+
+## この作業の後に起こした issue (2027-01-02)
+
+1261 の「残る制約」と 1259 の進捗に残っていた 3 件を、issue にした。直すかは決めていない。
+
+- [1267](../1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md): Markdown の hook が、textlint を起動できないときも記録を残さずに知らせを出さない
+- [1268](../1268-test-unit-scope-misses-textlint-tests-for-lock-change.md): `make test-unit` に textlint の lock を渡しても、textlint を動かすテストが選ばれない
+- [1269](../1269-bug-ja-textlint-keeps-broken-deps-dir.md): `bin/ja-textlint` が、textlint を起動できない形で残った依存のフォルダを入れ直せない
+
+記録の置き場と sha256 の取り方は、4 つの書き手に同じ形で在る。関数には寄せず、理由を `scripts/ja_textlint_deps.sh` のコメントに書いた
+(commit「docs(scripts): ja_textlint_deps.sh に、記録の書き方を共通の関数に寄せない理由を残す」)。
