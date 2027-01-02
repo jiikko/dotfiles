@@ -173,6 +173,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
   - npm の `bin-links=false` (`~/.npmrc` か環境変数 `npm_config_bin_links`) で入れた: 本物の npm で確かめた。`npm ci` は rc 0 で `added 347 packages` と出るが、
     `node_modules/.bin/textlint` ができない。その dir が公開され、変数を外した 2 回目も入れ直さなかった (上げたマシンの設定は `bin-links=true`)
   - → [1269](../1269-bug-ja-textlint-keeps-broken-deps-dir.md) に起こした (2027-01-02。`bin/ja-textlint` の側を直す案)
+  - → 1269 で直した (2027-01-02)。依存のフォルダの中の textlint の実行ファイルを実行できないときは、入れ直さずに、消すフォルダのパスを出して rc 3 で終わる。`bin-links=false` で入れたものは公開しない (入れかけを消して rc 3 で終わる。設定を外して打ち直すと入る)
 - 見逃す: script が lock の sha256 を 2 回目に取った後から、記録を書き終えるまでの間に、pull が lock を変えたとき。
   古い sha256 が新しい時刻で残り、時刻の比較で止まる。
   1 回目から起動の間に変わった分は、2 回目と比べて検出する。
@@ -186,6 +187,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
   そこで選ばれる Node が新しければ、script は成功して記録し、案内も出ない。
   [1259](../1259-human-dismiss-glob-dependabot-alerts.md) の進捗に同じ事実がある。この変更では扱っていない
   - → [1267](../1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md) に起こした (2027-01-02。マシンに入っていない Node を指す `.node-version` でも同じ出方になる)
+  - → 1267 で直した (2027-01-02)。hook の記録に 1 行残る (rc・cwd・理由)。知らせは今も出ない (1267 の案 2・3 は採っていない)
 
 ### 敵対的レビュー (2027-01-01、opus の読み取りだけのサブエージェント 1 体を 2 周)
 
