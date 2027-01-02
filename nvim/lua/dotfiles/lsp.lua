@@ -80,29 +80,67 @@ function M.ruby_env(path, mason_bin)
   return { RBENV_VERSION = "", PATH = table.concat(kept, ":") }
 end
 
--- その project の ruby で ruby-lsp が起動できるか (実測 0.13s/root)。
--- 🚨 rc / stdout の参照まで pcall の中に入れる。vim.system は spawn 失敗 (PATH に無い) で error を
---    投げ、SystemObj:wait は timeout と割り込みで **nil を返す** (runtime の _system.lua)。外で
---    res.code に触ると nil デリファレンスになり、それは root_dir の呼び出し元まで抜ける。
---    nvim の lsp_enable_callback は root_dir を pcall せずサーバ名順に回すので、ここで投げると
---    後ろに並ぶサーバ (solargraph 以下) がまとめて起動しなくなる。
--- 🚨 wait の上限は指定値そのものではない。timeout すると SIGKILL を送って**同じ上限でもう一度**
---    待つので最悪は 2 倍 (2s 指定 → 4s)。しかも fast_only なので待機中は再描画もメッセージも
---    出ず、ハングと区別がつかない。実測 0.13s に対して 2s は十分な余裕がある。
-function M.ruby_lsp_runnable(dir)
-  local ok, runnable = pcall(function()
-    local res = vim.system(
-      { "ruby-lsp", "--version" },
-      { cwd = dir, text = true, env = M.ruby_env() }
-    ):wait(2000)
-    -- rc だけでは足りない: rbenv shim は未導入だと rc=127 + stderr "command not found" を返すが、
-    -- バージョン文字列は stdout にしか出ない。逆に出力だけでも足りない (異常終了しても途中まで
-    -- 出ることがある)。両方を見る (実測 2026-09-08)。
-    -- res ~= nil は pcall と冗長 (nil を触っても外の pcall が拾って false になる。変異で確認済み)。
-    -- 明示しているのは、nil が wait の**正常な戻り値**であって例外ではないため。
-    return res ~= nil and res.code == 0 and (res.stdout or ""):match("%d") ~= nil
+-- まだ走っているプローブを打ち切るまでの時間。rbenv の shim と ruby の起動で 0.13〜0.2 秒かかる
+-- (実測 2026-09-08 / 2027-01-01)
+local RUBY_PROBE_TIMEOUT_MS = 2000
+-- 打ち切りの時点でプロセスが終わっていたときに、結果が届くのを待ち足す時間 (M.ruby_lsp_probe の最後の 🚨)
+local RUBY_PROBE_GRACE_MS = 500
+
+-- その project の ruby で ruby-lsp が起動できるかを確かめ、結果を cb(boolean) へ 1 回だけ渡す。
+-- 🚨 終わるのを待たない (SystemObj:wait にしない)。root_dir はファイルを開く流れの中で呼ばれるので、
+--    待つと nvim はその間なにも描かず、キーも受け付けない (実測 2027-01-02: Gemfile と .git のある
+--    project のファイルを開く起動が、交互に 10 回ずつ測った中央値で、待つ形 302ms・待たない形 131ms。
+--    その project の ruby に ruby-lsp が無く、プローブが失敗で終わる場合の値。成功で終わる project では
+--    265ms・125ms)。
+-- 🚨 spawn の失敗 (PATH に無い・cwd が無い) で vim.system は error を投げる。pcall で受けて
+--    「起動できない」と渡す。外へ抜けると root_dir の呼び出し元まで届き、nvim の lsp_enable_callback は
+--    root_dir を pcall せずサーバ名順に回すので、後ろに並ぶサーバ (solargraph 以下) がまとめて
+--    起動しなくなる。
+-- 🚨 打ち切りを vim.system の timeout と on_exit に任せない。on_exit は出力の pipe が閉じるまで
+--    来ないので、子が先に終わっても、出力を握った孫が残っている間は呼ばれない (実測 2027-01-01:
+--    `sh -c 'sleep 3 & exit 0'` で 3 秒後)。cb を呼ばないままだと、その root ではどちらのサーバも
+--    attach せず、何も表示されない。
+-- 🚨 打ち切りの時点で終わっているプロセスを、その場で「起動できない」と決めない。nvim が打ち切りの
+--    時間より長く固まっていると (セッションの復元・大きなファイルの読み込み)、プロセスはとうに
+--    終わっているのに、打ち切りが on_exit より先に回ってくる (実測 2027-01-01: 2.3 秒固めると、
+--    打ち切り → 次のイベントループで on_exit の順になり、バージョンを名乗って rc=0 で終わったプローブが
+--    「起動できない」になった。その root は選び直すまで solargraph に決まる)。終わっていたら、
+--    結果が届くのを待ち足してから決める。vim.schedule では足りない (同じ実測で on_exit より先に回った)。
+--: (string, fun(runnable: boolean))
+function M.ruby_lsp_probe(dir, cb)
+  local settled = false
+  local function settle(runnable)
+    if settled then return end
+    settled = true
+    cb(runnable)
+  end
+  local ok, proc = pcall(function()
+    return vim.system({ "ruby-lsp", "--version" }, { cwd = dir, text = true, env = M.ruby_env() }, function(res)
+      -- ここは fast event context。cb の先は nvim の API を呼ぶので、予約してから渡す
+      vim.schedule(function()
+        -- rc だけでは足りない: rbenv shim は未導入だと rc=127 + stderr "command not found" を返すが、
+        -- バージョン文字列は stdout にしか出ない。逆に出力だけでも足りない (異常終了しても途中まで
+        -- 出ることがある)。両方を見る (実測 2026-09-08)。
+        settle(res.code == 0 and (res.stdout or ""):match("%d") ~= nil)
+      end)
+    end)
   end)
-  return (ok and runnable) and true or false
+  if not ok then return settle(false) end
+  -- 🚨 タイマーを張る前に、ループが控えている時刻を今に合わせる。libuv のタイマーは、ループが周回の頭で
+  --    控えた時刻から数える。ファイルの読み込みからここまでの間に nvim が固まっていると (先に走る
+  --    autocmd の重い処理)、その分だけ早く鳴り、起こしたばかりのプローブを止める (実測 2027-01-01:
+  --    手前で 1.9 秒固めると、0.3 秒で終わるプローブが 0.1 秒で止められ、「起動できない」になった)。
+  local function after(ms, fn)
+    vim.uv.update_time()
+    vim.defer_fn(fn, ms)
+  end
+  after(RUBY_PROBE_TIMEOUT_MS, function()
+    if not proc:is_closing() then
+      proc:kill(9)
+      return settle(false)
+    end
+    after(RUBY_PROBE_GRACE_MS, function() settle(false) end)
+  end)
 end
 
 -- 🚨 この判定が証明するのは「その cwd で rbenv が選ぶ ruby に ruby-lsp gem が load できる」まで。
@@ -112,10 +150,19 @@ end
 --    起動経路は同ファイル 55-85 行の `if ENV["BUNDLE_GEMFILE"].nil?` ブロック)。
 --    **起動経路まで通すプローブは作らない**: そこを通る唯一のフラグは --doctor で、これは
 --    SetupBundler → composed bundle の bundle install を実際に走らせる。初回は分単位かかり、
---    root へ .ruby-lsp/ を書く。BufReadPre から同期で呼ぶ判定には使えない。
+--    root へ .ruby-lsp/ を書く。ファイルを開いただけで走る判定には使えない。
 --    → 近似で選び、**外したら倒す** (下の M.ruby_lsp_failed)。
 
--- root ごとの判定結果。プローブは同期実行なので、同じ root の 2 つ目以降のバッファでは走らせない。
+-- root ごとの判定。値はサーバ名 ("ruby_lsp" / "solargraph") か、プローブが走っている間だけ
+-- 「結果を待っている呼び出しの配列」。プローブは root ごとに 1 回だけ走らせる (同じ root の 2 つ目
+-- 以降のバッファと、もう一方のサーバの root_dir は、判定を引くか、走っているプローブの結果を待つ)。
+-- 🚨 待っている呼び出しを別のテーブルに分けない。判定を書き換える経路 (M.ruby_lsp_failed /
+--    M.ruby_reset) はこのテーブルだけを書くので、分けると、書き換えの前に走り出したプローブの
+--    結果が後から届いて判定を上書きする。
+-- 🚨 判定を書き換える経路を足すなら、書き換えた後に、開いているバッファを repull_root_dirs で引き直す。
+--    結果を待っていた呼び出しは M.ruby_server_resolve が捨てるので、引き直さないと、開いているバッファに
+--    どちらのサーバも attach しない。書き換えと引き直しを 1 つの関数にまとめないのは、2 つの経路で
+--    引き直す条件が違うため (M.ruby_reset は、nvim が引き直したときは重ねない)。
 M.ruby_server_cache = {}
 
 -- ruby_lsp のプロセスが落ちたとき、solargraph へ倒すべきか。倒すなら人へ見せる理由を返す。
@@ -143,10 +190,21 @@ function M.ruby_lsp_fallback_reason(code, signal, stopping)
   return ("異常終了しました (exit=%d signal=%d)"):format(code, signal)
 end
 
+-- 開いているバッファの root_dir を全部引き直す。判定を書き換えた経路 (M.ruby_lsp_failed / M.ruby_reset) が呼ぶ。
+-- nvim 自身の経路を借りる: vim.lsp.enable が、既に開いているバッファへ設定を当てるのに使っている autocmd がこれで、
+-- 判定 (root_dir) を全バッファで引き直す。自前でバッファを走査して vim.lsp.start を呼ぶと、同じ判定の 2 実装目になる。
+-- 🚨 <nomodeline> を外さない。外すと doautoall は、開いている全部のバッファの modeline も処理し直す。壊れた modeline の
+--    バッファが 1 つ開いているだけで E518 が呼び出し元へ抜け、利用者が開いた後に変えた option も modeline の値へ戻る
+--    (実測 2027-01-02: VimEnter より前の選び直しが error で終わった。tabstop を 7 に変えたバッファが modeline の 3 へ戻った)。
+-- 'eventignore' が FileType を止めている間 (:noautocmd RubyLspReset など) は、この引き直しも空振りし、開いている
+-- バッファにどちらのサーバも attach しない (:e で attach する)。補わない: vim.lsp.enable 自身の引き直しも同じ autocmd で、
+-- 同じく止まる。補うには 'eventignore' を書き換えることになり、autocmd を止めた側の指定を上書きする。
+-- :noautocmd を付けない操作でこの並びになる実例が出たら見直す。
+local function repull_root_dirs()
+  vim.cmd.doautoall("<nomodeline> nvim.lsp.enable FileType")
+end
+
 -- 倒す本体。root ごとに 1 回だけ効く (2 回目以降はキャッシュが既に solargraph なので何もしない)。
--- 再 attach は nvim 自身の経路を借りる: vim.lsp.enable が「既存バッファへ効かせる」のに使っている
--- `doautoall nvim.lsp.enable FileType` がそれで、判定 (root_dir) を全バッファで引き直す。
--- 自前でバッファを走査して vim.lsp.start を呼ぶと、同じ判定の 2 実装目になる。
 --: (string?, integer, integer, table?) -> boolean
 function M.ruby_lsp_failed(root, code, signal, deps, stopping)
   local reason = M.ruby_lsp_fallback_reason(code, signal, stopping)
@@ -155,7 +213,7 @@ function M.ruby_lsp_failed(root, code, signal, deps, stopping)
   M.ruby_server_cache[root] = "solargraph"
   deps = deps or {}
   local notify = deps.notify or vim.notify
-  local reattach = deps.reattach or function() vim.cmd.doautoall("nvim.lsp.enable FileType") end
+  local reattach = deps.reattach or repull_root_dirs
   -- 🚨 「solargraph に切り替えます」と言う前に、solargraph が本当に起動しうるか見る。
   --    その窓で倒すと「切り替えます」と言いながら何も起動せず、**嘘の説明つきで
   --    Ruby の LSP が消える**。
@@ -176,16 +234,35 @@ function M.ruby_lsp_failed(root, code, signal, deps, stopping)
   return true
 end
 
--- project root を担当するサーバ名を返す。返り値が常に 1 つであることが ruby_lsp / solargraph の
--- 排他の担保で、判定点をここ 1 か所に閉じている (root_dir 側に条件を 2 本書くと、片方の更新漏れが
--- そのまま二重 attach = 診断の二重表示になる)。
-function M.ruby_server_for(dir)
-  local cached = M.ruby_server_cache[dir]
-  if cached then return cached end
-  local server = "solargraph"
-  if M.has_gemfile(dir) and M.ruby_lsp_runnable(dir) then server = "ruby_lsp" end
-  M.ruby_server_cache[dir] = server
-  return server
+-- project root を担当するサーバ名を cb へ渡す。待たずに決まるとき (判定済み・Gemfile が無い) は
+-- その場で呼び、プローブが要るときは結果が出てから呼ぶ。1 つの root に渡す名前が常に 1 つであることが
+-- ruby_lsp / solargraph の排他の担保で、判定点をここ 1 か所に閉じている (root_dir 側に条件を 2 本
+-- 書くと、片方の更新漏れがそのまま二重 attach = 診断の二重表示になる)。
+--: (string, fun(server: string))
+function M.ruby_server_resolve(dir, cb)
+  local known = M.ruby_server_cache[dir]
+  if type(known) == "string" then return cb(known) end
+  if known then
+    table.insert(known, cb)
+    return
+  end
+  if not M.has_gemfile(dir) then
+    M.ruby_server_cache[dir] = "solargraph"
+    return cb("solargraph")
+  end
+  local waiting = { cb }
+  M.ruby_server_cache[dir] = waiting
+  M.ruby_lsp_probe(dir, function(runnable)
+    -- 🚨 待っている間に判定が書き換わっていたら、この結果も、待っていた呼び出しも捨てる (結果を使わない理由は
+    --    M.ruby_server_cache の 🚨)。待っていた呼び出しを今の判定で呼び直さない。書き換えた経路が開いている
+    --    バッファを全部引き直しているので (repull_root_dirs)、二度目になる。しかも固まったプローブの結果は
+    --    打ち切りまで遅れて届くので、引き直しで attach したサーバを利用者がその間に止めていると、起こし直す
+    --    (実測 2027-01-01: 固まったプローブ → :RubyLspReset → ruby_lsp が attach → 手で停止 → 0.8 秒後に起き直した)。
+    if M.ruby_server_cache[dir] ~= waiting then return end
+    local server = runnable and "ruby_lsp" or "solargraph"
+    M.ruby_server_cache[dir] = server
+    for _, waiter in ipairs(waiting) do waiter(server) end
+  end)
 end
 
 -- want が担当サーバのときだけ on_dir を呼ぶ (呼ばなければ attach しない)。root は lspconfig
@@ -225,12 +302,13 @@ function M.is_gem_checkout(dir)
   return false
 end
 
--- 判定の本体はここ 1 か所 (M.ruby_root_decision)。:RubyLspInfo も同じ関数を呼んで内訳を出す。
--- 表示側が式を写すと、片方だけ変えたときに **「なぜそう選ばれたか」の説明だけが嘘になる** ため。
---   opts.cache_only : キャッシュに無ければプローブせず「未判定」を返す (:RubyLspInfo が状態を
---                     書き換えないため。報告が観測対象を変えるのを避ける)
---   opts.explain    : 表示用の内訳 (gemfile / reason) も詰める。BufReadPre から呼ぶ経路では
---                     渡さない (fs_stat が 1 回増えるだけの用途なので hot path に足さない)
+-- root と、root の場所だけで決まる分の判定 (gem のチェックアウト・git root の外は solargraph)。
+-- server を入れずに返したら、担当は root ごとの判定 (M.ruby_server_resolve) が決める。
+-- :RubyLspInfo も同じ関数を呼んで内訳を出す。表示側が式を写すと、片方だけ変えたときに
+-- **「なぜそう選ばれたか」の説明だけが嘘になる** ため。
+-- ここではプローブを起こさず、判定も書かない (報告が観測対象を変えるのを避ける)。
+--   opts.explain : 表示用の内訳 (root ごとの判定の今の値 / gemfile / reason) も詰める。
+--                  ファイルを開く経路では渡さない (その経路は M.ruby_server_resolve で判定を引く)
 --: (string|integer, table?) -> table
 function M.ruby_root_decision(target, opts)
   opts = opts or {}
@@ -250,33 +328,53 @@ function M.ruby_root_decision(target, opts)
     d.reason = "root が git repo の root ではない (Gemfile 同梱の gem など)"
     return d
   end
-  d.cached = M.ruby_server_cache[dir] ~= nil
-  if not d.cached and opts.cache_only then
-    d.reason = "未判定 (この root のバッファをまだ開いていない)"
+  if not opts.explain then return d end
+  local known = M.ruby_server_cache[dir]
+  d.cached = type(known) == "string"
+  if not d.cached then
+    d.reason = known and "判定中 (ruby-lsp が起動できるかを確かめている)"
+      or "未判定 (この root のバッファをまだ開いていない)"
     return d
   end
-  d.server = M.ruby_server_for(dir)
-  if opts.explain then
-    d.gemfile = M.has_gemfile(dir)
-    if d.server == "ruby_lsp" then
-      d.reason = "Gemfile があり、この project の ruby で ruby-lsp が起動できた"
-    elseif d.gemfile then
-      d.reason = "Gemfile はあるが、この project の ruby で ruby-lsp を起動できなかった"
-    else
-      d.reason = "root に Gemfile が無い"
-    end
+  d.server = known
+  d.gemfile = M.has_gemfile(dir)
+  if d.server == "ruby_lsp" then
+    d.reason = "Gemfile があり、この project の ruby で ruby-lsp が起動できた"
+  elseif d.gemfile then
+    d.reason = "Gemfile はあるが、この project の ruby で ruby-lsp を起動できなかった"
+  else
+    d.reason = "root に Gemfile が無い"
   end
   return d
 end
 
+-- Ruby の 2 サーバの root_dir が呼ばれた回数。M.ruby_reset が、nvim が開いているバッファを引き直したかを見る
+local ruby_root_dir_calls = 0
+
 local function ruby_root_dir(want)
   return function(bufnr, on_dir)
+    ruby_root_dir_calls = ruby_root_dir_calls + 1
     local name = vim.api.nvim_buf_get_name(bufnr)
     local target = name ~= "" and name or bufnr
     local ok, d = pcall(M.ruby_root_decision, target)
-    -- 判定が落ちたら従来の挙動 (solargraph) へ倒す。error を上へ抜かさないのは上記の理由。
-    if not ok then return end
-    if d.root and d.server == want then on_dir(d.root) end
+    if not ok then
+      -- error を上へ抜かさない (理由は M.ruby_lsp_probe の 🚨)。どちらのサーバも attach しなくなるので知らせる
+      local where = name ~= "" and name or ("名前の無いバッファ %d"):format(bufnr)
+      vim.notify_once(("Ruby の LSP サーバを選べませんでした。%s の root を決める処理が失敗しました: %s"):format(where, d),
+        vim.log.levels.WARN)
+      return
+    end
+    if not d.root then return end
+    local function attach(server)
+      if server ~= want then return end
+      -- プローブの結果を待ってから呼ばれることがある。その間にバッファが閉じられた・このサーバが
+      -- 止められた (vim.lsp.enable(name, false)) なら起こさない。nvim は on_dir を受けた時点の
+      -- 状態を見ずにサーバを起こす (runtime lsp.lua の lsp_enable_callback)。
+      if not vim.api.nvim_buf_is_loaded(bufnr) or not vim.lsp.is_enabled(want) then return end
+      on_dir(d.root)
+    end
+    if d.server then return attach(d.server) end
+    M.ruby_server_resolve(d.root, attach)
   end
 end
 
@@ -285,7 +383,7 @@ end
 --: (integer) -> string[]
 function M.ruby_info_lines(bufnr)
   local name = vim.api.nvim_buf_get_name(bufnr)
-  local d = M.ruby_root_decision(name ~= "" and name or bufnr, { explain = true, cache_only = true })
+  local d = M.ruby_root_decision(name ~= "" and name or bufnr, { explain = true })
   local attached = {}
   for _, n in ipairs({ "ruby_lsp", "solargraph" }) do
     for _, c in ipairs(vim.lsp.get_clients({ bufnr = bufnr, name = n })) do
@@ -322,6 +420,7 @@ function M.ruby_reset(deps)
   local running = deps.running or function()
     return #vim.lsp.get_clients({ name = "ruby_lsp" }) + #vim.lsp.get_clients({ name = "solargraph" })
   end
+  local reattach = deps.reattach or repull_root_dirs
   local names = { "ruby_lsp", "solargraph" }
   enable(names, false)
   local gone = wait(2000, function() return running() == 0 end, 50) and true or false
@@ -330,7 +429,18 @@ function M.ruby_reset(deps)
   --    固定してしまう。stopping の判定 (M.ruby_lsp_fallback_reason) と二重の守りにする
   --    — あちらが nvim の private フィールドに依存しているため、順序でも塞いでおく。
   M.ruby_server_cache = {}
+  local pulled = ruby_root_dir_calls
   enable(names, true)
+  -- 🚨 開いているバッファの root_dir を、ここで必ず引き直す。vim.lsp.enable(names, true) が既存のバッファを
+  --    引き直すのは、VimEnter の後か、FileType の autocmd の中から呼ばれたときだけ (runtime lsp.lua の
+  --    lsp.enable)。起動の途中 (`-c`・起動時に回る予約) の :RubyLspReset では引き直されず、開いている Ruby の
+  --    バッファにどちらのサーバも attach しない (実測 2027-01-01)。reset の前から結果を待っていた呼び出しにも
+  --    頼れない (M.ruby_server_resolve が捨てる)。
+  -- 🚨 nvim が引き直したかは、上の条件を写さず、root_dir が呼ばれたかで見る。条件は nvim の内部のもので、
+  --    写すと、変わったときに引き直しが無くなるか二重になる。Ruby のバッファが 1 つも無いと root_dir は
+  --    呼ばれないので、VimEnter の後でももう 1 回引き直す。ほかの filetype のバッファが判定を引き直すだけで、
+  --    起きているクライアントはそのまま使われる。
+  if ruby_root_dir_calls == pulled then reattach() end
   return gone
 end
 
@@ -806,7 +916,10 @@ function M.server_binary_available(name, deps)
   deps = deps or {}
   local configs = deps.lsp_config or vim.lsp.config
   local executable = deps.executable or vim.fn.executable
-  local cmd = configs and configs[name] and configs[name].cmd
+  -- configs[name] は 1 回だけ引く。enable する前の vim.lsp.config は引くたびに設定を解決し直す
+  -- (rtp の lsp/<name>.lua を探して読み込み、上書きと合成する。結果を持つのは enable した後だけ)
+  local config = configs and configs[name]
+  local cmd = config and config.cmd
   if type(cmd) ~= "table" then return true end
   -- gopls の config.cmd[1] は M.mason_bin() .. "/gopls"。PATH 上の Claude shim だけでは
   -- Mason の gopls が未導入という判定を通さない。
@@ -1168,7 +1281,7 @@ function M.setup(capabilities)
   vim.api.nvim_create_user_command("RubyLspReset", function()
     local gone = M.ruby_reset()
     vim.notify(gone
-      and "Ruby の LSP 選択キャッシュを破棄し、開いているバッファを判定し直しました"
+      and "Ruby の LSP 選択キャッシュを破棄しました。開いているバッファを判定し直します (結果は :RubyLspInfo)"
       or "既存の Ruby クライアントが 2 秒で止まりませんでした。二重 attach していたら :e で開き直してください",
       gone and vim.log.levels.INFO or vim.log.levels.WARN)
   end, { desc = "Ruby の LSP サーバ選択を捨てて選び直す (gem 導入後 / bundle 修復後)" })

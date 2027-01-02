@@ -111,7 +111,7 @@ Prism パースは全体 7.04 秒 / vendor を除くと 0.81 秒。
 **① サーバ選択を実測プローブへ** — `gd` / `<C-j>` が直った本体。
 allowlist を廃止し、「root に Gemfile があり、かつ**その project の ruby**で `ruby-lsp --version`
 が rc=0 かつ stdout にバージョンを返すなら ruby_lsp、それ以外は solargraph」。root ごとに 1 回
-(実測 0.13 秒) 測ってキャッシュする。
+(実測 0.13〜0.2 秒) 測ってキャッシュする。nvim はプローブの終了を待たない (下の「プローブの終了を待たない」)。
 
 - 🚨 `vim.fn.executable("ruby-lsp")` は使えない。rbenv の shim は**どれか 1 つの ruby に
   入っていれば存在する**ので、未導入の project でも常に 1 を返す
@@ -154,13 +154,35 @@ allowlist を廃止し、「root に Gemfile があり、かつ**その project 
 **table 形式にはしない**: `_nviminit.lua` の `enable_available` が `executable(cmd[1])` の枝へ移り、
 Ruby では意味を持たない判定 (shim はどれか 1 つの ruby にあれば存在する) が挟まる。
 
+#### プローブの終了を待たない (`M.ruby_lsp_probe` / `M.ruby_server_resolve`)
+
+`root_dir` はファイルを開く流れの中で呼ばれるので、プローブの終了を待つと、その間は画面の描画とキーの処理が止まる。
+待たずに返り、結果が出てから `on_dir` を呼ぶ (nvim はそこでサーバを起こす)。
+実測 2027-01-02: Gemfile と `.git` のある project のファイルを開く起動 (`--startuptime` の `NVIM STARTED`) が、
+交互に 10 回ずつ測った中央値で 302ms → 131ms。サーバを起こす呼び出しまでは 337ms → 302ms
+(プローブそのものは今も走り、その結果の後にサーバを起こす。縮んだのは、画面とキーが止まる時間)。
+これは、その project の ruby に ruby-lsp が無く、プローブが失敗で終わる project での値 (プローブは約 0.16 秒)。
+プローブが成功で終わる project (約 0.14 秒) では 265ms → 125ms、サーバを起こす呼び出しまでは 300ms → 259ms。
+
+| 結果を待つ間に起きること | どう扱うか |
+|---|---|
+| もう一方のサーバの `root_dir`・同じ root の別のバッファが来る | プローブを増やさず、走っている 1 本の結果を渡す |
+| バッファが閉じられる・そのサーバが止められる (`vim.lsp.enable(name, false)`) | 結果が届いても attach しない。nvim は `on_dir` を受けた時点の状態を見ずにサーバを起こす |
+| 名前を省いた `:lsp stop`・`:lsp disable` が打たれる | どちらも error になり (止める相手のクライアントがまだ居ない)、結果が届いた後に attach する。待つ間に止めるなら、名前を付けて打つ (`:lsp disable ruby_lsp solargraph`。上の行の扱いになる) |
+| 判定が書き換わる (異常終了で solargraph へ倒した・`:RubyLspReset`) | 後から届いた結果を使わず、その結果を待っていた呼び出しも呼ばない。結果を使うと、倒した root が ruby_lsp に戻る。待っていた呼び出しを呼ぶと、遅れて届いた古い結果が、利用者がその間に止めたサーバを起こし直す (実測 2027-01-01: 固まったプローブ → `:RubyLspReset` → attach → 手で停止 → 0.8 秒後に起き直した)。開いているバッファは、書き換えた側が `root_dir` を引き直す (下の「選択を見る / 選び直す」) |
+| プローブが 2 秒たっても走っている | 止めて「起動できない」として扱う。決めないと、その root ではどちらのサーバも attach しない。2 秒は、プロセスを起こした時点から数える (タイマーを張る前に `vim.uv.update_time()`。libuv のタイマーはループが控えた時刻から数えるので、手前で nvim が固まっていると、その分だけ早く鳴る。実測 2027-01-01: 手前で 1.9 秒固めると、0.3 秒で終わるプローブが 0.1 秒で止められた) |
+| 2 秒の時点でプロセスは終わっているが、結果が届いていない | その場で決めず、0.5 秒待ち足す。nvim が 2 秒以上固まっている間 (セッションの復元など) に終わったプローブは、打ち切りより後に結果が届く (実測 2027-01-01: 2.3 秒固めると、バージョンを名乗って rc=0 で終わったプローブが「起動できない」になった) |
+
+🚨 打ち切りを `vim.system` の `timeout` に任せない。終了の callback は出力の pipe が閉じるまで来ないので、
+出力を握った孫プロセスが残ると、子が終わっても呼ばれない。
+
 #### プローブは起動の証明ではないので、落ちたら倒す
 
 `--version` は `exe/ruby-lsp:13` の OptionParser ブロックで即 `exit(0)` するため、実際の起動経路
 (`BUNDLE_GEMFILE` 未設定 → `SetupBundler` → composed bundle → `bundle exec ruby-lsp`。同ファイル
 55-85 行) を通らない。**起動経路まで通すプローブは作れない**: そこを通る唯一のフラグ `--doctor` は
 composed bundle の `bundle install` を実際に走らせるので初回は分単位かかり、root へ `.ruby-lsp/` を
-書く。`BufReadPre` から同期で呼ぶ判定には使えない。
+書く。ファイルを開いただけで走る判定には使えない。
 
 → 近似で選び、**外したら倒す**。`servers.ruby_lsp.on_exit` が異常終了 (正常終了と SIGTERM は除く)
 を見て、その root のキャッシュを `solargraph` へ書き換え、`doautoall nvim.lsp.enable FileType`
@@ -194,7 +216,7 @@ tests/nvim/*                      674 行  ← 一番多い
 
 | 関数 | 責務 | 速度への影響 |
 |---|---|---|
-| `M.has_gemfile` / `M.ruby_lsp_runnable` / `M.ruby_server_for` / `ruby_root_dir` | サーバ選択 | ①の本体。速い探索を書いたのではなく「正しい ruby で動くサーバを選ぶ」だけ |
+| `M.has_gemfile` / `M.ruby_lsp_probe` / `M.ruby_server_resolve` / `ruby_root_dir` | サーバ選択 | ①の本体。速い探索を書いたのではなく「正しい ruby で動くサーバを選ぶ」だけ |
 | `M.use_ripgrep_references` + `<C-k>` | 参照の振り分け | ②の本体。検索は telescope + ripgrep がやる。行き先を決めているだけ |
 | `M.progress_status` + `LspProgress` / `LspRequest` の autocmd | 待ちの表示 | 体感のみ |
 | `nvim/ruby-refs-index/measure.rb` | 呼び出し側索引のプロトタイプ | **0**。計測専用で production には繋がっていない |
@@ -210,12 +232,21 @@ tests/nvim/*                      674 行  ← 一番多い
 
 | コマンド | 何をするか | いつ使うか |
 |---|---|---|
-| `:RubyLspInfo` | root / git root / Gemfile / 選ばれたサーバ / **理由** / attach 中の client / 渡している env を出す。**状態は書き換えない** (未判定ならプローブせず「未判定」と出す) | 「なぜ solargraph なのか」を知りたいとき |
+| `:RubyLspInfo` | root / git root / Gemfile / 選ばれたサーバ / **理由** / attach 中の client / 渡している env を出す。**状態は書き換えない** (未判定ならプローブせず「未判定」、プローブの結果を待っている間は「判定中」と出す) | 「なぜ solargraph なのか」を知りたいとき |
 | `:RubyLspReset` | 判定キャッシュを捨て、Ruby のクライアントを**止めてから**選び直す | `gem install ruby-lsp` した後 / `bundle install` で bundle を直した後 |
 
 🚨 `:RubyLspReset` が「止めてから」なのは、nvim の `can_start` が **`root_dir` を評価しない**ため。
 キャッシュを消して attach し直すだけだと、既に付いている solargraph は「もう選ばれない」ことを
 検出できずに残り、新しく起動する ruby_lsp と二重 attach = rubocop の診断が二重に出る。
+
+🚨 選び直した後、開いているバッファの `root_dir` は `M.ruby_reset` が必ず 1 回引き直す。
+`vim.lsp.enable(names, true)` が既存のバッファを引き直すのは、VimEnter の後か、FileType の autocmd の中から
+呼ばれたときだけ (runtime `lsp.lua` の `lsp.enable`)。起動の途中 (`-c`・起動時に回る予約) の `:RubyLspReset` では
+引き直されず、開いている Ruby のバッファにどちらのサーバも attach しなかった (実測 2027-01-01)。
+nvim が引き直したかは、その条件を写さず、Ruby の `root_dir` が呼ばれたかで見ている (条件は nvim の内部のもの)。
+この引き直しは、開いているバッファの modeline を処理し直さない (`:doautoall` に `<nomodeline>`)。
+`:noautocmd RubyLspReset` のように FileType が `'eventignore'` で止まっている間は引き直せず、どちらのサーバも attach しない (`:e` で attach する)。
+`vim.lsp.enable` 自身の引き直しも同じ autocmd なので、補っていない。
 
 - **`~/dotfiles` へ pull しても、開きっぱなしの nvim には反映されない**。`vim.lsp.enable` は起動時に
   走るので、終了して開き直すまで古い設定のまま動く (この件で 2 往復した)

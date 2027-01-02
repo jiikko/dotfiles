@@ -2,8 +2,9 @@
 # Ruby の LSP サーバ選択 (ruby_lsp / solargraph の排他) のテスト。
 # 検証内容と守っている不変条件は lsp_ruby_server_select_check.lua のヘッダ参照。
 #
-# LSP サーバのバイナリも fixture repo も要らない (vim.fs.root を差し替えて判定だけを見る)ので、
-# CI でも実機と同じ検査が走る。
+# LSP サーバのバイナリも fixture repo も要らないので、CI でも実機と同じ検査が走る (判定は vim.fs.root を
+# 差し替えて見る。ファイルを開いてからサーバが起きるまでの通しは、一時の dir に作った project と、
+# ruby-lsp の代わりの sh の script で見る)。
 
 set -euo pipefail
 unset CDPATH
