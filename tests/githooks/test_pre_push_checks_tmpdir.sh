@@ -2,9 +2,10 @@
 # githooks/pre-push が回す検査 (`--list-checks` の check と link の行) が、一時のものを TMPDIR の下の根 1 つにまとめ、その根を EXIT の trap で消すことを字面で固定する。
 # test-scope: reads githooks tests/issues
 #
-# 固定する形 (検査 1 本につき 1 組。一時のものを持たない検査は、どちらの行も持たない):
-#   <変数>=$(mktemp -d "${TMPDIR:-/tmp}/<名前>.XXXXXX")
-#   trap 'rm -rf "$<変数>"' EXIT
+# 固定する形 (検査 1 本につき 1 組。どちらの行も字下げしない。一時のものを持たない検査は、どちらの行も持たない):
+#   tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/<名前>.XXXXXX")
+#   trap 'rm -rf "$tmp_root"' EXIT
+# 組を持つ検査は、根の行より前に `set -e` の行 (`set -euo pipefail` など) を持ち、tmp_root をほかの行で書かない。
 #
 # TMPDIR の下に作る理由: hook を途中で止めると、検査の作った一時 dir が残ることがある (mktemp が dir を作ってから次の行の trap が張られるまでに止まる・
 # 親の検査が死んだ後に mktemp の子が dir を作る)。どちらも検査の中の行の順では塞げない。make の runner はテストごとに使い捨ての TMPDIR を配って
@@ -13,13 +14,20 @@
 # 根を 1 つにする理由: 根の外に作ったもの (2 つ目の mktemp) は、trap に入れ忘れると、途中で止められたときに必ず残る。mktemp の回数だけ、上の 2 つの残り方も増える。
 # trap をこの 1 行だけにする理由: exit しない handler を TERM などへ張ると、hook に止められた検査が死なずに続きを走る (EXIT の trap は、bash が
 # TERM・INT・HUP で死ぬ前にも走る)。EXIT の trap は 1 つしか持てないので、後ろに別の trap の行を書くと、根を消す行が置き換わる。
+# 字下げしない理由: 関数・loop・条件の中に置くと、通るたびに根ができ、trap は最後の 1 つしか消さない。`$( )` で受ける関数の中なら、置換の終わりで trap が走って
+# 根が消え、後ろの `mkdir -p` が trap の無い所に作り直す。
+# tmp_root をほかの行で書かない理由: trap は終了時の値を消す。`for tmp_root in …` や `read … tmp_root` で書き換えると、根が残り、書き換えた先の名前のものを消す。
+# `set -e` を求める理由: 無いと、mktemp が失敗しても空の根のまま進み、`/canary` のような TMPDIR の外へ作りにいく。
 # 在ない TMPDIR を /tmp へ読み替える形にしない: 検査は mktemp の失敗で落ち、hook がその文を出して push を止める。知らせずに別の場所へ作ると、
 # 壊れた TMPDIR に気づく機会が無くなる。
 #
-# 止めるのは、よくある書き方 (`$(mktemp -d)`・`/tmp/x.XXXXXX`・2 つ目の mktemp・合図への trap) をうっかり足す形。わざと抜ける書き方は相手にしない。
+# 止めるのは、よくある書き方 (`$(mktemp -d)`・`/tmp/x.XXXXXX`・2 つ目の mktemp・合図への trap・根を作る関数・`set -e` の無い頭の写し) をうっかり足す形。
+# わざと抜ける書き方は相手にしない。
 # 見ないもの: mktemp を通さずに根の外へ作るもの (mkdir・リダイレクト)・検査が起こす (読み込む) 別のスクリプトの中・検査が自分で TMPDIR を書き換える形・
-# コメントの行・行の途中から始まる trap。
+# コメントの行・行の途中から始まる trap・trap の後で `exec <コマンド>` に替わる形 (EXIT の trap が走らない)・字下げせずに書いた関数や loop の中の組・
+# `set +e` で後から外す形・eval や別名を通した tmp_root の書き換え。
 # 厳しく落とすもの: コードの行に `mktemp` の字があれば、呼び出しとして数える (メッセージや heredoc の中の字でも。字面では見分けられない)。
+# 組のほかの行の `tmp_root` の字は、`$tmp_root`・`${tmp_root` の形のほかは書き換えとして数える (同じ字を含む別の名前でも)。
 set -euo pipefail
 unset CDPATH
 
@@ -30,20 +38,19 @@ fails=0
 pass() { printf '✓ %s\n' "$1"; }
 fail() { printf '✗ %s\n' "$1" >&2; fails=$((fails + 1)); }
 
-ROOT_LINE='^([A-Za-z_][A-Za-z0-9_]*)=[$][(]mktemp -d "[$][{]TMPDIR:-/tmp[}]/[A-Za-z0-9_-]+[.]X{6,}"[)]$'
+ROOT_LINE='^tmp_root=[$][(]mktemp -d "[$][{]TMPDIR:-/tmp[}]/[A-Za-z0-9_-]+[.]X{6,}"[)]$'
+ERREXIT_LINE='^set -[A-Za-z]*e[A-Za-z]*( |$)'
+# shellcheck disable=SC2016 # 探す字そのもの。展開させない
+ROOT_USE='$tmp_root' ROOT_USE_BRACE='${tmp_root'
 
-# root_form <行>: 根を作る行なら 0 を返し、変数の名前を REPLY に入れる
-root_form() {
-  REPLY=""
-  [[ $1 =~ $ROOT_LINE ]] || return 1
-  REPLY=${BASH_REMATCH[1]}
-}
-# trap_form <変数> <行>: その変数の根を消す EXIT の trap の行なら 0
-trap_form() { [ "$2" = "trap 'rm -rf \"\$$1\"' EXIT" ] || [ "$2" = "trap 'rm -rf -- \"\$$1\"' EXIT" ]; }
+# root_form <行>: 根を作る行なら 0
+root_form() { [[ $1 =~ $ROOT_LINE ]]; }
+# trap_form <行>: 根を消す EXIT の trap の行なら 0
+trap_form() { [ "$1" = "trap 'rm -rf \"\$tmp_root\"' EXIT" ] || [ "$1" = "trap 'rm -rf -- \"\$tmp_root\"' EXIT" ]; }
 
-# scan_lines: 標準入力の検査の本文を読み、1 行に 1 件ずつ出す。合った組は `ok <trap の行番号> <変数>`、合わない行は `bad <行番号> <種類>`
+# scan_lines: 標準入力の検査の本文を読み、1 行に 1 件ずつ出す。合った組は `ok <trap の行番号>`、合わない行は `bad <行番号> <種類>`
 scan_lines() {
-  local line code n=0 root_var="" want_trap=0
+  local line code rest n=0 indented errexit=0 root_seen=0 want_trap=0
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     code="${line#"${line%%[![:space:]]*}"}"
@@ -51,35 +58,58 @@ scan_lines() {
     case "$code" in
       '' | '#'*) continue ;;
     esac
+    indented=0
+    [ -z "${line%%[![:space:]]*}" ] || indented=1
+    if [[ $line =~ $ERREXIT_LINE ]]; then errexit=1; fi
     if [ "$want_trap" -eq 1 ]; then
       want_trap=0
-      if trap_form "$root_var" "$code"; then printf 'ok %s %s\n' "$n" "$root_var"; else printf 'bad %s no-trap\n' "$n"; fi
+      if ! trap_form "$code"; then
+        printf 'bad %s no-trap\n' "$n"
+      elif [ "$indented" -eq 1 ]; then
+        printf 'bad %s indent\n' "$n"
+      else
+        printf 'ok %s\n' "$n"
+      fi
       continue
     fi
     case "$code" in
       *mktemp*)
-        if [ -n "$root_var" ]; then
+        if [ "$root_seen" -eq 1 ]; then
           printf 'bad %s second\n' "$n"
-        elif root_form "$code"; then
-          root_var=$REPLY
-          want_trap=1
-        else
+        elif ! root_form "$code"; then
           printf 'bad %s form\n' "$n"
-          root_var='?' # 形の違う 1 つ目の後ろの mktemp も、2 つ目として数える
+        else
+          want_trap=1
+          if [ "$indented" -eq 1 ]; then
+            printf 'bad %s indent\n' "$n"
+          elif [ "$errexit" -eq 0 ]; then
+            printf 'bad %s no-errexit\n' "$n"
+          fi
         fi
+        root_seen=1 # 形の違う 1 つ目の後ろの mktemp も、2 つ目として数える
         ;;
-      'trap '*) printf 'bad %s extra-trap\n' "$n" ;;
+      trap | trap[[:space:]]*) printf 'bad %s extra-trap\n' "$n" ;;
+      *)
+        rest=${code//"$ROOT_USE"/}
+        rest=${rest//"$ROOT_USE_BRACE"/}
+        case "$rest" in
+          *tmp_root*) printf 'bad %s reassign\n' "$n" ;;
+        esac
+        ;;
     esac
   done
   [ "$want_trap" -eq 0 ] || printf 'bad %s no-trap\n' "$n"
 }
 why() {
-  # shellcheck disable=SC2016 # form の文は形の見本なので、展開させずにそのまま出す
+  # shellcheck disable=SC2016 # 形の見本なので、展開させずにそのまま出す
   case "$1" in
-    form) printf '%s' 'mktemp の行が `<変数>=$(mktemp -d "${TMPDIR:-/tmp}/<名前>.XXXXXX")` の形でない' ;;
+    form) printf '%s' 'mktemp の行が `tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/<名前>.XXXXXX")` の形でない' ;;
     second) printf '%s' 'mktemp の行が 2 つ目 (一時のものは、1 つ目の根の下に作る)' ;;
     no-trap) printf '%s' '根を作った次の行が、その根を消す EXIT の trap でない' ;;
     extra-trap) printf '%s' '根を消す行のほかに trap の行がある' ;;
+    indent) printf '%s' '根を作る行か、その trap の行が字下げされている (関数・loop・条件の中に置かない)' ;;
+    reassign) printf '%s' '根を作る行と trap の行のほかで、tmp_root を書いている (trap は終了時の値を消す)' ;;
+    no-errexit) printf '%s' '根を作る行より前に `set -e` の行が無い (mktemp が失敗しても、空の根のまま進む)' ;;
     *) printf '%s' "scan_lines が知らない種類を出した ($1)" ;;
   esac
 }
@@ -121,34 +151,36 @@ while IFS='|' read -r kind want sample; do
   got=bad
   case "$kind" in
     root) ! root_form "$sample" || got=ok ;;
-    trap) ! trap_form d "$sample" || got=ok ;;
+    trap) ! trap_form "$sample" || got=ok ;;
   esac
   [ "$got" = "$want" ] || fail "${kind}_form の判定が期待と違う (want ${want}, got ${got}): $sample"
 done <<'SAMPLES'
-root|ok|d=$(mktemp -d "${TMPDIR:-/tmp}/a-b_c.XXXXXX")
+root|ok|tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a-b_c.XXXXXX")
 root|ok|tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/x.XXXXXXXX")
-root|bad|d=$(mktemp -d)
-root|bad|f=$(mktemp)
-root|bad|d=$(mktemp -d /tmp/ttdl.XXXXXX)
-root|bad|d=$(mktemp -d -t ttdl)
-root|bad|d=$(mktemp -d "$TMPDIR/a.XXXXXX")
-root|bad|d=$(mktemp -d "${TMPDIR:-/var/tmp}/a.XXXXXX")
-root|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/sub/a.XXXXXX")
-root|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX" /tmp/b.XXXXXX)
-root|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX"); e=$(mktemp -d)
-root|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX") || true
-root|bad|f=$(mktemp "${TMPDIR:-/tmp}/a.XXXXXX")
-root|bad|local d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
-trap|ok|trap 'rm -rf "$d"' EXIT
-trap|ok|trap 'rm -rf -- "$d"' EXIT
-trap|bad|trap 'rm -rf "$d"' EXIT INT TERM HUP
-trap|bad|trap 'rm -rf "$d"' TERM
+root|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+root|bad|tmp_root2=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+root|bad|tmp_root=$(mktemp -d)
+root|bad|tmp_root=$(mktemp)
+root|bad|tmp_root=$(mktemp -d /tmp/ttdl.XXXXXX)
+root|bad|tmp_root=$(mktemp -d -t ttdl)
+root|bad|tmp_root=$(mktemp -d "$TMPDIR/a.XXXXXX")
+root|bad|tmp_root=$(mktemp -d "${TMPDIR:-/var/tmp}/a.XXXXXX")
+root|bad|tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/sub/a.XXXXXX")
+root|bad|tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX" /tmp/b.XXXXXX)
+root|bad|tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX"); e=$(mktemp -d)
+root|bad|tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX") || true
+root|bad|tmp_root=$(mktemp "${TMPDIR:-/tmp}/a.XXXXXX")
+root|bad|local tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+trap|ok|trap 'rm -rf "$tmp_root"' EXIT
+trap|ok|trap 'rm -rf -- "$tmp_root"' EXIT
+trap|bad|trap 'rm -rf "$tmp_root"' EXIT INT TERM HUP
+trap|bad|trap 'rm -rf "$tmp_root"' TERM
 trap|bad|trap 'rm -rf "$other"' EXIT
-trap|bad|trap 'rm -rf "$d" "$e"' EXIT
-trap|bad|trap "rm -rf '$d'" EXIT
+trap|bad|trap 'rm -rf "$tmp_root" "$e"' EXIT
+trap|bad|trap "rm -rf '$tmp_root'" EXIT
 trap|bad|trap cleanup EXIT
 trap|bad|trap - EXIT
-trap|bad|trap 'rm -rf "$d"' EXIT; trap 'exit 1' TERM
+trap|bad|trap 'rm -rf "$tmp_root"' EXIT; trap 'exit 1' TERM
 SAMPLES
 
 # 行の並びの判定を、答えの分かっている本文へ通す (本走査と同じ scan_lines)
@@ -157,35 +189,74 @@ expect_scan() { # <期待の出力 (行を ; でつなぐ)>。本文は標準入
   got=$(scan_lines | tr '\n' ';')
   [ "$got" = "$1" ] || fail "scan_lines の判定が期待と違う (want ${1:-(何も出さない)}, got ${got:-(何も出さない)})"
 }
-expect_scan 'ok 5 d;' <<'BODY'
+expect_scan 'ok 6;' <<'BODY'
+set -euo pipefail
 x=1
-d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
   # コメントと空行は、組の間に挟まってよい
 
-trap 'rm -rf "$d"' EXIT
+trap 'rm -rf "$tmp_root"' EXIT
+mkdir "$tmp_root/x" "${tmp_root}/y"
 BODY
-expect_scan 'ok 2 d;bad 3 second;' <<'BODY'
-d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
-trap 'rm -rf "$d"' EXIT
+expect_scan 'ok 3;bad 4 second;' <<'BODY'
+set -euo pipefail
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
 e=$(mktemp -d "${TMPDIR:-/tmp}/b.XXXXXX")
 BODY
-expect_scan 'bad 2 no-trap;bad 3 extra-trap;' <<'BODY'
-d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
-mkdir "$d/x"
-trap 'rm -rf "$d"' EXIT
+expect_scan 'bad 3 no-trap;bad 4 extra-trap;' <<'BODY'
+set -euo pipefail
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+mkdir "$tmp_root/x"
+trap 'rm -rf "$tmp_root"' EXIT
 BODY
-expect_scan 'ok 2 d;bad 3 extra-trap;' <<'BODY'
-d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
-trap 'rm -rf "$d"' EXIT
+expect_scan 'ok 3;bad 4 extra-trap;' <<'BODY'
+set -euo pipefail
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
 trap 'exit 1' TERM
 BODY
-expect_scan 'bad 1 no-trap;' <<'BODY'
-d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+# trap の後ろがタブでも、別の trap として数える
+expect_scan 'ok 3;bad 4 extra-trap;' <<<$'set -euo pipefail\ntmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")\ntrap \'rm -rf "$tmp_root"\' EXIT\ntrap\t\'exit 1\' TERM'
+expect_scan 'bad 2 no-trap;' <<'BODY'
+set -euo pipefail
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
 BODY
-expect_scan 'bad 1 form;bad 2 extra-trap;bad 3 second;' <<'BODY'
-d=$(mktemp -d)
-trap 'rm -rf "$d"' EXIT
+expect_scan 'bad 2 form;bad 3 extra-trap;bad 4 second;' <<'BODY'
+set -euo pipefail
+tmp_root=$(mktemp -d)
+trap 'rm -rf "$tmp_root"' EXIT
 e=$(mktemp -d "${TMPDIR:-/tmp}/b.XXXXXX")
+BODY
+expect_scan 'bad 3 indent;bad 4 indent;' <<'BODY'
+set -euo pipefail
+new_root() {
+  tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+  trap 'rm -rf "$tmp_root"' EXIT
+}
+new_root
+BODY
+expect_scan 'ok 3;bad 4 reassign;bad 6 reassign;' <<'BODY'
+set -euo pipefail
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
+for tmp_root in done pending; do
+  mkdir "$tmp_root"
+  read -r tmp_root
+done
+BODY
+expect_scan 'bad 2 no-errexit;ok 3;' <<'BODY'
+set -uo pipefail
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
+BODY
+# 関数の中の `set -e` は、検査の頭の `set -e` に数えない
+expect_scan 'bad 4 no-errexit;ok 5;' <<'BODY'
+strict() {
+  set -e
+}
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
 BODY
 expect_scan '' <<'BODY'
 echo '一時のものを持たない検査'
@@ -196,5 +267,5 @@ if [ "$fails" -eq 0 ]; then
   exit 0
 fi
 # shellcheck disable=SC2016 # 直し方の見本として、展開させずにそのまま出す
-printf '直し方: 一時のものは根 1 つの下に作る。根は `<変数>=$(mktemp -d "${TMPDIR:-/tmp}/<名前>.XXXXXX")`、その次の行は `trap '\''rm -rf "$<変数>"'\'' EXIT` (理由はこのファイルの冒頭)\n' >&2
+printf '直し方: 一時のものは根 1 つの下に作る。根は `tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/<名前>.XXXXXX")`、その次の行は `trap '\''rm -rf "$tmp_root"'\'' EXIT`。どちらも字下げしない (理由はこのファイルの冒頭)\n' >&2
 exit 1
