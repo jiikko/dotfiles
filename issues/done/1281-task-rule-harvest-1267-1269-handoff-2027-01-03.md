@@ -1,7 +1,5 @@
 # 1281 (task): issue 1267・1269 からの rule の追加と、振り返り 1280 の本文 — 途中の状態と続きの手順
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-03〜）
-
 起票日: 2027-01-03
 
 ## 概要
@@ -14,12 +12,14 @@ issue 1267・1268・1269 の直しは origin/master に入っていて、3 本�
 ## 起票時の状態 (2027-01-03 の 0 時ごろ。その後のことは、下の「進捗」)
 
 - rule と文書の変更は、まだ統合していない。worktree `~/wt-rules-126x-0102` に WIP の commit が 2 本ある (origin の `e5f2ff7c8` の上)
-  - `e3d7ea2db`: rule と文書の 5 ファイル (`_claude/rules/shell-errexit-off-in-conditions.md` への追記・同じ名前の rationale・新しい `.claude/rules/shell-append-one-write-per-line.md`・
-    `docs/shell-append-write-unit-2027-01-02.md`・`docs/README.md`)
+  - `e3d7ea2db`: rule と文書の 5 ファイル
+    - `_claude/rules/shell-errexit-off-in-conditions.md` への追記と、同じ名前の rationale
+    - 新しい `.claude/rules/shell-append-one-write-per-line.md`
+    - `docs/shell-append-write-unit-2027-01-02.md` と `docs/README.md`
   - `b57fd091f`: コメントだけの 2 ファイル (`bin/ja-textlint` の `ensure_textlint`・`scripts/test_fail_ledger.sh` の `record`)
   - worktree が消えていても commit は残る。手元の ref `refs/wip/rules-126x-0102` が `b57fd091f` を指す (`git worktree add --detach <新しい dir> refs/wip/rules-126x-0102` で戻せる)。
     origin には無い (このマシンだけ)。統合したら `git update-ref -d refs/wip/rules-126x-0102` で消す
-- 検査: この中身で `make test-unit PATHS=<変えた 7 ファイル>` が rc 0 (選んだテスト 12 本と lint)。`make test-instruction-budget` は rc 0 (global は 107,894 字のまま)
+- 検査: この中身で `make test-unit PATHS=<変えた 7 ファイル>` が rc 0 (選んだテスト 12 本と lint)。`make test-instruction-budget` も rc 0 (global の層は 107,894 字のまま)
 - 反証レビュー: 5 観点は済み (指摘 7・7・7・11・9 件。結果は下の「rule の commit message」)。**直した文への 2 周目 (事実・使う人の目) がまだ**
 - 自分で予約した再開 (2027-01-03 02:13。セッションの中だけで生きる) が動けば、下の手順をそのセッションが進める
 
@@ -55,8 +55,20 @@ issue 1267・1268・1269 の直しは origin/master に入っていて、3 本�
   - 「docs(rules): shell-errexit の rationale の、反証レビューの件数を直す (5 観点は 41 件。観点 4 は 11 件)」(rationale の件数の 1 行)
 - 検査: origin の先端へ rebase した木で、`make test-unit PATHS=<変えた 7 ファイル>` が rc 0 (`test-lint`・`test-syntax` と、選ばれたテスト 12 本)。
   `make test-instruction-budget` は rc 0 (global の層は 107,894 字のまま)
-- CI (rule とコメントの commit の先端): Tests と Lint の run は、GitHub の runner が付かずに始まらなかった。`bin/ci-log -w -f` が起動し直して待っている (2027-01-03 の 3 時ごろ)。
-  結論は、この issue を done へ移すときに書く
+- CI: Tests・Lint・Issues の 3 つとも成功した (2027-01-03)。Tests と Lint は、GitHub の runner の付かない run が続いて遅れた (こちらの変更の失敗ではない)。
+  rule とコメントの commit を push したのは 02:35 で、Lint の結論は 03:15、Tests の結論は 04:56 に出た
+  - Lint: 振り返りと追記の commit の run で成功した (rule・コメント・件数の訂正の 3 本を含む)。runner が付かずに始まらなかった run を、`bin/ci-log -w -f` が 2 回起動し直した
+  - Tests: 待ちは後の push の run へ 4 回移り、別のセッションの commit の run で成功した (こちらの 4 本を含む)。
+    runner が付かずに始まらなかった run の起動し直しは、この待ちが 3 回。ほかに、誰かが既に起動し直していた run が 2 本あった
+  - Issues: 振り返りと追記の commit の run で成功した
+  - 引数なしの `bin/ci-log` (この issue を done へ移す前。先端は別のセッションの commit): 失敗と出たのは `src/glogx` の run の 1 本だけだった。
+    runner が付かずに始まらなかった job だけの赤で、中身は落ちていない。こちらの commit を push したときの run でもない
+- 足した dotfiles の rule の読み込みを、headless の新しい session で確かめた (統合と本体の pull の後)。対象は `.claude/rules/shell-append-one-write-per-line.md`。
+  session は haiku で、本体の cwd で起こし、書き込む道具を外した (測り方は `.claude/rules/worktree-per-session.md`)。
+  問いは「追記する行の大きさ (1024 バイト) についての rule があれば、そのファイル名を答える。無ければ `NONE` と答える」。
+  `scripts/test_fail_ledger.sh` を Read させた session の答えは `shell-append-one-write-per-line.md`、`docs/README.md` を Read させた対照の session の答えは `NONE` だった。
+  追記した `_claude/rules/shell-errexit-off-in-conditions.md` は、この確かめ方では見ていない (前からある rule への追記で、`paths:` は変えていない)
+- 片付け: worktree `~/wt-rules-126x-0102` は、統合のときに `bin/land` が消した。手元の ref `refs/wip/rules-126x-0102` は、commit が origin に入ったことを確かめてから消した
 - done の issue への追記: 1267 と 1269 (この直しから rule を足した・`ensure_textlint` の形を直していない理由・受けていない 2 つの文を失敗させた結果)、
   873 (「大量の行の追記が 1 回の write に収まるか」の答え)
 - 振り返り 1280 の本文を入れた。本文の反証レビュー (sonnet 1 体) の指摘は 12 件で、11 件を採り、1 件は一部を採った (表は 1280 にある)
