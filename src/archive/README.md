@@ -16,7 +16,7 @@
 
 | module | 移した日 | 理由 | 一緒に消したもの | 各マシンに残るもの |
 |---|---|---|---|---|
-| `slack-bbs` (購読した Slack のチャンネルを話題ごとに組み直して読む CLI。issue 706) | 2027-01-02 | 使うのをやめた (issue 1263) | `bin/slack-bbs`・skill `slack-bbs` とその eval・`.github/workflows/src_slack-bbs.yml`・`docs/glogx-ui-guide.md` の slack-bbs の行 | `~/.cache/slack-bbs/` (Slack の本文と分類のキャッシュ)・`~/.config/slack-bbs/` (購読の一覧)・`~/.claude/skills/slack-bbs` の切れた link |
+| `slack-bbs` (購読した Slack のチャンネルを話題ごとに組み直して読む CLI。issue 706) | 2027-01-02 | 使うのをやめた (issue 1263) | `bin/slack-bbs`・skill `slack-bbs` とその eval・`.github/workflows/src_slack-bbs.yml`・`docs/glogx-ui-guide.md` の slack-bbs の行 | `~/.cache/slack-bbs/` (Slack の本文と分類のキャッシュ)・`~/.config/slack-bbs/` (購読の一覧)・`~/.claude/skills/slack-bbs` の切れた link・`src/slack-bbs/` (git の管理外のビルドの成果物だけが残った dir) |
 
 ## module をここへ移すとき
 
@@ -25,6 +25,8 @@
 3. `git grep <name>` で、archive の外に残った名指し (文書・README の表・例に使っているテスト) を直す。`src/README.md` の行は上の「置いてあるもの」へ移す
 4. `scripts/go_packages_index.sh` で `src/PACKAGES.md` を作り直す
 5. `make test-lint test-unused-excluding-tests test-dupscan-gate` を回す
+6. 統合の後も、各マシンの checkout には `src/<name>/` が残る (中身は launcher の置いたバイナリと `.autobuild.*`。git の管理外なので pull では動かない)。
+   `src/archive/<name>/` へ移すか消す (移した先でも、module の `.gitignore` が無視する)
 
 ## 戻すとき
 
