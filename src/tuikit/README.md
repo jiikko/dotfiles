@@ -230,7 +230,7 @@ CI は `.github/workflows/src_tuikit.yml` (lint + test)。tuikit を変えると
 ## フレームの重さを測る
 
 `View()` の文字列を作る時間だけを測るベンチは、bubbletea v2 のレンダラ (文字列を毎回セルへ書き直して前のコマと差分を取る) の分を見ない。
-レンダラは glogx の j/k で View の約 10 倍かかる (issue 607 の実測)。
+レンダラは glogx の j/k で View の約 2 倍かかる (bubbletea v2.4.2 での実測。issue 1263。v2.0.8 では約 10 倍だった)。
 
 - レンダラ込みで測る: `framebench.NewRenderer` を作り、1 コマごとに `r.Frame(v.Content, v.Cursor)`。`r.Written()` は端末へ出たバイト
   (例: glogx `BenchmarkCursorMoveViewJARendered`)。同じ画面を描き続けると描かない (bubbletea と同じ) ので、
