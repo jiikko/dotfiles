@@ -25,7 +25,7 @@ textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human
 7. soft reset を止める hook は、行き先と repo の dir を、変数でなく字面 (ref の名前か hash・絶対パス) で求める。変数で渡して 2 回止められた。字面で打ち直した
 8. textlint を上げた後で、古い Node (16・18・19 系) では起動しなくなると分かった (textlint が宣言する下限は変わっていない。1259 の進捗)。
    上げる手順に、入っている Node ごとの起動の確認は無い。この作業では直していない
-   - → hook が、この形を記録なしで通すことは [1267](../1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md) に起こした (2027-01-02)
+   - → hook が、この形を記録なしで通すことは [1267](1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md) に起こした (2027-01-02)
 
 ## 提案 (ほかの作業にも当てはまる形)
 
@@ -102,9 +102,9 @@ textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human
 
 1261 の「残る制約」と 1259 の進捗に残っていた 3 件を、issue にした。直すかは決めていない。
 
-- [1267](../1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md): Markdown の hook が、textlint を起動できないときも記録を残さずに知らせを出さない
-- [1268](../1268-test-unit-scope-misses-textlint-tests-for-lock-change.md): `make test-unit` に textlint の lock を渡しても、textlint を動かすテストが選ばれない
-- [1269](../1269-bug-ja-textlint-keeps-broken-deps-dir.md): `bin/ja-textlint` が、textlint を起動できない形で残った依存のフォルダを入れ直せない
+- [1267](1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md): Markdown の hook が、textlint を起動できないときも記録を残さずに知らせを出さない
+- [1268](1268-test-unit-scope-misses-textlint-tests-for-lock-change.md): `make test-unit` に textlint の lock を渡しても、textlint を動かすテストが選ばれない
+- [1269](1269-bug-ja-textlint-keeps-broken-deps-dir.md): `bin/ja-textlint` が、textlint を起動できない形で残った依存のフォルダを入れ直せない
 
 記録の置き場と sha256 の取り方は、4 つの書き手に同じ形で在る。関数には寄せず、理由を `scripts/ja_textlint_deps.sh` のコメントに書いた
 (commit「docs(scripts): ja_textlint_deps.sh に、記録の書き方を共通の関数に寄せない理由を残す」)。

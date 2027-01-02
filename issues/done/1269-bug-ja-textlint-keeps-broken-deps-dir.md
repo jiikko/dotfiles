@@ -1,7 +1,5 @@
 # 1269 (bug): bin/ja-textlint が、textlint を起動できない形で残った依存のフォルダを入れ直せない
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-02〜）
-
 起票日: 2027-01-02
 
 ## 概要
@@ -74,7 +72,7 @@ ja-textlint: textlint の対象を判定できないので ja-writing lint は�
 - Markdown の hook は、この形で textlint の知らせを出さず、記録も残さない (rc 3。[1267](1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md) と同じ出方)。
   1267 の案 1 だけでは変わらない (下の案 2 の rc の項)
 - `setup.sh` の依存の段 (`scripts/ja_textlint_deps.sh`) は、この形で rc 1 になり、`setup.sh` が WARN を出す。script の `--help` には「そのフォルダを消してから打ち直す」とある
-  ([1261](done/1261-human-run-ja-textlint-once-on-other-machines.md) で足した)。`bin/ja-textlint` を直に打つ人には、その案内が届かない
+  ([1261](1261-human-run-ja-textlint-once-on-other-machines.md) で足した)。`bin/ja-textlint` を直に打つ人には、その案内が届かない
 
 ### 既にある記録
 
@@ -113,7 +111,7 @@ ja-textlint: textlint の対象を判定できないので ja-writing lint は�
 残っても動きは壊れない。止めるたびに、別の名前の入れかけが 1 個残る (本物の npm なら、1 個は最大で依存 1 組分の大きさ)。消す処理は無い。
 `setup.sh` のコメントは、時間の上限を付ける条件を書いている。npm の無応答で `setup.sh` の止まる実例が出たら、入れかけを消す処理と一緒に付ける。
 
-入れかけと、古い hash のフォルダが残ることは、[1113](done/1113-research-ja-writing-audit-all-types-2026-11-26.md) の「起票しない記録」が扱っている。
+入れかけと、古い hash のフォルダが残ることは、[1113](1113-research-ja-writing-audit-all-types-2026-11-26.md) の「起票しない記録」が扱っている。
 起票しない理由は「lock を変えた commit は今まで 1 回で、溜まる速さが遅い」で、再評価の条件は「lock を上げる作業が増えたら」。
 1113 (2026-11-26) の後に、lock を変えた commit は 3 件ある (2026-12-06・2026-12-31・2027-01-01)。
 このマシンの依存の置き場は、4 フォルダで 532MB になっている (2027-01-02 の `du -sh`。入れかけは無い)。再評価するかは、この issue では決めない。
@@ -181,7 +179,7 @@ commit (件名):
 - [x] textlint を実行できない `npm ci` の結果は公開されない (`.bin/textlint` を作らない形と、実行の権限の無い形)。`npm ci` が失敗したときも公開されない。
   公開しなかった後は、打ち直すと入る
 - [x] 別の起動が先に公開していたら、入れたものを捨てて、公開されたものを使う
-- [x] `scripts/ja_textlint_deps.sh` の冒頭の説明と、[1261](done/1261-human-run-ja-textlint-once-on-other-machines.md) の「残る制約」に、直した後の動きを書いた
+- [x] `scripts/ja_textlint_deps.sh` の冒頭の説明と、[1261](1261-human-run-ja-textlint-once-on-other-machines.md) の「残る制約」に、直した後の動きを書いた
 
 ### 検査
 
@@ -232,6 +230,12 @@ commit (件名):
 ### 実測 (2027-01-02)
 
 - このマシンの依存の置き場の 4 フォルダは、名前と、中の `package-lock.json` の sha256 の先頭 16 字が全部一致した (読むだけで確かめた)
+
+### 統合の後の確認 (2027-01-02)
+
+- 8 本の commit を master へ統合した。本体の checkout で `ja-textlint --version` が rc 0 で `v16.2.6` を出した (今の lock の依存のフォルダは、実行ファイルを実行できる)
+- 壊れた依存のフォルダの形は、本物の置き場 (`~/.cache/ja-textlint/`) では作っていない (人の依存を壊すことになる)。テストが、一時の置き場と偽の npm で見ている
+- CI: 統合した先端の commit (`docs(issues): 1267・1268・1269 の実装・検査・敵対的レビューの結果を進捗に書く`) の run で、Tests・Lint・Issues が success。Tests と Lint は、GitHub の runner が付かずに始まらなかった job が 1 つずつあり、起動し直した 2 回目で通った (中身の失敗ではない)
 
 ### 残り
 

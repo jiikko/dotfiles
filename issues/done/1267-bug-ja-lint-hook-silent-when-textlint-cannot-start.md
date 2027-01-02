@@ -1,7 +1,5 @@
 # 1267 (bug): Markdown の hook が、textlint を起動できないときも記録を残さずに知らせを出さない
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-02〜）
-
 起票日: 2027-01-02
 
 ## 概要
@@ -15,7 +13,7 @@ node が PATH に無い形だけは rc 127 で終わり、記録に残る。
 起動できない形を 2 つ測った (2027-01-02)。cwd の `.node-version` が、textlint 16.2.6 の動かない古い Node を指す形と、マシンに入っていない Node を指す形。
 どちらも知らせは 4 件から 1 件に減り、記録は 0 行だった。このマシンの `.node-version` 9 個のうち 2 個は、後の形に当たる。
 
-hook が `bin/ja-textlint` の rc 3 を記録しないのは、[1220](done/1220-feat-ja-writing-check-commit-text.md) で決めた動き。
+hook が `bin/ja-textlint` の rc 3 を記録しないのは、[1220](1220-feat-ja-writing-check-commit-text.md) で決めた動き。
 依存が入っていないだけのとき (普段から起きる) に記録を増やさないためで、同じ rc を返す別の失敗が記録に出ないことも 1220 に書いてある。
 この issue は、その「別の失敗」を記録に出すよう見直す提案。
 
@@ -55,7 +53,7 @@ hook が `bin/ja-textlint` の rc 3 を記録しないのは、[1220](done/1220-
 - node を PATH から外した形も測った (node の在る dir を PATH から全部外し、同じ入力で hook を起こした)。知らせは同じ 1 件で、記録に `warn textlint rc=127` の 1 行が残った。
   同じ PATH で、hook と同じ引数の `bin/ja-textlint` を直に起こすと rc 127 で、標準エラーの 1 行目は `node: command not found` だった。この形は、今でも記録から気づける
 - 古い Node の形は、2027-01-01 に textlint を 16.1.4 から 16.2.6 に上げてから起きる。
-  [1259](1259-human-dismiss-glob-dependabot-alerts.md) の記録では、glob 14.0.9 の呼ぶ `tracingChannel` が、16.16.0・16.20.2・18.16.0・18.17.1・19.3.0 に無い。
+  [1259](../1259-human-dismiss-glob-dependabot-alerts.md) の記録では、glob 14.0.9 の呼ぶ `tracingChannel` が、16.16.0・16.20.2・18.16.0・18.17.1・19.3.0 に無い。
   入っていない Node の形は、node そのものが起動しないので、上げる前からあったと見られる (上げる前の依存では測っていない)
 - このマシンの `.node-version` は 9 個 (home から深さ 5 まで。`node_modules` と `~/Library` の下を除く)。
   22.14.0 を指すものが 2 個・22.23.4 が 2 個・24.2.0 が 3 個で、この 7 個の Node は入っていて `tracingChannel` を持つ。
@@ -76,14 +74,14 @@ hook が `bin/ja-textlint` の rc 3 を記録しないのは、[1220](done/1220-
   `ja-writing lint` は避ける語の一部しか拾わない (skill ja-writing の「ja-textlint の中身」)
 - 気づく経路が無い。hook の出力は形が同じで、記録は 0 行、標準エラーは捨てている。同じ cwd で `ja-textlint` を手で打てば理由が出るが、打つきっかけが無い
 - skill ja-writing は、知らせが出ないときに疑う先を「依存が未導入」(手で 1 回打てば入る) と「時間切れなど」(記録に残る) の 2 つと書いている。この形はどちらにも当たらない
-- `setup.sh` の依存の段 ([1261](done/1261-human-run-ja-textlint-once-on-other-machines.md)) は、`~/dotfiles` を cwd にして起動を確かめる。
+- `setup.sh` の依存の段 ([1261](1261-human-run-ja-textlint-once-on-other-machines.md)) は、`~/dotfiles` を cwd にして起動を確かめる。
   古い Node を global にしたマシンでは、この段が WARN を出す。cwd ごとの `.node-version` は見ない
 
 ### 既にある決定
 
 - 1220 の「設計」の 4:「依存やビルドが無いだけのとき (普段から起きる。`ja-textlint` の rc 3・`ja-writing lint` の rc 2) は残さない。同じ rc を返す別の失敗も記録に出ない」
 - `ja_lint_textlint` のコメント:「rc=3 は記録しない。ja-textlint は「対象を決められない」ときも 3 を返すので、その失敗は記録に出ない」
-- [1161](done/1161-test-ja-textlint-on-edit-crlf-silent-under-load.md) の進捗: 記録が無いときは、依存やビルドが無い扱いか、hook ごと殺されたかを疑う
+- [1161](1161-test-ja-textlint-on-edit-crlf-silent-under-load.md) の進捗: 記録が無いときは、依存やビルドが無い扱いか、hook ごと殺されたかを疑う
 - `~/.claude/rules/warn-log-on-unexpected-behavior.md`: 想定外の動作は warn に出す。正常に起きる分岐は warn にしない
 
 1220 は、この「別の失敗」がどのくらい起きるかを書いていない。textlint を上げた後は、古い Node を指す dir の中で毎回そこに入る。
@@ -306,6 +304,16 @@ textlint の設定を壊して textlint そのものを失敗させる形は、�
 4 体目は、欄の切り方 (jq の `field`・`shrink`) を壊す入力を見つけられなかった (上限を超える出力・先に切る形と切らない形の違い・タブと改行の残り・遅くなる入力・jq 1.7.1 と 1.8 の違い)。
 4 体目が「確かめていない」と挙げた、bash 3.2 での欄の区切りは測った: `/bin/bash` 3.2.57 と Homebrew の 5.3.20 のどちらも、4 つ目の引数があればタブと値、無ければ空になる。
 4 体目が読まなかった範囲: `tests/claude/test_ja_textlint_on_edit.sh` と `test_ja_textlint_on_commit.sh` の、差分に入っていない節の一部。
+
+### 統合の後の確認 (2027-01-02)
+
+- 8 本の commit を master へ統合した。本体の checkout (`~/dotfiles`) は origin と同じ commit になった
+- 本体の checkout の hook (`~/dotfiles/_claude/hooks/ja-textlint-on-edit.sh`。Claude Code が起こす実体のパス) を、「直した後の実測」と同じ 3 通りのフォルダで直に起こした。
+  22.14.0 は textlint の知らせ 4 件で、記録は 0 行。18.17.1 と 20.14.0 は `ja-writing lint` の知らせ 2 件で、記録は 1 行 (rc=3 と理由)。
+  本物の記録 (`~/.cache/claude-ja-lint.log`) は、測る前後で時刻と大きさが変わらなかった
+- CI: 統合した先端の commit (`docs(issues): 1267・1268・1269 の実装・検査・敵対的レビューの結果を進捗に書く`) の run で、Tests・Lint・Issues が success。Tests と Lint は、GitHub の runner が付かずに始まらなかった job が 1 つずつあり、起動し直した 2 回目で通った (中身の失敗ではない)
+- 見ていないもの: Claude Code の session が起こした hook で、失敗の経路が起きたときの記録 (この session の cwd では textlint が動く)。
+  次に起きたときの記録の cwd の欄を読めば、下の「確かめていないこと」の 1 つ目が決まる
 
 ### 確かめていないこと (起票の時から残るもの)
 

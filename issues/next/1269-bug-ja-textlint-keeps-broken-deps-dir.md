@@ -1,1 +1,0 @@
-../1269-bug-ja-textlint-keeps-broken-deps-dir.md

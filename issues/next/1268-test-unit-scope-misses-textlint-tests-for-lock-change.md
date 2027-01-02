@@ -1,1 +1,0 @@
-../1268-test-unit-scope-misses-textlint-tests-for-lock-change.md

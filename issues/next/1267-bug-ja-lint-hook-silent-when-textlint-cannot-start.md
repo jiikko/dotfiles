@@ -1,1 +1,0 @@
-../1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md

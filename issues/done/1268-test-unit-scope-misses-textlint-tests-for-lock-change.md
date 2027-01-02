@@ -1,7 +1,5 @@
 # 1268 (test): make test-unit に textlint の lock を渡しても、textlint を動かすテストが選ばれない
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-02〜）
-
 起票日: 2027-01-02
 
 ## 概要
@@ -46,7 +44,7 @@ CI では 3 本とも回る。手元の検査が緑のまま push し、CI で�
 
 - `make test-unit` が選ぶのは、渡したファイルを直に名指すテストと、`# test-scope: reads` でそのファイルか祖先の dir を書いたテスト。
   dir ごと選ぶ分 (`_claude/` の変更で `tests/claude` の全部) と、dir を数え上げるテストは回さない。CI に任せる
-  ([1226](done/1226-feat-ban-local-make-test-add-test-unit.md) の決定)
+  ([1226](1226-feat-ban-local-make-test-add-test-unit.md) の決定)
 - 3 本は、置き場のファイルをほとんど名指さない (名指すのは `textlintrc.json` だけ)。中身を読むのは、テストが起こす `bin/ja-textlint`。
   CI の選び方では「`_claude/skills/ja-writing/` を数え上げるテスト」「`tests/claude` の全部」として選ばれる
 - `reads` の宣言は、`tests/bin/test_ja_textlint.sh` に `src/ja-writing` があるだけ。ほかの 2 本に宣言は無い
@@ -56,7 +54,7 @@ CI では 3 本とも回る。手元の検査が緑のまま push し、CI で�
 - `bin/land` は、変えたファイルについて `make test-unit` が緑だった記録を見つければ通す。選ばれたテストが 0 本でも緑になる
 - 自作の規則を変えて手元の検査だけを回すと、規則を固定しているテスト (`tests/bin/test_ja_textlint.sh`) が 1 度も走らないまま push される。
   壊れていれば、push の後の CI で分かる (CI の赤は知らせるだけで、push は止めない)
-- 2027-01-01 に textlint を 16.1.4 から 16.2.6 に上げたときは、3 本を手で別に回した ([1259](1259-human-dismiss-glob-dependabot-alerts.md) の記録)。
+- 2027-01-01 に textlint を 16.1.4 から 16.2.6 に上げたときは、3 本を手で別に回した ([1259](../1259-human-dismiss-glob-dependabot-alerts.md) の記録)。
   回すと決めたのは作業者で、道具は何も求めなかった。そのとき lock で選ばれるテストは 0 本だった (今の 2 本は、その後の変更で lock を名指すようになった)
 - 頻度は低い。置き場を変えた commit は 17 件 (2026-11-04 から 2027-01-01)。規則を変えた 12 件は、2026-11-21 が最後。
   `make test-unit` を足した 2026-12-23 より後は 2 件 (2026-12-31 の Dependabot の更新と、2027-01-01 の textlint の更新)
@@ -82,7 +80,7 @@ CI では 3 本とも回る。手元の検査が緑のまま push し、CI で�
      `SKILL.md` は読まない (コメントでない行を grep した)。外れても、見るものは減らない
    - 見た範囲は、表の 6 ファイル・`words/allow.txt`・`SKILL.md`。`SKILL.md` のほかは、足す前と同じ本数で、3 本とも選ばれた
    - 手元の検査は延びる。3 本の CI の所要は合わせて 250 秒。手元の所要は、この issue では測っていない。
-     `tests/claude/test_ja_textlint_on_edit.sh` だけは、[1161](done/1161-test-ja-textlint-on-edit-crlf-silent-under-load.md) の進捗に、単独で回した値がある
+     `tests/claude/test_ja_textlint_on_edit.sh` だけは、[1161](1161-test-ja-textlint-on-edit-crlf-silent-under-load.md) の進捗に、単独で回した値がある
      (2026-12-22。38〜42 秒と 77 秒。そのときの中身で、マシンが混んでいたときの値)
 2. **同じ形を機械で挙げる**: 検査を 1 つ足す。対象は、`make test-unit` が 1 本も選ばないファイル (文書を除く)。そのうち、CI の選び方なら dir ごとか数え上げで選ばれるものを挙げる
    - 同じ形がほかの dir に何本あるかは数えていない
@@ -145,5 +143,8 @@ commit「test(ja-textlint): textlint を動かすテスト 3 本に、置き場�
   `tests/claude/test_ja_textlint_on_commit.sh` が 31 秒 (1267 と 1269 でテストを足した後の中身。マシンは空いていた)。
   最終の中身の `make test-unit` では、ほかのテストと並べて回して 43 秒・35 秒・34 秒だった。
   置き場のファイルを変えた差では、`make test-unit` がこの 3 本の分だけ延びる
+
+統合の後の確認 (2027-01-02): 本体の checkout で `make test-unit DRY_RUN=1 PATHS="_claude/skills/ja-writing/textlint/package-lock.json"` を打つと、
+3 本が選ばれた (ほかに、lock を直に名指すテストが 2 本)。CI: 統合した先端の commit (`docs(issues): 1267・1268・1269 の実装・検査・敵対的レビューの結果を進捗に書く`) の run で、Tests・Lint・Issues が success。Tests と Lint は、GitHub の runner が付かずに始まらなかった job が 1 つずつあり、起動し直した 2 回目で通った (中身の失敗ではない)
 
 残り: なし。案 2 は、同じ形 (CI は dir ごとに選ぶが、`make test-unit` は 1 本も選ばない) が別の dir でもう 1 回見つかったら考える。
