@@ -9,6 +9,9 @@
 
 > **状態: MVP を実装した (open。実データでの初回の試用が残り)**。名前は **slack-bbs** (2026-11-09 ユーザー決定)。範囲は「MVP (slack-bbs)」節、
 > 使い方は `src/slack-bbs/README.md`。2026-10-10 の「MVP はまだ作らない」は 2026-11-09 のユーザー指示で解除した。
+> 2027-01-02: slack-bbs を `src/archive/slack-bbs` へ移した (1263。ユーザーの指示)。launcher (`bin/slack-bbs`)・skill・CI の lane も外したので、今は使えない。
+> 使い方の文書は `src/archive/slack-bbs/README.md`、戻し方は `src/archive/README.md`。本文の `src/slack-bbs/` のパスは移す前のもの。
+> 残っていた「実データでの初回の試用」は、archive から戻すまで進まない
 
 ## 概要
 
