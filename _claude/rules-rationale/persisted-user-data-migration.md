@@ -22,6 +22,15 @@ obaket で「既存のデータ (キャッシュを除く) に対して不可逆
 
 監査での判定 (各件に書くこと) は audit skill の各タイプが持つ。
 
+## 閉じた通知で保存した値を消していた例 (2027-01-02)
+
+ある macOS アプリ (private repo) は、window ごとに、次の起動で開くための記録 (位置と大きさ) を保存し、window が閉じた通知 (`NSWindow.willCloseNotification`) を受けて消していた。
+AppKit は終了のときにも、開いている window を閉じる。普通に終了すると記録が消え、2 枚目以降の window が次の起動で出なかった。
+この処理は、復元の機能を入れた最初の変更からあり、直したのは約半年後だった。強制終了では window を閉じる処理が走らないので、記録が残る。その間に「次の起動で出る」と人が確かめた記録もあったが、どう終了したかは書かれていなかった。
+
+- 直し方: `applicationWillTerminate` で「終了が始まった」と控え、その後に閉じた window の保存値は消さない。macOS 27.2.1 で測ると、window が閉じるのは `applicationWillTerminate` の後だった (ほかのバージョンの順番は測っていない)
+- 終了を求められた時点 (`applicationShouldTerminate`) で控えると、終了の確認で取り消した後に利用者が閉じた window の記録まで残る
+
 ## 例 (obaket)
 
 | 規範 | obaket の例 |
