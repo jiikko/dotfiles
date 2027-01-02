@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# src/ を丸ごと symlink する場面があるが、起こすのは ja-writing だけ (scripts/test_scope.py が次の行を読み、src/ 全体の数え上げより優先する)
-# test-scope: reads src/ja-writing
+# src/ を丸ごと symlink する場面があるが、起こすのは ja-writing だけ (scripts/test_scope.py が次の行を読み、src/ 全体の数え上げより優先する)。
+# textlint の置き場と語の一覧は、起こす bin/ja-textlint が読む。ここでは名指さないので、書かないと make test-unit がこのテストを選ばない
+# test-scope: reads src/ja-writing _claude/skills/ja-writing/textlint _claude/skills/ja-writing/words
 # bin/ja-textlint の自作の規則 (_claude/skills/ja-writing/textlint/rules/) を、本物の textlint を通して固定する。
 #
 # - ja-ai-vocabulary: 当たる語と、外すべき定着した語 (第2版・日本語版・出版・静かな・効果) の両方を、行と規則の組で完全に一致させる

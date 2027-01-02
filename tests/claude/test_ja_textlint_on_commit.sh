@@ -2,6 +2,10 @@
 # _claude/hooks/ja-textlint-on-commit.sh (PostToolUse(Bash): いま作った commit のメッセージと、足した Markdown の行の避ける語を知らせる) の unit テスト。
 #
 # なぜ: 知らせが出なくなる退行は無音 (commit はそのまま通る)。前からある行・別の repo・古い commit で出る退行は、雑音になって読まれなくなる。
+#
+# textlint の置き場と語の一覧は、hook が起こす道具が読む。ここでは名指さないので、書かないと make test-unit がこのテストを選ばない
+# test-scope: reads _claude/skills/ja-writing/textlint _claude/skills/ja-writing/words
+#
 # -e を付けない: 検査を `if` の外で落とすと、✗ を出す前にスクリプトごと終わる
 set -uo pipefail
 unset CDPATH

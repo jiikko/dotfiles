@@ -3,6 +3,9 @@
 #
 # なぜ: 知らせが出なくなる退行は無音 (書き込みはそのまま通る)。前からある指摘まで出す退行は、知らせが積もって読まれなくなる形で効いてくる。
 # 依存が無いときに npm を走らせる退行は、編集のたびに数十秒止まる形で出る。
+#
+# textlint の置き場と語の一覧は、hook が起こす道具が読む。ここでは名指さないので、書かないと make test-unit がこのテストを選ばない
+# test-scope: reads _claude/skills/ja-writing/textlint _claude/skills/ja-writing/words
 set -euo pipefail
 unset CDPATH
 
