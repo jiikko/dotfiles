@@ -351,24 +351,121 @@ if grep -qE '	warn	textlint	rc=124	[0-9]+s	cwd=/' "$JA_LINT_LOG"; then echo "✓
 # textlint を起動できない: cwd の .node-version が、入っていない Node や textlint の動かない古い Node を指すと、bin/ja-textlint は検査を掛けられずに終わる。
 # 知らせは ja-writing の分だけになり、形は変わらない。記録が無いと、textlint の知らせが減ったことに気づけない。
 # 本物の bin/ja-textlint を、落ちる偽の node で起こす (nodenv の shim が、入っていないバージョンを断るときと同じ終わり方)。
-# 偽の node の標準エラーは、空の行から始め、タブを挟み、長くする: 記録は 1 行 1 件・タブ区切りなので、理由の欄は空でない最初の行を、
-# タブを空白にして 300 字で切ったものになる
+# 偽の node の標準エラーは、空の行から始め、タブを挟み、日本語で長くする。cwd も日本語の長い名前にする: 記録は 1 行 1 件・タブ区切りなので、
+# 理由の欄は空でない最初の行を、タブを空白にしたものになる。cwd と理由の欄は長ければ切り、切ったときは終わりを「…」にする
+# (パスが途中で切れた行を、切れていない行と読ませない)。
+# 1 行は、改行を入れて 1024 バイトまで: 超えると追記が 2 回以上の書き込みに分かれ、同時に足した別の session の行が間に入る。字数で切ると、日本語では超える
 nonode="$TMP_ROOT/nonode"
-mkdir -p "$nonode/bin" "$nonode/proj"
-node_msg="nodenv:	version 0.0.0 is not installed (fake) $(printf '%0300d' 0)"
+nonode_cwd="$nonode/$(printf 'あ%.0s' $(seq 1 60))/$(printf 'い%.0s' $(seq 1 60))"
+mkdir -p "$nonode/bin" "$nonode_cwd"
+node_msg="nodenv:	version 0.0.0 is not installed (fake) $(printf 'う%.0s' $(seq 1 300))"
 printf '#!/bin/sh\necho >&2\nprintf "%%s\\n" "%s" >&2\nexit 1\n' "$node_msg" > "$nonode/bin/node"
 chmod +x "$nonode/bin/node"
-out=$(cd "$nonode/proj" && PATH="$nonode/bin:$PATH" run "$(write_input "$both")")
+out=$(cd "$nonode_cwd" && PATH="$nonode/bin:$PATH" run "$(write_input "$both")")
 got=$(lines_of "$out")
 if [ -z "$got" ]; then echo "✓ textlint を起動できないときは textlint の知らせが出ない"; ok=$((ok+1)); else echo "✗ textlint を起動できないのに textlint の知らせが出た: 行「${got}」"; fail=$((fail+1)); fi
 expect_jw "textlint を起動できなくても ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
-# 欄ごとに比べる (一時フォルダのパスを正規表現に混ぜない)。先頭は時刻、5 つ目は所要
-got=$(cut -f2-4,6- "$JA_LINT_LOG")
-want_msg=${node_msg//	/ }
-if [ "$got" = "warn	textlint	rc=3	cwd=$nonode/proj	${want_msg:0:300}" ]; then
-  echo "✓ textlint を起動できない理由・rc・cwd を、記録に 1 行残す"; ok=$((ok+1))
+# 欄ごとに比べる (一時フォルダのパスを正規表現に混ぜない)。先頭は時刻、5 つ目は所要、6 つ目は cwd、7 つ目は理由
+rec_lines=$(wc -l < "$JA_LINT_LOG" | tr -d ' ')
+rec_bytes=$(wc -c < "$JA_LINT_LOG" | tr -d ' ')
+rec_fields=$(awk -F'\t' '{ print NF }' "$JA_LINT_LOG" | tr '\n' ' ')
+rec_cwd=$(cut -f6 "$JA_LINT_LOG")
+rec_why=$(cut -f7 "$JA_LINT_LOG")
+# 理由の欄は丸ごと比べる (字の途中で切った欄を通さない)。上限の 600 バイトに入るのは、前の 46 バイトと「う」183 字と「…」まで
+why_want="nodenv: version 0.0.0 is not installed (fake) $(printf 'う%.0s' $(seq 1 183))…"
+if [ "$rec_lines" -eq 1 ] && [ "$rec_fields" = "7 " ] && [ "$(cut -f2-4 "$JA_LINT_LOG")" = "warn	textlint	rc=3" ] \
+  && [[ "$rec_cwd" == "cwd=$nonode/ああ"*"…" ]] && [ "$rec_why" = "$why_want" ]; then
+  echo "✓ textlint を起動できない理由・rc・cwd を、記録に 1 行残す (長い欄は切って「…」を付ける)"; ok=$((ok+1))
 else
-  echo "✗ textlint を起動できないことの記録が違う: $(cat "$JA_LINT_LOG")"; fail=$((fail+1))
+  echo "✗ textlint を起動できないことの記録が違う: $rec_lines 行・欄の数 ${rec_fields}: $(cat "$JA_LINT_LOG")"; fail=$((fail+1))
+fi
+# 切った cwd の欄は、上限 (300 バイト) の手前の字の区切りまで残す (終わりは 3 バイトの字なので、欠けるのは 2 バイトまで。どこで切れるかは一時フォルダのパスの長さで変わる)
+cwd_bytes=$(printf '%s' "${rec_cwd#cwd=}" | wc -c | tr -d ' ')
+if [ "$rec_bytes" -le 1024 ] && [ "$cwd_bytes" -ge 298 ] && [ "$cwd_bytes" -le 300 ]; then
+  echo "✓ 日本語の長い cwd と理由でも、記録の 1 行は 1024 バイトに収まり、欄は上限の手前まで残る"; ok=$((ok+1))
+else
+  echo "✗ 記録の 1 行の大きさ: $rec_bytes バイト (期待 1024 以下)・cwd の欄 $cwd_bytes バイト (期待 298〜300)"; fail=$((fail+1))
+fi
+
+# 標準エラーの最初の行が長く、制御文字が多くても、記録を残す。制御文字の置き換えを行の全体に掛けると、当たりの数の 2 乗で遅くなり、
+# hook ごと上限で止められて記録が残らない (下の 1MB・制御文字 10 万個の行なら、数分かかる)
+ctl="$TMP_ROOT/ctl"
+mkdir -p "$ctl/bin" "$ctl/proj"
+awk 'BEGIN { for (i = 0; i < 100000; i++) printf "abcdefghi\001"; printf "\n" }' > "$ctl/line"
+printf '#!/bin/sh\ncat "%s" >&2\nexit 1\n' "$ctl/line" > "$ctl/bin/node"
+chmod +x "$ctl/bin/node"
+out=$(cd "$ctl/proj" && PATH="$ctl/bin:$PATH" run "$(write_input "$both")")
+expect_jw "標準エラーの最初の行が長くても ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
+if [ "$(cut -f2-4,6 "$JA_LINT_LOG")" = "warn	textlint	rc=3	cwd=$ctl/proj" ] && [[ "$(cut -f7 "$JA_LINT_LOG")" == "abcdefghi abcdefghi "*"…" ]]; then
+  echo "✓ 標準エラーの最初の行が長く、制御文字が多くても、記録を残す"; ok=$((ok+1))
+else
+  echo "✗ 長い行の記録が違う: $(cut -c1-300 "$JA_LINT_LOG")"; fail=$((fail+1))
+fi
+
+# textlint を起こした後の失敗: bin/ja-textlint は -f json のとき、textlint を起こす前に「…は textlint だけを掛け…」の 1 行を標準エラーへ出す。
+# 理由の欄には、その行でなく、後に続く失敗の行を残す (その行を残すと、起こした後の失敗がどれも同じ理由に見える)。
+# 対象を決める補助 (ja_textlint_targets.cjs) は本物の node で動かし、textlint の起動だけを落とす。本物の node は PATH を変える前に絶対パスで決める。
+# cwd の名前にはタブを入れる: cwd の欄も理由の欄と同じに、タブを空白にして残す (1 行 1 件・タブ区切りの形を崩さない)
+real_node=$(command -v node || true)
+latefail="$TMP_ROOT/latefail"
+latefail_cwd="$latefail/pro"$'\t'"j"
+mkdir -p "$latefail/bin" "$latefail_cwd"
+case "$real_node" in
+  /*)
+    printf '#!/bin/sh\ncase "$1" in */ja_textlint_targets.cjs) exec "%s" "$@" ;; esac\necho "textlint: 起動の途中で落ちた (fake)" >&2\nexit 2\n' "$real_node" > "$latefail/bin/node"
+    chmod +x "$latefail/bin/node"
+    out=$(cd "$latefail_cwd" && PATH="$latefail/bin:$PATH" run "$(write_input "$both")")
+    expect_jw "textlint が起こした後に落ちても ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
+    got=$(cut -f2-4,6- "$JA_LINT_LOG")
+    if [ "$got" = "warn	textlint	rc=2	cwd=$latefail/pro j	textlint: 起動の途中で落ちた (fake)" ]; then
+      echo "✓ textlint を起こした後の失敗は、起こす前の 1 行でなく失敗の行を記録に残す"; ok=$((ok+1))
+    else
+      echo "✗ textlint を起こした後の失敗の記録が違う: $(cat "$JA_LINT_LOG")"; fail=$((fail+1))
+    fi
+    ;;
+  *) echo "✗ 前提: node の絶対パスを決められない (${real_node})"; fail=$((fail+1)) ;;
+esac
+
+# 記録の上限: 上限を超えたら、新しい方を残して上限の内へ戻す。行の数で残すと、長い行 (cwd と理由の付く textlint の行) が続いたときに上限を下回らず、
+# それ以降は書くたびに全体を書き直す。残した先頭に、途中から始まる行を置かない
+# 用意する行には通し番号を入れる (残ったのが新しい方の続きの行かを、行ごとに比べる)。
+# 行の大きさは、残す分の切れ目が行の途中に来るように選ぶ (行の終わりに重なると、途中から始まる行が改行だけになり、それを捨てる所を確かめられない)
+cap_log="$TMP_ROOT/cap.log"
+cap_orig="$TMP_ROOT/cap.orig"
+for i in $(seq 1 120); do printf '2027-01-01T00:00:00+0900\twarn\ttextlint\trc=3\t0s\tcwd=/%0300d\t%0280d\n' "$i" 0; done > "$cap_orig"
+cap_add() { JA_LINT_LOG="$cap_log" bash -c '. "$1" && ja_lint_warn textlint 3 "$SECONDS" "cwd=/x	最後の行"' _ "$ROOT_DIR/_claude/hooks/lib/ja_lint.sh"; }
+cap_last_ok() { [ "$(tail -n 1 "$cap_log" | cut -f2-4,6-)" = "warn	textlint	rc=3	cwd=/x	最後の行" ]; }
+cp "$cap_orig" "$cap_log"
+if [ "$(wc -c < "$cap_log")" -le 65536 ]; then echo "✗ 前提: 上限を超える記録を用意できていない ($(wc -c < "$cap_log") バイト)"; fail=$((fail+1)); fi
+cap_add
+cap_bytes=$(wc -c < "$cap_log" | tr -d ' ')
+cap_lines=$(wc -l < "$cap_log" | tr -d ' ')
+cap_cut=$(( (32768 - $(tail -n 1 "$cap_log" | wc -c)) % $(head -n 1 "$cap_orig" | wc -c) ))
+if [ "$cap_cut" -lt 100 ]; then echo "✗ 前提: 残す分の切れ目が行の途中に来ていない (途中から始まる行が $cap_cut バイト)"; fail=$((fail+1)); fi
+# 残るのは、新しい方の 32768 バイトから、途中で切れた先頭の行 (700 バイト未満) を除いた分。前からの行は、元の記録の終わりの続きと行ごとに一致する
+if [ "$cap_bytes" -le 32768 ] && [ "$cap_bytes" -gt $((32768 - 700)) ] && cap_last_ok \
+  && [ "$(sed '$d' "$cap_log")" = "$(tail -n "$((cap_lines - 1))" "$cap_orig")" ]; then
+  echo "✓ 上限を超えた記録は、新しい方の 32768 バイトに収まる続きの行だけを残す"; ok=$((ok+1))
+else
+  echo "✗ 記録の上限: $cap_bytes バイト (期待 32068 より大きく 32768 以下)・$cap_lines 行・最初の行「$(head -n 1 "$cap_log" | cut -c1-120)」・最後の行「$(tail -n 1 "$cap_log" | cut -c1-120)」"; fail=$((fail+1))
+fi
+# 上限の手前の記録 (90 行) には、1 行足すだけで何も捨てない
+head -n 90 "$cap_orig" > "$cap_log"
+cap_add
+if [ "$(wc -l < "$cap_log" | tr -d ' ')" -eq 91 ] && cap_last_ok && [ "$(sed '$d' "$cap_log")" = "$(head -n 90 "$cap_orig")" ]; then
+  echo "✓ 上限の手前の記録には 1 行足すだけで、前からの行を捨てない"; ok=$((ok+1))
+else
+  echo "✗ 上限の手前の記録: $(wc -c < "$cap_log" | tr -d ' ') バイト・$(wc -l < "$cap_log" | tr -d ' ') 行 (期待 91 行)・最後の行「$(tail -n 1 "$cap_log" | cut -c1-120)」"; fail=$((fail+1))
+fi
+# 記録を書けない置き場 (無いフォルダの下) でも、rc 0 で何も出さない (hook は rc 0・標準エラーなしの約束)。
+# 追記の失敗は、リダイレクトごと包まないと bash が標準エラーへ出す
+warn_rc=0
+JA_LINT_LOG="$TMP_ROOT/no-such-dir/x.log" bash -c '. "$1" && ja_lint_warn textlint 3 "$SECONDS" "cwd=/x	y"' _ "$ROOT_DIR/_claude/hooks/lib/ja_lint.sh" \
+  > "$TMP_ROOT/warn.out" 2> "$TMP_ROOT/warn.err" || warn_rc=$?
+if [ "$warn_rc" -eq 0 ] && [ ! -s "$TMP_ROOT/warn.out" ] && [ ! -s "$TMP_ROOT/warn.err" ]; then
+  echo "✓ 記録を書けない置き場でも、rc 0 で何も出さない"; ok=$((ok+1))
+else
+  echo "✗ 記録を書けない置き場: rc=$warn_rc (期待 0) 出力「$(head -c 200 "$TMP_ROOT/warn.out" "$TMP_ROOT/warn.err")」"; fail=$((fail+1))
 fi
 
 # 依存のフォルダが壊れている (在って textlint を実行できない): 未導入と違い、手で打っても入らないので記録に残す。
@@ -383,6 +480,25 @@ case "$(cut -f2-4,7 "$JA_LINT_LOG")" in
   *) echo "✗ 壊れた依存のフォルダの記録が違う: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)) ;;
 esac
 if [ -z "$(ls -A "$broken_dir")" ]; then echo "✓ 壊れた依存のフォルダには何も入れない"; ok=$((ok+1)); else echo "✗ 壊れた依存のフォルダに入れ始めた: $(ls -A "$broken_dir")"; fail=$((fail+1)); fi
+# 記録の置き場を指定しないとき (本番の形) は、キャッシュの置き場の claude-ja-lint.log に残す。
+# ほかのケースは JA_LINT_LOG で置き場を差し替えているので、指定しないときの置き場を通るのはここだけ。
+# hook が本番で受け取る環境には XDG_CACHE_HOME が無く、置き場は ~/.cache になる。
+# どちらの形でも HOME を一時フォルダにする (置き場の式が壊れたときに、人の ~/.cache の記録へ足さない)
+prod_home="$TMP_ROOT/prod-home"
+mkdir -p "$prod_home/.cache/ja-textlint/${broken_dir##*/}"
+prod_log() { # $1=置き場の呼び名 $2=記録が残るはずのファイル $3...=env に渡す引数
+  local name="$1" log="$2" prod_rc=0
+  shift 2
+  printf '%s' "$(write_input "$both")" | env -u JA_LINT_LOG "$@" "$RUNTIMEOUT" "$HOOK_TIMEOUT" "$HOOK" > /dev/null 2> "$TMP_ROOT/err" || prod_rc=$?
+  # textlint の行だけを比べる: 混んでいるときは ja-writing lint の時間切れの行も残り、置き場の確認と関係なく落ちる
+  if [ "$prod_rc" -eq 0 ] && [ ! -s "$TMP_ROOT/err" ] && [ "$(awk -F'\t' '$3 == "textlint"' "$log" 2> /dev/null | cut -f2-4)" = "warn	textlint	rc=3" ]; then
+    echo "✓ 記録の置き場を指定しないとき: ${name} に残す"; ok=$((ok+1))
+  else
+    echo "✗ 指定しないときの記録の置き場 (${name}): rc=$prod_rc (期待 0)・$(cat "$log" "$TMP_ROOT/err" 2>&1 | head -c 300)"; fail=$((fail+1))
+  fi
+}
+prod_log "XDG_CACHE_HOME があれば、その下の claude-ja-lint.log" "$broken_cache/claude-ja-lint.log" XDG_CACHE_HOME="$broken_cache" HOME="$prod_home"
+prod_log "XDG_CACHE_HOME が無ければ ~/.cache/claude-ja-lint.log" "$prod_home/.cache/claude-ja-lint.log" -u XDG_CACHE_HOME HOME="$prod_home"
 
 # 両方の道具の指摘が多くても上限の内に終わり、知らせる (知らせを組む jq の所要が指摘の件数の積で伸びると、hook ごと上限で止められて何も出ない)。
 # 道具は決まった出力を返す偽物にする。4 万件ずつ: 実測で hook 全体は 1 秒、件数の積で伸びる形は 1 万件ずつで 4 秒・2 万件ずつで 16 秒。

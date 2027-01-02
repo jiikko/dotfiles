@@ -32,16 +32,21 @@ ja_lint_init() {
   [ -x "$JA_LINT_BIN" ] && [ -x "$JA_LINT_RUNTIMEOUT" ]
 }
 
-# ja_lint_warn <段> <rc> <始めた時の SECONDS> [<詳細>]: 検査を終えられずに知らせを出さないとき、理由をログに残す。
+# ja_lint_warn <段> <rc> <始めた時の SECONDS> [<詳細>]: 検査を終えられずに知らせを出さないとき、理由を記録に残す。
 # hook は rc=0・stderr なしの約束なので、ここに残さないと「当たりが無い」と見分けられない。
 # 依存やビルドが無いだけのとき (一度手で打つまで続く) には呼ばない。
-# 詳細はタブで区切った欄で、行の終わりに足す。欄の中にタブと改行を入れない (1 行 1 件・タブ区切りの形が崩れる)
+# 詳細はタブで区切った欄で、行の終わりに足す。欄の中にタブと改行を入れない (1 行 1 件・タブ区切りの形が崩れる)。
+# 1 行は改行を入れて 1024 バイトまでにする: 超えると、bash の printf の追記は 2 回以上の書き込みに分かれ、同時に足した別の session の行が間に入る
+# (bash 3.2 と 5.3 で、1024 バイトまでは分かれず、1025 バイトから分かれた)。詳細の無い行は 60 バイトほど
 ja_lint_warn() {
   local kept
   { printf '%s\twarn\t%s\trc=%s\t%ss%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" "$2" "$((SECONDS - $3))" "${4:+$'\t'$4}" >> "$JA_LINT_LOG"; } 2>/dev/null || return 0
-  # 追記だけだと際限なく伸びる
+  # 追記だけだと際限なく伸びる。残す分は行の数でなくバイトで決める: 行の数で残すと、長い行 (cwd と理由の付く textlint の行) が続いたときに
+  # 上限を下回らず、それ以降は書くたびに全体を書き直す。切った先頭の行は途中からなので捨てる。
+  # lock は取らない: 書き直しの間に別の session が足した行は消え、2 つの書き直しが重なると全部を失いうる (片方が切り詰めた直後を、もう片方が読む)。
+  # 記録は人が読む診断用で、失っても検査の結果は変わらない。重なるのは、上限を越えた追記から書き直しが終わるまでの間に、別の hook も記録を足したときだけ
   if [ "$( { wc -c < "$JA_LINT_LOG"; } 2>/dev/null || echo 0)" -gt 65536 ]; then
-    kept=$(tail -n 200 "$JA_LINT_LOG" 2>/dev/null) && printf '%s\n' "$kept" > "$JA_LINT_LOG"
+    kept=$(tail -c 32768 "$JA_LINT_LOG" 2>/dev/null | tail -n +2) && printf '%s\n' "$kept" > "$JA_LINT_LOG"
   fi
   return 0
 }
@@ -56,7 +61,11 @@ ja_lint_size_ok() {
   [ "$n" -le "$JA_LINT_MAX_LINES" ]
 }
 
-# ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。検査できなければ rc=1、依存が入っていなくて掛けなければ rc=3。
+# ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。
+# 戻り値: 検査を終えられなければ 1 (時間切れ・異常終了。もう一度掛ければ通りうる)、掛けられないと分かっていれば 3 (依存が入っていない・bin/ja-textlint の rc 3。
+# 環境を直すまで、同じ中身をもう一度掛けても変わらない)。commit の後の hook は、3 の回には検査を終えた印を付ける。1 で返すと、掛けられない環境で続けて commit したとき、
+# 印の無い手前の commit の ja-writing lint の知らせを commit のたびに出し直す。
+# rc 3 には、すぐ直る形 (lock を置き換えている最中・依存のフォルダを消している最中) も入る。その回の中身は、同じ session では textlint に掛からない (記録には残る)。
 # 記録しないのは、依存が入っていないだけのとき (bin/ja-textlint の rc 69) に限る。掛けられない (rc 3。cwd の指す Node を起動できない・依存のフォルダが壊れている等) は
 # ほかの失敗と同じに記録する: 知らせの形は ja-writing lint の分だけになって変わらないので、記録が無いと textlint の知らせが減ったことに気づけない。
 # 記録には cwd と標準エラーの行を足す (nodenv は cwd から上の .node-version で Node を選ぶ。理由の文に dir が出ない失敗がある)
@@ -67,11 +76,20 @@ ja_lint_textlint() {
     --ignore-path /dev/null -f json "$@" >"$out" 2>"$out.err" || rc=$?
   [ "$rc" -gt 1 ] || return 0
   [ "$rc" -ne 69 ] || return 3
-  # 標準エラーの全部は残さない: 理由の行の後に、依存の中のコードの出力が続く (古い Node では 19 行・11KB あった)
+  # 標準エラーの全部は残さない: 理由の行の後に、依存の中のコードの出力が続く (古い Node では 19 行・11KB あった)。空でない最初の行を採る。
+  # bin/ja-textlint が textlint を起こす前に出す「…は textlint だけを掛け…」の行 (-f json を渡すので毎回出る) は飛ばす: 飛ばさないと、
+  # 起こした後の失敗 (時間切れ・textlint の異常終了) の理由が、いつもその行になる。理由より先に別の警告が出る環境 (TMPDIR に書けない等) では、その警告が残る。
+  # 欄は字数でなくバイトで切る (cwd 300・理由 600。ほかの欄と合わせて、ja_lint_warn の 1 行の上限に収まる)。字数で切ると、日本語の cwd と理由で上限を超える。
+  # 切った欄には印を付ける: 消すフォルダのパスが途中で切れたものを、置き場そのものを指すパスと読ませない。
+  # 制御文字を置き換える前に $n + 1 字へ切る: jq の gsub は当たりの数の 2 乗で遅くなり (制御文字が 1 万個ある 100KB の 1 行で 3.9 秒)、
+  # 行の全体に掛けると hook ごと上限で止められる
   detail=$(jq -nRr --arg cwd "$PWD" '
-    def field: .[0:300] | gsub("[[:cntrl:]]"; " ");
-    "cwd=\($cwd | field)\t\((first(inputs | select(test("\\S"))) // "") | field)"' "$out.err" 2>/dev/null) || detail=""
+    def shrink($n): if utf8bytelength <= $n then . else .[0:length - 1] | shrink($n) end;
+    def field($n): .[0:$n + 1] | gsub("[[:cntrl:]]"; " ") | if utf8bytelength <= $n then . else (.[0:$n] | shrink($n - 3)) + "…" end;
+    def note: test("^ja-textlint: .*は textlint だけを掛け、ja-writing lint は掛けない$");
+    "cwd=\($cwd | field(300))\t\((first(inputs | select(test("\\S") and (note | not))) // "") | field(600))"' "$out.err" 2>/dev/null) || detail=""
   ja_lint_warn textlint "$rc" "$t0" "$detail"
+  [ "$rc" -ne 3 ] || return 3
   return 1
 }
 

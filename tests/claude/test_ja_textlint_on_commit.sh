@@ -200,20 +200,35 @@ run "$r" "git commit --amend -m x" PostToolUse retry
 has "時間切れと読めない結果の後、同じ session でもう一度検査して知らせる" "「黙って」"
 run "$r" "git commit --amend -m x" PostToolUse retry
 quiet "検査を終えた後は繰り返さない"
-# textlint を掛けられない (起動できない Node など) ときも、時間切れと同じに扱う: 理由と cwd を記録し、同じ中身を次の機会に検査し直す
+# textlint を掛けられない (起動できない Node など) ときは、理由と cwd を記録し、検査を終えた扱いにする。時間切れと違い、同じ中身をもう一度掛けても
+# 結果は変わらない。印を付けないと、掛けられない環境で続けて commit するたびに、手前の commit の ja-writing lint の知らせを出し直す
 r=$(new_repo); printf '黙って捨てる\n' | commit_all "$r"
 stub 'echo "ja-textlint: 掛けられない (fake)" >&2; exit 3'
 run "$r" "git commit -m x" PostToolUse cannot
-# 欄ごとに比べる (先頭は時刻、5 つ目は所要)
-if grep -qFx "warn	textlint	rc=3	cwd=$r	ja-textlint: 掛けられない (fake)" <<<"$(cut -f2-4,6- "$JA_LINT_LOG")"; then
-  pass "textlint を掛けられない理由・rc・cwd を記録に残す"
+# 欄ごとに比べる (先頭は時刻、5 つ目は所要)。記録の全体を比べる: 1 回の検査で残すのは 1 行
+if [ "$(cut -f2-4,6- "$JA_LINT_LOG")" = "warn	textlint	rc=3	cwd=$r	ja-textlint: 掛けられない (fake)" ]; then
+  pass "textlint を掛けられない理由・rc・cwd を、記録に 1 行残す"
 else
-  ng "textlint を掛けられないことが記録に無い: $(cat "$JA_LINT_LOG")"
+  ng "textlint を掛けられないことの記録が違う: $(cat "$JA_LINT_LOG")"
 fi
 has "textlint を掛けられなくても、ja-writing lint の指摘は知らせる" "1 ja-writing metaphor_verb"
 stub "exec '$ROOT_DIR/bin/ja-textlint' \"\$@\""
 run "$r" "git commit --amend -m x" PostToolUse cannot
-has "textlint を掛けられなかった中身は、同じ session でもう一度検査して知らせる" "「黙って」"
+quiet "textlint を掛けられずに終えた中身は、同じ session では繰り返さない"
+# 検査を終えた扱いにするのは、掛けられない (rc 3) と依存が入っていない (rc 69) だけ。ほかの失敗 (textlint の異常終了など) は、時間切れと同じに
+# 次の機会に検査し直す (もう一度掛ければ通りうる)
+r=$(new_repo); printf '黙って捨てる\n' | commit_all "$r"
+stub 'echo "textlint: 落ちた (fake)" >&2; exit 2'
+run "$r" "git commit -m x" PostToolUse crashed
+# textlint の行だけを比べる: 混んでいるときは ja-writing lint の時間切れの行も残る (ja-writing lint の知らせは、この後の出し直しで見る)
+if [ "$(awk -F'\t' '$3 == "textlint"' "$JA_LINT_LOG" | cut -f2-4,6-)" = "warn	textlint	rc=2	cwd=$r	textlint: 落ちた (fake)" ]; then
+  pass "textlint の異常終了の理由・rc・cwd を、記録に 1 行残す"
+else
+  ng "textlint の異常終了の記録が違う: $(cat "$JA_LINT_LOG")"
+fi
+stub "exec '$ROOT_DIR/bin/ja-textlint' \"\$@\""
+run "$r" "git commit --amend -m x" PostToolUse crashed
+has "textlint が異常終了した中身は、同じ session でもう一度検査して知らせる" "「黙って」"
 # 依存が入っていないだけのときは記録せず、検査を終えた扱いにする (手で入れるまで続くので、同じ中身を commit のたびに知らせ直さない)
 r=$(new_repo); printf '黙って捨てる\n' | commit_all "$r"
 stub 'exit 69'
@@ -225,9 +240,14 @@ run "$r" "git commit --amend -m x" PostToolUse absent
 quiet "依存が入っていないだけで終えた中身は、同じ session では繰り返さない"
 rm "$fake/src/ja-writing"; mkdir -p "$fake/src/ja-writing"
 printf 'go_autobuild_exec() { return 134; }\n' > "$fake/bin/lib/go_autobuild.zsh"
-run "$r" "git commit -m x"
+run "$r" "git commit -m x" PostToolUse jwfail
 if grep -q 'ja-writing	rc=134' "$JA_LINT_LOG"; then pass "ja-writing lint の異常終了を記録に残す"; else ng "ja-writing lint の異常終了が記録に無い: $(cat "$JA_LINT_LOG")"; fi
 has "片方が異常終了しても、もう片方の指摘は知らせる" "「黙って」"
+# ja-writing lint を終えられなかった中身にも、検査を終えた印を付けない (ja-writing lint が動くようになった後、同じ session でもう一度検査する)
+cp "$ROOT_DIR/bin/lib/go_autobuild.zsh" "$fake/bin/lib/go_autobuild.zsh"
+rmdir "$fake/src/ja-writing"; ln -s "$ROOT_DIR/src/ja-writing" "$fake/src/ja-writing"
+run "$r" "git commit --amend -m x" PostToolUse jwfail
+has "ja-writing lint が異常終了した中身は、同じ session でもう一度検査して知らせる" "「黙って」"
 HOOK=$HOOK_REAL
 
 # --- 大きいもの

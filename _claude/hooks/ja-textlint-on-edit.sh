@@ -23,7 +23,8 @@
 # 片方の知らせだけが出ない形 (もう片方は出す。規則の誤りは tests/bin/test_ja_textlint.sh が見る):
 #   記録に残らない: textlint の依存が入っていない・ja-writing lint のビルドが無いか古い (どちらも、手で ja-textlint を打てば入る)
 #   記録に残る: どちらかが時間の上限で止められたか、指摘の有無以外で終わった。textlint を起動できないとき (cwd の指す Node が古い・入っていない、
-#     依存のフォルダが壊れている) もここに入り、textlint の記録には cwd と標準エラーの最初の行が付く
+#     依存のフォルダが壊れている) もここに入り、textlint の記録には cwd と、標準エラーの空でない最初の行が付く
+#     (bin/ja-textlint が textlint を起こす前に出す「…は textlint だけを掛け…」の行は飛ばす。時間切れでは空になる)
 # 分かっていて受ける形: harness が hook の上限で process group に SIGKILL を送ると、runtimeout が別のグループに置いた textlint の node が
 #   自分で終わるまで残る。負荷の平均が 40 を超えるマシンで、大きさの上限いっぱいの入力のときに、hook 全体が 15〜17 秒かかった。
 #   範囲の jq は「new_string の出現の数 × 行の数」で伸び、同じ行を数百行並べた replace_all のような入力では 3 秒で止められて黙る
