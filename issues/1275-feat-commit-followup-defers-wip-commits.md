@@ -677,3 +677,32 @@ PR の merge で本流に載せる repo は、この形になる。有効化す�
     `githooks/pre-push`・`bin/land`・`bin/lib/origin_push.sh`。issue の道具 4 本・テスト 3 本・規約 3 本。
     `issue-progress-check.sh` と issue 1279 は冒頭だけ。`rules-checklists/commit-with-pathspec.md` と関連の issue 10 本は grep だけ。issue 353・1128・1234 は未読
   - 直した設計 (B の、まとめた先の commit を並べる規則) は、レビューに通していない。実装の敵対的レビューで攻めさせる
+
+### 実装の途中の引き継ぎ (2027-01-03。利用上限で中断)
+
+- 置き場: このマシンの worktree `~/wt-1275-impl2-0102` (detached。push していない)。先端は `b9f26ba39` で、origin/master の上に件名が `WIP:` の commit が 3 本ある。
+  worktree が消えていたら `git -C ~/dotfiles worktree add --detach ~/wt-1275-impl2-0102 b9f26ba39` で戻す。1276 の実装も同じ commit にある
+- 書いたもの (本体の checkout には入っていない。今の道具は前のまま動く):
+  - `bin/lib/wip_subject.sh` (新規): 件名の判定・一覧・止めるときの文 (まとめる起点を sha で出す)
+  - `githooks/pre-push`: 本流宛ての途中の commit を止める (宛て先ごとに文を出す)。`bin/land`: 段 1 で止める
+  - `_claude/hooks/lib/transcript_bash.py`: `last_stop_end` と、`git()` の読めない字の置き換え
+  - `_claude/hooks/lib/commit_followup_check.py`: 書き直した (後回し・まとめた先・辿れる commit・続きの扱い)
+  - `tests/claude/lib/commit_followup_fixture.sh` (新規。まだどのテストも読んでいない)
+- 確かめたこと: `make test-unit` で、既存のテスト 5 本 (`test_commit_followup_check.sh`・`test_next_step_check.sh`・`test_ci_pushed_tip_check.sh`・`test_pre_push.sh`・`test_land.sh`) は、書き直した実装で通った。
+  落ちたのは lint の 1 件だけ: 新しい lib の `first_row` が `tcwd` を代入せずに読む (SC2154)。
+  新しい挙動のテストは 1 本も無い。後回し・まとめた先・辿れる commit の読み取りは、1 回も動かしていない
+- 設計から変えた・足した所 (上の「実装の設計」にまだ書いていない):
+  - まとめた先の条件に「まとめた先も、後回し中の commit の祖先でない」を足した (途中の commit の下にある古い commit を、まとめた先と読まないため)
+  - 後回し中の sha を、報告済みとは別の種類の印 (`wip`) で覚え、Stop のたびに判定し直す (辿れる commit からだけ見つけた途中の commit が、次の終わりで範囲の外になるため)
+  - 辿れる commit のうち種類が「数えない」のものは、並べず印も書かない
+  - 時間切れと読む所要は、timeout の 500ms 手前から
+  - この hook の入口の名前に、前の名前 (`rule-harvest-check.sh`) も数える
+- 残り (この順):
+  1. lib の SC2154 を直し、`tests/claude/test_commit_followup_check.sh` を lib を読む形にする
+  2. テストを書く: 受け入れ条件の各項 (1275 と 1276) を、`tests/githooks/test_pre_push.sh`・`tests/bin/test_land.sh`・`tests/claude/` の新しいテスト (後回しとまとめた先・辿れる commit)・件名の判定の表のテストに置く。
+     hook の timeout の定数と settings.json の値、入口の名前と実在も、テストで結ぶ
+  3. 足したテストごとに、実装を壊して落ちることを見る (`bin/mutate-verify-list`)
+  4. `.claude/defer-wip-commit-followup` (有効化) と、`.claude/rules/worktree-per-session.md` の 1 行を足す
+  5. 実装の敵対的レビュー (壊す・素通り・並行と中断)。設計から変えた上の 5 点と、まとめた先の扱いも、ここで攻めさせる
+  6. 文書 (hook に触れる skill・1181・1255) を直す。`WIP:` の commit をまとめてから `bin/land` で統合し、本物の push と Stop で動きを確かめ、CI を見る
+- このセッションの `WIP:` の commit には、Stop hook の段 (見直し・振り返り・rule-harvest) を回していない。まとめた commit に対して回す
