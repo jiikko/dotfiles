@@ -1,6 +1,6 @@
 module ratelimit
 
-go 1.25.0
+go 1.26.0
 
 require (
 	atomicfile v0.0.0
@@ -12,7 +12,7 @@ require (
 )
 
 require (
-	github.com/charmbracelet/x/ansi v0.11.7 // indirect
+	github.com/charmbracelet/x/ansi v0.12.0 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/jiikko/dotfiles/src/ctxwait v0.0.0
