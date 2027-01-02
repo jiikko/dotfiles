@@ -56,7 +56,7 @@ before="$(lock_sha)" || {
 }
 
 # 呼び出し元の cwd で起こさない: nodenv は cwd の .node-version で Node を選ぶので、古い Node を指す repo の中で
-# setup.sh を打つと起動に失敗する。JA_TEXTLINT_NO_INSTALL も外す (継承していると、依存を入れずに rc 3 で終わる)。
+# setup.sh を打つと起動に失敗する。JA_TEXTLINT_NO_INSTALL も外す (継承していると、依存を入れずに rc 69 で終わる)。
 # 標準エラーは受けずに流す: 初めて入れるときの npm の進み具合と、失敗の理由がそこに出る
 rc=0
 ver="$(cd "$dotfiles" && env -u JA_TEXTLINT_NO_INSTALL bin/ja-textlint --version </dev/null)" || rc=$?

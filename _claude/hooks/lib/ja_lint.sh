@@ -32,12 +32,13 @@ ja_lint_init() {
   [ -x "$JA_LINT_BIN" ] && [ -x "$JA_LINT_RUNTIMEOUT" ]
 }
 
-# ja_lint_warn <段> <rc> <始めた時の SECONDS>: 検査を終えられずに知らせを出さないとき、理由をログに残す。
+# ja_lint_warn <段> <rc> <始めた時の SECONDS> [<詳細>]: 検査を終えられずに知らせを出さないとき、理由をログに残す。
 # hook は rc=0・stderr なしの約束なので、ここに残さないと「当たりが無い」と見分けられない。
-# 依存やビルドが無いだけのとき (一度手で打つまで続く) には呼ばない
+# 依存やビルドが無いだけのとき (一度手で打つまで続く) には呼ばない。
+# 詳細はタブで区切った欄で、行の終わりに足す。欄の中にタブと改行を入れない (1 行 1 件・タブ区切りの形が崩れる)
 ja_lint_warn() {
   local kept
-  { printf '%s\twarn\t%s\trc=%s\t%ss\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" "$2" "$((SECONDS - $3))" >> "$JA_LINT_LOG"; } 2>/dev/null || return 0
+  { printf '%s\twarn\t%s\trc=%s\t%ss%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$1" "$2" "$((SECONDS - $3))" "${4:+$'\t'$4}" >> "$JA_LINT_LOG"; } 2>/dev/null || return 0
   # 追記だけだと際限なく伸びる
   if [ "$( { wc -c < "$JA_LINT_LOG"; } 2>/dev/null || echo 0)" -gt 65536 ]; then
     kept=$(tail -n 200 "$JA_LINT_LOG" 2>/dev/null) && printf '%s\n' "$kept" > "$JA_LINT_LOG"
@@ -55,16 +56,22 @@ ja_lint_size_ok() {
   [ "$n" -le "$JA_LINT_MAX_LINES" ]
 }
 
-# ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。検査できなければ rc=1、依存が無くて掛けなければ rc=3。
-# rc=3 は記録しない。ja-textlint は「対象を決められない」ときも 3 を返すので、その失敗は記録に出ない
+# ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。検査できなければ rc=1、依存が入っていなくて掛けなければ rc=3。
+# 記録しないのは、依存が入っていないだけのとき (bin/ja-textlint の rc 69) に限る。掛けられない (rc 3。cwd の指す Node を起動できない等) は
+# ほかの失敗と同じに記録する: 知らせの形は ja-writing lint の分だけになって変わらないので、記録が無いと textlint の知らせが減ったことに気づけない。
+# 記録には cwd と標準エラーの行を足す (nodenv は cwd から上の .node-version で Node を選ぶ。理由の文に dir が出ない失敗がある)
 ja_lint_textlint() {
-  local limit="$1" out="$2" rc=0 t0=$SECONDS
+  local limit="$1" out="$2" rc=0 t0=$SECONDS detail
   shift 2
   JA_TEXTLINT_NO_INSTALL=1 "$JA_LINT_RUNTIMEOUT" "$limit" "$JA_LINT_BIN" --config "$JA_LINT_REPO/_claude/hooks/lib/ja_textlintrc.json" \
-    --ignore-path /dev/null -f json "$@" >"$out" 2>/dev/null || rc=$?
+    --ignore-path /dev/null -f json "$@" >"$out" 2>"$out.err" || rc=$?
   [ "$rc" -gt 1 ] || return 0
-  [ "$rc" -ne 3 ] || return 3
-  ja_lint_warn textlint "$rc" "$t0"
+  [ "$rc" -ne 69 ] || return 3
+  # 標準エラーの全部は残さない: 理由の行の後に、依存の中のコードの出力が続く (古い Node では 19 行・11KB あった)
+  detail=$(jq -nRr --arg cwd "$PWD" '
+    def field: .[0:300] | gsub("[[:cntrl:]]"; " ");
+    "cwd=\($cwd | field)\t\((first(inputs | select(test("\\S"))) // "") | field)"' "$out.err" 2>/dev/null) || detail=""
+  ja_lint_warn textlint "$rc" "$t0" "$detail"
   return 1
 }
 

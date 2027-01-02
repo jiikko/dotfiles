@@ -14,7 +14,7 @@
 # 検出しない形 (silent): commit の呼び出しと読めない起動 (スクリプトの中の commit。scripts/issue_done.sh など)・20 KB を超えるコマンド・
 #   160KB か 3000 行を超えるファイル (合わせた大きさも同じ上限)・21 本目からの Markdown・vendor/ third_party/ testdata/ node_modules/ の下・
 #   Markdown 以外のファイル (コードのコメント)・hook を始めてから 12 秒を過ぎた後のファイル (記録に残る)・
-#   textlint か ja-writing lint が時間切れのとき (もう片方の知らせだけを出す。記録に残る)・
+#   textlint か ja-writing lint が時間切れのときと、textlint を起動できないとき (もう片方の知らせだけを出す。記録に残り、その中身は次の機会に検査し直す)・
 #   同じ Bash の中で commit の後に worktree を消したとき (reflog ごと無くなる)・同じ Bash の後ろの rebase が 10 本以上を積み直したとき
 # 分かっていて受ける形: Write / Edit で知らせた行を直さずに commit すると、もう 1 回出る /
 #   共有の checkout で直前 120 秒以内にほかの人が commit していると、その commit も知らせる (reflog に誰の操作かが無い) /

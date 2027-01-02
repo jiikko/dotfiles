@@ -250,14 +250,15 @@ else
   fail "textlint rc 2: rc=$rc (期待 2): $(cat "$work/j2.out" "$work/j2.err")"
 fi
 
-# textlint の依存が無い (rc 3) でも ja-writing lint は走り、rc は 3
+# 入れない指定で textlint の依存が入っていない (rc 69) ときも ja-writing lint は走り、rc は 69。
+# 掛けられないときの 3 (下の「補助が失敗したら」) と同じ値にしない: hook は 69 だけを記録せずに済ませる
 mkdir -p "$work/nocache"
 rc=0
 XDG_CACHE_HOME="$work/nocache" JA_TEXTLINT_NO_INSTALL=1 "$BIN" "$work/w.md" >"$work/j3.out" 2>"$work/j3.err" || rc=$?
-if [ "$rc" -eq 3 ] && jw_ran "$work/j3.out" "$work/w.md" && grep -qF 'metaphor_verb' "$work/j3.out"; then
-  ok "textlint の依存が無くても ja-writing lint の指摘を出し、rc 3"
+if [ "$rc" -eq 69 ] && jw_ran "$work/j3.out" "$work/w.md" && grep -qF 'metaphor_verb' "$work/j3.out" && grep -qF 'textlint が入っていない' "$work/j3.err"; then
+  ok "textlint の依存が入っていなくても ja-writing lint の指摘を出し、rc 69"
 else
-  fail "textlint rc 3: rc=$rc (期待 3): $(cat "$work/j3.out" "$work/j3.err")"
+  fail "依存が入っていない: rc=$rc (期待 69): $(cat "$work/j3.out" "$work/j3.err")"
 fi
 
 # ja-writing を起こせない (ビルドの失敗・JA_TEXTLINT_NO_INSTALL でビルドが無い) → textlint の指摘は出し、rc 3。
@@ -525,20 +526,21 @@ else
   fail "補助の失敗: rc=$rc (期待 3): $(cat "$work/jbh.out" "$work/jbh.err")"
 fi
 
-# textlint の依存が無いとき: 対象でない拡張子 (.go) には掛けず、オプションがあれば引数を読めないので掛けない
+# textlint の依存が入っていないとき: 対象でない拡張子 (.go) には掛けず、オプションがあれば引数を読めないので掛けない
 rc=0
 XDG_CACHE_HOME="$work/nocache" JA_TEXTLINT_NO_INSTALL=1 "$BIN" "$work/w.md" "$work/m.go" >"$work/jn.out" 2>"$work/jn.err" || rc=$?
-if [ "$rc" -eq 3 ] && jw_ran "$work/jn.out" "$work/w.md" && ! grep -qF "ja-writing lint: $work/m.go" "$work/jn.out"; then
-  ok "textlint の依存が無いときも .go には掛けない (rc 3)"
+if [ "$rc" -eq 69 ] && jw_ran "$work/jn.out" "$work/w.md" && ! grep -qF "ja-writing lint: $work/m.go" "$work/jn.out"; then
+  ok "textlint の依存が入っていないときも .go には掛けない (rc 69)"
 else
-  fail "依存なしの .go: rc=$rc (期待 3): $(cat "$work/jn.out" "$work/jn.err")"
+  fail "依存なしの .go: rc=$rc (期待 69): $(cat "$work/jn.out" "$work/jn.err")"
 fi
+# hook はこの形 (オプションつき) で起こす
 rc=0
 XDG_CACHE_HOME="$work/nocache" JA_TEXTLINT_NO_INSTALL=1 "$BIN" -f=json "$work/w.md" >"$work/jnf.out" 2>"$work/jnf.err" || rc=$?
-if [ "$rc" -eq 3 ] && ! grep -qF 'ja-writing lint: ' "$work/jnf.out" && grep -qF '引数を読めず' "$work/jnf.err"; then
-  ok "textlint の依存が無くオプションがあるときは掛けない (rc 3)"
+if [ "$rc" -eq 69 ] && ! grep -qF 'ja-writing lint: ' "$work/jnf.out" && grep -qF '引数を読めず' "$work/jnf.err"; then
+  ok "textlint の依存が入っていなくてオプションがあるときは掛けない (rc 69)"
 else
-  fail "依存なしのオプション: rc=$rc (期待 3): $(cat "$work/jnf.out" "$work/jnf.err")"
+  fail "依存なしのオプション: rc=$rc (期待 69): $(cat "$work/jnf.out" "$work/jnf.err")"
 fi
 
 # 語の一覧: どの repo から呼んでも、dotfiles で定義した用語 (_claude/skills/ja-writing/words/allow.txt) を ja-writing lint が指摘しない。

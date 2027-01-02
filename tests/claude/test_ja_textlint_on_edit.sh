@@ -269,6 +269,8 @@ if [ -z "$(ls -A "$empty_cache")" ]; then
 else
   echo "✗ 依存が未導入のとき、hook が入れ始めた: $(ls -A "$empty_cache")"; fail=$((fail+1))
 fi
+# 未導入は、手で 1 回打つまで編集のたびに続く。記録すると、ほかの失敗の行が埋もれる
+if [ ! -s "$JA_LINT_LOG" ]; then echo "✓ 依存が未導入なだけのときは記録しない"; ok=$((ok+1)); else echo "✗ 依存が未導入なだけで記録した: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
 
 # --- ja-writing lint の知らせ ---
 # 知らせの ja-writing の行を「行 規則」の並びで返す ("3 slop_vocabulary 5 metaphor_verb" のように)
@@ -344,7 +346,30 @@ printf '#!/bin/sh\nsleep 60 # sleep-ok: stub: hook の時間の上限に止め�
 chmod +x "$stuck/bin/ja-textlint"
 out=$(fake_run "$stuck" "$(write_input "$both")")
 expect_jw "textlint が時間切れでも、上限の内に ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
-if grep -qE '	warn	textlint	rc=124	[0-9]+s$' "$JA_LINT_LOG"; then echo "✓ textlint の時間切れの理由・rc・所要を記録に残す"; ok=$((ok+1)); else echo "✗ textlint の時間切れの記録が無い: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
+if grep -qE '	warn	textlint	rc=124	[0-9]+s	cwd=/' "$JA_LINT_LOG"; then echo "✓ textlint の時間切れの理由・rc・所要・cwd を記録に残す"; ok=$((ok+1)); else echo "✗ textlint の時間切れの記録が無い: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)); fi
+
+# textlint を起動できない: cwd の .node-version が、入っていない Node や textlint の動かない古い Node を指すと、bin/ja-textlint は検査を掛けられずに終わる。
+# 知らせは ja-writing の分だけになり、形は変わらない。記録が無いと、textlint の知らせが減ったことに気づけない。
+# 本物の bin/ja-textlint を、落ちる偽の node で起こす (nodenv の shim が、入っていないバージョンを断るときと同じ終わり方)。
+# 偽の node の標準エラーは、空の行から始め、タブを挟み、長くする: 記録は 1 行 1 件・タブ区切りなので、理由の欄は空でない最初の行を、
+# タブを空白にして 300 字で切ったものになる
+nonode="$TMP_ROOT/nonode"
+mkdir -p "$nonode/bin" "$nonode/proj"
+node_msg="nodenv:	version 0.0.0 is not installed (fake) $(printf '%0300d' 0)"
+printf '#!/bin/sh\necho >&2\nprintf "%%s\\n" "%s" >&2\nexit 1\n' "$node_msg" > "$nonode/bin/node"
+chmod +x "$nonode/bin/node"
+out=$(cd "$nonode/proj" && PATH="$nonode/bin:$PATH" run "$(write_input "$both")")
+got=$(lines_of "$out")
+if [ -z "$got" ]; then echo "✓ textlint を起動できないときは textlint の知らせが出ない"; ok=$((ok+1)); else echo "✗ textlint を起動できないのに textlint の知らせが出た: 行「${got}」"; fail=$((fail+1)); fi
+expect_jw "textlint を起動できなくても ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
+# 欄ごとに比べる (一時フォルダのパスを正規表現に混ぜない)。先頭は時刻、5 つ目は所要
+got=$(cut -f2-4,6- "$JA_LINT_LOG")
+want_msg=${node_msg//	/ }
+if [ "$got" = "warn	textlint	rc=3	cwd=$nonode/proj	${want_msg:0:300}" ]; then
+  echo "✓ textlint を起動できない理由・rc・cwd を、記録に 1 行残す"; ok=$((ok+1))
+else
+  echo "✗ textlint を起動できないことの記録が違う: $(cat "$JA_LINT_LOG")"; fail=$((fail+1))
+fi
 
 # 両方の道具の指摘が多くても上限の内に終わり、知らせる (知らせを組む jq の所要が指摘の件数の積で伸びると、hook ごと上限で止められて何も出ない)。
 # 道具は決まった出力を返す偽物にする。4 万件ずつ: 実測で hook 全体は 1 秒、件数の積で伸びる形は 1 万件ずつで 4 秒・2 万件ずつで 16 秒。
