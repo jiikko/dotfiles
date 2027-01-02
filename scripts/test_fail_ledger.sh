@@ -55,7 +55,8 @@ record() {
   done < "$list"
   [ -n "$lines" ] || return 0
   mkdir -p "$(dirname "$ledger")" || return 1
-  # 並行するセッションの make test と行が混ざらないよう、1 回の書き込みで足す。
+  # 失敗が複数のとき、この追記は 1 回の書き込みにならない (bash は printf の出力を行ごとに書き出す)。並行するセッションの make test の行が、行の間に入りうる。
+  # 行の並びを前提にした読み方を足さない。行そのものは、改行を入れて 1024 バイトまでなら壊れない (.claude/rules/shell-append-one-write-per-line.md)
   printf '%s' "$lines" >> "$ledger"
 }
 

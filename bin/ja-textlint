@@ -64,7 +64,11 @@ ensure_textlint() {
   done
   [ -d "$src/rules" ] || { echo "ja-textlint: $src/rules が無い" >&2; return 3; }
 
-  # この関数は条件の中で呼ばれるので、途中の失敗では止まらない。失敗したまま先へ進むと困る 3 つ (hash・staging・staging への写し) は、その場で確かめる
+  # この関数は条件の中で呼ばれるので、途中の失敗では止まらない。失敗したまま先へ進むと困る 3 つ (hash・staging・staging への写し) は、その場で確かめる。
+  # 値を標準出力で返して、括弧の中の set -e で受ける形 (~/.claude/rules/shell-errexit-off-in-conditions.md) にしない: その形では、受けていない失敗の rc が
+  # 落ちたコマンドのもの (多くは 1) になる。この道具の rc 1 は「指摘あり」で、hook (_claude/hooks/lib/ja_lint.sh の ja_lint_textlint) も 1 以下を「検査を終えた」と読むので、
+  # textlint を掛けられなかった run が記録に残らない。その形にするなら、返す値は cache だけにして、呼び出し元で bin を組み直し (括弧の中で書いた変数は外へ戻らない)、
+  # この関数が決めた rc (0・3・69) のほかを 3 に付け替える
   hash="$(shasum -a 256 "$src/package-lock.json" | cut -c1-16)"
   # 空の hash で進むと、依存のフォルダの名前が置き場そのもの ($base/) になり、下の「消してから打ち直す」が全部の lock の依存を指す
   [ "${#hash}" -eq 16 ] || { echo "ja-textlint: lock の sha256 を取れない ($src/package-lock.json)" >&2; return 3; }
