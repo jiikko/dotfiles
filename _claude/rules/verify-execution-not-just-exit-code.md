@@ -70,7 +70,7 @@
 
 ## 実行環境を変えたら、変更前後の出力を全行 diff する
 
-**発動点: CI の runner・OS・依存・toolchain のバージョン・locale を変える / 手元と CI でバージョンが違う / 依存の上げ先を選ぶ・依存を足す・上げる commit を作る / 動きの変更を一覧 (issue・文書) に書く。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
+**発動点: CI の runner・OS・依存・toolchain のバージョン・locale を変える / 手元と CI でバージョンが違う / 依存を上げるバージョンを選ぶ・依存を足す・上げる commit を作る / 動きの変更を一覧 (issue・文書) に書く。発動したら `~/dotfiles/_claude/rules-checklists/verify-execution-not-just-exit-code.md` の同じ見出しの節を Read する** (起動時には読まれない)。
 
 次の 1 行は発動点に関わらず適用される: **locale (`LANG` / `LC_ALL`) もバージョンと同じ扱い**。並び・照合・文字クラスに依存する結果 (zsh の `(o)`・`sort`・`[[:alpha:]]`) は locale で変わる。CI の locale でも 1 回回すか、結果を並べる・比べる側を `LC_ALL=C` で固定する。処理の側で locale を固定しても、テストの側の並びは別に固定が要る。
 
