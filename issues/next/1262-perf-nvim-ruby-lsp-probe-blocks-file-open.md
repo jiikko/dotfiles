@@ -1,1 +1,0 @@
-../1262-perf-nvim-ruby-lsp-probe-blocks-file-open.md

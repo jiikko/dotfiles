@@ -1,7 +1,5 @@
 # 1262 (perf): nvim で Ruby のファイルを開くと、LSP を選ぶ起動確認の終了待ちで画面とキーが止まる
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-01〜）
-
 起票日: 2027-01-01
 
 ## 概要
@@ -251,6 +249,37 @@ Gemfile と `.git` のある Rails の project の `Gemfile` を引数に渡し�
   変更前の commit の worktree を足して取り直したのが上の表で、起動 1 回の命令の数 (`/usr/bin/time -l`。交互に 12 回ずつ) でも比べた。
   中央値は 1070.3M (1056.5M〜1113.2M) → 1067.7M (1053.5M〜1079.2M) で、増えていない
 
+### CI (push の後。2027-01-02。nvim v0.12.0)
+
+push した範囲の先端の commit (`docs(issues): 1262 (Ruby の LSP を選ぶ起動確認の終了を待たない) と 1265 (:RubyLspReset の取りこぼし) の本文を入れる`) で、Lint・Tests・Bench が success。
+Bench は 4 job (nvim・tmux・zsh・glogx) とも上限の検査を通った。
+
+nvim の job の値 (`metric=<名前> ms=<値>` の行。各 metric は複数回の最小)。比べる相手は master で 1 つ前に成功した Bench の run (2027-01-01)。
+
+| metric | 1 つ前の成功した run (較正器の比 0.96) | push の後の run の 1 回目 (較正器の比 0.75。比較に足る環境ではない印つき) | 同じ commit でやり直した run (較正器の比 1.10) |
+|---|---|---|---|
+| startup | 125.6ms | 109.5ms | 111.4ms |
+| startup_cpu_ms | 47.8ms | 35.4ms | 36.5ms |
+| startup_rss_mb | 18.4MB | 18.6MB | 18.5MB |
+| bufload | 106.7ms | 75.8ms | 77.8ms |
+| scroll_j_x2000 | 50.9ms | 44.4ms | 42.5ms |
+| scroll_ctrl_d_x200 | 9.4ms | 8.4ms | 8.6ms |
+| insert_120chars_x10 | 40.7ms | 33.5ms | 35.2ms |
+| win_switch_x200 | 18.2ms | 17.0ms | 18.6ms |
+| buf_switch_x200 | 31.5ms | 28.2ms | 29.7ms |
+| ruby_bufload | 29.8ms | 25.9ms | 29.4ms |
+| ruby_scroll_j_x2000 | 34.5ms | 30.0ms | 32.4ms |
+| ruby_scroll_ctrl_d_x200 | 4.3ms | 4.0ms | 4.2ms |
+| startup_clean | 18.2ms | 16.1ms | 16.6ms |
+
+- push の後の run の 1 回目は、較正器の比が 0.75 で `trusted=no` (比較に足る環境ではない印) だった。`.claude/rules/bench-watch-after-push.md` のとおり、master でそれより後の Bench が走っていないことを確かめてから、
+  nvim の job だけを同じ commit でやり直した。GitHub の runner が 2 回続けて付かず (待ちの道具 `ci-log -w` が起動し直した)、4 回目の実行で終わった (較正器の比 1.10・`trusted=yes`)
+- やり直した run の値は 1 つ前の成功した run と比べて、時間の項目 12 個のうち 11 個が小さく、大きいのは win_switch_x200 の +0.4ms (+2.2%) だけ。上限の検査も通っていて、悪化の合図は無い
+- 1 つ前の run との差 (startup −14ms など) は別の時間帯の run どうしの差で、runner の速さの違いを含む。この変更の効果としては読まない (ベンチの Ruby のファイルはプローブを通らない)。
+  変更を採る根拠は上の「ベンチ」の、同じ条件で交互に測った比較 (差は揺れの中)
+- 直近 5 run との比較の表 (run のページの Step Summary) は CLI から読めないので、見ていない
+- 引数なしの `ci-log` では先端の commit に失敗した run は無い。まだ緑になっていない workflow が 3 つ出るが、どれもこの変更より前の commit のもの (dependabot の依存の更新・`src/restartable`・`src/pro-con`) で、この変更が触っていない場所
+
 ### そのほか
 
 - 構文 (`luajit -bl nvim/lua/dotfiles/lsp.lua`) は rc=0。コメントの経緯の語の検査 (`scripts/check_comment_provenance.sh --list`) は 0 行。`ja-textlint docs/nvim-ruby-lsp.md` は error 0 件
@@ -487,7 +516,7 @@ S3〜S7 は、レビューが ① の後の実装で壊せなかった並び。S
   6 回とも担当は ruby_lsp で、読み込まれた `lsp.lua` は本体の checkout のもの。NVIM STARTED は 129.6〜135.0ms、サーバを起こす呼び出しまでは 269.2〜280.0ms。
   この 6 回は動くことの確認で、前後の比較ではない (中央値は 131.5ms・271.9ms で、上の「実測」の変更後の 125.1ms・258.8ms より 6〜13ms 大きい。測った時間帯が違う)。
   同じく統合の後の本体の checkout で、`tests/nvim/test_lsp_ruby_server_select.sh` を nvim 0.12.5 と v0.12.0 で 1 回ずつ通した (どちらも rc=0・標準エラーは空)
-- [ ] CI (Bench・Tests・Lint) の結果を確かめる (依頼で、CI の確認は最後に回している)
+- [x] CI (Bench・Tests・Lint) の結果を確かめた (2027-01-02。依頼で、CI の確認は最後に回した)。3 本とも success。Bench の nvim の job はやり直して、比較に足る環境の run で値を読んだ (上の「CI」)
 
 commit: `perf(nvim): Ruby の LSP を選ぶ起動確認の終了を待たない (1262)`。
 この作業で見つけた見落としの形 (結果待ちの打ち切り・古い結果の破棄を足すときの表の軸、後で走らせる口の fake) は、
