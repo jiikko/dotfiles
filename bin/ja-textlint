@@ -13,7 +13,8 @@
 # バージョンと規則の正本: _claude/skills/ja-writing/textlint/ (package.json・package-lock.json・textlintrc.json と、自作の規則の rules/)。
 # 依存は ${XDG_CACHE_HOME:-~/.cache}/ja-textlint/<lock の hash>/ に npm ci で入れる。dotfiles の作業ツリーに node_modules を作らない
 # (worktree ごとに入れ直さずに済み、gitignore の漏れで巨大な差分が出ることもない)。lock が変わると hash が変わり、入れ直す。
-# その名前のフォルダが在って textlint を実行できないときは、入れ直さず、消すフォルダのパスを出して rc 3 で止まる (人がそのフォルダを消して打ち直す)。
+# その名前のフォルダが在って、中の textlint の実行ファイル (node_modules/.bin/textlint) が無いか実行できないときは、入れ直さず、消すフォルダのパスを出す
+# (textlint は掛けず、rc は 3 になる。人がそのフォルダを消して打ち直す)。
 #
 # ja-writing lint (src/ja-writing。bin/ja-writing が初回と入力の変化のたびに go build する):
 #   textlint の出力の後に、ファイルごとに「ja-writing lint: <名前>」の行と ja-writing lint の出力を標準出力へ足す。
