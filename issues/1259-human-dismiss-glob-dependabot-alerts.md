@@ -177,6 +177,7 @@ textlint が `includeChildMatches` を渡さず `ignore` が文字列である�
 - 古い Node を指す repo の中で Claude が Markdown を書くと、hook の textlint の知らせが記録なしで止まる (node は nodenv が cwd の `.node-version` で選ぶ)。
   Node 18.17.1 で hook を起こすと、知らせは上げる前が 4 件、上げた後が 1 件 (ja-writing lint の分) だった。依存が無いときと同じ出方になる。
   このマシンの `.node-version` (home から深さ 5 まで。9 個) に、起動しなくなる Node を指すものは無い
+  - → [1267](1267-bug-ja-lint-hook-silent-when-textlint-cannot-start.md) に起こした (2027-01-02)。上の文は、入っていて 16.2.6 の動かない Node だけを数えていた。9 個のうち 2 個は、このマシンに入っていない Node を指していて、知らせは同じ出方になる
 - 動かしていない差: textlint 本体で中身が変わったのは 4 ファイル (`cli.js`・`createLinter.js`・`fixer/textlint-fixer.js`・`loader/TextlintrcLoader.js`)。
   上の `--fix` の差のほかに、コードの差分から読めるのは 3 つ。直す所が無いファイルを `--fix` が書き戻さない。
   cache の扱いが変わる (`--fix` は cache を使わず、`--quiet` の結果は別の鍵で持つ)。設定した plugin を、組み込みの plugin より先に並べる。
@@ -188,6 +189,7 @@ textlint が `includeChildMatches` を渡さず `ignore` が文字列である�
 - 手元の検査 (push の前): `make test-unit` に変えた 2 ファイルを渡すと、対応するテストは 0 本で、回ったのは lint と構文の検査だけだった (rc 0)。
   textlint を実際に動かすテスト 3 本 (`tests/bin/test_ja_textlint.sh`・`tests/claude/test_ja_textlint_on_edit.sh`・`tests/claude/test_ja_textlint_on_commit.sh`) は、
   上げた後の依存で別に回して通した。この 2 ファイルで CI が回すテストは 59 本で、残りの 56 本は push の後の CI で見る
+  - → [1268](1268-test-unit-scope-misses-textlint-tests-for-lock-change.md) に起こした (2027-01-02)。今は lock を名指すテストが 2 本選ばれる。どちらも本物の textlint を起こさない
 - CI の runner は `xcode-27-arm64` (2026-12-16 のイメージ) で、Node は 24.24.0 (イメージの README に書いてある値。手元では 24.2.0 で動いた)
 - push の後の CI (先端の commit は「1259 に、textlint を上げた変更の手元の検査の結果を書く」): Tests (run 53123239961)・Lint・Issues とも成功した。
   textlint を動かす 3 本は CI でも [ok] だった。テストごとの結果の行は 222 行 (ok 216・skip 6・FAIL 0) で、上げる前の Tests の run (53101382117) と 1 行も違わなかった
