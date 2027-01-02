@@ -156,8 +156,10 @@ scan_files() {
 }
 
 # --- canary: 既知の入力で既知の答えが出ることを、本走査の前に固定する ---------------------
-canary_dir=$(mktemp -d "${TMPDIR:-/tmp}/issue-links-canary.XXXXXX")
-trap 'rm -rf "$canary_dir"' EXIT
+# 一時のものは全部この根の下に作る (理由と形は tests/githooks/test_pre_push_checks_tmpdir.sh)
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/issue-links.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
+canary_dir="$tmp_root/canary"
 mkdir -p "$canary_dir/done" "$canary_dir/epic/x/done"
 : > "$canary_dir/010-feat-target.md"
 cat > "$canary_dir/done/011-feat-canary.md" <<'CANARY'
@@ -225,7 +227,7 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
   fi
   # 深さの対照: **4 段目にしか切れリンクが無い** fixture。ここが緑なら深さで絞られている
   # (canary の epic ファイルだけでは、浅い側の違反が rc=1 を作るので -maxdepth の変異が素通りする)
-  deep_dir=$(mktemp -d "${TMPDIR:-/tmp}/issue-links-deep.XXXXXX")
+  deep_dir="$tmp_root/deep"
   mkdir -p "$deep_dir/epic/x/done"
   : > "$deep_dir/010-feat-target.md"
   printf '[deep](../../../nonexistent-deep.md)\n' > "$deep_dir/epic/x/done/900-feat-deep.md"
@@ -236,7 +238,8 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
   rm -rf "$deep_dir"
 
   # 行番号つきのリンクの対照: 切れリンクは無く、行番号で指すリンクだけがある fixture
-  lineref_dir=$(mktemp -d "${TMPDIR:-/tmp}/issue-links-lineref.XXXXXX")
+  lineref_dir="$tmp_root/lineref"
+  mkdir "$lineref_dir"
   : > "$lineref_dir/010-feat-target.md"
   printf '[lines](010-feat-target.md#L3)\n' > "$lineref_dir/011-feat-lineref.md"
   if ISSUE_LINKS_SELFTEST=1 "$0" "$lineref_dir" >/dev/null 2>&1; then
@@ -246,7 +249,8 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
   rm -rf "$lineref_dir"
 
   # 0 件の対照: 対象が 1 件も無いのを合格にしていないか (抽出が壊れたときの形)
-  empty_dir=$(mktemp -d "${TMPDIR:-/tmp}/issue-links-empty.XXXXXX")
+  empty_dir="$tmp_root/empty"
+  mkdir "$empty_dir"
   if ISSUE_LINKS_SELFTEST=1 "$0" "$empty_dir" >/dev/null 2>&1; then
     printf '✗ 対象 0 件を合格にしている\n' >&2
     rm -rf "$empty_dir"; exit 1
@@ -254,7 +258,8 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
   rm -rf "$empty_dir"
 
   # 読めないファイルの対照: 判定不能を緑に畳んでいないか (§2「沈黙 = 成功」)
-  unread_dir=$(mktemp -d "${TMPDIR:-/tmp}/issue-links-unread.XXXXXX")
+  unread_dir="$tmp_root/unread"
+  mkdir "$unread_dir"
   printf '[ok](x.md)\n' > "$unread_dir/010-feat-unreadable.md"
   chmod 000 "$unread_dir/010-feat-unreadable.md"
   if [ -r "$unread_dir/010-feat-unreadable.md" ]; then
@@ -267,7 +272,7 @@ if [ "${ISSUE_LINKS_SELFTEST:-}" != "1" ]; then
   chmod 644 "$unread_dir/010-feat-unreadable.md" 2>/dev/null || true
   rm -rf "$unread_dir"
 
-  clean_dir=$(mktemp -d "${TMPDIR:-/tmp}/issue-links-clean.XXXXXX")
+  clean_dir="$tmp_root/clean"
   mkdir -p "$clean_dir/done"
   : > "$clean_dir/010-feat-target.md"
   printf '[ok](../010-feat-target.md) [節](../010-feat-target.md#section)\n' > "$clean_dir/done/011-feat-ok.md"

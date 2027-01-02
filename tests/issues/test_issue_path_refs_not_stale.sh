@@ -95,8 +95,10 @@ fail=0
 
 # --- canary: 本走査と同じ関数を、既知の答えを持つ fixture へ通す -------------------------------
 # 🚨 式をコピーして別に書かない。ここが緑なら「抽出と判定が生きている」ことの証拠になる。
-canary="$(mktemp -d "${TMPDIR:-/tmp}/path-refs-canary.XXXXXX")"
-trap 'rm -rf "$canary"' EXIT
+# 一時のものは全部この根の下に作る (理由と形は tests/githooks/test_pre_push_checks_tmpdir.sh)
+tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/path-refs.XXXXXX")
+trap 'rm -rf "$tmp_root"' EXIT
+canary="$tmp_root/canary"
 mkdir -p "$canary/issues/done" "$canary/docs"
 : > "$canary/issues/done/091-feat-lockman-directory-lease-lock.md"
 : > "$canary/issues/done/186-human-verify-schedkeys-pane-indicator.md"
@@ -111,8 +113,8 @@ fixture: issues/186-x.md は番号だけ一致する別物
 4 桁の腐り: `issues/1000-chore-four-digits.md`
 リンクは対象外: [x](../issues/091-feat-lockman-directory-lease-lock.md)
 CEOF
-work="$(mktemp -d "${TMPDIR:-/tmp}/path-refs-work.XXXXXX")"
-trap 'rm -rf "$canary" "$work"' EXIT
+work="$tmp_root/work"
+mkdir "$work"
 report "$canary" '  canary (腐り 2 件が正常)' "$work/c" 1
 read -r ccand cviol < "$work/c.sum"
 if [ "$ccand" -ne 5 ]; then
