@@ -23,8 +23,8 @@ fails=0
 pass() { printf '✓ %s\n' "$1"; }
 fail() { printf '✗ %s\n' "$1" >&2; fails=$((fails + 1)); }
 
-MKTEMP_OK='mktemp( -d)? "[$][{]TMPDIR:-/tmp[}]/[A-Za-z0-9_-]+[.]X{6,}"'
-TRAP_OK="^trap ('[^']*'|\".*\"|-|[A-Za-z_][A-Za-z0-9_]*) EXIT( +#.*)?\$"
+MKTEMP_OK='mktemp( -d)? "[$][{]TMPDIR:-/tmp[}]/[A-Za-z0-9_-]+[.]X{6,}"[)]'
+TRAP_OK="^trap ('[^']*'|\"[^\"]*\"|-|[A-Za-z_][A-Za-z0-9_]*) EXIT( +#.*)?\$"
 
 mktemp_templated() { [[ $1 =~ $MKTEMP_OK ]]; }
 mktemp_once() {
@@ -65,7 +65,7 @@ while IFS= read -r c; do
       *mktemp*)
         mktemp_sites=$((mktemp_sites + 1))
         if ! mktemp_templated "$code"; then
-          fail "$rel:$n: mktemp の template が TMPDIR の下でない: $code"
+          fail "$rel:$n: mktemp の引数が、TMPDIR の下の template 1 つだけでない: $code"
         elif ! mktemp_once "$code"; then
           fail "$rel:$n: mktemp の字が 1 行に 2 回以上ある (メッセージやコメントの中の字なら言い換え、呼び出しなら行を分ける): $code"
         fi
@@ -99,6 +99,7 @@ mktemp|bad|d=$(mktemp -d -t ttdl)
 mktemp|bad|d=$(mktemp -d "$TMPDIR/a.XXXXXX")
 mktemp|bad|d=$(mktemp -d "${TMPDIR:-/var/tmp}/a.XXXXXX")
 mktemp|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/sub/a.XXXXXX")
+mktemp|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX" /tmp/b.XXXXXX)
 mktemp|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX"); e=$(mktemp -d)
 mktemp|bad|d=$(mktemp -d "${TMPDIR:-/tmp}/a.XXXXXX") || { echo "mktemp -d 失敗"; exit 1; }
 trap|ok|trap 'rm -rf "$d" ${f:+"$f"}' EXIT
@@ -110,6 +111,7 @@ trap|bad|trap 'rm -rf "$d"' EXIT INT TERM HUP
 trap|bad|trap 'rm -rf "$d"' TERM
 trap|bad|trap cleanup INT EXIT
 trap|bad|trap 'rm -rf "$d"' EXIT; trap 'exit 1' TERM
+trap|bad|trap "rm -rf '$d'" TERM; trap "rm -rf '$d'" EXIT
 SAMPLES
 
 if [ "$fails" -eq 0 ]; then
