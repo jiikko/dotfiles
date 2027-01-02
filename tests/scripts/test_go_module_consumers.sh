@@ -203,7 +203,7 @@ help=$("$TOOL" --help); case "$help" in 使い方:*) ok "--help" ;; *) ng "--hel
 
 echo "== この repo の実物 (既知の利用者)"
 out=$("$TOOL" tuikit/hintfit)
-case "$out" in *"本番コードで import: "*slack-bbs*) ok "hintfit を slack-bbs が使う" ;; *) ng "hintfit の利用者に slack-bbs が無い: $out" ;; esac
+case "$out" in *"本番コードで import: "*mac-lan-manager*) ok "hintfit を mac-lan-manager が使う" ;; *) ng "hintfit の利用者に mac-lan-manager が無い: $out" ;; esac
 out=$("$TOOL" -p doctor/internal/displaycheck)
 case "$out" in *"テストだけで import: "*doctor/health*) ok "displaycheck を doctor/health のテストが使う" ;; *) ng "displaycheck の利用者に doctor/health が無い: $out" ;; esac
 

@@ -316,6 +316,28 @@ printf 'module fixture.test/demo/nested\n\ngo 1.25.0\n' > "$NESTED/src/demo/nest
 run_fixture "$NESTED" delegate
 expect_failure 'nested module' 'nested Go module は未対応です: src/demo/nested'
 
+# src/archive/ の下の module (凍結したもの) は落とさず、一覧にも出さず、doc も検査しない。
+ARCHIVED="$WORK/archived-module"
+mkdir -p "$ARCHIVED"
+cp -R "$BASE/." "$ARCHIVED/"
+mkdir -p "$ARCHIVED/src/archive/old/sub"
+printf 'module fixture.test/old\n\ngo 1.25.0\n' > "$ARCHIVED/src/archive/old/go.mod"
+printf 'package old\n' > "$ARCHIVED/src/archive/old/old.go"
+printf 'package sub\n' > "$ARCHIVED/src/archive/old/sub/sub.go"
+run_fixture "$ARCHIVED" delegate
+if [ "$RC" -eq 0 ] && grep -Fq '2 modules / 5 packages' <<< "$OUT" && ! grep -Fq 'archive' "$ARCHIVED/src/PACKAGES.md"; then
+	ok 'src/archive/ の下の module を落とさず、一覧にも出さない'
+else
+	bad "src/archive/ の下の module の扱いが違う (rc=$RC): $OUT"
+fi
+# src/archive 自身が module なら置き場ではないので、その下の module は入れ子として落とす。
+ARCHIVE_IS_MODULE="$WORK/archive-is-module"
+mkdir -p "$ARCHIVE_IS_MODULE"
+cp -R "$ARCHIVED/." "$ARCHIVE_IS_MODULE/"
+printf 'module fixture.test/archive\n\ngo 1.25.0\n' > "$ARCHIVE_IS_MODULE/src/archive/go.mod"
+run_fixture "$ARCHIVE_IS_MODULE" delegate
+expect_failure 'module になった src/archive の入れ子の module' 'nested Go module は未対応です: src/archive/old'
+
 # module の直下の third_party/ の入れ子の module (replace の先の代わり) は落とさず、package にも数えない。
 # third_party/ より深い入れ子でない場所 (src/demo/x/third_party) は今までどおり落とす。
 THIRD_PARTY="$WORK/third-party-module"

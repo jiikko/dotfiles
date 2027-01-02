@@ -1,7 +1,5 @@
 # TUI ガイド — 操作感の世界観とキー語彙 (glogx と tuikit)
 
-(slack-bbs (`src/slack-bbs`) の読む画面と購読の画面もこの語彙に従う)
-
 glogx の画面 (git log 一覧 / job パネル / diff / issues viewer / status viewer / doctor /
 ratelimit) に共通する**操作の考え方**を 1 箇所に置く。ファイル名に glogx が残っているのは
 glogx から始まった名残で、扱う範囲は tuikit (`src/tuikit`) を使う TUI 全体。
@@ -47,8 +45,6 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 - `g`/`G` は端ジャンプ。`Ctrl-D`/`Ctrl-U` と `Space`/`f`/`b` は半ページ (less の語彙)
   - 🚨 **例外: glogx のコミット一覧と status viewer では `b` が push、コミット一覧では `Space` が詳細パネルを開く** (glog から
     引き継いだ割り当てで、README と `--help` に載っている押し慣れたキー。半ページは `Ctrl-D`/`Ctrl-U`)。新しい画面ではこの例外を真似ない
-  - 🚨 **例外: slack-bbs の購読の画面 (`subs.Picker`) では `g` がグループを作る** (先頭への移動は無い。`G` は末尾への移動)。
-    グループを作る操作の頭文字で、ユーザーが残すと決めた (2026-11-12。監査 1070)。新しい画面ではこの例外を真似ない
 - **移動の語彙 (どのキーがどの移動か) は tuikit の `listnav.MotionOf` が 1 箇所で持つ**。各画面は
   自分の動作キーを先に捌き、残りを `MotionOf` に渡して、得た移動を自分の意味で適用する
   (issues / status / doctor / コミット一覧 / job パネル / job 詳細 / pager)。画面ごとに移動の case を
@@ -94,8 +90,7 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 | `m` | 名前の変更 (move / rename) | treefiler (同じフォルダの中だけ)。mac-lan-manager は台帳の別名 |
 | `c` | この Mac の IP をコピー | mac-lan-manager (選んでいる行に関係なく。板で内部 / メイン / 有線の名前を選ぶ)。glogx には無い |
 | `,` | 設定 | treefiler・mac-lan-manager (macOS の ⌘, に合わせた字) |
-| `r` | 再読込 / 再実行 | issues の再読込、job の rerun。slack-bbs は今のチャンネルの読み直し (`R` で全チャンネル) |
-| `u` | 既読と未読の切り替え | **slack-bbs だけ** (glogx の `u` は pull。slack-bbs に pull は無い。メールの未読に戻す操作に合わせた) |
+| `r` | 再読込 / 再実行 | issues の再読込、job の rerun |
 | `a` | all / 巡回 | status で全部 stage、issues で状態フィルタ巡回。**例外: treefiler では新規作成 (add)** (ファイラーの慣習。ユーザー確認 2026-10-12。issue 722) |
 | `n` | next (次にやる目印) | issues の claim。**例外: treefiler では検索 (`t`) の次** (`N` が前。less / vim の検索の語彙) |
 | `N` | 次の番号 | issues の採番コピー |
@@ -211,7 +206,7 @@ glogx は `git log` の pager を置き換えるものとして始まった。�
 | `Ctrl-U` | カーソルの前を全部消す |
 | `Ctrl-K` | カーソルの後ろを全部消す |
 | `Tab` | 欄ごとの切り替え。使わない欄では何もしない |
-| `↑` `↓` `Ctrl-N` `Ctrl-P` / `Tab` (選ぶ一覧の絞り込み) | 絞り込みの欄の下に選ぶ一覧があるときは、打ったまま一覧を動かし、`Tab` でカーソルの項目の印を付け外す (fzf の複数選択と同じ。`Space` は語の区切りに要る)。slack-bbs の購読の画面 |
+| `↑` `↓` `Ctrl-N` `Ctrl-P` / `Tab` (選ぶ一覧の絞り込み) | 絞り込みの欄の下に選ぶ一覧があるときは、打ったまま一覧を動かし、`Tab` でカーソルの項目の印を付け外す (fzf の複数選択と同じ。`Space` は語の区切りに要る) |
 
 - 🚨 **入力中は `Ctrl-B` / `Ctrl-F` / `Ctrl-U` / `Ctrl-D` が編集の意味になる** (一覧の移動の語彙ではない)。
   §2 の「emacs 層に新しい意味を足さない」は一覧・pager の話で、入力欄は層ごと切り替わる。入力中の案内 (§5) を
@@ -253,13 +248,13 @@ pro-con だけの例外を書いていた節。pro-con は 2026-12-29 に repo �
 | 本文 (issue の md など) | `markdown.Render` | glogx の issues・treefiler の md のプレビュー |
 | 本文の左の行番号の溝 (nvim の number) | `gutter.Width` / `gutter.Format` (番号はソースの行番号。折り返しの続き行は空白) | glogx の issues の本文・treefiler のタイル |
 | diff・コードの色付け | `highlight.Diff` (本文のフェンスコードは `markdown.Render` が中で `highlight.Lang` を通す) | glogx の diff の板・treefiler のタイル |
-| 一覧・本文の移動 (§2) | `listnav.MotionOf` / `List` / `Pager` | glogx の全画面・slack-bbs |
-| 本文・一覧が欄に収まらないときの右端のスクロールバー | `layout.Scrollbar` (行は先に `layout.ScrollbarWidth` を引いた幅で組む。収まるときは何も足さない) | glogx の pager・mac-lan-manager・slack-bbs の本文 |
-| 最下行の案内を幅で落とす (§5) | `hintfit.Fit` (`Item{Text, Prio}`。Prio は小さいほど残す。1 = 抜ける手段) | glogx の全画面 (`term.FitHintItems`)・mac-lan-manager・slack-bbs |
-| 入力欄 (§7) | `lineedit` + `caret` | glogx (issues の番号の絞り込み・URL ピッカー)・slack-bbs (購読の画面の検索)。schedkeys は受ける文字を絞るため自前の欄で、§7 の編集キーと語の決め方を揃えている (`src/schedkeys/editor.go`) |
-| 操作の結果の通知 (下) | `toast.Stack` | glogx・slack-bbs (進行中は `InfoColor` で端末の文字色。背景が青い端末で水色が沈むため) |
-| 処理中の回る印 (点字の spinner) | `spinner.Frame` (自前の整数で回す) / `spinner.At` (時刻から選ぶ)。いつ tick し・いつ止めるかは各画面 | glogx・treefiler・restartable・slack-bbs |
-| 描き直しの tick (動きの間は速く・待つ間は遅く) | `tickchain.Chain` (`Want` で張るかを決め、seq を tick の Msg に載せて `Fired` へ返す)。bool の single-flight にしない (遅い tick が張ってある間に始まった動きが止まる) | treefiler・glogx・slack-bbs |
+| 一覧・本文の移動 (§2) | `listnav.MotionOf` / `List` / `Pager` | glogx の全画面 |
+| 本文・一覧が欄に収まらないときの右端のスクロールバー | `layout.Scrollbar` (行は先に `layout.ScrollbarWidth` を引いた幅で組む。収まるときは何も足さない) | glogx の pager・mac-lan-manager |
+| 最下行の案内を幅で落とす (§5) | `hintfit.Fit` (`Item{Text, Prio}`。Prio は小さいほど残す。1 = 抜ける手段) | glogx の全画面 (`term.FitHintItems`)・mac-lan-manager |
+| 入力欄 (§7) | `lineedit` + `caret` | glogx (issues の番号の絞り込み・URL ピッカー)。schedkeys は受ける文字を絞るため自前の欄で、§7 の編集キーと語の決め方を揃えている (`src/schedkeys/editor.go`) |
+| 操作の結果の通知 (下) | `toast.Stack` | glogx |
+| 処理中の回る印 (点字の spinner) | `spinner.Frame` (自前の整数で回す) / `spinner.At` (時刻から選ぶ)。いつ tick し・いつ止めるかは各画面 | glogx・treefiler・restartable |
+| 描き直しの tick (動きの間は速く・待つ間は遅く) | `tickchain.Chain` (`Want` で張るかを決め、seq を tick の Msg に載せて `Fired` へ返す)。bool の single-flight にしない (遅い tick が張ってある間に始まった動きが止まる) | treefiler・glogx |
 | 行を幅で切る・揃える・折る | `termwidth` (x/ansi の `Hardwrap` / `Wrap` は使わない) | 全部 |
 
 ### 通知: 操作の結果は右下の toast に出す

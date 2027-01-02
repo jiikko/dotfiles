@@ -40,7 +40,6 @@ ZSH_SYNTAX_FILES := \
   bin/runtimeout \
   bin/serial-run \
   bin/session-timeline \
-  bin/slack-bbs \
   bin/svcdoctor \
   bin/termwidth \
   bin/tf \

@@ -58,6 +58,13 @@ while IFS= read -r go_mod; do
 	[ -n "$go_mod" ] || continue
 	rel="${go_mod#"$SRC_DIR"/}"
 	case "$rel" in
+	archive/*/*)
+		# src/archive/ は凍結した module の置き場で、索引にも入れ子の検査にも入れない (src/archive/README.md)。
+		# src/archive 自身が module のときは置き場ではないので、その入れ子として下で落とす
+		[ -f "$SRC_DIR/archive/go.mod" ] || continue
+		;;
+	esac
+	case "$rel" in
 	*/*/*) ;;            # src/<module>/… の下 (入れ子)
 	*) continue ;;       # src/<module>/go.mod (module 自身)
 	esac

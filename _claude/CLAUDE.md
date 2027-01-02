@@ -211,6 +211,5 @@ agent はこの表に一部しか載っていないので、**agent を探すと
 | codexにリード, codex主導で着手, 設計から codex に任せて（実装は Claude）, codex-lead | `codex-lead` |
 | codexに書かせて, codexメインで実装, codexに作らせて, 設計から実装まで codex に丸投げ, codex-drive | `codex-drive` |
 | 視認性, 色被り, UXレビュー | `ux-visibility-review` |
-| slack-bbs, Slack を話題ごとに読む, Slack に追いつきたい, チャンネルを掲示板風に | `slack-bbs` (分類はこのセッションのサブエージェント。購読を選ぶのは端末の `slack-bbs sub`) |
 | ずんだもん解説, VOICEVOX, ずんだもん, キャラ音声の掛け合い動画, 読み上げ動画 | `zundamon-kaisetsu` |
 | 自然な日本語, 日本語がおかしい, 主語がない, 文言を見直して, UI の文言・ストアの説明文を日本語で書く, ja-writing | `ja-writing` (書き癖と AI が書きがちな語の機械の検査は `ja-textlint` (dotfiles の `bin/`。textlint の後に `ja-writing lint` も掛ける)。主語の抜け・一覧の外の語の選び方は機械では拾えない) |

@@ -130,15 +130,6 @@
 - `src/schedkeys` (`schedkeys`) — 1 行のテキスト編集状態。 (main)
 - `src/serialrun` (`serialrun`) — serial-run — 重いコマンド (make test / xcodebuild 等) を順番待ちにする。 (main)
 - `src/sessiontimeline` (`sessiontimeline`) — Command session-timeline は Claude Code の session の transcript と serial-run の history.log を読み、時間がどこに使われたか (道具の実行・背景の結果の待ち・モデルの生成・人の番・Stop hook・compaction・検証の列の待ち) を出す。 (main)
-- `src/slack-bbs` (`slack-bbs`) — slack-bbs は購読した Slack のチャンネルの会話を、話題ごとに組み直して掲示板風に読むコマンド。 (main)
-- `src/slack-bbs/board` (`slack-bbs/board`) — Package board は会話の発言を「単位」(スレッド 1 本、またはスレッド外の発言 1 件) にまとめ直し、LLM の分類を検査して 話題ごとの板 (Board) に組む。
-- `src/slack-bbs/cache` (`slack-bbs/cache`) — Package cache はチャンネルごとに 2 つを残す: 取得してまとめ直した発言 (Raw) と、LLM の分類 (Summary)。
-- `src/slack-bbs/job` (`slack-bbs/job`) — Package job は 2 段の実行 (prepare → 分類 → show) の間で受け渡すファイルを読み書きする。
-- `src/slack-bbs/llm` (`slack-bbs/llm`) — Package llm は単位の列を claude -p に渡し、話題への分類 (board.Response) を返させる。
-- `src/slack-bbs/render` (`slack-bbs/render`) — Package render は板 (話題の列) を掲示板風の Markdown にする。
-- `src/slack-bbs/source` (`slack-bbs/source`) — Package source は slack-cli を起動して、会話の材料 (発言・スレッド・ユーザー・チャンネル) を JSON で読む。
-- `src/slack-bbs/subs` (`slack-bbs/subs`) — Package subs は購読するチャンネルの一覧 (~/.config/slack-bbs/subscriptions.json) と、それを選ぶ画面を持つ。
-- `src/slack-bbs/view` (`slack-bbs/view`) — Package view は板を読む画面 (TUI)。
 - `src/subproc` (`subproc`) — Package subproc は外部プロセス実行の安全弁を 1 箇所に集める。
 - `src/subproc/boundarycheck` (`subproc/boundarycheck`) — Package boundarycheck は「外部コマンドの Cmd を作ったのに WaitDelay を張り忘れる」を止める検査の本体。
 - `src/subproc/clipboard` (`subproc/clipboard`) — Package clipboard は文字列を OS のクリップボードへ書く (glogx と treefiler の両方が使う)。
@@ -177,7 +168,7 @@
 - `src/tuikit/spinner` (`github.com/jiikko/dotfiles/src/tuikit/spinner`) — Package spinner は回る印 (点字の 10 コマ) の字形と、何番目のコマを出すかの選び方を持つ。
 - `src/tuikit/termcaps` (`github.com/jiikko/dotfiles/src/tuikit/termcaps`) — Package termcaps は、アプリの出力を最後に描く端末 (tmux の中なら外側のクライアント) が何に対応しているかを判定する。
 - `src/tuikit/termcolor` (`github.com/jiikko/dotfiles/src/tuikit/termcolor`) — Package termcolor は、24bit の色をそのまま書き出してよいかの判定 (bubbletea の色の判定を tmux の中で補う)。
-- `src/tuikit/termsync` (`github.com/jiikko/dotfiles/src/tuikit/termsync`) — Package termsync は、外側の端末が同期出力を持たないときに bubbletea へ渡す設定 (bin/treefiler・glogx・slack-bbs が使う)。
+- `src/tuikit/termsync` (`github.com/jiikko/dotfiles/src/tuikit/termsync`) — Package termsync は、外側の端末が同期出力を持たないときに bubbletea へ渡す設定 (bin/treefiler・glogx が使う)。
 - `src/tuikit/termwidth` (`github.com/jiikko/dotfiles/src/tuikit/termwidth`) — Package termwidth は端末表示幅の単一情報源。
 - `src/tuikit/tickchain` (`github.com/jiikko/dotfiles/src/tuikit/tickchain`) — Package tickchain は描き直しの tick を 1 本に束ね、今張ってある tick より早い tick が要るときだけ張り直す。
 - `src/tuikit/toast` (`github.com/jiikko/dotfiles/src/tuikit/toast`) — Package toast は右下に数秒だけ出す通知 (トースト) のスタック。

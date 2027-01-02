@@ -27,7 +27,6 @@
 | [`zundamon-kaisetsu`](zundamon-kaisetsu/README.md) | VOICEVOX の掛け合い解説動画 (HTML / mp4) を作る CLI (skill `zundamon-kaisetsu` の本体) |
 | [`chromecookie`](chromecookie/README.md) | Chrome のプロファイルから Cookie を復号して読むライブラリ |
 | [`treefiler`](treefiler/README.md) | 横に育つ木のファイラー `bin/treefiler`。glogx の `F` も同じ画面 (filer パッケージ) を取り込む |
-| [`slack-bbs`](slack-bbs/README.md) | 購読した Slack のチャンネルの会話を、話題ごとに組み直して掲示板風に読む CLI `bin/slack-bbs` (取得は slack-cli、分類は `claude -p`。issue 706) |
 | [`mac-lan-manager`](mac-lan-manager/README.md) | 手元の Mac 同士を内部の網で繋いで管理する道具 `bin/mac-lan-manager` (一覧・台帳・ssh / 画面共有・固定 IP と有線の名前の初期設定。glogx の `L` も同じ画面。issue 747) |
 | [`tuikit`](tuikit/README.md) | TUI の部品 (画面遷移・演出・幅計算・確認・入力欄) |
 | [`termsafe`](termsafe/README.md) | 外から来た文字列を端末へ安全に出す無害化 |
@@ -39,6 +38,8 @@
 | [`userdirs`](userdirs/README.md) | 道具ごとの設定の置き場 (`~/.config/<app>`) を 1 か所で決め、置き場を変えたときに 1 回だけ引っ越す |
 | [`ctxwait`](ctxwait/README.md) | 取り消しで抜けられる待ち: ctx 付きの sleep (`ctxwait.Sleep`) と、他のプロセスが持つ flock を取れるまで待つ (`ctxwait.Flock`) |
 | [`testwait`](testwait/README.md) | Go のテストで条件が成り立つまで上限つきで待つ (`testwait.Until` / `Poll`)。時間切れで待った時間・子孫のプロセス・goroutine を出す。各 module のテストが replace で取り込む |
+
+使うのをやめた module は [`archive/`](archive/README.md) に置く (ビルドと検査の対象から外している。移し方と戻し方はその README)。
 
 package 単位の一覧は [PACKAGES.md](PACKAGES.md) (生成物)。道具を知らなくても grep で見つけられるよう commit しておき、`scripts/go_packages_index.sh --check` (`make test-lint`) が生成し直した結果との差分を検査する。
 
