@@ -147,6 +147,12 @@ Tests の run 53279571043 (2027-01-02。commit は文書だけ) で、job `dotfi
 - issues/ を変える差の `make test-unit` は `test_pre_push.sh` を選ぶ (冒頭の `test-scope` の行)。手元でも、同じ割合で残りうる
 - 検査 4 本の後始末は、手で書いた `trap` のままにした。テストの使い捨ての dir には `tests/lib/cleanup_on_exit.sh` の `tt_cleanup_on_exit` があり、途中で終わった終了コード 0 を失敗にする (`scripts/check_exit_trap_finished.sh` の冒頭)。
   検査をこの部品へ寄せるなら、`tests/githooks/test_pre_push_checks_tmpdir.sh` が固定する 2 行目の形も変える。寄せるかは決めていない (ユーザーの判断待ち)
+- CI の job `dotfiles-tests (rest)` は、検査の後の outside-files の段で、`$TMPDIR/tmp.XXXXXXXXXX/ (中: home)` が 1 個増えたと、ほぼ毎回報告している (終了コード 3 なので job は緑)。
+  run 52613688249 (2026-12-29) から 53342746554 (2027-01-02) までの、ログを読んだ Tests の run 20 本のうち、19 本で出ていた (日付は UTC)。
+  この issue の検査 4 本の残りではない。直す前の run と直した後の run の両方に同じ形で出ていて、名前は template の無い `mktemp -d` の形をしている。
+  `rest` で走ったテストのうち、この形を作るのは `tests/claude/test_deny_edit_in_main_checkout.sh` だけだった (テストのファイル自身を読んだ範囲。読み込む部品は見ていない)。
+  このテストは、template の無い `mktemp -d` の下に `home` を作る。hook は `HOME` をそこへ差し替えて起こす。`tests/lib/pin_go_caches.sh` は読み込んでいない。
+  `tests/CLAUDE.md` の「tmux を触るテスト」にある、差し替えた `HOME` の下へ go の cache ができて消せなくなる形とみられる。起こして確かめてはいない (未確認)。issue にはしていない (ユーザーの判断待ち)
 
 ## 関連ファイル
 
@@ -334,11 +340,28 @@ C-1 の作り直しで残る先は `TMPDIR` の下なので、outside-files は�
 - 攻め口は、足した 4 つの判定と除外。うっかり書く形で通るもの・今の検査や正しい書き方を誤って落とすもの・2 つの bash や locale・ubuntu の `grep` での違い・canary の固定が除外の退行を見逃す形
 - テストの冒頭の「見ないもの」に当たる抜け方は、採らずに記録する (わざと抜ける書き方は相手にしない、と決めてある)
 
+## 統合の後の CI (2027-01-03)
+
+先端の commit (件名は「docs(issues): 1279 に、敵対的レビューの 2 本目の結果と、続きの手順を書く」) の run を見た。
+
+| workflow | run | 結論 | 見たこと |
+|---|---|---|---|
+| Tests | 53342746554 | 緑 | 足したテストは job `rest2` で走った (`[ok] tests/githooks/test_pre_push_checks_tmpdir.sh`)。検査 4 本は `rest` で 3 本、`rest3` で 1 本が `[ok]`。ログの全体に、根の名前 (`ttdl.`・`issue-links.`・`next-claims.`・`path-refs.` に 6 文字が続く形) は 0 件 |
+| Issues (ubuntu) | 53342746568 | 緑 | 検査 4 本が通った。裸パスの検査は canary が候補 5 件・腐り 2 件、本物が候補 173 件・腐り 0 件で、開発機と同じ数 |
+| Lint | 53342746531 | 緑 | — |
+| src/glogx | 53342746523 | 赤 | job `glogx / test` は緑 (`ok glogx/issues`)。赤は、runner が付かずに始まらなかった 2 つの job (`no-real-commands`・`glogx / lint`) で、中身は落ちていない |
+
+- Tests の run では、job `heavy` へ runner が一度付かなかった。起動し直された後は緑だった
+- outside-files の段は、`heavy`・`rest2`・`rest3` で「git の外で変わったものは無い」だった。`rest` だけ 1 個の報告があった。この issue の検査の残りではない (「関連して見つけたこと」の最後の項)
+- `src/glogx` がこの push で起動したのは、起動の条件に `tests/issues/test_next_claims_have_banner.sh` があるため。`src/glogx/issues/banner_test.go` の `TestClaimPassesCIBannerCheck` が、この検査を走らせて、結論を突き合わせている。
+  この検査を直す変更は、glogx の `issues` パッケージのテストにも届く (手元の `make test-unit` がこのテストを選んだかは、確かめていない)
+- 1 回の緑は、残りが出なくなった証拠にならない (「残り」の 2)
+
 ## 残り (続きの手順)
 
 1. **敵対的レビューの 3 本目**。「敵対的レビューの結果」の 3 本目に書いたものを渡して、opus の読み取りだけのサブエージェント 1 体に見てもらう。指摘は実物で確かめてから採否を決め、結果を同じ節に書く。
    検査かテストを直したら、実装をわざと壊す確認をやり直す (壊す書き換えの一覧は作業の dir にしか無いので、4 本目と 5 本目の commit の文の内訳から作り直す)
-2. **CI**。統合の後の run で、`tests/githooks/test_pre_push_checks_tmpdir.sh` が走った行と、outside-files の出力に検査の根の名前 (`ttdl.`・`issue-links.`・`next-claims.`・`path-refs.`) が出ないことを見る。ubuntu で回る `Issues` も見る (裸パスの検査の除外が、ubuntu の `grep` でも同じに働くかは、ここで分かる)。
+2. **CI**: 見た (2027-01-03。上の「統合の後の CI」)。残っているのは、runner が付かずに始まらなかった `src/glogx` の run 53342746523 の起動し直しだけ (`bin/ci-log -r 53342746523`。2027-01-03 に起動し直した。結論はまだ見ていない)。
    残りが赤になったのは、ログを読んだ 29 本のうち 1 本だった (「CI での頻度」) ので、1 回の緑は、出なくなった証拠にならない。根拠にするのは「測ったこと」の 1 と 3
 3. **この issue を閉じるか**。3 本目のレビューが済んだら done へ移す。同じ赤がまた出たら、open に戻す
 4. 同じ依頼で了承された、この issue の外の 2 つ
@@ -355,4 +378,4 @@ C-1 の作り直しで残る先は `TMPDIR` の下なので、outside-files は�
 - [x] 敵対的レビューの 2 本目 (新しいテストが緑のまま通す退行を探す観点。3 本目の commit も対象) と、指摘の対応 (P2 が 2 件・P3 が 4 件・ほか 2 件。直した 5・文を直した 1・記録 2。commit 2 本)
 - [x] `make test-unit` (2027-01-03。直した検査 4 本とテストを PATHS に渡して回した)
 - [ ] 敵対的レビューの 3 本目 (2 本目の指摘を直した差分。2027-01-03 は起こしていない)
-- [ ] 統合の後の CI の確認
+- [x] 統合の後の CI の確認 (2027-01-03。Tests・Lint・Issues は緑。src/glogx は、runner が付かなかった job の起動し直しが残る。上の「統合の後の CI」)
