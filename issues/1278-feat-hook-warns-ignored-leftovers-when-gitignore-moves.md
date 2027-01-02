@@ -22,7 +22,7 @@ commit の差に `.gitignore` の移動・削除があれば、本体の checkou
 
 - dir ごとの `.gitignore` は 24 個 (`src/` の下の 20・`vendor/` の下の 3・root の 1)
 - 本体の checkout の `src/` の下には ignore されて在るファイルが 88 個ある (`git status --porcelain --ignored -- src` の `!!` の行。launcher の成果物)。
-  `src/` の module を移す・消すたびに、同じことが起きる
+  88 個は 17 の module に分かれている (`src/` の go.mod は 34 個)。これらの module を移す・消すと、同じことが起きる
 
 ### 同じ提案・決定が既に無いか
 
@@ -35,7 +35,7 @@ commit の差に `.gitignore` の移動・削除があれば、本体の checkou
 |---|---|
 | いつ出すか | commit の直後 (PostToolUse(Bash)。`inject-dupscan-candidates-on-commit.sh` と同じ入口で、いま作った commit を見る) |
 | 何を見るか | commit の差 (`git show --name-status -M`) の中の、名前が `.gitignore` のファイルの削除 (D) と移動 (R の元のパス) |
-| 何を数えるか | 元の dir について、本体の checkout (`main-checkout`) で `git status --porcelain --ignored -- <元の dir>` に `!!` で出るファイル。そのうち、`git check-ignore -v` の答える出どころが動かす `.gitignore` であるものだけを数える (親の dir の `.gitignore` などで ignore されているものは、移した後も ignore されたまま)。取り込む前の本体には元の `.gitignore` がまだ在る。ここで数えたファイルが取り込んだ後に untracked へ変わる |
+| 何を数えるか | 元の dir について、本体の checkout (`main-checkout`) で `git status --porcelain --ignored -- <元の dir>` に `!!` で出るファイル。そのうち、`git check-ignore -v` の答える出どころが動かす `.gitignore` であるものだけを数える (親の dir の `.gitignore` などで ignore されているものは、移した後も ignore されたまま)。worktree で commit したときは、取り込む前の本体に元の `.gitignore` がまだ在り、ここで数えたファイルが取り込んだ後に untracked へ変わる。本体の checkout で直に commit したときは、元の `.gitignore` がもう無く、同じファイルは `??` で出る (下の「実装のときに決めること」) |
 | 何を出すか | 元の dir・ファイルの数・名前 (上限つき) と、ほかのマシンの checkout にも在りうること。扱いの候補 (元の場所の ignore を残す・各マシンで消す手順と知らせを足す) を 1 行添える |
 | 止めるか | 止めない。additionalContext で知らせるだけにし、どんな失敗でも無音で rc=0 にする。数えた結果が 0 個なら出さない |
 
@@ -43,6 +43,8 @@ commit の差に `.gitignore` の移動・削除があれば、本体の checkou
 
 - `.gitignore` の中の行を消しただけの commit も見るか。見るなら、消した pattern に当たるファイルを数える
 - 本体の checkout を決められないとき (`main-checkout` が rc=1) に、cwd の checkout を数えるか、出さないか
+- commit した checkout が本体そのもののときの数え方 (worktree を使わない repo では、これがふつうの形)。元の `.gitignore` はもう無いので、`!!` では 0 個になる。元の dir の下の `??` を、commit の前の `.gitignore` の中身 (`git show <commit>^:<元のパス>`) に照らして数える形が候補
+- 数の出し方。`git status --porcelain --ignored` は、丸ごと ignore された dir を 1 行にまとめる (`!! build/`)。今の `src/` の 88 行に dir の行は無いが、`build/` を持つ repo ではファイルの数より少なく出る。行の数として出し、dir の行は dir と分かるように出す
 
 ### 検出しない形
 
@@ -53,6 +55,7 @@ commit の差に `.gitignore` の移動・削除があれば、本体の checkou
 ## 受け入れ条件
 
 - [ ] `.gitignore` を移す・消す commit で、本体の checkout に、その `.gitignore` が ignore しているファイルが在れば、dir と数が出る (fixture: 本体と worktree を持つ repo)
+- [ ] 本体の checkout で直に commit したときも、同じファイルが出る (fixture: worktree の無い repo)
 - [ ] そのファイルが無い commit と、`.gitignore` が差に無い commit では出ない。親の dir の `.gitignore` が ignore しているファイルは数えない
 - [ ] 止めない (rc=0・deny なし)。repo の外・本体を決められない、のどれでも無音
 - [ ] 検出しない形をスクリプトの冒頭に書く
@@ -65,6 +68,19 @@ commit の差に `.gitignore` の移動・削除があれば、本体の checkou
 - `bin/main-checkout`
 - 1274 (この提案の出どころ)・1263
 
+## 反証レビューの結果 (2027-01-02)
+
+1279 と同じレビュー (opus の読み取りだけのサブエージェント 1 体) に通した。この issue への指摘は 3 件 (P2 が 2・P3 が 1)。どれも裏を取って反映した。却下は無い。
+
+| 重さ | 指摘 | 反映 |
+|---|---|---|
+| P2 | 「取り込む前の本体には元の `.gitignore` がまだ在る」は、本体の checkout で直に commit すると成り立たない (`??` で出て、0 個と数える) | 「何を数えるか」を条件つきにし、「実装のときに決めること」と受け入れ条件に足した |
+| P2 | 丸ごと ignore された dir は 1 行にまとまるので、数がファイルの数にならない場合がある | 「実装のときに決めること」に足した |
+| P3 | 「`src/` の module を移す・消すたびに」は言い過ぎ (88 個は 17 の module の分) | 直した |
+
+反証できなかった主張: `.gitignore` の数 (24・20・3・1)・88 個・commit の差 (79 本の変更と rename)・同じ提案が既に無いこと。
+
 ## 進捗
 
+- [x] 反証レビューと、指摘の反映 (2027-01-02)
 - [ ] 実装
