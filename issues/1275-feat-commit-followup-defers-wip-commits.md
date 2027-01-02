@@ -410,11 +410,19 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
     後回しにする commit と止める commit がずれると、見直されないまま本流に載る commit ができる
 - **止める宛て先**: 本流の branch 宛てだけ。本流は `refs/remotes/<remote>/HEAD` が指す branch
   - 決められないとき (その ref が無い・URL を直接指した push) は、どの branch 宛ても止める (判定できないときは止める)
-  - 失うもの: 作業用の branch へ退避した途中の commit は、remote に残る。本流を決められない clone では、退避の push も止まる
-    (`git remote set-head <remote> -a` で決めれば通る)
+  - 失うもの: 作業用の branch へ退避した途中の commit は、remote に残る。本流を決められない clone では、退避の push も止まる。
+    `git remote set-head <remote> -a` で本流を決めれば通る。remote が空でそれを使えないときは、次で決める。
+    `git symbolic-ref refs/remotes/<remote>/HEAD refs/remotes/<remote>/<本流の branch>`
 - **止める commit の範囲**: 件名だけで決める。種類 (実装・md・issue の md) では分けない。見る範囲は、remote の先端から push する先端まで
   - 「hook が後回しにする commit は、push が必ず止める」を保つため。種類で分けると、この関係を 2 か所の種類の判定で保つことになる
-  - 失うもの: issue の md だけの途中の commit と、下書きを途中の件名のまま本流に出す使い方も止まる
+  - remote の先端が手元に無いときと、新しい branch のときは、どの remote-tracking の ref からも辿れない commit を見る (`--not --remotes`)。
+    設計のレビューの後に決めた
+    - 「fetch してから」と止めない。先を越された push は remote が断り、`bin/land` と `scripts/issue_claim.sh` はその断りを見て取り込み直す。
+      hook が先に止めると、取り込み直しが働かない
+    - push する remote の ref だけを除くと、新しい空の remote への push で、全部の履歴が範囲に入る。
+      載った履歴の `WIP:` (origin/master に 68 本) で止まるので、全部の remote の ref を除く
+  - 失うもの: issue の md だけの途中の commit と、下書きを途中の件名のまま本流に出す使い方も止まる。
+    remote の先端が手元に無いまま本流へ force push すると、作業用の branch へ退避済みの途中の commit を見ない
 - **自分のものでない commit**: 範囲にあれば止める (誰の commit かは、push の時点では見分けられない)
   - 失うもの: 共有の checkout から push すると、ほかのセッションの途中の commit で止まる。自分の commit だけを、origin から切った worktree へ移して出す
 - **通す口**: 置かない。件名を付け直せば載せられる
@@ -424,9 +432,13 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
   - 失うもの: その 4 つの形の件名では、今と同じに差し戻される (push も止まらない)
 - **既に本流に載っている途中の commit**: 後回しにせず、今と同じに並べる。検査を通らない経路で載った commit で、後でまとめられることが無い
   - 本流を決められない repo では、後回しにしない (今と同じに並べる)
-- **後回しにした commit の印**: 書かない。Stop のたびに判定し直す
-  - 印を書くと、後回しにした後で本流に載った commit (検査を通らない経路) が、二度と並ばない
-  - 失うもの: 後回しの commit が残っている間は、Stop のたびに git と bash を数回多く呼ぶ
+- **後回しにした commit の印**: 後回しの間は書かない。Stop のたびに判定し直す。まとめた先の commit (下の B) に印を書くときに、一緒に書く
+  - 後回しの間に印を書くと、後回しにした後で本流に載った commit (検査を通らない経路) が、二度と並ばない
+  - 種類が「数えない」(issue の md・tmp/ の下・submodule の参照だけ) の `WIP:` の commit は、後回しにせず、今と同じに印だけを書く。
+    もともと並ばない commit で、後回しにすると印の無いまま残り続ける
+  - 失うもの: 後回しの commit が残っている間は、Stop のたびに git と bash を数回多く呼ぶ。
+    まとめられずに捨てた途中の commit は、印の無いまま残る。その object が消えた後の Stop では、repo を特定できなかった commit として 1 回並ぶ (設計のレビューの P3)
+- **hook が判定できないとき**: 後回しにしない (今と同じに並べる)。`bin/lib/wip_subject.sh` を呼べない・時間切れ、有効化のファイルを読めない、本流を引けない、のどれでも同じ
 - **B (続きの turn でまとめた commit)**: 続きの turn の commit に印だけを書くのは、この hook が差し戻した続きに限る。
   ほかの Stop hook だけが差し戻した続きで作った commit は、ふつうの turn と同じに並べる。どの repo でも同じにする (後回しの有無で分けない)
   - 続きで足した lint・テストの commit を次の turn に報告しない動き (テストの s3・s24) は、この hook の続きでの話なので、そのまま残る
@@ -435,8 +447,19 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
   - **既にある受け入れを変える**: hook の docstring は、次の形を受け入れている。
     「ほかの Stop hook (issue-progress-check) の block の続きで作った commit も同じく報告されない」。
     この受け入れは、差し戻した hook を見分ける部品 (`stop_blockers`。2026-12-27) が入る前のもので、今は見分けられる
+  - **この hook の続きでも、後回し中の commit をまとめた先の commit は並べる** (設計のレビューの P1 で足した)
+    - 足さないと、見直しが今より減る。ふつうの turn で途中の commit とほかの commit を作ると、Stop はほかの commit だけを並べて差し戻す。
+      その続きの中でまとめると、まとめた commit は印だけになり、途中の commit の中身が 1 回も並ばない (今は、途中の commit が最初の Stop で並ぶ)
+    - まとめた先と読む条件 (3 つとも)。途中でない commit で、種類が実装か見直しだけ。後回し中の commit と同じファイルを変えている (種類を決めるパスで比べ、issue の md と tmp/ は比べない)。
+      その後回し中の commit を祖先に持たない (途中の commit の上に積んだだけの commit は、まとめた先ではない)
+    - まとめた先の commit に印を書くときに、その後回し中の commit にも印を書く。続きの中の差し戻しは、後回し中の commit 1 本につき多くて 1 回で止まる
+    - ふつうの turn でまとめた commit は、今と同じに並ぶ。そのときも、まとめられた後回し中の commit に印を書く
+      (書かないと、後の続きで同じファイルを直した commit が、まとめた先と読まれてもう 1 回並ぶ)
+    - 失うもの: 同じファイルを変えた別の作業の commit を、まとめた先と読むことがある。そのときは続きの中で 1 回余分に並び、その途中の commit の後回しが終わる
+      (後でその途中の commit を、この hook の続きの中でまとめると並ばない)
   - 失うもの: ほかの hook の続きで作った commit が 1 回並ぶ分、差し戻しが増える (この 1 か月では commit の呼び出し 12 回)。
-    この hook の続きの中でまとめた commit は、今と変わらず並ばない (docstring に書く)
+    この hook の続きの中で作った、まとめた先でない commit は、今と変わらず並ばない (docstring に書く)。
+    足した経路 (C) だけが見つけた途中の commit は、次の Stop からは見えないので、続きの中でまとめると並ばない (同じく docstring に書く)
 - **C (1276 の形)**: 同じ変更で扱う。決めた内容は 1276 に書いた。
   commit の呼び出しがあった turn の終わりで、前の終わりより後に作られ ref から辿れる commit を、author の時刻と根拠で自分の commit と読む
 - **D (rebase・cherry-pick でまとめた。件名を付け直した)**: 専用の手当ては置かない。C の手当てが拾える分は拾う
@@ -446,7 +469,8 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
     - `git commit` を打たずに、rebase・cherry-pick だけでまとめて載せた turn の commit
     - 根拠の無い形 (件名を editor で付け直し、変えたパスもコマンドに書いていない)
 - **止めるときの文**: 次の 4 つを案内する。「sha の行を出す打ち方」の案内は入れない (C を同じ変更で扱うので要らない)
-  - まとめ方 (`git reset --soft <起点>` の後に `git commit`)
+  - まとめ方 (`git reset --soft <起点>` の後に `git commit`)。起点は、範囲の中で最も古い途中の commit の親を、sha で出す (`<sha>^`)。
+    `origin/master` のような名前で書くと、origin が進んでいたときに、他人の変更を打ち消す commit になる (retro 876。設計のレビューの P3)
   - rebase で付け直した commit を、hook は見つけられないことがある
   - issue が途中の件名を引いていれば直す
   - 退避と骨組みの出し方
@@ -463,18 +487,22 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
 - hook を入れていないマシンからの素の `git push`
 - 本流の branch を取り違えた clone (`refs/remotes/<remote>/HEAD` は clone の時点の値)
 
-どれも、載った後の Stop で並ぶ (上の「既に本流に載っている途中の commit」)。
+sha が変わらずに載った commit は、載った後の Stop で並ぶ (上の「既に本流に載っている途中の commit」)。
 並ぶのは、その commit をこのセッションが作り、Stop の時点で hook が見つけられるときだけ。
+rebase などで sha が変わって載った写しは、見つけない (元の commit は後回しのまま残る。設計のレビューの P2)。
+PR の merge で本流に載せる repo は、この形になる。有効化する前に、その repo で push を止める手段を持つ (有効化のファイルの中に書く)。
 
 ### 状態ごとの扱い
 
 | commit の状態 | Stop hook (後回しを入れた repo) | Stop hook (ほかの repo) | `githooks/pre-push`・`bin/land` (本流宛て) |
 |---|---|---|---|
-| 件名が `WIP:`。本流に無い | 並べない。印も書かない | 並べる (今と同じ) | 止める |
+| 件名が `WIP:`。種類が実装か見直しだけ。本流に無い | 並べない。印は、まとめた先の commit に印を書くときに書く | 並べる (今と同じ) | 止める |
+| 件名が `WIP:`。種類が「数えない」 | 印だけ (今と同じ) | 印だけ | 止める |
 | 件名が `WIP:`。本流に在る | 並べる | 並べる | 範囲に入らない (既に在る) |
 | 件名が `WIP:`。本流を決められない | 並べる | 並べる | どの branch 宛ても止める |
 | `WIP:` でない。ふつうの turn | 並べる | 並べる | 通す |
-| `WIP:` でない。この hook が差し戻した続き | 印だけ (今と同じ) | 印だけ | 通す |
+| `WIP:` でない。この hook が差し戻した続き。後回し中の commit をまとめた先 | 並べる (変える) | 印だけ (後回しが無い) | 通す |
+| `WIP:` でない。この hook が差し戻した続き。まとめた先でない | 印だけ (今と同じ) | 印だけ | 通す |
 | `WIP:` でない。ほかの hook だけが差し戻した続き | 並べる (変える) | 並べる (変える) | 通す |
 | `WIP:` でない。`next-step-check` が差し戻した続き | 並べる (今と同じ) | 並べる | 通す |
 | `WIP:` でない。続きで、差し戻した hook が読めない | 印だけ (今と同じ) | 印だけ | 通す |
@@ -488,6 +516,7 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
 数えたスクリプトは `tmp/` に置いた使い捨てで、数え方は各項に書く。
 
 - 続きの turn で打った commit (B)。`git commit` を含み失敗しなかった Bash の呼び出しは 1381 回
+  (hook と同じ数え方。1276 の 1340 回は、heredoc の中の字面と、結果の時刻の無い呼び出しを除いて数えた)
   - ふつうの turn が 1262 回。この hook が差し戻した続きが 96 回。ほかの hook だけが差し戻した続きが 12 回 (`ci-pushed-tip-check` 8・`issue-progress-check` 4)。
     `next-step-check` の続きが 0 回。続きの途中で利用者が文を打った後が 11 回
   - 出力に sha の行があり、種類まで分かった commit では、ほかの hook の続きの実装の commit が 3 本あった
@@ -503,12 +532,18 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
 - [ ] まとめた commit (件名が `WIP:` で始まらない) は、今と同じに 1 回差し戻す
 - [ ] 後回しを入れる repo では、`WIP:` の commit とそうでない commit を作った Stop で、後者だけを並べる
 - [ ] repo を特定できない sha は今と同じに並べる
+- [ ] この hook が差し戻した続きの中で、後回し中の commit をまとめた commit は並ぶ。
+  後回し中の commit の上に積んだだけの commit と、同じファイルを変えていない commit は、今と同じに印だけ
+- [ ] まとめた先の commit に印を書くと、まとめられた後回し中の commit にも印が付く (後の続きで、同じファイルを直した commit が並ばない)
+- [ ] 種類が「数えない」の `WIP:` の commit は、後回しにせず印だけを書く
+- [ ] hook が判定できないとき (`bin/lib/wip_subject.sh` を呼べない・本流を引けない) は、後回しにしない
 - [ ] 上の表の B・C・D について、決めた扱い (並べる・受け入れる) をテストか docstring で固定する。
   B で「後回しにしている間」を使うなら、閉じた後の続きの turn の commit が今と同じに並ばないことを、テストで固定する
 - [ ] (案 2。B で、次の Stop に並べる形を採る場合も) 種類の判定 (実装・見直しだけ・数えない) は、後から並べる commit にも今と同じに当てる
 - [ ] (案 4) 途中の件名の commit を含む push が、決めた置き場と宛て先で止まる。
   止まらない経路 (`--no-verify`・web・PR の merge・hook を入れていないマシン) は、道具の説明に書く
 - [ ] (案 4) 止める commit の範囲・通す口の有無・自分のものでない commit が範囲に混ざったときの扱いを、決めたとおりにテストで固定する
+- [ ] (案 4) 新しい空の remote への push が、載った履歴の `WIP:` で止まらない。remote の先端が手元に無い push を、検査が「fetch してから」と止めない
 - [ ] (案 4) 止めるときの文が、まとめ方と、hook が数えないまとめ方 (rebase での付け直し) を案内する
 - [ ] (案 4) 後回しを入れる repo の範囲を、決めたとおりにテストで固定する
 - [ ] (案 2。案 4 で全部の repo に入れる場合も) 入れる前に、よく使う repo で `WIP:` の使われ方を同じ数え方で数え、結果をこの issue に書く
@@ -604,4 +639,41 @@ codex が許可されたマシンでは、最初に skill `codex-review` が加�
 - 2027-01-02: 途中の件名のまま載せる commit の扱いを、1181 の判断と 3 つの選択肢を示してユーザーに確かめた。
   選択を任されたので、案 4 に決めた (上の「決めたこと」)。実装は始めていない
 - 2027-01-02: 実装を頼まれた。1275 と 1276 を claim し、残りの項を決めて「実装の設計」に書いた (1276 の分は 1276 の「決めたこと」)。
-  決める前に、続きの turn の commit の量・消えた worktree の commit の量・自分の commit と読む条件を、過去の記録で数えた。設計の反証レビューはこれから
+  決める前に、続きの turn の commit の量・消えた worktree の commit の量・自分の commit と読む条件を、過去の記録で数えた
+- 2027-01-02: 設計の反証レビュー (opus の読み取りだけのサブエージェント 1 体)。1275 の「決めたこと」「実装の設計」と、1276 の「決めたこと」以降を、誤りだという前提で攻めさせた。
+  観点は、壊す・素通り・回帰の 3 つ。指摘は P1 が 1 件、P2 が 5 件、P3 が 7 件。1276 に当たる分 (P2 の 3 件・P3 の 4 件) の採否は、1276 の進捗に書いた。ここは 1275 に当たる分
+  - P1 (採った): この hook の続きの中でまとめると、途中の commit とまとめた commit のどちらも並ばない。今は、途中の commit が最初の Stop で並ぶ。
+    設計は「今と変わらず並ばない」と書いていたが、見直しは 1 回以上から 0 回に減る。→ 「B」に、続きの中でも、後回し中の commit をまとめた先の commit を並べる規則を足した
+    - レビューの直す向き (後回しがある続きでは、新しい commit に印を書かず、次のふつうの turn に回す) は採らなかった。
+      後回しの間は印を書かない設計なので、捨てた途中の commit が 1 本でも残ると、以後の続きの commit が全部、次の turn で並び直す
+  - P2 (文だけ直した): 「止まらない経路で載った commit は、どれも載った後の Stop で並ぶ」は、sha が変わって載ると成り立たない。→ sha が変わって載った写しは見つけない、と書いた
+    - 直す向き (後回し中の commit と author の時刻が同じ commit が本流に在るかを、Stop のたびに見る) は採らなかった。
+      この形になるのは、`--no-verify` と、PR の merge で載せる repo だけ。前者は意図した迂回で、検査の相手にしていない。後者は、有効化する前に push を止める手段を持つ、と有効化のファイルに書く
+  - P2 (採った): 範囲の下端を決められない push (新しい空の remote・URL を直接指した新しい branch) が、載った履歴の `WIP:` で止まる。
+    → 全部の remote の ref から辿れる commit を除く、と「止める commit の範囲」に書いた。
+    同じ所で、設計の「remote の先端が手元に無ければ、止めて fetch を案内する」をやめた。
+    `bin/land` と `scripts/issue_claim.sh` の取り込み直しが働かなくなる (こちらで気づいた)
+  - P3 (採らなかった): 本流の出典が 2 つある。`bin/land` は `ls-remote --symref` で、pre-push と Stop hook は `refs/remotes/<remote>/HEAD`。
+    land は、自分の出典の branch で自分の検査を回すので、land を通る push は止まる。ずれるのは、本流の名前が変わった後の clone からの素の push と、その clone の Stop hook だけ。
+    `git remote set-head origin -a` で直る (「止まらない経路」の 4 つ目)
+  - P3 (受け入れて書いた): 後回し中の commit は印が無いので、object が消えた・git が失敗した Stop で、repo を特定できなかった commit として 1 回並ぶ。
+    まとめた先の commit と一緒に印が付くので、残るのは捨てた途中の commit だけ
+  - P3 (採った): 止めるときの文の `git reset --soft <起点>` が、起点を示さない。→ 最も古い途中の commit の親を、sha で出す
+  - 文の誤り (直した): 「今と変わらず並ばない」(P1)。「どれも、載った後の Stop で並ぶ」(P2)。
+    commit の呼び出しの総数が 2 つの issue で違う理由を書いていなかった (数え方の違い。1381 回と 1340 回)
+  - 反証できなかったもの:
+    - 件名の形。git の `%s` は先頭の空行を飛ばし、2 行の件名を空白でつなぐ。先頭に空白のある件名は一致しない。判定が 1 か所なら、Stop と push で結果はずれない
+    - 相対の `core.hooksPath` で、古い起点の worktree から検査を避けて本流へ載せる形。hook は push を打った checkout のものが走るが、
+      古い起点のままの push は non-fast-forward で弾かれ、rebase すれば新しい検査が入る
+    - `scripts/issue_claim.sh` は、origin から切った worktree の 1 commit だけを push するので止まらない。`issue_done.sh`・`issue_next_number.sh`・`pull_main_checkout.sh` は push しない
+    - 今のテストとの食い違い (s3・s24・c1〜c4 は設計と矛盾しない。pre-push と land のテストの件名に `WIP:` は無い)
+    - 差し戻しの繰り返し (ほかの hook の続きの commit を並べても、次の続きはこの hook の続きになって印だけになる)。1181 の判断との食い違い
+  - 確かめられなかったもの: shallow clone・submodule・tag の push での動き (tag は検査の対象にしていない)。dotfiles のほかの repo での頻度
+  - こちらで裏を取ったもの: origin/master の `WIP:` の件名は 68 本。`git log --no-walk` は、その repo に無い sha が 1 つ混ざると rc=128 になる。
+    detached の worktree の HEAD は、`--branches --remotes` からは辿れない。`git worktree list --porcelain` の HEAD の行で取れる。
+    hook の `git()` は出力を UTF-8 として読み、読めないと例外を出す (捕まえるのは OSError と SubprocessError)。
+    レビューが記録から数えた値 (失敗で終わった commit の呼び出し 37 回など) は、こちらでは数え直していない
+  - レビューが、候補の有無まで読んだ範囲: 2 つの issue。hook の lib 5 本と、hook の入口と、settings の Stop の並び。
+    `githooks/pre-push`・`bin/land`・`bin/lib/origin_push.sh`。issue の道具 4 本・テスト 3 本・規約 3 本。
+    `issue-progress-check.sh` と issue 1279 は冒頭だけ。`rules-checklists/commit-with-pathspec.md` と関連の issue 10 本は grep だけ。issue 353・1128・1234 は未読
+  - 直した設計 (B の、まとめた先の commit を並べる規則) は、レビューに通していない。実装の敵対的レビューで攻めさせる
