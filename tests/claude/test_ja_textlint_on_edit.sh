@@ -371,6 +371,19 @@ else
   echo "✗ textlint を起動できないことの記録が違う: $(cat "$JA_LINT_LOG")"; fail=$((fail+1))
 fi
 
+# 依存のフォルダが壊れている (在って textlint を実行できない): 未導入と違い、手で打っても入らないので記録に残す。
+# フォルダの名前は bin/ja-textlint と同じ式で作る (式がずれると「未導入」になって記録が出ず、ここが落ちる)
+broken_cache="$TMP_ROOT/broken-cache"
+broken_dir="$broken_cache/ja-textlint/$(shasum -a 256 "$ROOT_DIR/_claude/skills/ja-writing/textlint/package-lock.json" | cut -c1-16)"
+mkdir -p "$broken_dir"
+out=$(XDG_CACHE_HOME="$broken_cache" run "$(write_input "$both")")
+expect_jw "依存のフォルダが壊れていても ja-writing の知らせは出す" "$out" "3 translated_term 5 slop_vocabulary"
+case "$(cut -f2-4,7 "$JA_LINT_LOG")" in
+  "warn	textlint	rc=3	"*"消してから打ち直す: $broken_dir") echo "✓ 依存のフォルダが壊れているときは、消すフォルダを記録に残す"; ok=$((ok+1)) ;;
+  *) echo "✗ 壊れた依存のフォルダの記録が違う: $(cat "$JA_LINT_LOG")"; fail=$((fail+1)) ;;
+esac
+if [ -z "$(ls -A "$broken_dir")" ]; then echo "✓ 壊れた依存のフォルダには何も入れない"; ok=$((ok+1)); else echo "✗ 壊れた依存のフォルダに入れ始めた: $(ls -A "$broken_dir")"; fail=$((fail+1)); fi
+
 # 両方の道具の指摘が多くても上限の内に終わり、知らせる (知らせを組む jq の所要が指摘の件数の積で伸びると、hook ごと上限で止められて何も出ない)。
 # 道具は決まった出力を返す偽物にする。4 万件ずつ: 実測で hook 全体は 1 秒、件数の積で伸びる形は 1 万件ずつで 4 秒・2 万件ずつで 16 秒。
 # ja-writing の指摘は 2001 行目の 1 件のほかは textlint と同じ行なので、知らせは 40001 件

@@ -57,7 +57,7 @@ ja_lint_size_ok() {
 }
 
 # ja_lint_textlint <秒の上限> <出力の JSON> <ファイル>...: textlint を 1 回だけ起こす。検査できなければ rc=1、依存が入っていなくて掛けなければ rc=3。
-# 記録しないのは、依存が入っていないだけのとき (bin/ja-textlint の rc 69) に限る。掛けられない (rc 3。cwd の指す Node を起動できない等) は
+# 記録しないのは、依存が入っていないだけのとき (bin/ja-textlint の rc 69) に限る。掛けられない (rc 3。cwd の指す Node を起動できない・依存のフォルダが壊れている等) は
 # ほかの失敗と同じに記録する: 知らせの形は ja-writing lint の分だけになって変わらないので、記録が無いと textlint の知らせが減ったことに気づけない。
 # 記録には cwd と標準エラーの行を足す (nodenv は cwd から上の .node-version で Node を選ぶ。理由の文に dir が出ない失敗がある)
 ja_lint_textlint() {

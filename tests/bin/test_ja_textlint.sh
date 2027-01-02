@@ -543,6 +543,149 @@ else
   fail "依存なしのオプション: rc=$rc (期待 69): $(cat "$work/jnf.out" "$work/jnf.err")"
 fi
 
+# --- 依存のフォルダを入れる・見分ける経路 (ensure_textlint)。本物の npm を起こさず、偽の npm で回す ---
+# 偽の npm は、作ってよい場所 (下の deps_root。実体パスを書き込む) の外で呼ばれたら、何も作らずに rc 97 で終える。
+# 置き場の差し替え (XDG_CACHE_HOME) が外れる退行で、人の ~/.cache に偽物を公開しないため (差し替えが働いているかを環境変数で確かめない)
+deps="$work/deps"
+mkdir -p "$deps/bin" "$deps/badsum" "$deps/outside" "$deps/repo/bin/lib" "$deps/repo/_claude/skills/ja-writing" "$deps/cache"
+deps_root="$(cd "$deps/cache" && pwd -P)"
+cp "$ROOT_DIR/bin/ja-textlint" "$deps/repo/bin/"
+ln -s "$ROOT_DIR/_claude/skills/ja-writing/textlint" "$deps/repo/_claude/skills/ja-writing/textlint"
+# 対象を決める補助は「textlint だけを起こす」と答える偽物にする (本物は、入れた依存の中の textlint を読む。偽の依存には無い)
+printf 'process.stdout.write(["quiet", "", "0", "", ""].join("\\0") + "\\0");\n' >"$deps/repo/bin/lib/ja_textlint_targets.cjs"
+cat >"$deps/bin/npm" <<EOF
+#!/bin/sh
+# 偽の npm。FAKE_NPM_MODE: ok = 名乗りを出す偽の textlint を作る / nobin = 実行ファイルを作らない (npm の bin-links=false と同じ形) /
+# race = ok に加えて、入れ終える前に別の起動が公開した形を、隣 (FAKE_NPM_RACE_NAME) に作る
+pwd -P >>"$deps/npm.calls"
+case "\$(pwd -P)/" in "$deps_root"/*) ;; *) echo "偽の npm: 作ってよい場所の外で呼ばれた" >&2; exit 97 ;; esac
+put() { mkdir -p "\$1/node_modules/.bin" && printf '#!/bin/sh\necho "偽の textlint (%s)"\n' "\$2" >"\$1/node_modules/.bin/textlint" && chmod +x "\$1/node_modules/.bin/textlint"; }
+case "\${FAKE_NPM_MODE:-}" in
+  ok) put . mine ;;
+  nobin) mkdir -p node_modules/textlint ;;
+  race) put . mine && put "../\$FAKE_NPM_RACE_NAME" other ;;
+  *) echo "偽の npm: FAKE_NPM_MODE が無い" >&2; exit 98 ;;
+esac
+EOF
+printf '#!/bin/sh\nexit 1\n' >"$deps/badsum/shasum"
+chmod +x "$deps/bin/npm" "$deps/badsum/shasum"
+
+# deps_run <偽の npm の形> <置き場の名前> <入れない指定 0|1> <ja-textlint の引数>...
+# 偽の repo の ja-textlint を、偽の npm と、このケースだけの置き場 ($deps/cache/<名前>) で起こす。
+# 結果: rc・$deps/out・$deps/err・npm_calls (偽の npm が呼ばれた回数)・deps_base (依存の置き場)
+deps_path="$deps/bin"
+deps_shell=""
+race_name=""
+deps_run() {
+  local mode="$1" name="$2" noinst=()
+  [ "$3" = 0 ] || noinst=(JA_TEXTLINT_NO_INSTALL=1)
+  shift 3
+  deps_base="$deps/cache/$name/ja-textlint"
+  : >"$deps/npm.calls"
+  rc=0
+  env -u JA_TEXTLINT_NO_INSTALL PATH="$deps_path:$PATH" XDG_CACHE_HOME="$deps/cache/$name" FAKE_NPM_MODE="$mode" FAKE_NPM_RACE_NAME="$race_name" \
+    ${noinst[@]+"${noinst[@]}"} ${deps_shell:+"$deps_shell"} "$deps/repo/bin/ja-textlint" "$@" >"$deps/out" 2>"$deps/err" || rc=$?
+  npm_calls="$(grep -c '' "$deps/npm.calls" || true)"
+}
+
+# 偽の npm の守りそのもの
+rc=0
+(cd "$deps/outside" && FAKE_NPM_MODE=ok "$deps/bin/npm" ci) >/dev/null 2>&1 || rc=$?
+if [ "$rc" -eq 97 ] && [ -z "$(ls -A "$deps/outside")" ]; then
+  ok "偽の npm は、作ってよい場所の外では何も作らない"
+else
+  fail "偽の npm の守り: rc=$rc (期待 97): $(ls -A "$deps/outside")"
+fi
+
+# (対照) フォルダが無ければ入れて公開し、入れたものを起こす。ここが通ることが、下のケースが偽の npm で回っている証拠になる
+deps_run ok fresh 0 --version
+hash_name="$(ls -A "$deps_base" 2>/dev/null || true)"
+if [ "$rc" -eq 0 ] && [ "$npm_calls" -eq 1 ] && grep -qxF '偽の textlint (mine)' "$deps/out" && [[ "$hash_name" =~ ^[0-9a-f]{16}$ ]]; then
+  ok "依存のフォルダが無ければ入れて公開し、入れかけを残さない"
+else
+  fail "依存を入れる (対照): rc=$rc (期待 0) npm=$npm_calls (期待 1) 置き場の中「${hash_name}」: $(cat "$deps/out" "$deps/err")"
+  hash_name=0000000000000000
+fi
+
+# 依存のフォルダの名前に何かが在って textlint を起こせない: 入れ直さずに、パスと「消してから打ち直す」を出して rc 3 で止まる。
+# 入れない指定でも「入っていない」(rc 69) にしない (手で打っても入らないので、hook が記録する側に入れる)。
+# 形は 4 つ: 空のフォルダ / 実行ファイルだけが無いフォルダ (bin-links=false で入れたものが公開された形) / フォルダでなくファイル /
+# 切れた symlink (置き場を別のボリュームへ移して、移した先が無くなった形。`[ -e ]` はこれを「無い」と答える)
+for shape in empty nobin file link; do
+  root="$deps/cache/broken-$shape/ja-textlint"
+  mkdir -p "$root"
+  case "$shape" in
+    empty) mkdir "$root/$hash_name" ;;
+    nobin) mkdir -p "$root/$hash_name/node_modules/textlint" ;;
+    file) : >"$root/$hash_name" ;;
+    link) ln -s "$root/gone" "$root/$hash_name" ;;
+  esac
+  before="$(cd "$root" && find . | sort)"
+  for noinst in 0 1; do
+    deps_run ok "broken-$shape" "$noinst" --version
+    if [ "$rc" -eq 3 ] && [ "$npm_calls" -eq 0 ] && grep -qF "消してから打ち直す: $root/$hash_name" "$deps/err" \
+      && ! grep -qF 'textlint が入っていない' "$deps/err" && ! grep -qF '偽の textlint' "$deps/out" \
+      && [ "$(cd "$root" && find . | sort)" = "$before" ]; then
+      ok "起こせない依存のフォルダ (${shape}・入れない指定 $noinst) は入れ直さず、パスと消し方を出して rc 3"
+    else
+      fail "起こせない依存のフォルダ (${shape}・入れない指定 $noinst): rc=$rc (期待 3) npm=$npm_calls (期待 0): $(cat "$deps/out" "$deps/err")"
+    fi
+  done
+done
+
+# 入れたものに textlint の実行ファイルが無ければ公開しない (公開すると上の「起こせないフォルダ」になり、npm の設定を直した後も入らない)
+deps_run nobin unpublished 0 --version
+deps_left="$(ls -A "$deps_base" 2>/dev/null || true)"
+if [ "$rc" -eq 3 ] && [ "$npm_calls" -eq 1 ] && [ -z "$deps_left" ] && grep -qF 'bin-links' "$deps/err"; then
+  ok "textlint の実行ファイルができない npm ci の結果は公開せず、入れかけも残さない (rc 3)"
+else
+  fail "実行ファイルの無い npm ci の結果: rc=$rc (期待 3) npm=$npm_calls (期待 1) 残ったもの「${deps_left}」: $(cat "$deps/out" "$deps/err")"
+fi
+deps_run ok unpublished 0 --version
+if [ "$rc" -eq 0 ] && grep -qxF '偽の textlint (mine)' "$deps/out"; then
+  ok "公開しなかった後は、打ち直すと入る"
+else
+  fail "公開しなかった後の打ち直し: rc=$rc (期待 0): $(cat "$deps/out" "$deps/err")"
+fi
+
+# 入れ終える前に別の起動が公開していたら、自分の分を捨てて、公開されたものを使う (公開先の中へ入れ子で移さない)
+race_name="$hash_name"
+deps_run race race 0 --version
+race_name=""
+if [ "$rc" -eq 0 ] && [ "$npm_calls" -eq 1 ] && grep -qxF '偽の textlint (other)' "$deps/out" \
+  && [ "$(ls -A "$deps_base")" = "$hash_name" ] && [ "$(ls -A "$deps_base/$hash_name")" = node_modules ]; then
+  ok "別の起動が先に公開していたら、自分の分を捨てて公開されたものを使う"
+else
+  fail "別の起動が先に公開: rc=$rc (期待 0) npm=$npm_calls: $(ls -A "$deps_base" "$deps_base/$hash_name" 2>&1) $(cat "$deps/out" "$deps/err")"
+fi
+
+# lock の sha256 を取れないときは、依存のフォルダの名前を決めずに止まる。名前が空のまま進むと、置き場そのもの (全部の lock の依存) を
+# 「消してから打ち直す」と案内する
+mkdir -p "$deps/cache/nosum/ja-textlint/0123456789abcdef"
+deps_path="$deps/badsum:$deps/bin"
+deps_run ok nosum 0 --version
+deps_path="$deps/bin"
+if [ "$rc" -eq 3 ] && [ "$npm_calls" -eq 0 ] && grep -qF 'sha256 を取れない' "$deps/err" && ! grep -qF '消してから' "$deps/err"; then
+  ok "lock の sha256 を取れないときは、消す案内を出さずに rc 3"
+else
+  fail "sha256 を取れない: rc=$rc (期待 3) npm=$npm_calls (期待 0): $(cat "$deps/out" "$deps/err")"
+fi
+
+# 入れかけのフォルダを作れないときは npm を起こさない (置き場がファイルの下を指す形)。作れなかった名前 (空) のまま進むと、
+# /bin/bash (3.2) は cd "" を成功させ、呼び出し元の cwd で npm ci が走る。/bin/bash でも起こして、その形を見る
+: >"$deps/cache/notdir"
+for sh in "" /bin/bash; do
+  [ -z "$sh" ] || [ -x "$sh" ] || continue
+  deps_shell="$sh"
+  deps_run ok notdir 0 --version
+  deps_shell=""
+  if [ "$rc" -eq 3 ] && [ "$npm_calls" -eq 0 ] && grep -qF '入れかけのフォルダを作れない' "$deps/err"; then
+    ok "入れかけのフォルダを作れないときは npm を起こさずに rc 3 (${sh:-PATH の bash})"
+  else
+    fail "入れかけのフォルダを作れない (${sh:-PATH の bash}): rc=$rc (期待 3) npm=$npm_calls (期待 0): $(cat "$deps/out" "$deps/err")"
+  fi
+done
+
 # 語の一覧: どの repo から呼んでも、dotfiles で定義した用語 (_claude/skills/ja-writing/words/allow.txt) を ja-writing lint が指摘しない。
 # 定義していない組み込みの語 (土台) は指摘する (一覧が外すのは書いた語だけ)。
 # その repo が自分の .yomiyasu-words/ を持つときは、dotfiles の一覧でなくそちらを使う

@@ -13,6 +13,7 @@
 # バージョンと規則の正本: _claude/skills/ja-writing/textlint/ (package.json・package-lock.json・textlintrc.json と、自作の規則の rules/)。
 # 依存は ${XDG_CACHE_HOME:-~/.cache}/ja-textlint/<lock の hash>/ に npm ci で入れる。dotfiles の作業ツリーに node_modules を作らない
 # (worktree ごとに入れ直さずに済み、gitignore の漏れで巨大な差分が出ることもない)。lock が変わると hash が変わり、入れ直す。
+# その名前のフォルダが在って textlint を実行できないときは、入れ直さず、消すフォルダのパスを出して rc 3 で止まる (人がそのフォルダを消して打ち直す)。
 #
 # ja-writing lint (src/ja-writing。bin/ja-writing が初回と入力の変化のたびに go build する):
 #   textlint の出力の後に、ファイルごとに「ja-writing lint: <名前>」の行と ja-writing lint の出力を標準出力へ足す。
@@ -38,7 +39,8 @@
 #
 # 終了コード: textlint の rc と ja-writing lint の rc の大きい方。
 #   textlint: 0 = 指摘なし / 1 = 指摘あり / 2 = 設定や引数の誤り /
-#     3 = 掛けられない (設定か lock が無い・依存を入れられない・対象を決める補助が失敗した。補助が失敗して textlint の rc が 3 より大きければ、その rc) /
+#     3 = 掛けられない (設定か lock が無い・依存を入れられない・依存のフォルダが壊れている・対象を決める補助が失敗した。
+#       補助が失敗して textlint の rc が 3 より大きければ、その rc) /
 #     69 = JA_TEXTLINT_NO_INSTALL が付いていて、依存が入っていない (付けずに 1 回打てば入る)。3 に寄せない: Markdown の hook
 #       (_claude/hooks/lib/ja_lint.sh) は 69 だけを記録せずに済ませるので、寄せると、掛けられない失敗が記録から消える。
 #   ja-writing lint: 0 = error の候補なし / 1 = error の候補あり / 2 = 入力の誤り (UTF-8 で読めない等) / 3 = ビルドできない・ビルドが無い (掛けられない)。
@@ -50,6 +52,9 @@ self="$(readlink -f "$0")"
 root="$(dirname "$(dirname "$self")")"
 src="$root/_claude/skills/ja-writing/textlint"
 
+# その名前に何かが在るか。切れた symlink も在ると数える ([ -e ] は「無い」と答えるが、その名前へは公開できない)
+path_taken() { [ -e "$1" ] || [ -L "$1" ]; }
+
 # textlint の依存を確かめ、無ければ入れる。入れない指定で入っていなければ rc 69、掛けられなければ rc 3 を返す (呼び出し元が ja-writing lint を続けるかを決める)
 ensure_textlint() {
   for f in package.json package-lock.json textlintrc.json; do
@@ -57,18 +62,23 @@ ensure_textlint() {
   done
   [ -d "$src/rules" ] || { echo "ja-textlint: $src/rules が無い" >&2; return 3; }
 
+  # この関数は条件の中で呼ばれるので、途中の失敗では止まらない。空のままの名前で先へ進むと困る 2 つ (hash と staging) は、その場で確かめる
   hash="$(shasum -a 256 "$src/package-lock.json" | cut -c1-16)"
+  # 空の hash で進むと、依存のフォルダの名前が置き場そのもの ($base/) になり、下の「消してから打ち直す」が全部の lock の依存を指す
+  [ "${#hash}" -eq 16 ] || { echo "ja-textlint: lock の sha256 を取れない ($src/package-lock.json)" >&2; return 3; }
   base="${XDG_CACHE_HOME:-$HOME/.cache}/ja-textlint"
   cache="$base/$hash"
   bin="$cache/node_modules/.bin/textlint"
 
-  if [ ! -x "$bin" ]; then
+  # その名前に何かが在るかを先に見る。textlint を実行できるかを先に見ると、2 つの確認の間に別の起動が公開したとき、入れ終えたフォルダを壊れていると読む
+  if ! path_taken "$cache"; then
     # 入っていなければ入れずに止める (hook のように、編集のたびに npm を走らせたくない呼び出し元が付ける)
     [ -z "${JA_TEXTLINT_NO_INSTALL:-}" ] || { echo "ja-textlint: textlint が入っていない (JA_TEXTLINT_NO_INSTALL なので入れない)" >&2; return 69; }
     command -v npm >/dev/null || { echo "ja-textlint: npm が無い (node を入れる)" >&2; return 3; }
     mkdir -p "$base"
-    # 入れ終えてから名前を変えて公開する。途中で止まった入れかけを、次の起動が「入っている」と読まない
-    staging="$(mktemp -d "$base/.staging.XXXXXX")"
+    # 入れ終えてから名前を変えて公開する。途中で止まった入れかけを、次の起動が「入っている」と読まない。
+    # 作れなかった空の名前で進むと、/bin/bash (3.2) は cd "" を成功させ、呼び出し元の cwd で npm ci が走る
+    staging="$(mktemp -d "$base/.staging.XXXXXX")" || { echo "ja-textlint: 入れかけのフォルダを作れない ($base)" >&2; return 3; }
     cp "$src/package.json" "$src/package-lock.json" "$staging/"
     echo "ja-textlint: textlint を入れる ($cache)" >&2
     if ! (cd "$staging" && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error >&2); then
@@ -76,13 +86,26 @@ ensure_textlint() {
       echo "ja-textlint: npm ci に失敗した" >&2
       return 3
     fi
+    # 起動できないものを公開しない。公開すると下の「壊れている」になり、npm の設定を直した後も、フォルダを消すまで入らない
+    if [ ! -x "$staging/node_modules/.bin/textlint" ]; then
+      rm -rf "$staging"
+      echo "ja-textlint: npm ci は終わったが、textlint の実行ファイル (node_modules/.bin/textlint) ができていない。npm の bin-links が false だとこうなる (~/.npmrc か、環境変数 npm_config_bin_links を確かめる)" >&2
+      return 3
+    fi
     # 並行して入れた別の起動が先に公開していたら、こちらは捨てる。`mv` に任せない: 公開先のディレクトリが在ると失敗せず、
     # その中へ入れ子で移す。有無を見てから移すまでの間に別の起動が公開すると入れ子が 1 つ残るが、使う側 ($bin) は壊れない
-    if [ -d "$cache" ]; then
+    if path_taken "$cache"; then
       rm -rf "$staging"
     else
       mv "$staging" "$cache"
     fi
+  fi
+  # ここで実行できないのは、前から在ったものが壊れているとき (公開は名前の変更 1 回なので、公開されたフォルダは入れ終えたもの)。
+  # 入れ直さない: 入れたものは上の分岐で捨てることになり、起動のたびに npm ci が走って同じ結果になる。
+  # 自分では消さない: 消す処理を足すと、消す対象の取り違えと、並行の起動との順番を確かめることになる (壊れる経路は少ない。人が 1 回消す)
+  if [ ! -x "$bin" ]; then
+    echo "ja-textlint: 依存のフォルダに textlint の実行ファイルが無い (壊れている)。このフォルダを消してから打ち直す: $cache" >&2
+    return 3
   fi
 
   return 0
