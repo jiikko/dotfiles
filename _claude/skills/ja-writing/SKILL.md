@@ -194,7 +194,12 @@ description: 人が読む日本語の文 (アプリの UI の文言・App Store 
      commit した後にも、別の hook (`_claude/hooks/ja-textlint-on-commit.sh`) がコミットメッセージと、その commit が足した Markdown の行に同じ検査を掛けて知らせる
      (Bash で書いた Markdown もここで見る)。見る規則と、外した規則の理由は `_claude/hooks/lib/ja_lint.sh` の冒頭。
      preset の指摘 (文の長さなど)・ほかの `ja-writing lint` の規則・前からある行の指摘は知らせないので、書き上げた後の全体の検査は手で打つ。
-     依存が未導入か、`ja-writing` のビルドが無いか古いと、その分の知らせは出ない (手で `ja-textlint` を打てば入る)。時間切れなどで検査を終えられなかったときは、理由が `~/.cache/claude-ja-lint.log` に残る (依存の不足や、ビルドが無いか古いことは残らない)
+     依存が未導入か、`ja-writing` のビルドが無いか古いと、その分の知らせは出ない (手で `ja-textlint` を打てば入る)。時間切れなどで検査を終えられなかったときは、理由が hook の記録 (`~/.cache/claude-ja-lint.log`) に残る (依存が未導入であることや、ビルドが無いか古いことは残らない)。
+     textlint を起動できないときも、textlint の分の知らせは出ず、hook の記録に rc・cwd・標準エラーの空でない最初の行が残る (タブ区切りの 1 行。rc 3 は掛けられない、124 は時間切れなど。長い欄は切られ、終わりが「…」になる)。
+     たとえば、hook を起こしたセッションの作業フォルダ (記録の cwd の欄) から上の `.node-version` が、入っていない Node か、textlint の動かない古い Node を指すときに起きる (nodenv は cwd から上の `.node-version` で Node を選ぶ)。
+     理由を確かめるときは、記録の cwd のフォルダで、手で `ja-textlint --version` を打つ (別のフォルダでは別の Node が選ばれて通ることがある)。そのフォルダの文書に手で掛けるときは、動く Node が選ばれるフォルダからファイルを絶対パスで渡すか、`NODENV_VERSION=<入っている新しいバージョン>` を付けて打つ。
+     依存のフォルダ (下の「ja-textlint の中身」の依存の項) に textlint の実行ファイルが無いか、それを実行できないときも同じで、hook の記録の行に、消すフォルダのパスが出る。
+     記録には直した後も古い行が残るので、消す前に手で `ja-textlint --version` を打ち、今も同じ文が出ることを確かめる。消すのは、そのとき出たフォルダ。消してからもう一度打つと、依存が入る (hook は依存を入れない)
    - 手で打ったときの textlint の出力は、避ける語と表示されない太字が先に並ぶ。文の長さの指摘は、その後ろに件数と行だけが出る (1 件ずつ見るには `-f stylish`)
    - error と warning は直す。直さないなら、理由を報告に書く (例: 引用した原文・固有名詞)。info の候補は読んで決め、残した理由の報告は要らない
    - 常体の文書では、「である」で終わる本文に「"ですます"調でなければなりません」の error が出る (「だ」と動詞の終止形には出ない)。常体で書くと決めた文書なら直さず、報告も要らない
@@ -230,9 +235,10 @@ description: 人が読む日本語の文 (アプリの UI の文言・App Store 
   全部の行に出る指摘は読まれなくなるため
 - 例文の引用が文体の規則に引っかかるときは、その範囲を無効化のコメントで囲む。コメントは行頭に置く。
   コードと読まれる深さの字下げに置いたコメントは無視される。形は `<!-- textlint-disable <規則> -->` と `<!-- textlint-enable <規則> -->` (`textlint-filter-rule-comments`)
-- 依存は初回の起動で `~/.cache/ja-textlint/<lock の hash>/` に `npm ci` で入れる (node と npm が要る)。バージョンを上げるときは
-  `textlint/package.json` を書き換えてから、そのディレクトリで `npm install --package-lock-only --ignore-scripts` を打って lock を作り直す
-  (lock が変わると別の hash のディレクトリに入れ直す。古いディレクトリは消さずに残るので、`~/.cache/ja-textlint/` の中の古いものは手で消す)。
+- 依存は初回の起動で `~/.cache/ja-textlint/<lock の hash>/` (依存のフォルダ) に `npm ci` で入れる (node と npm が要る)。バージョンを上げるときは
+  `textlint/package.json` を書き換えてから、`textlint/` のフォルダで `npm install --package-lock-only --ignore-scripts` を打って lock を作り直す
+  (lock が変わると別の hash のフォルダに入れ直す。古いフォルダは消さずに残るので、`~/.cache/ja-textlint/` の中の古いものは手で消す)。
+  今の lock の依存のフォルダが在るのに、その中の textlint の実行ファイル (`node_modules/.bin/textlint`) が無いか、それを実行できないとき (中身を消した等) は、入れ直さない。消すフォルダのパスを出し、textlint を掛けずに rc 3 で終わるので、そのフォルダを消してから打ち直す。
   `ja-textlint` は、自分が置かれている checkout (本体か worktree) の lock を使う。worktree で作り直した lock を commit の前に確かめるなら、その worktree の `bin/ja-textlint` を打つ (PATH の `ja-textlint` は `~/dotfiles` の lock を使う)
 - lock を変えた commit を pull しただけのマシンには、新しい lock の依存が無い。hook は依存を入れないので、入れるまで textlint の分の知らせが出ない。
   dotfiles の `setup.sh` は `~/dotfiles/scripts/ja_textlint_deps.sh` を呼ぶ (単体でも打てる)。
