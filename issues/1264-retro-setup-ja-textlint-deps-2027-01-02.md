@@ -4,8 +4,9 @@
 
 ## 概要
 
-textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human issue ([1261](1261-human-run-ja-textlint-once-on-other-machines.md)) にした。
+textlint を 16.2.6 に上げた後、ほかのマシンで打つ手順を human issue ([1261](done/1261-human-run-ja-textlint-once-on-other-machines.md)) にした。
 ユーザーに「`setup.sh` でカバーできないのか」と聞かれ、手順を `setup.sh` の段とシェルの案内に置き換えた (script 1 本・テスト 3 本・skill の 1 項)。
+1261 は、統合の後の確認が済んだ 2027-01-02 に done へ移した。
 回りくどかった所と、ほかの作業でも使える形を書く。
 
 ## 踏んだこと (この作業に固有。切り出し先は提案しない)

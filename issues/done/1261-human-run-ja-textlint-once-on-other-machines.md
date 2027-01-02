@@ -65,7 +65,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
   (その選択を `~/.claude/settings.local.json` へ移してから pull する道具。移すと、そこにある前の選択は上書きされる)。
   ほかのファイルが変わっていたら、`git reset` はせず、Claude へ知らせる。`make pull` でも同じ形で止まったときも知らせる (移されないキーが変わっている)。
   上げたマシンでも、2027-01-01 にこの形で止まった (別のセッションで `/model` の選択を保存した後だった)。
-  取り込む差分に関係の無い変更で止まらないようにする変更は、[1248](1248-feat-pull-main-checkout-tries-fast-forward-first.md) にある (未着手)
+  取り込む差分に関係の無い変更で止まらないようにする変更は、[1248](../1248-feat-pull-main-checkout-tries-fast-forward-first.md) にある (未着手)
 - 手順 3 で `WARN: ja-textlint の依存を入れて起動を確かめられなかった` と出たら、その上の行に理由が出ている。
   `~/dotfiles/scripts/ja_textlint_deps.sh` を単体で打つと、その段だけをやり直せる (`--help` に結果の読み方がある)
   - `ja-textlint: npm が無い (node を入れる)`: node と npm を入れてから打ち直す
@@ -75,10 +75,12 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
     Node を上げられないマシンでは、hook の textlint の知らせは出ないままになる (ja-writing lint の知らせは続く)。Claude へ知らせる
   - `ja-textlint: npm ci に失敗した`: npm の出力を Claude へ知らせる
 - 手順 3 で `ja-textlint: textlint v…` の行と上の WARN のどちらも出なければ、古い dotfiles の `setup.sh` を打っている (この段を足す前のもの)。手順 1 からやり直す
+- 上のどれにも当たらないときと、上のとおりにしても直らないときは、Claude へ知らせる。
+  この issue は done に移してある。Claude はこの issue を open に戻し (`issues/` の直下へ)、出た文と打ったコマンドを進捗に書く
 
 ## 関連
 
-- [1259](1259-human-dismiss-glob-dependabot-alerts.md): textlint を上げた経緯 (進捗の「textlint を 16.2.6 に上げた」)
+- [1259](../1259-human-dismiss-glob-dependabot-alerts.md): textlint を上げた経緯 (進捗の「textlint を 16.2.6 に上げた」)
 - `scripts/ja_textlint_deps.sh` (依存を入れて起動を確かめ、lock の sha256 を記録する。`setup.sh` が呼ぶ)
 - `_zshrc` の「適用スクリプトの実行漏れ検出」の節 (lock と記録を比べ、`setup.sh` の再実行を促す)
 - `bin/ja-textlint` (`ensure_textlint`。lock の hash の dir に `npm ci` で入れる)
@@ -89,6 +91,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
 
 - [x] 上げたマシン (1 台目): 2027-01-01 に入れた
 - ほかのマシン: 台数を数えて追うのをやめた。pull の後のシェルの案内が、マシンごとに `setup.sh` を促す (下の「決着」)
+- [x] 統合の後の確認: 2027-01-02 に済んだ (末尾の「統合の後」)。同じ日に done へ移した
 
 ### 起票時の反証レビュー (2027-01-01、sonnet 1 体)
 
@@ -108,7 +111,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
 
 ### 決着 (2027-01-01): 手で打つ手順を、setup.sh の段とシェルの案内に置き換えた
 
-ユーザーから「`setup.sh` でカバーできないのか」と聞かれ、次の形にした。マシンごとの進み具合を人が追わなくてよくなったので、統合の後の確認 (末尾の「統合の後」) が済んだら、この issue を done へ移す。
+ユーザーから「`setup.sh` でカバーできないのか」と聞かれ、次の形にした。マシンごとの進み具合を人が追わなくてよくなったので、統合の後の確認 (末尾の「統合の後」) が済んだ 2027-01-02 に、この issue を done へ移した。
 
 - `setup.sh` が `scripts/ja_textlint_deps.sh` を呼ぶ。この script は `~/dotfiles` の lock の依存を入れ、`ja-textlint --version` で起動を確かめる。
   起動できたら、その lock の sha256 を `~/.local/state/dotfiles/ja-textlint-lock.sha256` に記録する
@@ -148,7 +151,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
   - `tests/zshrc/test_dotfiles_check_result_ownership.sh` の節 8・9 (8 件)
   - `tests/setup/test_setup.sh` (段を飛ばした行が出ること)
 - 実装をわざと壊して、狙った検査が落ちることを 28 通りで確かめた (`bin/mutate-verify-list`)。内訳は script が 16、`_zshrc` が 6、`setup.sh` が 6。一覧は commit message にある
-- 統合の後に、本体の checkout から script を打った結果は、末尾の「統合の後」に書く
+- 統合の後に、本体の checkout から script を打った結果は、末尾の「統合の後」に書いた
 
 確かめていないこと:
 
@@ -180,7 +183,7 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
 - 知らせが出ないのに促されない: 古い Node を指す repo の中で Markdown を書いたとき (nodenv は cwd の `.node-version` で Node を選ぶ)。
   hook は cwd の Node で textlint を起こすので起動に失敗し、記録なしで知らせが出ない。script は `~/dotfiles` へ移ってから起こす。
   そこで選ばれる Node が新しければ、script は成功して記録し、案内も出ない。
-  [1259](1259-human-dismiss-glob-dependabot-alerts.md) の進捗に同じ事実がある。この変更では扱っていない
+  [1259](../1259-human-dismiss-glob-dependabot-alerts.md) の進捗に同じ事実がある。この変更では扱っていない
 
 ### 敵対的レビュー (2027-01-01、opus の読み取りだけのサブエージェント 1 体を 2 周)
 
@@ -242,6 +245,46 @@ Markdown を書いたときの hook と、commit の後の hook は依存を入�
 反証できなかったもの: 決着の 4 項・状態の表の 6 行・確かめた値の表の標準エラーの文・テストの件数 (17 件・8 件)・レビューの全数。
 日付・バージョン・hash と、private な情報の混入も反証できなかった。
 
-### 統合の後
+### 統合の後 (2027-01-02)
 
-未確認 (統合の後に、本体の checkout から `scripts/ja_textlint_deps.sh` を打った結果と、CI の結果を書く)。
+統合した commit は「feat(setup): setup.sh が ja-textlint の依存を入れ、lock の変更を zshrc が知らせる」。origin/master と、上げたマシンの本体の checkout に入った。
+
+上げたマシンで、本体の checkout から `~/dotfiles/scripts/ja_textlint_deps.sh` を 1 回打った。本物の置き場 (`~/.cache/ja-textlint/` と `~/.local/state/dotfiles/`) に書く形で、`setup.sh` を丸ごとは打っていない。
+
+| 見たもの | 値 |
+|---|---|
+| rc と所要 | 0 (1 秒) |
+| 標準出力 | `ja-textlint: textlint v16.2.6` |
+| 標準エラー | 0 行 |
+| 記録 (`~/.local/state/dotfiles/ja-textlint-lock.sha256`) | lock の sha256 と同じ。先頭 16 桁の `aaf3e8dff46f817e` は、依存の dir の名前と合う |
+| 依存の dir (`~/.cache/ja-textlint/` の下) | 4 つのまま。増えも減りもしていない (依存は前の日に入れてあった) |
+| hook と同じ起こし方 (`JA_TEXTLINT_NO_INSTALL=1 bin/ja-textlint --version`) | rc 0、`v16.2.6`、標準エラー 0 行 |
+
+上げたマシンでも、`setup.sh` の記録 (`~/.local/state/dotfiles/setup-sh.sha256`) は今の `setup.sh` と違う。先頭 16 桁は、記録が `a07cdd6a33f5d83e`、今の `setup.sh` が `568cd6afb1521b26`。
+`setup.sh` は記録より新しく、中身も違う。手順 2 の「setup.sh が更新されています」を新しいシェルに出す条件はそろっている (実際のシェルでは見ていない)。
+人が `sh ~/dotfiles/setup.sh` を打つと、`setup.sh` が自分の記録を書き直し、出なくなる。
+依存と lock の記録は上のとおりそろっているので、打つまでの間も hook の textlint の知らせは出る。
+
+CI (GitHub Actions) の、統合した commit の run の結論は次のとおり。
+
+- Tests: success (run 53212444061 の 3 回目)。runner が付かずに始まらなかった job があり、`bin/ci-log -w` が 2 回起動し直した
+- Lint: success (run 53212444028)
+- Bench: 統合した commit の run (53212444071) は取り消された。後の push の run (53220457317) ができた 2 秒後で、`bench.yml` は同じブランチの前の run を取り消す設定 (`cancel-in-progress`)。
+  後の run は統合した commit を含み、1 回目の結論が success。間に入った commit は nvim の変更と文書で、zsh の計測に関わるパス (`_zshrc`・`zshlib/`・`tests/zshrc/`・ベンチの道具) を変えていない。
+  結論の 1 分後に、この run の nvim の job だけが起動し直された (2 回目)。このセッションの操作ではない。
+  1 回目の nvim の job は、環境の比が 0.75 で `trusted=no` だった。
+  zsh の job は 1 回目の結果のままで、下の値もそこから取った
+
+Bench の zsh の job の値は次のとおり (単位は ms。`gh run view <run> --log` の `metric=` の行から取った)。
+
+| run | startup | first_command | prompt_lag |
+|---|---|---|---|
+| 前 (直近の成功 5 run。古い順) | 35.8 / 34.1 / 40.6 / 38.6 / 43.3 | 168.0 / 159.4 / 201.5 / 184.2 / 196.9 | 28.7 / 20.5 / 21.7 / 18.8 / 21.4 |
+| 後 (run 53220457317 の 1 回目) | 40.7 | 187.0 | 21.5 |
+| 予算 (`tests/zshrc/bench_budgets.ci`) | 55 | 300 | 35 |
+
+3 つとも、前の 5 run の最小と最大の間にある。前の 5 run は 52463921009・52489166480・52567658822・53069526226・53134874605。
+zsh の job には較正器が無い (`bench_env_shift` の行が出ない) ので、判定は予算だけになる。
+この計器が見つけるのは 1.6 倍ほどの退行で、数 ms の差は run ごとの揺れと見分けられない (予算のファイルの冒頭)。「遅くなっていない」と言えるのは、その粗さまで。
+
+確かめていないことは、上の「確かめていないこと」の 2 つのまま: ほかのマシンで案内が出て依存が入ること・本物のシェルで lock の案内が出ること。

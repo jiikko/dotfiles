@@ -182,7 +182,8 @@ textlint が `includeChildMatches` を渡さず `ignore` が文字列である�
   cache の扱いが変わる (`--fix` は cache を使わず、`--quiet` の結果は別の鍵で持つ)。設定した plugin を、組み込みの plugin より先に並べる。
   `ja-textlint` は、cache の指定も plugin の設定も渡さない
 - `bin/lib/ja_textlint_targets.cjs` が読む内部のファイル 5 つは、`TextlintrcLoader.js` だけが変わった (plugin を並べる順)。関数の名前と、`cli.js` の終え方の分岐は同じ
-- pull したほかのマシンでは、依存を入れ直すまで hook の textlint の知らせが出ない → [1261](1261-human-run-ja-textlint-once-on-other-machines.md)
+- pull したほかのマシンでは、依存を入れ直すまで hook の textlint の知らせが出ない → [1261](done/1261-human-run-ja-textlint-once-on-other-machines.md)
+  - 1261 は done (2027-01-02)。手で打つ手順を、`setup.sh` の段とシェルの案内に置き換えた。pull の後に開いたシェルが `setup.sh` の再実行を促し、`setup.sh` が依存を入れる
 - この節は、1261 と同じ反証レビュー (sonnet 1 体) に通した。Node の差と `--fix` の差は、そのレビューの指摘で足した (結果は 1261 の進捗)
 - 手元の検査 (push の前): `make test-unit` に変えた 2 ファイルを渡すと、対応するテストは 0 本で、回ったのは lint と構文の検査だけだった (rc 0)。
   textlint を実際に動かすテスト 3 本 (`tests/bin/test_ja_textlint.sh`・`tests/claude/test_ja_textlint_on_edit.sh`・`tests/claude/test_ja_textlint_on_commit.sh`) は、
