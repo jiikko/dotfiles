@@ -173,8 +173,9 @@ CI の Go は go.mod ではなく `.github/go-version` (2026-10-09 から `1.26.
 7. `src/tuikit/framebench` が再現している描画の手順 (前のコマとの比較 → 変わった行だけを描くか全体を描くかの分かれ目 → Render → Flush) が、新しいバージョンの
    `cursed_renderer.go` の `flushLocked` と食い違っていないかを読み、glogx の `BenchmarkCursorMoveViewJARendered` を上げる前後で比べる (issue 607・1263)
 8. **端末へ送る量を、上げる前後のビルドで比べる**。隔離した tmux で同じキーの列を両方に送り、tmux が外側の端末へ送った量を手ごとに見る。
-   🚨 **全幅の pane と popup の両方**で測り、日本語の行が並ぶ画面を 1 行ずつ送る手を入れる (popup の中だけ・中身が画面に収まって動かない画面だけ・ASCII の画面だけで測ると、全角の行の書き直しによる差が出ない。
-   issue 1263 では、はじめの 2 回の計測がこの形で、差を見落とした)。ultraviolet の `terminal_renderer.go` の `paintLine`・`lineHasDrift`・`damage` が変わっていたら、書き直しの条件が変わっている
+   🚨 **全幅の pane と popup の両方**で測り、日本語の行が並ぶ画面を 1 行ずつ送る手を入れる。全角の行の書き直しによる差は、popup の中だけで測ると小さくしか出ない
+   (popup の中では、上げる前のビルドでも 1 行送りで外側へ送る量が大きい)。中身が画面に収まって動かない画面だけ・ASCII の画面だけで測ると出ない。
+   issue 1263 では、はじめの 2 回の計測がこの形で、差を見落とした。ultraviolet の `terminal_renderer.go` の `paintLine`・`lineHasDrift`・`damage` が変わっていたら、書き直しの条件が変わっている
 9. 何も打たない数秒の CPU と割り込みの起床を比べる (v2.4.2 は待機中に描画の刻みを止める。戻っていないか)
 10. `go.mod` の `go` 行が上がっていないかを見る (`go get` は出力に 1 行出すだけで上げる)。上がるなら、上の「go 行」の節の引き換えを先に決める
 
