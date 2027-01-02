@@ -170,6 +170,12 @@ else
     echo "WARN: ja-textlint の依存を入れて起動を確かめられなかった (上の行を見る。scripts/ja_textlint_deps.sh を単体で再実行して確認)"
 fi
 
+# src/archive/ へ移した module の元の dir (src/<name>/) が残っていたら知らせる。launcher の置いたビルドの成果物は git の管理外で、
+# 移す commit を pull しても消えない。消すのは人 (判定と、消さない理由は script の冒頭)。
+# 最後の段に置く。途中で呼ぶと、後の段の出力に流れて読まれない
+~/dotfiles/scripts/warn_archived_module_leftovers.sh ~/dotfiles || \
+  echo "WARN: src/archive/ へ移した module の残りを調べられなかった (scripts/warn_archived_module_leftovers.sh ~/dotfiles を単体で再実行して確認)"
+
 # setup.sh の sha256 を state file に記録する (direnv 風の実行漏れ検出用)。
 # _zshrc が「現在の setup.sh の sha256」とこの記録を比較し、差分があれば再実行を促す。
 # 末尾まで到達した = 一通り適用済み、とみなして記録する (set -e は無いので警告があっても到達)。
