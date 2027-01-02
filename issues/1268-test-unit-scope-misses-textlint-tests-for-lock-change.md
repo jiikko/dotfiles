@@ -1,5 +1,7 @@
 # 1268 (test): make test-unit に textlint の lock を渡しても、textlint を動かすテストが選ばれない
 
+> 🚨 **担当中: kojiM3MBP (glogx)**（2027-01-02〜）
+
 起票日: 2027-01-02
 
 ## 概要
