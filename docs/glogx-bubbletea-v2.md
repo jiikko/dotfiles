@@ -1,6 +1,6 @@
 # glogx の Bubble Tea v2 対応状況 — 上げる前 / 機能を足す前に読む
 
-`src/glogx` は **`charm.land/bubbletea/v2` v2.0.8** で動いている (2026-07-25 に v1.3.10 から移行、`ec14a77`)。
+`src/glogx` は **`charm.land/bubbletea/v2` v2.4.2** で動いている (2026-07-25 に v1.3.10 から v2.0.8 へ移行、`ec14a77`。2027-01-02 に v2.4.2 へ上げた、issue 1263)。
 このドキュメントは「移行で何が変わったか」「v2 の新機能のうち何を採らなかったか (なぜ)」「次に上げるとき何を測り直すか」を残す。
 コードの What はソースが出典。ここに書くのは実装から読み取れない判断と、検証しないと壊れる前提。
 
@@ -37,9 +37,29 @@ v1 では pty スモークで実測した回帰 (`TestBrowseBatchedRunesKeyMsg`)
 | v1 (`standardRenderer`) | `ansi.StringWidth` = **GraphemeWidth** | GraphemeWidth（一致） |
 | v2 (cursed renderer / `ultraviolet`) | `ansi.Method`、**既定は WcWidth**。端末が Unicode Core (mode 2027) 対応を報告したときだけ GraphemeWidth へ昇格（`tea.go` の `ModeReportMsg` → `setWidthMethod`） | GraphemeWidth（**食い違う**） |
 
-食い違うのは「1 クラスタ = 複数 rune」の字だけ。実測 (Grapheme / Wc): `⚠+VS16` 2/1（`term.DropEmojiVS16` で bare 化するので出てこない）・**国旗 🇯🇵 2/1**・**keycap 1️⃣ 2/1**・ZWJ 絵文字と肌色は 2/2 で一致。
+tmux 3.7c は mode 2027 の問い合わせに「知らない」(`CSI ?2027;0$y`) と答えるので、tmux の中ではエンジンは WcWidth のまま。
 
-実害を測った結果は「v2 のほうが揃っている」: 国旗を含む行の右枠位置は v1 が 98 セル相当・v2 が 97 セル相当で、**ASCII 行 (97) と一致するのは v2** だった（100 桁 pane・tmux 3.7b で実測）。したがって v2 化で悪化はしていないが、この安定は「エンジンが WcWidth である」ことに乗っている。
+食い違うのは「1 クラスタ = 複数 rune」の字だけ。x/ansi v0.12.0 での実測 (2027-01-02、issue 1263。47 クラスタを、tmux 3.7c が実際に進めた桁と並べた):
+
+| クラスタ | glogx (Grapheme) | エンジン (Wc) | tmux 3.7c |
+|---|---|---|---|
+| VS16 付きの記号・keycap `1️⃣` (`⚠+VS16` は `term.DropEmojiVS16` で bare 化するので出てこない) | 2 | **1** | 2 |
+| ZWJ の絵文字 (家族 4 人 / 技術者・宇宙飛行士 / 炎のハート・虹の旗) | 2 | **8 / 4 / 3** | 2 |
+| 肌色つきの絵文字 | 2 | **4** | 2 |
+| ハングルの字母 3 つの合成 | 2 | **4** | 2 |
+| 半角カナ + 濁点・半濁点 | **1** | 2 | 2 |
+| 国旗 🇯🇵 | 2 | 2 | 2 |
+
+ZWJ・肌色・ハングルの字母の行は x/ansi v0.11.7 までエンジンも 2 と数えていて、v0.12.0 (bubbletea v2.4.2 が連れてくる) で変わった。
+
+実害 (tmux 3.7c の中。glogx と treefiler の実画面で確かめた):
+
+- エンジンが tmux より多く数える行 (ZWJ・肌色・ハングルの字母) は、エンジンが「幅を超えた」と見て右端を切るので、その行の右端の 1〜6 セル (枠・影・スクロールバー・背景色) が欠ける。隣の行は壊れない
+- 半角カナ + 濁点の行は、v2.0.8 のときから右枠が欠ける (glogx は 1、tmux は 2 と数える)
+- keycap の行の右枠は、v2.0.8 と v2.4.2 で同じ桁のまま (tmux の進めた桁で確かめた)
+- この repo での頻度 (2027-01-02。ZWJ・肌色の修飾・ハングルの字母を含む行): commit の件名 10,252 件に 0 件、本文 79,301 行に 2 行、issues/ と docs/ の md 135,015 行に 12 行
+- 入れていない案: `termsync.ProgramOptions` の filter で mode 2027 の答えを書き換え、エンジンを GraphemeWidth にそろえる。実験のビルドでは ZWJ・肌色の行の右枠が直ったが、
+  全部の TUI の幅の方式を変える設計の変更で、Terminal.app で直接起こしたとき (bubbletea が mode 2027 を問い合わせない) は働かず、該当の行がこの repo にほぼ無い (issue 1263)
 
 以下は GraphemeWidth モデルでの各ライブラリ比較 (詳細な表と適用箇所は `termsafe.DropEmojiVS16` の doc コメントが出典):
 
@@ -51,7 +71,7 @@ v1 では pty スモークで実測した回帰 (`TestBrowseBatchedRunesKeyMsg`)
 | ● (ambiguous) | 1 | 1 | 1 | **1/2 (locale 依存)** |
 
 (2026-07-25 の依存更新 — ultraviolet の新スナップショット / runewidth v0.0.27 — 後にも再計測して
-左 3 列の一致を確認済み。runewidth だけが外れ値、というのは移行前から変わっていない)
+左 3 列の一致を確認済み。runewidth だけが外れ値、というのは移行前から変わっていない。x/ansi の列は v0.12.0 でも同じで、ほかの列は 2027-01-02 には測り直していない)
 
 **bubbletea を上げたらこの一致を測り直すこと。** 食い違いが出たらそれが桁ズレ (Terminal.app + tmux で 2026-07-24 に報告された揺れ) の再発経路。
 端末層まで含めて測るなら、実端末で `go run ./tools/width-probe` を tmux の内と外の両方で走らせる (TTY が要るのでエージェント環境からは測れない)。
@@ -87,6 +107,29 @@ v1 では pty スモークで実測した回帰 (`TestBrowseBatchedRunesKeyMsg`)
     判定は起動時の 1 回だけなので、別の端末から attach し直したら起動し直すまで前の判定のまま。SSH 越しで tmux を使わないときは
     TERM_PROGRAM が届かず、同期出力ありと読む (緩和が掛からない)
 
+## v2.0.8 → v2.4.2 で変わったこと
+
+2027-01-02 に、bubbletea を使う module を全部 v2.4.2 へ上げた (issue 1263。ユーザー依頼)。v2.0.8 のビルドと同じ run の中で交互に起こして比べた。条件と全部の数字は issue にある。
+
+- **待機中に起きなくなった**。v2.0.8 は描くものが無くても描画の刻み (毎秒 60 回) で起き続けた。v2.1.2 からは、描くものの無いコマが続くと刻みを止め、
+  描くものができたら起こす。何も打たない間の割り込みの起床は、glogx で毎秒 291〜305 回 → 0.6〜43 回 (treefiler・schedkeys・restartable・mac-lan-manager も毎秒 182〜316 回 → 0〜60 回)
+- **キーから最初の出力までが短くなった**。次の刻みを待たずに描く。glogx の一覧の `j` で 17.2ms → 1.0ms
+- **レンダラの CPU が減った**。行が隣の行に影響しないコマでは、変わった行だけをセルへ描いて差分を取る。glogx の `j` / `k` の 2 コマ (View 込み) は
+  583〜587µs → 184〜196µs (`BenchmarkCursorMoveViewJARendered`。`tuikit/framebench` をこの手順に合わせてある)
+- 🚨 **端末へ送る量は増えた**。ultraviolet が、全角 (幅 2 のセル) を含む行を差分でなく行ごと書き直す。対象は、変わった行と、スクロールでずらした行。
+  アプリの側で避ける手は無い (スクロールの最適化を切っても、変わった行は全部書き直しになる)
+  - popup (glogx・treefiler の起こし方) では差が小さい: glogx は log と diff の 38 手の合計で 1.53 倍・issues viewer の 18 手の合計で 1.58 倍、treefiler は 35 手の合計で 2.16 倍。
+    popup の中では v2.0.8 でも、ASCII の diff の 1 行送りで約 26KB を外側へ送っていた (tmux が popup の中のスクロールを描き直すためと読んでいる。tmux のソースでは確かめていない)
+  - 全幅の pane では大きい: 日本語の行を 1 行送ると、glogx の issue の本文で 1.5〜2.5KB → 22.7〜23.8KB (437x104)、log で 6.0KB → 53.8KB (200x50)
+  - slack-bbs (全幅の pane の本文の 1 行送りが 1KB 未満 → 約 70KB) は、この上げと合わせて `src/archive/` へ移した
+  - Terminal.app がこの量を描く体感は、機械では測れていない
+- **幅**: ZWJ・肌色つきの絵文字・ハングルの字母を含む行の右端が欠ける (上の「幅モデル」)
+- **終了と `tea.Exec` の前に、問い合わせの返事を待つ**。最後の問い合わせから 1 秒以内なら DA1 (`CSI c`) を送り、返事を最大 500ms 待つ。DA1 に答える相手 (計測の pty・tmux の中) では差が無い。Terminal.app で直接起こしたときは確かめていない。
+  返事をしない pty で TUI を起こしてすぐ終えるテストは、1 本あたり約 0.5 秒延びる (restartable の `internal/ui` の 5 本)
+- **`Run()` が、出力への書き込みの失敗を返す**。正常に終えたときでも、途中の書き込みが失敗していれば error になる。どの module も error の種類を見分けていないので、
+  ほかの error と同じ扱いになる (glogx は静的な出力へ切り替える)。端末が消えた後にだけ起きる経路で、場面を作っては確かめていない
+- **go 行が 1.26.0 になった** (下の節)
+
 ## 採用していない v2 機能と理由
 
 | 機能 | 判断 | 理由 |
@@ -100,36 +143,40 @@ v1 では pty スモークで実測した回帰 (`TestBrowseBatchedRunesKeyMsg`)
 | `tea.WithFPS` 等で自前 tick 置換 | 不可 | 80ms / 33ms の tick は再描画ではなく状態遷移 (`advanceScroll` / `advancePullAnim` / `toast.advance`) を進めている |
 | bubbles/v2 コンポーネント (viewport / list / help) | 採らない | パネル・diff・overlay は要望起点の独自挙動 (行を差し込まず重ねる等) が固定されており、置換は複雑性の移動にしかならない |
 
-## Go ツールチェーンは 1.26 へ上げない（一度上げて戻した）
+## go 行は 1.26.0（bubbletea v2.4.2 が求める）
 
-`src/glogx/go.mod` の `go` ディレクティブは **1.25.0**。`src/` のほかの module も、1.26.0 の `src/dupscan` を除いて 1.25 のまま。
+bubbletea を使う module (tuikit・glogx・treefiler・mac-lan-manager・schedkeys・restartable) と、tuikit を replace で使う ratelimit の go.mod の
+`go` 行は **1.26.0** (2027-01-02 から。bubbletea v2.4.2 と、それが使う ultraviolet の go.mod が `go 1.26.0`)。`src/` のほかの module は、`src/dupscan` を除いて 1.25.0 のまま。
 
-2026-07-25 に glogx だけ 1.26.0 へ上げたが、6 日後に戻した（`0bc7eb0b`）。**戻した理由は
-toolchain の自動取得への依存**: 手元 go が 1.25.4 の環境では `GOTOOLCHAIN=auto` が 1.26.0
-（約 90MB）を取りに行くため初回ビルドがネットワークに依存し、実際に別マシンで取得が失敗して
-失敗記録の backoff と噛み合いビルドが止まった。1.25.0 なら手元の go でそのままビルドされる。
-1.26 固有の機能は元々使っていない（上げた commit も依存更新の chore で、機能上の必要ではなかった）。
+手元の go が 1.26 未満のマシンでは、`GOTOOLCHAIN=auto` が初回のビルドで 1.26.0 の toolchain（約 90MB）を取りに行き、ビルドがネットワークに依存する。
+2026-07-25 に glogx だけ 1.26.0 へ上げたときは、別のマシンで取得が失敗し、失敗記録の backoff と噛み合ってビルドが止まったので、6 日後に 1.25.0 へ戻した（`0bc7eb0b`）。
+今回は、これを受け入れて上げた (ユーザー判断 2027-01-01。bubbletea を上げる条件として伝えた)。手元の go を 1.26 以上にしておけば、取得は起きない。
+
+launcher (`bin/lib/go_autobuild.zsh`) の扱い:
+
+- 裏で作り直す起こし方 (glogx・treefiler・mac-lan-manager) は、作り直しが済むまで前のバイナリで動く
+- その場で作り直す起こし方 (schedkeys) と、バイナリがまだ無い初回は、取得で時間がかかることを知らせてからビルドする
+- 失敗の記録は 10 分で期限が切れ、次の起動でやり直す
 
 CI の Go は go.mod ではなく `.github/go-version` (2026-10-09 から `1.26.x`。stdlib の脆弱性の修正バージョンを CI で使うため) が決める。
-go.mod の `go` 行は手元で必要な最小のバージョンで、上げると上の toolchain の自動取得に戻る。
-
-**再評価の trigger**: 1.26 固有の機能が実際に要るようになったとき。候補として挙がっていたのは
-goroutine リーク検出器（`GOEXPERIMENT=goroutineleakprofile` + pprof の `goroutineleak`。fetch
-goroutine と `context` の cancel 取りこぼしを機械的に検証できる）。上げるなら「手元 go が
-1.26 未満の環境で初回ビルドがネットワークに依存する」を許容できるかを先に決める。
 
 ## 次に bubbletea を上げるときのチェックリスト
 
 1. `go get charm.land/bubbletea/v2@<version> && go mod tidy`
 2. **幅モデルを読み直す**: エンジンが使う `ansi.Method` の既定と昇格条件 (`grep -n "setWidthMethod" $(go env GOMODCACHE)/charm.land/bubbletea/v2@*/tea.go`) が変わっていないか。
-   加えて上表のライブラリ間一致を測り直す（国旗・keycap を含む行を実 TUI で 1 度描かせて右枠位置を ASCII 行と比べるのが最短の実害チェック）
+   加えて上表のライブラリ間一致を測り直す（ZWJ・肌色つきの絵文字・keycap・国旗を含む行を実 TUI で 1 度描かせて、右枠の位置を ASCII の行と比べるのが最短の実害チェック）
 3. `make -C src/glogx lint` / `make -C src/glogx test` (CI の 2 job と同一コマンド)
 4. tmux 上で実 TUI を起動し、最外周フレーム・usage オーバーレイ・`j/k/G/Enter/Esc/q`・Alt Screen 復帰を目視
 5. `PasteMsg` の扱いが変わっていないか (貼り付けがキー実行に戻っていないか)
 6. `src/glogx/third_party/colorprofile` の写しを見直す。`go.mod` の `replace` は、依存が求めるバージョンに関係なくこの写しを使わせる。
    新しい bubbletea / lipgloss が求める colorprofile が写しより新しければ写し直し、要らなくなっていれば消す (手順は同じ dir の README.md)
-7. `src/tuikit/framebench` が再現している flush の手順 (前のコマとの比較 → Clear → Draw → Render → Flush) が、新しいバージョンの `cursed_renderer.go` の `flush` と食い違っていないかを読み、
-   glogx の `BenchmarkCursorMoveViewJARendered` を上げる前後で比べる (issue 607)
+7. `src/tuikit/framebench` が再現している描画の手順 (前のコマとの比較 → 変わった行だけを描くか全体を描くかの分かれ目 → Render → Flush) が、新しいバージョンの
+   `cursed_renderer.go` の `flushLocked` と食い違っていないかを読み、glogx の `BenchmarkCursorMoveViewJARendered` を上げる前後で比べる (issue 607・1263)
+8. **端末へ送る量を、上げる前後のビルドで比べる**。隔離した tmux で同じキーの列を両方に送り、tmux が外側の端末へ送った量を手ごとに見る。
+   🚨 **全幅の pane と popup の両方**で測り、日本語の行が並ぶ画面を 1 行ずつ送る手を入れる (window の中だけ・ASCII の画面だけで測ると、全角の行の書き直しによる差が出ない。
+   issue 1263 では、最初の計測がこれを見落とした)。ultraviolet の `terminal_renderer.go` の `paintLine`・`lineHasDrift`・`damage` が変わっていたら、書き直しの条件が変わっている
+9. 何も打たない数秒の CPU と割り込みの起床を比べる (v2.4.2 は待機中に描画の刻みを止める。戻っていないか)
+10. `go.mod` の `go` 行が上がっていないかを見る (`go get` は出力に 1 行出すだけで上げる)。上がるなら、上の「go 行」の節の引き換えを先に決める
 
 ## 他の Go プロジェクト
 
@@ -141,15 +188,14 @@ v1 に残っていた `src/parallel-each` は **2026-09-08 にこの repo から
 **space が `" "` → `"space"` になる変化はコンパイルエラーにならない** (気づかないうちに壊れる)。
 
 なお charm 依存を持つモジュールが**それぞれ独立にバージョンを持つ**ため、揃え忘れは構造的に起きる
-(tuikit を使う module の x/ansi と bubbletea のバージョンは `tests/scripts/test_tuikit_consumers_aligned.sh` が一致を見る。issue 603)。🚨 **「同じ依存のバージョンがずれている」ではない — モジュールパスから違う**。
-実測 (2026-09-03。schedkeys は 2026-10-01 に v2.0.8 / v0.11.7 へ揃えた):
+(tuikit を使う module の x/ansi・bubbletea・ultraviolet のバージョンは `tests/scripts/test_tuikit_consumers_aligned.sh` が一致を見る。issue 603)。
+2026-10-01 までは、同じ v2 どうしの glogx と schedkeys もバージョンがずれていた (2.0.8 / 2.0.9)。
+
+今のバージョン (2027-01-02。6 module とも同じ):
 
 | モジュール | bubbletea | x/ansi | lipgloss |
 |---|---|---|---|
-| glogx | `charm.land/bubbletea/v2` v2.0.8 | v0.11.7 | 無し (ultraviolet へ移行) |
-| schedkeys | `charm.land/bubbletea/v2` v2.0.8 (2026-09-03 は v2.0.9) | v0.11.7 (同 v0.11.8) | 無し (同上) |
+| tuikit・glogx・treefiler・mac-lan-manager・schedkeys・restartable | `charm.land/bubbletea/v2` v2.4.2 | v0.12.0 | mac-lan-manager が `charm.land/lipgloss/v2` v2.0.5 (issue 747。glogx は間接の依存として同じバージョンを持つ)。ほかは無し |
 
 v2 は `charm.land/bubbletea/v2`、v1 は `github.com/charmbracelet/bubbletea` で**別モジュール**なので、
-`go get -u` で片方を上げてももう片方は動かない (この repo に残る 2 本はどちらも v2 で
-`ultraviolet` へ移行済み、`lipgloss` 依存は無い)。同じ v2 どうしの glogx と schedkeys も
-バージョンがずれていた (2.0.8 / 2.0.9。2026-10-01 に揃え、上の検査で止める)。
+`go get -u` で片方を上げてももう片方は動かない (この repo の module はどれも v2)。

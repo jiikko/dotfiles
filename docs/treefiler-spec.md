@@ -179,7 +179,7 @@
 - 🚨 配線の漏れは `scripts/check_go_project_lanes.sh` が止める (Makefile の lint/test・workflow の存在・paths・replace 先の paths・go.sum・
   workflow の `dir`)。glogx が treefiler を取り込んだら **`src_glogx.yml` の paths に `src/treefiler/**` を足す** (足さないと同じ検査が落ちる)
 - `make test` は `src/*/go.mod` の存在で Go プロジェクトを見つけるので、Makefile への手での登録は要らない
-- 依存: bubbletea v2 (glogx と同じバージョン `charm.land/bubbletea/v2 v2.0.8`)・`termsafe`・`tuikit` (termwidth / markdown / highlight / toast / listnav)・
+- 依存: bubbletea v2 (glogx と同じバージョン `charm.land/bubbletea/v2 v2.4.2`)・`termsafe`・`tuikit` (termwidth / markdown / highlight / toast / listnav)・
   `subproc` (外部プロセス = git の起動。ratelimit の `exec_boundary_test.go` と同じく `os/exec` の直接 import を止める)・`atomicfile` (設定の書き込み)。
   lipgloss / bubbles は使わない (glogx が使っていない)
 

@@ -180,7 +180,7 @@ func init() {
 }
 
 // cjkWidth は acceptCJK の字の表示幅。East Asian Width が W / F の字は幅 2 で、RUNEWIDTH_EASTASIAN (曖昧幅だけを変える) の
-// 影響を受けない。範囲の中の例外は U+303F (IDEOGRAPHIC HALF FILL SPACE。幅 1) だけ (2026-09-27 に全字を x/ansi v0.11.7 で測った)
+// 影響を受けない。範囲の中の例外は U+303F (IDEOGRAPHIC HALF FILL SPACE。幅 1) だけ
 func cjkWidth(r rune) int {
 	if r == 0x303F {
 		return 1
@@ -282,7 +282,7 @@ func FirstCluster(s string) (cluster string, width int) {
 // Truncate は表示幅 width まで切り詰め末尾に tail を付す。SGR は保持する。
 //
 // 🚨 ansi.Truncate の結果が Of で width を超えることがある: ASCII + VS16 (キーキャップ `1️⃣` 等) を
-// 切り詰めの走査では幅 1、StringWidth では幅 2 と数える (x/ansi v0.11.7 の内部の食い違い)。
+// 切り詰めの走査では幅 1、StringWidth では幅 2 と数える (x/ansi の内部の食い違い。v0.12.0 でも同じ)。
 // はみ出したときは、Of で width に収まる最も長い切り方を探し直す (この層の幅は Of が正本)。
 func Truncate(s string, width int, tail string) string {
 	r, _ := TruncateMeasure(s, width, tail)

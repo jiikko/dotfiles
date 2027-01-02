@@ -55,7 +55,9 @@ dotfiles の無い相手の Mac は通らないので、初期設定の名前の
 - 台帳はバージョン (`version`) を持ち、このバージョンより新しい形式の台帳には書き込まない (古いバージョンで上書きして中身を失わないため)。壊れた台帳も空として上書きしない
 - 台帳の書き換えは隣の `hosts.toml.lock` に flock を取ってから読み直して書く (単体のコマンドと glogx の板が同時に書いても登録を消さない)
 
-- 🚨 lipgloss は **v2.0.5 に固定**する。v2.0.6 は x/ansi v0.11.8 と ultraviolet の新しいバージョンを要求し、tuikit を使う全 module のバージョンを上げることと描画のエンジンの変更を連れてくる (issue 747 の段取りの 2)
+- lipgloss は v2.0.5 のまま上げていない。v2.0.5 に固定した理由 (v2.0.6 以降が x/ansi と ultraviolet の新しいバージョンを求め、tuikit を使う全 module の引き上げと
+  描画のエンジンの変更を連れてくる。issue 747 の段取りの 2) は、bubbletea を v2.4.2 へ上げた時点 (issue 1263) で無くなった。lipgloss を上げるなら、画面を上げる前と比べる
+  (747 では v2.0.5 と v2.0.6 の画面が行末の空白を除いて同じだった)
 - 🚨 色は 24bit で書く。tmux の中では bubbletea の判定が tmux の端末の定義 (RGB が missing) しか見ずに 256 色へ落とし、面の色が紺になる。
   `main.go` (と glogx の `RunBrowse`) が `tuikit/termcolor` でクライアントの機能 (`#{client_termfeatures}` の RGB) を聞いて 24bit にする
 - 外から来た名前 (Bonjour のインスタンス名・ホスト名・台帳の別名・ユーザー名) は `lanmgr` の `rows()` の入口で 1 回だけ termsafe を通す (描画の側では無害化しない)

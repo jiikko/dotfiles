@@ -199,8 +199,8 @@ func (p *Presenter) Println(line string) {
 	<-request.done
 }
 
-// printableLine は空行を空白 1 文字にする。Bubble Tea (v2.0.8 の cursedRenderer.insertAbove) は空文字列を
-// 黙って捨てるので、子の出力の空行と Enter の区切り (logSink.Mark) が端末に出ない。版を上げて空行を描くようになったら外せる
+// printableLine は空行を空白 1 文字にする。Bubble Tea (v2.4.2 の cursedRenderer.insertAbove) は空文字列を
+// 何も出さずに捨てるので、子の出力の空行と Enter の区切り (logSink.Mark) が端末に出ない。Bubble Tea が空行を描くようになったら外せる
 func printableLine(line string) string {
 	if line == "" {
 		return " "
