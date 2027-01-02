@@ -59,8 +59,10 @@ scan_tree() {
     cd "$root" &&
     # worktrees は .claude/worktrees (セッションごとの worktree。別の checkout の写し) を外すため。
     # --exclude-dir は名前でしか外せない (追跡している worktrees という名前のディレクトリは無い)
+    # 一時の根も名前で外す: TMPDIR が repo の中 (上の名前の外) を指すと、本走査が、自分の書いている出力を読み続けて終わらない
     grep -rnI 'issues/' . \
       --exclude-dir=issues --exclude-dir=.git --exclude-dir=tmp --exclude-dir=node_modules --exclude-dir=worktrees \
+      --exclude-dir="${tmp_root##*/}" \
       2>/dev/null |
     perl -ne '
       next unless s/^\.\///;
@@ -113,6 +115,9 @@ fixture: issues/186-x.md は番号だけ一致する別物
 4 桁の腐り: `issues/1000-chore-four-digits.md`
 リンクは対象外: [x](../issues/091-feat-lockman-directory-lease-lock.md)
 CEOF
+# 一時の根と同じ名前の dir の中は数えない (scan_tree の除外を、下の件数で固定する)
+mkdir "$canary/${tmp_root##*/}"
+printf '%s\n' '腐り: `issues/091-feat-lockman-directory-lease-lock.md`' > "$canary/${tmp_root##*/}/a.md"
 work="$tmp_root/work"
 mkdir "$work"
 report "$canary" '  canary (腐り 2 件が正常)' "$work/c" 1
