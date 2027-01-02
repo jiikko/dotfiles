@@ -74,6 +74,10 @@ paths:
 - ホットパス (hook 経路・描画ループ・起動列) に触る規模の変更は push 前にローカルでも
   `tests/nvim/bench_nvim.sh` (BENCH_BASELINE=1) / `tests/tmux/bench_tmux.sh` を回し、
   実測の変化を commit メッセージに残す
+- **手元で時間を測る run (上の bench の script と、変更の前後を比べる使い捨ての計測) は、`serial-run -- <コマンド>` で、重い検査と同じ直列の列に入れて回す**。
+  hook が列に入れるのは make の test・lint の target や `go test` で、script をじかに起こす計測は入らない。
+  列の外で回すと、ほかのセッションの検査と重なっても分からず、どの値が乱されたかを後から言えない。
+  retro 1266 では、同じコードの中央値が 329.7ms と 300.8ms で食い違い、2 回とも採る値に使えなかった
 
 ## なぜ
 
