@@ -66,7 +66,7 @@ commit の差に `.gitignore` の移動・削除があれば、本体の checkou
 - `_claude/settings.json` (PostToolUse の `Bash`)・`_claude/hooks/inject-dupscan-candidates-on-commit.sh`・`_claude/hooks/lib/fresh_commit.sh` (いま作った commit を決める入口)
 - `scripts/warn_archived_module_leftovers.sh`・`setup.sh`・`src/archive/README.md`
 - `bin/main-checkout`
-- 1274 (この提案の出どころ)・1263
+- 1274 (この提案の出どころ。2027-01-02 に決着して done へ移した。この issue は継続)・1263
 
 ## 反証レビューの結果 (2027-01-02)
 

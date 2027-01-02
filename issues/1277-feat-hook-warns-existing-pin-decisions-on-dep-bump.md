@@ -84,7 +84,7 @@ ultraviolet の 3 行のうち 2 行が読み落とした決定だった: 747 �
 - `_claude/settings.json` (PostToolUse の `Bash` と `Write|Edit`)
 - `_claude/hooks/inject-dupscan-candidates-on-commit.sh`・`_claude/hooks/why-not-names-code-on-edit.sh` (知らせるだけの hook の前例)
 - `docs/claude-mods.md` の「settings の hook との分担」(mod にするかは、ここの規約で決める)
-- 1274 (この提案の出どころ)・747 (読み落とした決定)・713・1263
+- 1274 (この提案の出どころ。2027-01-02 に決着して done へ移した。この issue は継続)・747 (読み落とした決定)・713・1263
 
 ## 反証レビューの結果 (2027-01-02)
 
