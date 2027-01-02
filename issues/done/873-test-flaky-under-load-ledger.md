@@ -63,6 +63,9 @@ commit「test: make test の赤で落ちたテストを記録し、テスト名�
 - go の出力が `FAIL\t<pkg>` 行の前で切れた (go test が外から殺された) ときは、名前が package 無しで残り、普通の行と別に数えられる
 - runner を通さずテストを直接走らせると記録先は空にならない (tests/CLAUDE.md が直接実行を禁じている)
 - 未確認: build の失敗が import する package の数だけ「(テスト名なし)」を作るか / 大量の行の追記が 1 回の write に収まるか
+  - → 後ろの問いは 2027-01-02 に測った: bash の `printf … >> file` は行ごとに書き出すので、複数の行の追記は 1 回の write に収まらない (行の間に、並行する書き手の行が入りうる)。
+    1 行が改行を入れて 1024 バイトまでなら、行そのものは壊れない。`record` のコメントを実測に合わせて直した (記録の読み手 `top` は行ごとに数えるので、動きは変えていない)。
+    実測は `docs/shell-append-write-unit-2027-01-02.md`、規範は `.claude/rules/shell-append-one-write-per-line.md`
 
 ## 関連
 

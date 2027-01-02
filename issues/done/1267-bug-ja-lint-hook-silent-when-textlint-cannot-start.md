@@ -324,3 +324,5 @@ textlint の設定を壊して textlint そのものを失敗させる形は、�
 ### 残り
 
 - 案 2・3 は採っていない。古い Node を指す dir の中では、今も textlint の知らせは出ない。出ないことが記録から分かるようになった
+- この直しから rule を足した (2027-01-03): `.claude/rules/shell-append-one-write-per-line.md` (複数の process が追記するファイルへ shell で書く行の大きさ)。
+  実測は `docs/shell-append-write-unit-2027-01-02.md`。経過は issue 1281
