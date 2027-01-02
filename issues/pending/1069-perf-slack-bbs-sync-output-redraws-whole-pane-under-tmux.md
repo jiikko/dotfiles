@@ -1,8 +1,13 @@
 # 1069 (perf): slack-bbs の本文のスクロールで、tmux が外側の端末へ 1 行あたり約 199KB を送る (同期出力を止めると約 54KB)
 
-> 🚨 **担当中: kojiM3MBP (glogx)**（2026-11-12〜）
-
 起票日: 2026-11-12
+
+> **保留 (pending。2027-01-02、ユーザーの承認)**: slack-bbs を `src/archive/slack-bbs` へ移して使えなくした (1263)。この issue で入れた直し (「進捗」の [x]) は、archive の中のコードに残っている。
+> **再開の条件**: ① slack-bbs を archive から戻すとき (戻し方は `src/archive/README.md` の「戻すとき」)。戻した木で bubbletea を上げるなら、本文の 1 行送りで外側へ送る量を、
+> この issue の測り方で測り直す (v2.4.2 では 1KB 未満 → 約 70KB。「進捗」の終わり)。
+> ② ほかの TUI (mac-lan-manager・schedkeys・restartable) で、tmux の中の描き直しが重いという報告が出たとき。「進捗」で未着手の 3 (`termsync.ProgramOptions` をほかの TUI にも渡すか) を、そのときに決める。
+> 3 に名前のある pro-con は、2026-12-29 に消えている。
+> 保留にするときに、担当中の目印 (2026-11-12 に付いた next の目印とバナー) を外した
 
 ## 概要
 
@@ -125,4 +130,5 @@ bubbletea は左右を合わせた全幅の行をスクロール領域でずら�
   ultraviolet が、スクロールでずらした行のうち全角文字を含む行を行ごと書き直すため。全幅にした効果がほぼ消える量だった
 - 2027-01-02 (1263): ユーザーの指示で、slack-bbs を `src/archive/slack-bbs` へ移した (凍結。bubbletea は v2.0.8 のまま。launcher・skill・CI の lane も外した)。
   ほかの module は v2.4.2 へ上げた。この issue の本文にある `src/slack-bbs/` のパスは移す前のもの。archive から戻して上げるときは、上の約 70KB を戻した木で測り直す。
-  残りの「3 ほかの TUI に渡すか」は slack-bbs に依らないので、この issue は open のまま
+  残りの「3 ほかの TUI に渡すか」は slack-bbs に依らないので、このときは open のままにした
+- 2027-01-02: ユーザーの承認で pending へ移した。未着手の 3 は、冒頭の再開の条件の ② が起きるまで凍結する。担当中の目印 (next の目印とバナー) は外した

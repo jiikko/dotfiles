@@ -7,7 +7,11 @@
 反証レビュー: 済 (2026-10-10。下の「反証レビュー」節)
 反証レビュー (2026-11-09 の追記): 省略。事実の主張は slack-cli の `Message` が `reply_count` / `latest_reply` を持たない 1 件で、コードで確かめた。案 A / B は未実測と書いてある
 
-> **状態: MVP を実装した (open。実データでの初回の試用が残り)**。名前は **slack-bbs** (2026-11-09 ユーザー決定)。範囲は「MVP (slack-bbs)」節、
+> **保留 (pending。2027-01-02、ユーザーの承認)**: slack-bbs を `src/archive/slack-bbs` へ移して使えなくしたので (1263)、残りは進まない。
+> **再開の条件**: slack-bbs を archive から戻して使うと決めたとき (戻し方は `src/archive/README.md` の「戻すとき」)。戻したら、残っている「実データでの初回の試用」から続ける。
+> 「進捗」の終わりにある未着手の項 (ボットの投稿を言及から外す件の、反証レビューの P2・P3) も、戻すまで凍結する。
+>
+> **状態: MVP を実装した (実データでの初回の試用が残り)**。名前は **slack-bbs** (2026-11-09 ユーザー決定)。範囲は「MVP (slack-bbs)」節、
 > 使い方は `src/slack-bbs/README.md`。2026-10-10 の「MVP はまだ作らない」は 2026-11-09 のユーザー指示で解除した。
 > 2027-01-02: slack-bbs を `src/archive/slack-bbs` へ移した (1263。ユーザーの指示)。launcher (`bin/slack-bbs`)・skill・CI の lane も外したので、今は使えない。
 > 使い方の文書は `src/archive/slack-bbs/README.md`、戻し方は `src/archive/README.md`。本文の `src/slack-bbs/` のパスは移す前のもの。
