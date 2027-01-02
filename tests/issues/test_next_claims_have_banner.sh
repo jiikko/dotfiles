@@ -35,7 +35,7 @@ BANNER_AWK="$ROOT_DIR/scripts/lib/claim_banner.awk"
 has_banner() { LC_ALL=C awk -v mode=find -f "$BANNER_AWK" "$1"; } # LC_ALL=C の理由は rev_stale の注記
 
 # 🚨 canary: 本走査と同じ関数に既知の入力を通す (抽出が壊れて全件「バナーなし」/「あり」になるのを検出)
-canary=$(mktemp -d)
+canary=$(mktemp -d "${TMPDIR:-/tmp}/next-claims-canary.XXXXXX")
 list=""
 trap 'rm -rf "$canary" ${list:+"$list"}' EXIT
 printf '# t\n\n> 🚨 **担当中: x**（2026-09-19〜）\n\n## 概要\n' > "$canary/yes.md"
@@ -53,7 +53,7 @@ fi
 # `NEXT/` `Epic/` `.MD` も有効な目印と読むので、find -path の完全一致では有効な claim を黙って飛ばす
 # 名前に改行を含んでも割れないよう -print0 で読む。
 # find の失敗は「claim 0 件 = 合格」と同じ空出力になるので rc を別に見る
-list=$(mktemp)
+list=$(mktemp "${TMPDIR:-/tmp}/next-claims-list.XXXXXX")
 # 起点の末尾に /: 起点が symlink のディレクトリでも辿る (BSD find は辿らず、0 件の緑になる)
 find "$issues_dir/" \( -type l -o -type f \) -print0 > "$list" || { printf '✗ find が失敗した\n' >&2; exit 1; }
 
@@ -110,7 +110,7 @@ claim_of() {
 # 「0 件」に見える (2026-10-15 に再現)。バナーの判定はバイト列の一致なので C ロケールで変わらない
 rev_stale() {
   local dir="$1" f rel claim found
-  found=$(mktemp)
+  found=$(mktemp "${TMPDIR:-/tmp}/next-claims-found.XXXXXX")
   # 起点の末尾に / : 起点が symlink のディレクトリでも辿る (BSD find は辿らず、0 件の緑になる)
   find "$dir/" -type f -iname '[0-9][0-9][0-9]*-*.md' -print0 | xargs -0 env LC_ALL=C awk -v mode=list -f "$BANNER_AWK" > "$found" ||
     { rm -f "$found"; return 1; }

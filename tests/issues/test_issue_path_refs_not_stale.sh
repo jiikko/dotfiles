@@ -95,7 +95,7 @@ fail=0
 
 # --- canary: 本走査と同じ関数を、既知の答えを持つ fixture へ通す -------------------------------
 # 🚨 式をコピーして別に書かない。ここが緑なら「抽出と判定が生きている」ことの証拠になる。
-canary="$(mktemp -d)"
+canary="$(mktemp -d "${TMPDIR:-/tmp}/path-refs-canary.XXXXXX")"
 trap 'rm -rf "$canary"' EXIT
 mkdir -p "$canary/issues/done" "$canary/docs"
 : > "$canary/issues/done/091-feat-lockman-directory-lease-lock.md"
@@ -111,7 +111,7 @@ fixture: issues/186-x.md は番号だけ一致する別物
 4 桁の腐り: `issues/1000-chore-four-digits.md`
 リンクは対象外: [x](../issues/091-feat-lockman-directory-lease-lock.md)
 CEOF
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/path-refs-work.XXXXXX")"
 trap 'rm -rf "$canary" "$work"' EXIT
 report "$canary" '  canary (腐り 2 件が正常)' "$work/c" 1
 read -r ccand cviol < "$work/c.sum"

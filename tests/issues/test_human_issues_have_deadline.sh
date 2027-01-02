@@ -53,8 +53,8 @@ scan_violations() { # scan_violations <issues dir>
 # --- canary: 既知の入力で既知の答えが出ることを、本走査の前に固定する ------------------------
 #
 # 抽出が壊れると「違反 0 件 = 緑」になる形 (`verify-execution-not-just-exit-code.md`) を塞ぐ。
-canary_dir=$(mktemp -d /tmp/ttdl.XXXXXX)
-trap 'rm -rf -- "$canary_dir"' EXIT INT TERM HUP
+canary_dir=$(mktemp -d "${TMPDIR:-/tmp}/ttdl.XXXXXX")
+trap 'rm -rf -- "$canary_dir"' EXIT
 mkdir -p "$canary_dir/done"
 printf '# ok\n\n起票日: 2026-01-01\n期限: 2026-12-31\n'      > "$canary_dir/901-human-ok.md"
 printf '# bullet\n\n- 期限: 2026-12-31\n'                     > "$canary_dir/902-human-bullet.md"
